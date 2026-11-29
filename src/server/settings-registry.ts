@@ -9,6 +9,9 @@
  * target applies to one session (its id) or one person (their name).
  */
 import type { ConversationId } from "@earendil-works/pi-durable";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import { generateUnifiedPatch } from "@earendil-works/pi-coding-agent";
+import { overrideSummary, parseOverride, SystemPromptDoc, type SystemPromptForm, type SystemPromptOverride } from "./system-prompt.ts";
 import type { PocketApp } from "./app.ts";
 import type { User } from "./config.ts";
 import { HttpError } from "./errors.ts";
@@ -75,7 +78,15 @@ export type Setting = {
     choices?(): Promise<string[]> | string[];
     /** Change it: `value` as Pi wrote it. A note it answers (what else changed) goes into the setting's answer. */
     apply(user: User, value: string, target: string | undefined): Promise<string | void> | string | void;
+    /**
+     * The approval card for a change, when a line of "before → after" cannot show it (a long text): its subject and
+     * form. It throws for a value `apply` would refuse, before any card.
+     */
+    card?(value: string, target: string | undefined): Promise<{ subject: string; form: SettingForm }>;
 };
+
+/** What a setting's own card shows (`Setting.card`). */
+export type SettingForm = SystemPromptForm;
 
 /** A one-off action, not a value: what it does, and the arguments it takes (by name). */
 export type AppAction = {
@@ -167,6 +178,12 @@ export function appSettings(app: PocketApp): { settings: Setting[]; actions: App
         }
 
         return id as unknown as ConversationId;
+    };
+    /** A session's own system prompt (PP-560), or null. */
+    const ownSystemPrompt = async (id: ConversationId): Promise<SystemPromptOverride | null> => {
+        const own = await app.harness.snapshot(SystemPromptDoc, id, BACKGROUND_CONTEXT);
+
+        return own?.mode === undefined || own.text === undefined ? null : { mode: own.mode, text: own.text };
     };
     const person = (target: string | undefined) => {
         const found = app.config.users.find((user) => user.name.toLowerCase() === (target ?? "").trim().toLowerCase() || user.id === target);
@@ -1581,6 +1598,43 @@ export function appSettings(app: PocketApp): { settings: Setting[]; actions: App
             target: "session",
             read: async (target) => (await app.agentState(session(target)))?.instructions ?? "none",
             apply: (user, value, target) => app.commands.setInstructions(session(target), user, NONE.test(value.trim()) ? "" : value),
+        },
+        {
+            id: "sessions.systemPrompt",
+            area: "sessions",
+            title: "A session's own system prompt",
+            help: 'Replaces Pi\'s prompt in that session and its subagents: "base: <text>" (Pi\'s own part; the safety rules, tool guides, AGENTS.md and skills stay), "full: <text>" (the whole prompt), or none. No length limit. The card shows the whole text and the change. Target: the session\'s number.',
+            owner: true,
+            target: "session",
+            read: async (target) => overrideSummary(await ownSystemPrompt(session(target))),
+            card: async (value, target) => {
+                const id = session(target);
+                const after = parseOverride(value);
+
+                if (after !== null && after.text.trim() === "") {
+                    throw new HttpError(400, "Give the system prompt's text, or none to clear it.");
+                }
+
+                const before = await ownSystemPrompt(id);
+                const shown = (override: SystemPromptOverride | null) => (override === null ? "" : `${override.mode}:\n${override.text}\n`);
+
+                return {
+                    subject: `Change the system prompt of session ${String(id)}: ${overrideSummary(before)} → ${overrideSummary(after)}`,
+                    form: {
+                        type: "system-prompt",
+                        session: Number(id),
+                        ...(app.sessionMeta(id)?.title === undefined ? {} : { title: app.sessionMeta(id)!.title! }),
+                        before,
+                        after,
+                        diff: before === null ? "" : generateUnifiedPatch("system prompt", shown(before), shown(after), 3),
+                    },
+                };
+            },
+            apply: async (user, value, target) => {
+                const override = parseOverride(value);
+
+                await app.commands.setSystemPrompt(session(target), user, override);
+            },
         },
         {
             id: "sessions.trust",

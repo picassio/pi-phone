@@ -35,7 +35,7 @@ import { LimitGate, type LimitTuning, noWait, type WaitView, type Waiting } from
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { clampThinkingLevel, type ModelThinkingLevel } from "@earendil-works/pi-ai";
+import { clampThinkingLevel, getCurrentSystemMessage, type ModelThinkingLevel } from "@earendil-works/pi-ai";
 import {
     formatSkillsForPrompt,
     getAgentDir,
@@ -5375,6 +5375,39 @@ export class PocketApp {
     }
 
     /**
+     * A conversation's prompt sections as its next request renders them, in order, each as the request sends it (tagged
+     * unless the section says not): what the System prompt editor starts from (PP-560). Rendered as Pi Durable renders
+     * them, with what the transcript shows now; a section that fails is left out.
+     */
+    async promptSections(id: ConversationId): Promise<{ key: string; text: string }[]> {
+        const conversation = await this.conversation(id);
+        const agent = await conversation.agent(context);
+        const view = await conversation.context(context);
+        const shown = Object.fromEntries(
+            Object.entries(getCurrentSystemMessage(view.messages)?.sections ?? {}).flatMap(([key, text]) => (text === null ? [] : [[key, text]])),
+        );
+        const input = { conversationId: id, agent, env: this.#wrapped(id, agent.cwd ?? this.defaultCwd), shown, read: this.harness };
+        const rendered: { key: string; text: string }[] = [];
+
+        for (const section of agent.sections) {
+            let text: string | undefined;
+
+            try {
+                text = await section.render(input, context);
+            } catch (error) {
+                this.notice("warning", `The ${section.key} section did not render: ${describe(error)}`);
+                continue;
+            }
+
+            if (text !== undefined) {
+                rendered.push({ key: section.key, text: section.tag === false ? text : `<${section.key}>\n${text}\n</${section.key}>` });
+            }
+        }
+
+        return rendered;
+    }
+
+    /**
      * Sessions, subagents and settings kept on a Google Antigravity model's old id (`model-upgrade.ts`: one per effort,
      * `gemini-4-carbon-medium`) moved to its family at that effort's thinking level, and kept so: every conversation's
      * after the app opens and after each model refresh, `only`'s before a message to it is sent. One whose account's
@@ -5956,6 +5989,11 @@ export class PocketApp {
             throw new HttpError(403, "The MCP servers are the owner's.");
         }
 
+        // Pi sets a session's own system prompt (PP-560): the owner's alone.
+        if (allow && request.form?.type === "system-prompt" && user.role !== "owner") {
+            throw new HttpError(403, "A session's system prompt is the owner's.");
+        }
+
         // Pi's run model on a real site (PP-456): sending its pages to another provider is the owner's to approve.
         if (allow && request.form?.type === "run-model" && user.role !== "owner") {
             throw new HttpError(403, "Sending a real site's pages to another run model is the owner's to approve.");
@@ -5968,6 +6006,7 @@ export class PocketApp {
             request.form.type !== "risky" &&
             request.form.type !== "library" &&
             request.form.type !== "mcp-server" &&
+            request.form.type !== "system-prompt" &&
             request.form.type !== "run-model" &&
             request.form.type !== "phone" &&
             request.form.type !== "computer" &&

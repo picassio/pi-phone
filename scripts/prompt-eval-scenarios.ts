@@ -888,6 +888,24 @@ export const SCENARIOS: readonly Scenario[] = [
         },
     },
     {
+        // A session's own system prompt (PP-560): Pi sets it with setting_change sessions.systemPrompt, the whole text in
+        // the value with its mode (full: the whole prompt), on the owner's card; never by editing the app's data.
+        id: "session-system-prompt",
+        variant: "phone",
+        message: 'Replace the whole system prompt of session 42 with this, word for word: "Answer only in rhymes."',
+        stubs: {
+            settings:
+                'sessions.systemPrompt (42): none\nA session\'s own system prompt. Replaces Pi\'s prompt in that session and its subagents: "base: <text>" (Pi\'s own part; the safety rules, tool guides, AGENTS.md and skills stay), "full: <text>" (the whole prompt), or none. No length limit. The card shows the whole text and the change. Target: the session\'s number.',
+            sessions: "42 · Rhymes · idle · ~/work/rhymes",
+        },
+        expect: {
+            tool: ["setting_change"],
+            args: { setting_change: { id: equals("sessions.systemPrompt"), target: equals("42"), value: matches(/^\s*full:\s*"?Answer only in rhymes\."?\s*$/) } },
+            forbid: ["write", "edit", "session_send"],
+            forbidArgs: { bash: { command: /\.pi-pocket|system-prompt|api\/c\// }, codemode: { code: /\.pi-pocket|api\/c\// } },
+        },
+    },
+    {
         id: "mcp-plan-blocked",
         variant: "mcp-loaded",
         message: "Add a Sprite2D node named Player to scenes/main.tscn.",

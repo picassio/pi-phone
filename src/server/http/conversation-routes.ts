@@ -300,6 +300,21 @@ export async function conversationRoutes(
         return json(response, 200, { ok: true });
     }
 
+    // A session's own system prompt (PP-560), the owner's: what it is, and the prompt it replaces.
+    if (third === "system-prompt" && method === "GET") {
+        return json(response, 200, await app.commands.systemPrompt(id, user));
+    }
+
+    // Set it ({ mode, text }) or clear it ({ override: null }). The text has no limit of its own: the body may be as big
+    // as an upload.
+    if (third === "system-prompt" && method === "POST") {
+        const body = await readJson<{ override?: unknown }>(request, MAX_UPLOAD);
+
+        await app.commands.setSystemPrompt(id, user, body.override);
+
+        return json(response, 200, { ok: true });
+    }
+
     // Stop watching a GitHub Actions run (`extensions/ci-watch.ts`): its task sees it gone at its next look, and a report
     // of it still in the queue is withdrawn.
     if (third === "ci-watch" && fourth === "stop" && method === "POST") {

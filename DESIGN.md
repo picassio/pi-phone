@@ -1170,6 +1170,56 @@ so Pi changes them through the settings tools; "the last session" is the one the
   session's folder (`git check-ignore` through `host.run`, here or on the machine; outside a repository nothing is
   ignored). A write that names no file it can read (a variable, a path built in the program) keeps the reminder.
   Relative names are the session folder's; a `cd` in the command is not followed.
+- **A session's own system prompt** (PP-560, `system-prompt.ts`; the owner's choices of 2026-11-29): the owner replaces
+  Pi's prompt for one session, with no length limit. Menu › System prompt (`web/sheets/system-prompt.js`, linked as
+  `?sheet=system-prompt`) and the setting `sessions.systemPrompt` (`base: <text>`, `full: <text>` or none; target the
+  session). The owner's alone: the routes (`GET`/`POST /api/c/:id/system-prompt`), the setting (`owner: true`) and its
+  card refuse anyone else; a teammate's tab gets the card without its texts (`room.ts`, `withoutTexts`); the setting's
+  value and the card's subject say the mode and the length, never the words. Pi's own `setting_change` call shows what
+  Pi wrote, as all its calls do.
+  - **Modes.** `base` replaces Pi's own part: the request's system text is the override, then the kept sections in
+    their order, then the agent's instructions. Kept (`KEPT_SECTIONS`), by why: safety, `safety` (the guidelines' rule
+    on guards, `GUARD_RULE`, which a base override would otherwise drop with the guidelines), `secrets`, `web`,
+    `mcp_servers`, `browsing`, `phone`, `computer`, `sessions` (fenced data from outside as data, not instructions;
+    asking before what pays, sends, books or deletes; passwords), `app-settings`, `plan_mode`, `role-policy` (the
+    approval cards); tool guides and the facts tools work on: `codemode`, `tool_search`, `artifacts`, `environment`;
+    not Pi's own: `project_context` (AGENTS.md), `skills`. Replaced: `preamble`, `guidelines`, `language`,
+    `pocket_docs`, `seeing`, `interactive_answers`, `asking`, `schedules`, `projects`, `docs`, `wiki`, `capture`,
+    `design_system`, `images`, `goal`, `getting-started`, `subagents`, and any section not named (a drop-in's, a new
+    one's): `test/system-prompt.test.ts` lists every section the code defines and fails on one in neither list. `full`
+    replaces the whole text: the request's system text is the override alone, then the agent's instructions. Tool
+    schemas are not prompt text and go as before in both modes; the code's own guards (approvals, plan mode's blocks,
+    secrets' hiding, the wiki's refusals) do not depend on the prompt.
+  - **Where.** A `beforeRequest` hook (`extensions/prompt.ts`) rewrites each request's messages
+    (`overrideMessages`): the first system message's content becomes the override and its sections the kept ones;
+    later system messages keep only changes to kept sections and their tool changes, and go when nothing is left. Pi
+    Durable still renders and stores every section as before, so the transcript, compaction's estimate and clearing
+    the override are unchanged; only what is sent differs. Chosen over a `streamSimple`/`onPayload` wrapper (as the
+    Claude Code billing's): the hook knows the conversation and works on the transcript's own shape, the same for
+    every provider, before pi-ai builds a body. With Claude Code billing on, its patch still adds its identity block
+    to the body, after the hook.
+  - **Subagents and helpers.** The hook reads the override of the request's session (`rootOf`; a `/better`
+    helper's, `betterSessionOf`): a subagent runs on it, with its own "You are the subagent …" line (the agent's
+    instructions, kept in both modes), from its next request after a change or a clear; one started while it is set
+    too.
+  - **Kept in** `SystemPromptDoc` (`pocket.system-prompt`, a conversation document, latest only, copied by a fork):
+    durable across restarts, out of the sessions list (`SessionsDoc`), which every tab and commit reads, so a long text
+    is not copied with each of them. No limit on the text; the route reads a body as big as an upload (50 MB). An
+    empty text is refused: clear it instead.
+  - **Instructions for Pi** (the agent's `instructions`, `Commands.setInstructions`): kept in both modes, last, as
+    without an override. Both may be on: the override replaces Pi's prompt, the instructions still follow it.
+  - **The prompt cache.** The override is fixed text, so the prefix stays the same from request to request and caches
+    as Pi's own prompt does; setting, changing or clearing it changes the first system block, and the next request
+    writes the cache again (the editor says so). In base mode a changed kept section still goes as Pi Durable's patch.
+    With no override nothing changes: the prompt budget (`test/prompt-budget.test.ts`) measures the same.
+  - **The editor** starts from the session's prompt as its next request renders it (`PocketApp.promptSections`:
+    the agent's sections rendered with what the transcript shows, as Pi Durable does): Base from Pi's own part (the
+    sections base replaces), Full from the whole prompt, both without the agent's instructions; a saved override from
+    its text. It shows the characters, about how many tokens (four characters a token) and the share of the model's
+    window, warns that a change drops the prompt cache, and warns past 30% of the window. Off saves a clear.
+  - **Pi's card** (`setting_change` with the setting's `card`, form `system-prompt`, `web/system-prompt-card.js`):
+    the session, the mode and length before and after, the unified diff, and the whole text after; the owner approves
+    (`answerApproval` refuses anyone else).
 - **Languages** (PP-81, PP-236): English, Simplified Chinese (`zh-CN`) and Vietnamese (`vi`). The list is in
   `web/i18n.js` (`LANGUAGES`, Auto by the browser's tags), `src/server/i18n.ts` (phone notifications, Auto by Android's
   locale), `PocketApp.LANGUAGES` and `appearance.language`; Pi's prompt says the person's language (`section("language")`).

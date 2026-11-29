@@ -34,6 +34,7 @@ import { BrowserRunCard } from "./browser-run-card.js";
 import { CreatorCard, MadeCard, onWaitingMade, waitingMade } from "./made-card.js";
 import { LibraryCard } from "./library-card.js";
 import { McpServerCard } from "./mcp-card.js";
+import { SystemPromptCard } from "./system-prompt-card.js";
 import { parseReviewResult, ReviewCard } from "./review-card.js";
 import { ScreenCard } from "./guide.js";
 import { KeepButton } from "./pages.js";
@@ -2700,6 +2701,10 @@ function ApprovalCard({ approval }) {
 
     if (approval.form?.type === "library") {
         return html`<${LibraryCard} approval=${approval} />`;
+    }
+
+    if (approval.form?.type === "system-prompt") {
+        return html`<${SystemPromptCard} approval=${approval} />`;
     }
 
     if (approval.form?.type === "phone") {

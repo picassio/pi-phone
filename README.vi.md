@@ -62,6 +62,13 @@ dự án thật.</sub>
   subagent ghi nó chạy trên gì và vì sao. Pi đổi được qua thẻ (`subagents.model`, `subagents.thinking`,
   `subagents.sessionModel`, `subagents.sessionThinking`). Dòng trạng thái của một subagent hiện chi phí của chính nó, không có
   giới hạn: giới hạn là của phiên.
+- **Prompt hệ thống riêng của phiên.** Menu › Prompt hệ thống (chỉ chủ sở hữu) thay phần Pi đọc trong một phiên và các
+  subagent của phiên: **Cơ bản** thay phần riêng của Pi và giữ các luật an toàn (secret, dữ liệu từ bên ngoài là dữ liệu,
+  hỏi trước khi trả tiền, gửi hay xóa, các thẻ duyệt), hướng dẫn dùng công cụ, AGENTS.md và skill; **Đầy đủ** thay toàn
+  bộ prompt (công cụ vẫn giữ). Nội dung bắt đầu từ prompt của phiên như Pi đang đọc, không giới hạn độ dài, và hiện
+  số ký tự, số token ước tính và phần trăm cửa sổ của mô hình; nó cảnh báo thay đổi sẽ bỏ bộ nhớ đệm prompt và khi
+  vượt 30% cửa sổ. Hướng dẫn cho Pi vẫn đi sau nó. Tắt thì Pi dùng lại prompt của nó. Pi đặt nó qua một thẻ hiện toàn
+  bộ nội dung và phần thay đổi (`sessions.systemPrompt`); đồng đội không xem và không đặt được.
 - **Review code bằng subagent.** `/review` (hoặc "review PR này") cho một subagent với ngữ cảnh mới và công cụ chỉ đọc
   review các thay đổi chưa commit của thư mục, nhánh so với nhánh gốc, một commit, một pull request GitHub (theo số hoặc
   link: chỉ fetch, không checkout) hoặc các thư mục, theo bộ tiêu chí của pi-review (phát hiện P0 đến P3, kết luận, điều

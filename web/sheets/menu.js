@@ -497,6 +497,10 @@ export function MenuSheet({ places = true }) {
             }
             ${conversation && trustAvailable() && item("Project trust", () => openSheet({ type: "trust" }), trustHint())}
             ${session && steer && driving && item("Instructions for Pi", () => openSheet({ type: "instructions" }), instructions ? "on" : "none")}
+            ${
+                // The session's own system prompt (PP-560): the owner's alone, as are its words.
+                session && me?.role === "owner" && item("System prompt", () => openSheet({ type: "system-prompt" }), "replace Pi's own prompt here")
+            }
             ${conversation && steer && driving && item("Compact context", () => openSheet({ type: "compact" }), compactHint(conversation.compactAt ?? store.state.server?.compactAt))}
             ${
                 // The owner's own skills and commands pinned to this session (PP-467).

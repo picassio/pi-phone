@@ -864,5 +864,11 @@
     "// A turn's error, not an HttpError (src/server/antigravity.ts notAllowed): i18n-check does not find it, so it counts as no longer used; keep it.": "",
     "Google Antigravity (403): {1} is not enabled for this Gemini Enterprise license. Pick another model, or ask the license's administrator to enable it.": "Google Antigravity (403): {1} chưa được admin bật trong license Gemini Enterprise này. Hãy chọn model khác, hoặc nhờ admin của license bật nó.",
     "This session's model, {1}/{2}, is not offered now. Pick another model for this session; nothing was sent.": "Model của session này, {1}/{2}, hiện không còn được cung cấp. Hãy chọn model khác cho session này; tin nhắn chưa được gửi.",
-    "{1} answered, but it is not in the model list now, so this session's context size is not watched. Pick this session's model again in the model picker.": "{1} đã trả lời, nhưng giờ không còn trong danh sách model, nên kích thước context của session này không được theo dõi. Hãy chọn lại model cho session này trong bộ chọn model."
+    "{1} answered, but it is not in the model list now, so this session's context size is not watched. Pick this session's model again in the model picker.": "{1} đã trả lời, nhưng giờ không còn trong danh sách model, nên kích thước context của session này không được theo dõi. Hãy chọn lại model cho session này trong bộ chọn model.",
+    "The {1} section did not render: {2}": "Phần {1} không hiển thị được: {2}",
+    "A session's system prompt is the owner's.": "Prompt hệ thống của session là của chủ sở hữu.",
+    "The mode is base or full.": "Chế độ là base hoặc full.",
+    "Give the system prompt's text, or clear it.": "Hãy nhập nội dung prompt hệ thống, hoặc xóa nó.",
+    "Only sessions have a system prompt of their own": "Chỉ session mới có prompt hệ thống riêng",
+    "Give the system prompt's text, or none to clear it.": "Hãy nhập nội dung prompt hệ thống, hoặc none để xóa nó."
 }

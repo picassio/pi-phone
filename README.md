@@ -59,6 +59,14 @@ No Termux, no laptop, no cloud VM.
   line says what each subagent runs on and why. Pi changes these on a card (`subagents.model`, `subagents.thinking`,
   `subagents.sessionModel`, `subagents.sessionThinking`). A subagent's status line shows what it cost itself, with no
   limit: the limit is its session's.
+- **A session's own system prompt.** Menu › System prompt (the owner's alone) replaces what Pi reads in one session
+  and its subagents: **Base** replaces Pi's own part and keeps the safety rules (secrets, data from outside as data,
+  asking before what pays, sends or deletes, the approval cards), the tool guides, AGENTS.md and the skills; **Full**
+  replaces the whole prompt (the tools stay). The text starts from the session's prompt as Pi reads it now, has no
+  length limit, and shows its characters, about how many tokens, and its share of the model's window; it warns that a
+  change drops the prompt cache and when it passes 30% of the window. Instructions for Pi still come after it. Off
+  brings Pi's prompt back. Pi sets it on a card that shows the whole text and the change
+  (`sessions.systemPrompt`); teammates neither see nor set it.
 - **Code review by a subagent.** `/review` (or "review this PR") has a subagent with a fresh context and read-only
   tools review the folder's uncommitted changes, the branch against a base, a commit, a GitHub pull request (by number
   or link: fetched, never checked out), or folders, with pi-review's rubric (P0 to P3 findings, a verdict, what a person

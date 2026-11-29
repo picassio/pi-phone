@@ -43,6 +43,7 @@ import type { LibraryFiles, LibraryItem, LibraryKind, LibraryPin, LibraryVersion
 import type { BrowserReport, PlacesReport } from "./extension-web.ts";
 import type { ExtensionInfo } from "./reload.ts";
 import type { McpServerForm } from "./mcp/admin.ts";
+import type { SystemPromptForm } from "./system-prompt.ts";
 
 export type { CommandEnvProvider, CommandRun, HiddenValue } from "./hidden.ts";
 
@@ -191,7 +192,9 @@ export interface ApprovalRequest {
         /** Pi changes the owner's library of skills and commands (`extensions/library.ts`, PP-468): what Approve does. */
         | LibraryForm
         /** Pi changes the owner's MCP servers (`set_mcp_server`, PP-527): the whole entry, its diff, the owner's to approve. */
-        | McpServerForm;
+        | McpServerForm
+        /** Pi sets a session's own system prompt (PP-560): the text whole and its diff, the owner's to approve. */
+        | SystemPromptForm;
     createdAt: number;
     /** Who Pi was working for when the call asked: set by `Approvals`, not by the asker. */
     requestedBy?: string;

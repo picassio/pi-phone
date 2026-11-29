@@ -865,5 +865,11 @@
     "// A turn's error, not an HttpError (src/server/antigravity.ts notAllowed): i18n-check does not find it, so it counts as no longer used; keep it.": "",
     "Google Antigravity (403): {1} is not enabled for this Gemini Enterprise license. Pick another model, or ask the license's administrator to enable it.": "Google Antigravity (403)：此 Gemini Enterprise 许可的管理员尚未启用 {1}。请选择其他模型，或请许可管理员启用它。",
     "This session's model, {1}/{2}, is not offered now. Pick another model for this session; nothing was sent.": "此会话的模型 {1}/{2} 现在已不再提供。请为此会话选择其他模型；消息未发送。",
-    "{1} answered, but it is not in the model list now, so this session's context size is not watched. Pick this session's model again in the model picker.": "{1} 已回答，但它现在不在模型列表中，因此不再监视此会话的上下文大小。请在模型选择器中重新选择此会话的模型。"
+    "{1} answered, but it is not in the model list now, so this session's context size is not watched. Pick this session's model again in the model picker.": "{1} 已回答，但它现在不在模型列表中，因此不再监视此会话的上下文大小。请在模型选择器中重新选择此会话的模型。",
+    "The {1} section did not render: {2}": "{1} 部分未能生成：{2}",
+    "A session's system prompt is the owner's.": "会话的系统提示词归所有者管理。",
+    "The mode is base or full.": "模式为 base 或 full。",
+    "Give the system prompt's text, or clear it.": "请给出系统提示词的内容，或将其清除。",
+    "Only sessions have a system prompt of their own": "只有会话才有自己的系统提示词",
+    "Give the system prompt's text, or none to clear it.": "请给出系统提示词的内容，或用 none 清除。"
 }

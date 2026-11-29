@@ -12,11 +12,12 @@ import {
     getDocsPath,
     loadProjectContextFiles,
 } from "@earendil-works/pi-coding-agent";
-import { defineExtension, hook, type PromptInput, section, type ToolExecutionResult, ToolTask } from "@earendil-works/pi-durable";
+import { defineExtension, GenerationTask, hook, type PromptInput, section, type ToolExecutionResult, ToolTask } from "@earendil-works/pi-durable";
 import { APP_ROOT } from "../config.ts";
 import { frozenSkills, shownText } from "../context-policy.ts";
 import type { PocketHost } from "../host.ts";
 import { outdatedTools, toolsNote } from "../machine-tools.ts";
+import { overrideMessages, SystemPromptDoc } from "../system-prompt.ts";
 
 /** What every session's preamble ends with. */
 const DURABLE = `Your work is durable: if the server restarts, you continue where you left off. A tool call cut off by a restart comes back as an "interrupted" error when it was not safe to repeat; check what actually happened before you retry it.`;
@@ -40,12 +41,15 @@ screenshot and redline render on the phone, but take this machine's files (path)
 
 You work in the conversation's working directory, on that machine, with the tools you are given. ${DURABLE}`;
 
+/** The guidelines' rule on guards: a session's own `base` prompt keeps it as its `safety` section (`system-prompt.ts`). */
+export const GUARD_RULE = "Before running something destructive or irreversible, say what it will do. A guard may ask a human to approve risky commands; if a call is blocked, do not try to get around the block.";
+
 const GUIDELINES = `- Keep replies short and easy to read on a small screen. Lead with the answer; use short paragraphs, lists, and small code blocks.
 - Use read to look at files instead of cat or sed. Change files only with edit (or write for a new file or a full rewrite); never with scripts, heredocs, or sed -i in bash: those edits show no diff. Use bash to run things.
 - Show file paths clearly when you work with files.
 - When the person must do something you cannot (make a token, sign in, tap a button), give numbered steps they can follow later without this chat: exact places (links, menus, buttons), values, and what to tell you when done.
 - To show the user an image file from where you work (a screenshot, a chart, a picture), embed it in your reply with Markdown: ![short description](/absolute/path.png). Paths relative to the working directory work too. Files the user attaches are saved where you work; their paths are listed in the message.
-- Before running something destructive or irreversible, say what it will do. A guard may ask a human to approve risky commands; if a call is blocked, do not try to get around the block.
+- ${GUARD_RULE}
 - Do not commit, push, publish, or deploy unless asked.
 - A message starting with "[via session …]" comes from another session's agent: answer it in the language of that message.`;
 
@@ -299,6 +303,21 @@ export default function createPrompt(host: PocketHost) {
     return defineExtension({
         name: "pocket-prompt",
         hooks: [
+            // A session's own system prompt (PP-560): each request of the session, its subagents' and its `/better`
+            // helpers', sends the override in place of Pi's prompt; the transcript keeps the sections as rendered.
+            hook(GenerationTask, {
+                beforeRequest: async (request, api, context) => {
+                    const id = api.conversationId as unknown as number;
+                    const session = host.betterSessionOf(id) ?? host.rootOf(id);
+                    const own = await api.snapshot(SystemPromptDoc, session as never, context);
+
+                    if (own?.mode === undefined || own.text === undefined) {
+                        return undefined;
+                    }
+
+                    return { messages: overrideMessages(request.messages, { mode: own.mode, text: own.text }, GUARD_RULE) };
+                },
+            }),
             // Edits made by scripts in bash show no diff: the result says so, and the command still ran (PP-100).
             // Not for scratch files: under /tmp or $TMPDIR, named *.local.*, or ignored by git there (PP-206).
             hook(ToolTask, {

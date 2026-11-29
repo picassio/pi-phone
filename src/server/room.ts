@@ -16,6 +16,7 @@ import type {
     UsageState,
 } from "@earendil-works/pi-durable";
 import type { PocketApp } from "./app.ts";
+import { withoutTexts } from "./system-prompt.ts";
 import type { Head } from "./branches.ts";
 import type { User } from "./config.ts";
 import {
@@ -795,7 +796,10 @@ export class Room {
             stats: projectStats(view.docs["pi.usage"] as UsageState | undefined, view.entries),
             clients: [...new Set([...this.clients].map((each) => each.id))].length,
             viewers: [...new Set([...this.clients].map((each) => each.user.name))],
-            approvals: this.#app.approvals.forConversation(this.id),
+            // A system prompt's card (PP-560) shows its texts to the owner alone.
+            approvals: this.#app.approvals
+                .forConversation(this.id)
+                .map((request) => (request.form?.type === "system-prompt" && client.user.role !== "owner" ? { ...request, form: withoutTexts(request.form) } : request)),
             ...fields,
         });
     }

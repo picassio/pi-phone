@@ -64,6 +64,7 @@ import { mentionedPaths, viewFile } from "./files.ts";
 import { isThinkingLevel, THINKING_LEVELS } from "./models.ts";
 import { PiSessionError, writeFromPi, writePiEntries } from "./pi-sessions.ts";
 import { isRemote } from "./places.ts";
+import { INSTRUCTIONS_SECTION, keeps, SystemPromptDoc, type SystemPromptMode, type SystemPromptOverride } from "./system-prompt.ts";
 import { describeMoment, describeRepeat, knownZone } from "./when.ts";
 import { snippet } from "./projection.ts";
 import { globalModelSettings, projectModelDefault } from "./project-model.ts";
@@ -178,6 +179,28 @@ const PLAN_APPROVED = "The plan is approved. Go ahead and carry it out.";
 /** Longest handoff note for a new context, and longest instructions for Pi. */
 const MAX_HANDOFF = 20_000;
 const MAX_INSTRUCTIONS = 8000;
+
+/** What the System prompt editor shows (`Commands.systemPrompt`). */
+export type SystemPromptView = { mode: SystemPromptMode | null; text: string | null; whole: string; own: string; kept: string[] };
+
+/** A request's override: `{ mode, text }` with a text, or null to clear it. */
+function systemPromptOverride(value: unknown): SystemPromptOverride | null {
+    if (value === null) {
+        return null;
+    }
+
+    const { mode, text } = (typeof value === "object" ? value : {}) as { mode?: unknown; text?: unknown };
+
+    if (mode !== "base" && mode !== "full") {
+        throw new HttpError(400, "The mode is base or full.");
+    }
+
+    if (typeof text !== "string" || text.trim() === "") {
+        throw new HttpError(400, "Give the system prompt's text, or clear it.");
+    }
+
+    return { mode, text };
+}
 
 /** Where a new session works: a folder, and the worktree it is in when the session has one of its own. */
 type Place = { cwd: string; worktree?: Worktree; skipped: string[] };
@@ -1761,6 +1784,75 @@ export class Commands {
                 ? "cleared the instructions for Pi"
                 : "changed the instructions for Pi",
         );
+    }
+
+    /**
+     * A session's own system prompt (PP-560), the owner's alone: what it is now, the session's prompt as its next request
+     * renders it without one (`whole`, and `own`: the part a base override replaces), and the sections a base override
+     * keeps there. Neither text holds the agent's instructions, which both modes keep. Subagents run on their session's.
+     */
+    async systemPrompt(id: ConversationId, user: User): Promise<SystemPromptView> {
+        const app = this.#app;
+        const session = this.#systemPromptSession(id, user);
+        const own = await app.harness.snapshot(SystemPromptDoc, session, context);
+        const sections = await app.promptSections(session);
+        const join = (keep: (key: string) => boolean) =>
+            sections
+                .filter((each) => keep(each.key))
+                .map((each) => each.text)
+                .join("\n\n");
+
+        return {
+            mode: own?.mode ?? null,
+            text: own?.text ?? null,
+            // The agent's instructions are left out: both modes keep them after the text.
+            whole: join((key) => key !== INSTRUCTIONS_SECTION),
+            own: join((key) => !keeps("base", key)),
+            kept: sections.filter((each) => keeps("base", each.key)).map((each) => each.key),
+        };
+    }
+
+    /**
+     * Set a session's own system prompt (PP-560), or clear it with `null`: the owner's alone. No length limit; an empty
+     * text is refused (clear it instead). Every request from then on sends it, the session's subagents' too.
+     */
+    async setSystemPrompt(id: ConversationId, user: User, override: unknown): Promise<void> {
+        const app = this.#app;
+        const session = this.#systemPromptSession(id, user);
+        const next = systemPromptOverride(override);
+
+        await app.harness.commit(async (tx) => {
+            const doc = await tx.doc(SystemPromptDoc, session);
+
+            if (next === null) {
+                delete doc.mode;
+                delete doc.text;
+            } else {
+                doc.mode = next.mode;
+                doc.text = next.text;
+            }
+
+            doc.by = user.id;
+            doc.at = Date.now();
+        }, context);
+    }
+
+    /** The session whose system prompt `id` runs on, for the owner; refused for anyone else. */
+    #systemPromptSession(id: ConversationId, user: User): ConversationId {
+        const app = this.#app;
+
+        if (user.role !== "owner") {
+            throw new HttpError(403, "A session's system prompt is the owner's.");
+        }
+
+        app.requireSee(user, id);
+        const session = app.rootOf(id);
+
+        if (app.sessionMeta(session) === undefined) {
+            throw new HttpError(400, "Only sessions have a system prompt of their own");
+        }
+
+        return session;
     }
 
     /** Turn plan mode on or off: while it is on, Pi reads and proposes a plan, and anything that changes something is blocked. */

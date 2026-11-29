@@ -965,6 +965,8 @@ const LINKED_SHEETS = new Set([
     "ssh-keys",
     // `/?sheet=subagent-settings`: Menu › Subagents, where idle subagents' retirement is set (PP-515).
     "subagent-settings",
+    // `/s/:id?sheet=system-prompt`: Menu › System prompt, the session's own (PP-560).
+    "system-prompt",
     "web-access",
 ]);
 const linkedSheet = new URLSearchParams(location.search).get("sheet");

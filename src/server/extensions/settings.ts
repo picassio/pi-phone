@@ -10,7 +10,7 @@ import { defineExtension, defineTool, hook, section, type ToolExecutionApi, Tool
 import { isAbsolute, resolve } from "node:path";
 import { type DropInPackage, moduleHead, packageFromPath } from "../drop-in-install.ts";
 import type { PocketHost } from "../host.ts";
-import type { AppAction, Setting } from "../settings-registry.ts";
+import type { AppAction, Setting, SettingForm } from "../settings-registry.ts";
 
 const reply = (text: string, isError = false) => ({ output: [{ type: "text" as const, text }], ...(isError ? { isError: true } : {}) });
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -50,7 +50,7 @@ export default function createSettings(host: PocketHost) {
             throw new Error(`${entry.title}: only the owner changes this.`);
         }
     };
-    const ask = (api: { conversationId: unknown; taskId: unknown; callId?: string }, context: unknown, tool: string, subject: string, reason: string) =>
+    const ask = (api: { conversationId: unknown; taskId: unknown; callId?: string }, context: unknown, tool: string, subject: string, reason: string, form?: SettingForm) =>
         host.approvals.request(
             {
                 id: `${tool}-${String(api.conversationId)}-${String(api.callId)}`,
@@ -60,6 +60,7 @@ export default function createSettings(host: PocketHost) {
                 tool,
                 subject,
                 reason,
+                ...(form === undefined ? {} : { form }),
                 createdAt: Date.now(),
             },
             context as never,
@@ -174,12 +175,15 @@ export default function createSettings(host: PocketHost) {
                     }
 
                     const before = await setting.read(args.target);
+                    // A setting with a card of its own (a long text, PP-560) shows the change there.
+                    const card = await setting.card?.(args.value, args.target);
                     const answer = await ask(
                         api,
                         context,
                         "setting_change",
-                        `Change ${setting.title}${args.target === undefined ? "" : ` (${setting.target} ${args.target})`}: ${before} → ${args.value}`,
+                        card?.subject ?? `Change ${setting.title}${args.target === undefined ? "" : ` (${setting.target} ${args.target})`}: ${before} → ${args.value}`,
                         args.reason,
+                        card?.form,
                     );
 
                     if (!answer.allow) {

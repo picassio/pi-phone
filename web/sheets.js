@@ -34,6 +34,7 @@ import { AssistantSheet } from "./sheets/assistant.js";
 import { VoiceSheet } from "./sheets/voice.js";
 import { NotificationsSheet } from "./sheets/notifications.js";
 import { SendLimitSheet } from "./sheets/send-limit.js";
+import { SystemPromptSheet } from "./sheets/system-prompt.js";
 import { BrowserSheet } from "./sheets/browser.js";
 import { UpdateSheet } from "./sheets/update.js";
 import { CwdSheet } from "./sheets/folder.js";
@@ -295,6 +296,10 @@ function sheetBody(sheet) {
             break;
         case "send-limit":
             body = html`<${SendLimitSheet} />`;
+            break;
+        // A session's own system prompt (PP-560): the owner's.
+        case "system-prompt":
+            body = view.conversation && store.state.me?.role === "owner" ? html`<${SystemPromptSheet} />` : null;
             break;
         case "update":
             body = html`<${UpdateSheet} offer=${sheet.offer} />`;
