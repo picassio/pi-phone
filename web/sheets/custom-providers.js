@@ -93,6 +93,8 @@ function ProviderForm({ provider, secrets, onDone }) {
     const [busy, setBusy] = useState(false);
     const shownId = isNew ? (idTyped ? id : idFromName(name)) : provider.id;
     const urlOk = webAddress(baseUrl);
+    // A changed address: its saved key does not go along unless chosen again (PP-482).
+    const moved = !isNew && provider.key.kind !== "none" && baseUrl.trim().replace(/\/+$/, "") !== provider.baseUrl.replace(/\/+$/, "");
     const key = () =>
         keyKind === "new"
             ? { kind: "new", value: keyValue }
@@ -223,7 +225,12 @@ function ProviderForm({ provider, secrets, onDone }) {
                 </select>`
             }
             ${keyKind === "none" && html`<p class="muted small">${t("For a server on your network that needs none, such as Ollama or LM Studio.")}</p>`}
-            ${keyKind === "keep" && html`<p class="muted small">${keyWords(provider)}</p>`}
+            ${
+                keyKind === "keep" &&
+                (moved
+                    ? html`<p class="warn small">${t("At a new address, give the key again or pick a saved secret: the saved key goes only to the address it was saved for.")}</p>`
+                    : html`<p class="muted small">${keyWords(provider)}</p>`)
+            }
         </div>
         <div class="field">
             <div class="label">${t("Extra headers")}</div>

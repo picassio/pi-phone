@@ -974,7 +974,12 @@ so Pi changes them through the settings tools; "the last session" is the one the
   are sent as typed; one unchanged keeps its form. **Find models:** `GET <base>/models` from the server with the key
   (typed, a secret, or the provider's own through `models.getAuth`), 15 s, read as `{ data: [...] }`, with what
   OpenRouter, Groq, vLLM and LM Studio say of context, output, image input and reasoning; errors carry the status,
-  never the key or the body. **Who:** `/api/custom-providers` is the owner's; on the team server the role needs
+  never the key or the body. **The key stays with its address** (PP-482, pi-pocket #255's review fixes): Find models
+  with the saved key (`keep`) asks only the saved base URL; a save that moves a provider refuses `keep` (the key is
+  given again: typed, a secret by name, or none) and refuses no key while Pi keeps a sign-in for that id in
+  `auth.json` (pi in a terminal; Pi uses it before the file's key); while the move is saved, the provider is in
+  `#moving`, so `sync` gives Pi no key for it until the new address is loaded, and a save that fails gives back the
+  key the file still names. **Who:** `/api/custom-providers` is the owner's; on the team server the role needs
   `providers.custom` too (policy `ROUTES`; the owner's role only, not the seeded Admin or Member). **Pi:** app_action
   `providers.customSave`, `providers.customFind`, `providers.customRemove`, each on a card; `key` is only a secret's
   name (the person types the value on a `secret_request` card), and the help lists the providers there are.

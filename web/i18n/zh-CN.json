@@ -3413,6 +3413,7 @@
     "key set outside the app": "密钥在应用之外设置",
     "default": "默认",
     "As it is": "保持不变",
+    "At a new address, give the key again or pick a saved secret: the saved key goes only to the address it was saved for.": "换到新地址时，请重新输入密钥或选择已保存的密钥：已保存的密钥只发送到保存时的地址。",
     "A key": "一个密钥",
     "New key": "新密钥",
     "No key": "无密钥",

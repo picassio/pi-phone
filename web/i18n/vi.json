@@ -3393,6 +3393,7 @@
     "key set outside the app": "khóa đặt ngoài ứng dụng",
     "default": "mặc định",
     "As it is": "Giữ nguyên",
+    "At a new address, give the key again or pick a saved secret: the saved key goes only to the address it was saved for.": "Ở địa chỉ mới, hãy nhập lại khóa hoặc chọn một secret đã lưu: khóa đã lưu chỉ được gửi tới địa chỉ mà nó được lưu cho.",
     "A key": "Một khóa",
     "New key": "Khóa mới",
     "No key": "Không có khóa",

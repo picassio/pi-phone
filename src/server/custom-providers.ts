@@ -17,7 +17,7 @@
  * own. A key set by hand in another form (a literal, `!command`) is kept as it is unless a new one is given, and is
  * never shown.
  */
-import { chmodSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { getBuiltinProviders } from "@earendil-works/pi-ai/providers/all";
@@ -362,8 +362,19 @@ type Options = {
     log: (line: string) => void;
     /** Pi's `models.json`; by default the one in Pi's agent folder. */
     file?: () => string;
+    /** Pi's sign-ins (`auth.json`); by default the one in Pi's agent folder. */
+    authFile?: () => string;
     fetch?: typeof fetch;
 };
+
+/** A base URL as it is compared: written as `checkBaseUrl` writes it; one it would refuse is itself. */
+function sameAddress(a: unknown, b: string): boolean {
+    try {
+        return checkBaseUrl(a) === b;
+    } catch {
+        return false;
+    }
+}
 
 export class CustomProviders {
     readonly #secrets: Secrets;
@@ -372,9 +383,15 @@ export class CustomProviders {
     readonly #changed: () => void;
     readonly #log: (line: string) => void;
     readonly #file: () => string;
+    readonly #authFile: () => string;
     readonly #fetch: typeof fetch;
     /** The runtime keys given to Pi, by provider: what the secrets held then. */
     readonly #applied = new Map<string, string>();
+    /**
+     * Providers a save is moving to another address (PP-482): Pi has no key for them until the move is done, so neither
+     * the old key reaches the new address nor the new key the old one, whatever else gives Pi the keys meanwhile.
+     */
+    readonly #moving = new Set<string>();
     /** Changes to the file, one after another. */
     #queue: Promise<unknown> = Promise.resolve();
     #syncing: Promise<void> = Promise.resolve();
@@ -386,6 +403,7 @@ export class CustomProviders {
         this.#changed = options.changed;
         this.#log = options.log;
         this.#file = options.file ?? (() => join(getAgentDir(), "models.json"));
+        this.#authFile = options.authFile ?? (() => join(getAgentDir(), "auth.json"));
         this.#fetch = options.fetch ?? fetch;
     }
 
@@ -591,20 +609,77 @@ export class CustomProviders {
             });
             providers[id] = entry;
 
+            // A provider moved to another address (PP-482, pi-pocket b00536de and a2c3a08e): its key goes there only when
+            // chosen again, and a sign-in Pi keeps for it (`auth.json`, from pi in a terminal), which Pi uses before the
+            // file's key, would go along with no key: refused.
+            const moved = before !== undefined && !sameAddress(before.baseUrl, baseUrl);
+
+            if (moved && input.key.kind === "keep" && before.apiKey !== NO_KEY) {
+                throw new HttpError(400, "A provider at a new address needs its key again: give the key, pick a saved secret, or choose no key.");
+            }
+
+            if (moved && entry.apiKey === NO_KEY && this.#signedIn(id)) {
+                throw new HttpError(
+                    409,
+                    `Pi keeps a sign-in for ${id} (from pi in a terminal), which would go to the new address: give a key or a saved secret, or sign it out there first.`,
+                );
+            }
+
             const next = { ...file, providers };
 
             await this.#check(next, id);
 
-            // The key before the file: a value the secrets refuse (too short) leaves both as they were.
-            if (typed !== undefined) {
-                this.#secrets.set(secretName, { value: typed, description: `API key of the provider ${name} (Settings › Providers)` });
+            // Moving: Pi's key for it goes first, and comes again once Pi has the new address (pi-pocket f44708ed and
+            // e8294733); a save that fails gives back the key the file still names (d95eeddd).
+            if (moved) {
+                this.#moving.add(id);
             }
 
-            this.#write(next);
-            await this.#publish();
+            try {
+                if (moved) {
+                    await this.sync();
+
+                    // Changed by someone else while the key went (pi in a terminal): not written over (pi-pocket 3858eb9a).
+                    if (JSON.stringify(this.#read()) !== JSON.stringify(file)) {
+                        throw new HttpError(409, "The model configuration changed meanwhile: try again.");
+                    }
+                }
+
+                // The key before the file: a value the secrets refuse (too short) leaves both as they were.
+                if (typed !== undefined) {
+                    this.#secrets.set(secretName, { value: typed, description: `API key of the provider ${name} (Settings › Providers)` });
+                }
+
+                this.#write(next);
+                await this.#publish();
+            } finally {
+                if (moved) {
+                    this.#moving.delete(id);
+                    await this.sync();
+                }
+            }
 
             return this.get(id);
         });
+    }
+
+    /** Whether Pi keeps a sign-in of its own for `id` in `auth.json`. One it cannot read counts, to be safe. */
+    #signedIn(id: string): boolean {
+        let text: string;
+
+        try {
+            text = readFileSync(this.#authFile(), "utf8");
+        } catch (error) {
+            return (error as NodeJS.ErrnoException).code !== "ENOENT";
+        }
+
+        try {
+            const parsed: unknown = JSON.parse(text);
+
+            return isObject(parsed) && parsed[id] !== undefined;
+        } catch {
+            return true;
+        }
     }
 
     /** Take a provider out of the file. Its secret stays in Secrets. */
@@ -653,8 +728,12 @@ export class CustomProviders {
                 break;
             case "keep": {
                 const id = input.id ?? "";
+                const saved = this.get(id);
 
-                this.get(id);
+                // The saved key goes only to the address it was saved for (PP-482, pi-pocket 13249dc8).
+                if (!sameAddress(saved.baseUrl, baseUrl)) {
+                    throw new HttpError(400, `${id}'s key goes only to ${saved.baseUrl}: give the key or pick a saved secret to ask another address.`);
+                }
 
                 // As Pi resolves it for a request: a runtime key from the secrets, or a key set by hand in the file.
                 // None (no secret, no key): asked without one, as Pi would not ask at all.
@@ -746,6 +825,11 @@ export class CustomProviders {
         }
 
         for (const [id, entry] of this.#entries(file)) {
+            // A provider a save is moving has no key until it is done.
+            if (this.#moving.has(id)) {
+                continue;
+            }
+
             const name = namedSecret(entry.apiKey);
             const value = name === undefined ? undefined : this.#secrets.value(name);
 
@@ -824,7 +908,13 @@ export class CustomProviders {
     }
 
     #write(next: Json): void {
-        const path = this.#file();
+        // A file that is a link (dotfiles kept elsewhere) stays one: the file it points to is replaced (pi-pocket eeb14210).
+        let path = this.#file();
+
+        try {
+            path = realpathSync(path);
+        } catch {}
+
         const temporary = `${path}.${process.pid}.tmp`;
 
         writeFileSync(temporary, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600 });

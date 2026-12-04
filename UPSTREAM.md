@@ -216,3 +216,14 @@ is skipped on purpose.
   (`StoredDevice`, 6c305077) instead of pocket's push cookie and credential, so `WebPush.list()` drops a subscription
   whose device is gone, and no 409 retry (ea1e2444's re-binding) is needed; pi-phone's push is the owner's only. The
   rest of 3c74dadb (requester checks, fork uploads, relay) is not taken (digest S4, S5).
+- A custom provider's key only to its address (PP-482, from pi-pocket 0.28: the review fixes by Tanner Middleton to
+  #255, OpenAI-compatible endpoints by @vitalNohj):
+  13249dc8 (Find models sends the saved key only to the saved address), b00536de (a save with a new address needs
+  the key again), a2c3a08e (a sign-in Pi keeps in `auth.json` counts), f44708ed and e8294733 (the old key goes before
+  a move is saved, and comes back only for the address the file names), d95eeddd (a refused save keeps the key),
+  eeb14210 (a models.json that is a link stays one).
+  Rewritten for pi-phone's keys (Secrets, given to Pi as runtime keys): the move holds the provider out of
+  `CustomProviders.sync` instead of moving `auth.json` entries, and a move with no key is refused while `auth.json`
+  has one for the id; 3858eb9a as a check that the file did not change while the key went. Not needed: e7279b95
+  (pi-phone serializes its writes and reads the file at each save), 89f99b02
+  (pi-phone refuses to rewrite a models.json with comments, and says so only on a save).
