@@ -33,6 +33,7 @@ import {
     McpConnectionClosedError,
     McpError,
     McpHttpError,
+    McpInitializeRejectedError,
     McpSessionExpiredError,
     McpTimeoutError,
     type McpTransport,
@@ -82,6 +83,12 @@ class McpStartCancelled extends McpStartError {}
  * app's own (the daemon's, ssh's, a timeout) keep their words.
  */
 export function failureWords(error: unknown): string {
+    // Pi 1.8's client asks `server/discover` (MCP 2026-07-28) when `initialize` is refused: its answer to `initialize` is
+    // what it said first, and what the owner reads.
+    if (error instanceof McpInitializeRejectedError) {
+        return failureWords(error.rejection);
+    }
+
     if (error instanceof McpHttpError) {
         return `it answered HTTP ${error.status}`;
     }
