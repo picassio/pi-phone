@@ -712,7 +712,10 @@ so Pi changes them through the settings tools; "the last session" is the one the
   - **The prompt:** the phone prompt names the machines (alias, address, id) and these tools, and says its bash has no
     ssh.
   - **The guard:** the secrets module (required) refuses Pi's `read`, `write`, `edit`, and `bash` on the app's key
-    stores (`<data>/ssh`, `app.sqlite`, `pocket.sqlite`, `secrets.json`; `ssh-add` and `SSH_AUTH_SOCK` in commands), and every other
+    stores (`<data>/ssh`, `app.sqlite`, `pocket.sqlite`, `secrets.json`, `<data>/mcp`, and since PP-563 the owner
+    token's `config.json`, the push keys' `web-push.json` and Pi's `auth.json`; a command names one by its path, also
+    through `~`, `$HOME` or `${HOME}`, or by its file name with its folder itself named, as `cd ~/.pi-pocket && cat
+    config.json`; `ssh-add` and `SSH_AUTH_SOCK` in commands), and every other
     tool that takes a file on the phone too (`pathsOf`: `browser_upload`, `machine_copy`'s phone side, `file_to_markdown`,
     `doc_image`, `wiki_ingest`, `interview`, `screenshot`, `image_markup`, `image_compare`, the screenshot tools' and `browser_save_pdf`'s
     paths; none of them writes into `<data>/extensions`; PP-204), and treats `machine_run` as bash for secrets.
@@ -924,8 +927,15 @@ so Pi changes them through the settings tools; "the last session" is the one the
   command line. The extension's `beforeTool` refuses a secret outside its folders and sends ask-first secrets through
   `Approvals`. **Redaction:** values, raw, base64 (with and without padding, and URL-safe), and URL-encoded, become
   `[secret NAME]`. Bash's streamed output goes through `Secrets.guard(env)`, the harness's env wrapped so `exec`'s
-  `onOutput` is redacted; it holds back the last `longest-1` characters of each stream, so a value cut across
-  chunks is still caught. Every tool's result goes through the extension's `afterTool` (output, details, and
+  `onOutput` is redacted; it holds back only an end of each stream that could still start a value (`redactStream`'s
+  `safeCut`, indexed by each value's first characters: pi-pocket ecc77ef8 by @0xSamman and 944f5e2c, PP-563), so a
+  value cut across chunks is still caught and a long one (a sign-in's 2,000-character token) holds back no ordinary
+  output. **The app's own secrets** (PP-563, pi-pocket #308 by @0xSamman; `core-secrets.ts`): the owner token
+  (`config.json`), the push private key (`web-push.json`) and every string under a key or token field of Pi's
+  `auth.json` go to `HiddenValues` with no session, so every session and subagent shows `[owner token]`,
+  `[push private key]`, `[auth <provider>]`. `CoreSecrets.sync` runs as the app opens, after the owner token rotates,
+  and before and after each tool (it parses a file again only when its text changed); a changed value stays hidden as
+  an old one, the last 200. The key-store guard keeps Pi's tools from those three files. Every tool's result goes through the extension's `afterTool` (output, details, and
   structured output). A person's message is redacted in `commands.ts` before it is sent. **Asking:**
   `secret_request` is an approval with `form: { type: "secret" }`. Its card (`SecretRequestCard` in
   `transcript.js`) has a hidden field, answered by `POST /api/secrets/requests/<id>` (owner only); a plain Allow is

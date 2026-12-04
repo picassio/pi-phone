@@ -199,3 +199,14 @@ is skipped on purpose.
   pi-phone's `UsageLimits` (`usage-limits.ts`: the plan figures each provider's endpoint gives), not pocket's
   header-based `UsageStore`; its `REFRESHABLE_SUBSCRIPTIONS` change has no counterpart here. Antigravity keeps
   pi-ai 1.5's finish-reason mapping as `stopReasonOf`.
+- The app's own secrets (PP-563, from pi-pocket 0.29): #308 e79a61f4 by @0xSamman (the owner token, the push private
+  key and the keys in Pi's `auth.json` hidden in every session; Pi's tools kept from their files), ecc77ef8 by
+  @0xSamman and 944f5e2c by Tanner Middleton (a stream holds back only what could start a value, found by its first
+  characters: `Starts` and `safeCut` as upstream's). `authSecrets`, the labels and the 200 old values kept are
+  upstream's; `core-secrets.ts` is a smaller `CoreSecrets`. Differs: the files are pi-phone's (`config.json`,
+  `web-push.json`, `~/.pi/agent/auth.json`), and each is read whole at each sync (small; a token refreshed at the same
+  length in the same tick passes a size-and-time check). The guard is pi-phone's key-store guard (`keyStoreRefusal`,
+  PP-218) with those files added, `$HOME` spellings, and a file named in a command that names its folder; not
+  upstream's shell reader (5f2a0e22, e9ad4635, 1a1036fc: globs, links, a folder searched), nor its `.env` rule (a
+  project's `.env` is the owner's to show Pi), nor settings marked secret (92bdb11a: pi-phone has no module settings
+  of that kind).

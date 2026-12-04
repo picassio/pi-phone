@@ -184,6 +184,7 @@ import { SshKeys } from "./ssh-keys.ts";
 import { SshAgent } from "./ssh-agent.ts";
 import { namesIn, Secrets } from "./secrets.ts";
 import { CommandEnvs, HiddenValues } from "./hidden.ts";
+import { CoreSecrets } from "./core-secrets.ts";
 import { ask, checkValues } from "./extension-points.ts";
 import type { Tailnet } from "./tailnet.ts";
 import { WebSearch } from "./web/access.ts";
@@ -672,6 +673,8 @@ export class PocketApp {
      * with the secrets, in the session they are hidden in (and its subagents).
      */
     readonly hidden = new HiddenValues((id) => Number(this.rootOf(id as unknown as ConversationId)));
+    /** The app's own secrets (owner token, push private key, Pi's sign-ins), hidden in every session (`core-secrets.ts`). */
+    readonly coreSecrets: CoreSecrets;
     /** What extensions add to the environment of each command (`hidden.ts`, `host.commandEnv`). */
     readonly commandEnvs = new CommandEnvs((line) => this.log(line));
     /** Web search's provider, its key from Pi's sign-ins or the secrets, and self-hosted addresses (`web/access.ts`). */
@@ -808,6 +811,14 @@ export class PocketApp {
         this.#teamServer = options.gatewayUrl !== undefined && options.ownerToken !== undefined ? { url: options.gatewayUrl.replace(/\/+$/, ""), token: options.ownerToken } : undefined;
         this.config = new ConfigStore(options.dataDir, options.ownerToken === undefined ? {} : { ownerToken: options.ownerToken });
         this.webPush = new WebPush({ file: join(options.dataDir, "web-push.json"), log: (line) => this.log(line) });
+        this.coreSecrets = new CoreSecrets({
+            hidden: this.hidden,
+            ownerToken: () => this.config.ownerToken,
+            dataDir: options.dataDir,
+            agentDir: getAgentDir(),
+            log: (line) => this.log(line),
+        });
+        this.coreSecrets.sync();
         this.phoneEvents.onPosted((event) => void this.#pushEvent(event));
         // The app's own ssh (`ssh/` in the data folder): its agent holds the keys, which the database keeps.
         const sshDir = join(options.dataDir, "ssh");
@@ -1755,6 +1766,7 @@ export class PocketApp {
                 browserPlaces: () => this.webs.places(),
             },
             hide: (value) => this.hidden.add(value),
+            coreSecrets: this.coreSecrets,
             commandEnv: (provider) => this.commandEnvs.add(provider),
             notice: (level, message, conversationId) => this.notice(level, message, conversationId),
             heldBack: (conversationId) => this.spend.heldBack(conversationId),
@@ -6266,6 +6278,8 @@ export class PocketApp {
     signOutEverywhere(user: User, keep?: string): void {
         if (user.role === "owner") {
             this.config.rotateOwnerToken();
+            // The new one is hidden at once; the old one stays hidden too.
+            this.coreSecrets.sync();
         } else {
             this.config.rotateUserToken(user.id);
         }

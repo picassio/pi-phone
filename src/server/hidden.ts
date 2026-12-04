@@ -122,15 +122,111 @@ export function replaceAll(text: string, replacements: readonly Replacement[]): 
     return out;
 }
 
+/** Values by how they start, so a place in a text is checked only against the values that can start there. */
+class Starts {
+    /** Each value's first `MIN_HIDDEN` characters, and the values that start so. */
+    readonly #byStart = new Map<string, string[]>();
+    /** Each value's shorter starts; its first character, and its first two, by their codes. */
+    readonly #short = new Set<string>();
+    readonly #first = new Uint8Array(65536);
+    readonly #pair = new Uint8Array(65536);
+    readonly longest: number;
+
+    constructor(values: readonly string[]) {
+        let longest = 0;
+
+        for (const value of values) {
+            const key = value.slice(0, MIN_HIDDEN);
+            const same = this.#byStart.get(key) ?? [];
+
+            same.push(value);
+            this.#byStart.set(key, same);
+            this.#first[value.charCodeAt(0)] = 1;
+            this.#pair[pair(value, 0)] = 1;
+            longest = Math.max(longest, value.length);
+
+            for (let length = 1; length < MIN_HIDDEN; length++) {
+                this.#short.add(value.slice(0, length));
+            }
+        }
+
+        this.longest = longest;
+    }
+
+    /** Whether a value may start at `at`, by its first two characters: most places in a text are told at once. */
+    #may(text: string, at: number): boolean {
+        return this.#first[text.charCodeAt(at)] === 1 && (at + 1 === text.length || this.#pair[pair(text, at)] === 1);
+    }
+
+    /** Whether the end of `text` from `at` is the start of a value, not all of it. */
+    starts(text: string, at: number): boolean {
+        if (!this.#may(text, at)) {
+            return false;
+        }
+
+        if (text.length - at < MIN_HIDDEN) {
+            return this.#short.has(text.slice(at));
+        }
+
+        const values = this.#byStart.get(text.slice(at, at + MIN_HIDDEN));
+        const rest = values === undefined ? "" : text.slice(at);
+
+        return (values ?? []).some((value) => value.length > rest.length && value.startsWith(rest));
+    }
+
+    /** Whether a whole value starts at `at` in `text` and goes past `cut`. */
+    spans(text: string, at: number, cut: number): boolean {
+        return this.#may(text, at) && (this.#byStart.get(text.slice(at, at + MIN_HIDDEN)) ?? []).some((value) => at + value.length > cut && text.startsWith(value, at));
+    }
+}
+
+/** The first two characters of `text` at `at`, as one number. */
+function pair(text: string, at: number): number {
+    return ((text.charCodeAt(at) << 8) ^ text.charCodeAt(at + 1)) & 0xffff;
+}
+
 /**
- * An output callback that replaces values as they stream. It holds back the end of each stream that could still be the
- * start of a value (`hold` characters: the longest value's length less one), and `flush` sends it once the command ends.
+ * How much of `text` can be shown before more comes: only an end that could still start a value is held back, or a
+ * whole value the cut would fall inside. Only the last characters, fewer than the longest value, can be either.
+ */
+function safeCut(text: string, starts: Starts): number {
+    let cut = text.length;
+
+    for (let at = Math.max(0, text.length - starts.longest + 1); at < text.length; at++) {
+        if (starts.starts(text, at)) {
+            cut = at;
+            break;
+        }
+    }
+
+    // A whole value in the text ends in it: one can go past the cut only when something is held back.
+    for (let moved = cut < text.length; moved; ) {
+        moved = false;
+
+        for (let at = Math.max(0, cut - starts.longest + 1); at < cut; at++) {
+            if (starts.spans(text, at, cut)) {
+                cut = at;
+                moved = true;
+                break;
+            }
+        }
+    }
+
+    return cut;
+}
+
+/**
+ * An output callback that replaces values as they stream. It holds back only an end of each stream that could still be
+ * the start of one of `values` (pi-pocket ecc77ef8 by @0xSamman, 944f5e2c: the app's own secrets are hidden in every
+ * session, so every command's output comes through here, and a long one such as a sign-in's token held back that much
+ * of ordinary output), and `flush` sends it once the command ends.
  */
 export function redactStream(
     replace: (text: string) => string,
-    hold: number,
+    values: readonly string[],
     onOutput: NonNullable<ShellExecOptions["onOutput"]>,
 ): { onOutput: NonNullable<ShellExecOptions["onOutput"]>; flush: () => void } {
+    const starts = new Starts(values);
     const pending = new Map<string, { text: string; context: Context; info: ShellOutputInfo }>();
 
     const emit = (text: string, context: Context, info: ShellOutputInfo) => {
@@ -162,7 +258,7 @@ export function redactStream(
 
             const before = pending.get(info.stream)?.text ?? "";
             const joined = replace(before + text);
-            const cut = Math.max(0, joined.length - hold);
+            const cut = safeCut(joined, starts);
 
             pending.set(info.stream, { text: joined.slice(cut), context, info });
             emit(joined.slice(0, cut), context, info);

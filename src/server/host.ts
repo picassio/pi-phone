@@ -27,6 +27,7 @@ import type { SessionControl } from "./session-control.ts";
 import type { Para } from "./para.ts";
 import type { ParaCapture } from "./para-capture.ts";
 import type { Secrets } from "./secrets.ts";
+import type { CoreSecrets } from "./core-secrets.ts";
 import type { PolicyStore } from "./policy.ts";
 import type { Machines } from "./machines.ts";
 import type { MachineTools, ToolOffer } from "./machine-tools.ts";
@@ -676,6 +677,8 @@ export interface PocketHost {
      * @experimental As in pi-pocket 0.22: it can change in a minor release.
      */
     hide(value: HiddenValue): () => void;
+    /** The app's own secrets (owner token, push private key, Pi's sign-ins), hidden in every session (`core-secrets.ts`). */
+    readonly coreSecrets: CoreSecrets;
     /**
      * Add environment variables to the commands Pi and people run in sessions (bash, `!` commands, goal checks), chosen
      * for each command. What the app sets itself (PATH, the owner's secrets a command names) is not replaced. Returns

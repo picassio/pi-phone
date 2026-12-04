@@ -17,7 +17,8 @@ import {
 } from "@earendil-works/pi-durable";
 import type { JsonValue } from "@earendil-works/chord/json";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
+import { coreSecretFiles } from "../core-secrets.ts";
 import type { PocketHost } from "../host.ts";
 import { diffPathOf } from "../image-compare.ts";
 import { MCP_FOLDER } from "../mcp/config.ts";
@@ -134,6 +135,22 @@ export function redactToolResult(result: ToolExecutionResult, redact: (text: str
     };
 }
 
+const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * Whether a command names a store's file by its name (a word such as `config.json`) and names its folder itself
+ * (`cd ~/.pi-pocket`), not a folder in it. Only files with an extension: a folder's name (`ssh`) is an ordinary word.
+ */
+function namedInItsFolder(command: string, store: string, spell: (path: string) => string[]): boolean {
+    const name = basename(store);
+
+    if (!name.includes(".") || !new RegExp(`(?:^|[\\s'"=:;|&<>(/])${escaped(name)}(?=$|[\\s'";|&<>)])`).test(command)) {
+        return false;
+    }
+
+    return spell(dirname(store)).some((folder) => new RegExp(`${escaped(folder)}/?(?=$|[\\s'";|&<>)])`).test(command));
+}
+
 /** A phone path in `machine_copy` (`/…` or `~/…`); `<machine>:<path>` is on a machine, out of the app's stores. */
 const onPhone = (spec: string) => !(spec.indexOf(":") > 0 && !spec.startsWith("/") && !spec.startsWith("~"));
 
@@ -191,15 +208,27 @@ export function pathsOf(tool: string, args: Record<string, unknown>): { read: st
 
 /**
  * Why a call may not run, if it reaches the app's key stores (its ssh folder, the database with the private SSH keys, the
- * secrets' file) or writes into the drop-in extensions' folder: a path tool on one, or a command that names one.
- * `cwd`: the session's folder, for relative paths.
+ * secrets' file, the owner token's `config.json`, the push keys' `web-push.json`, Pi's sign-ins in `auth.json`) or writes
+ * into the drop-in extensions' folder: a path tool on one, or a command that names one, by its path (also through `~`
+ * and `$HOME`) or by its name in a command that names its folder (`cd ~/.pi-pocket && cat config.json`).
+ * `cwd`: the session's folder, for relative paths; `agentDir`: Pi's folder (default `~/.pi/agent`).
  */
-export function keyStoreRefusal(tool: string, args: Record<string, unknown>, where: { dataDir: string; home: string; cwd: string }): string | undefined {
+export function keyStoreRefusal(tool: string, args: Record<string, unknown>, where: { dataDir: string; home: string; cwd: string; agentDir?: string }): string | undefined {
     // The private SSH keys are in app.sqlite since PP-382; pocket.sqlite (Pi Durable's) held them before.
     // The MCP servers' file (PP-523): its headers may hold tokens, and what runs is the owner's to approve.
-    const stores = [join(where.dataDir, "ssh"), join(where.dataDir, "app.sqlite"), join(where.dataDir, "pocket.sqlite"), join(where.dataDir, "secrets.json"), join(where.dataDir, MCP_FOLDER)];
-    const spell = (path: string) => [path, ...(path.startsWith(`${where.home}/`) ? [`~${path.slice(where.home.length)}`] : [])];
-    const STORES = "The app keeps its keys (SSH keys, its ssh-agent, the secrets, the MCP servers) out of Pi's tools: use machine_run, machine_copy, or a session on a machine for machines, and secrets by name in bash.";
+    // The owner token, the push private key and Pi's sign-ins (PP-563, pi-pocket #308 by @0xSamman).
+    const stores = [
+        join(where.dataDir, "ssh"),
+        join(where.dataDir, "app.sqlite"),
+        join(where.dataDir, "pocket.sqlite"),
+        join(where.dataDir, "secrets.json"),
+        join(where.dataDir, MCP_FOLDER),
+        ...coreSecretFiles(where.dataDir, where.agentDir ?? join(where.home, ".pi", "agent")),
+    ];
+    const spell = (path: string) =>
+        path.startsWith(`${where.home}/`) ? [path, ...["~", "$HOME", "${HOME}"].map((home) => `${home}${path.slice(where.home.length)}`)] : [path];
+    const STORES =
+        "The app keeps its keys (SSH keys, its ssh-agent, the secrets, the MCP servers, the owner token, the push keys, Pi's sign-ins) out of Pi's tools: use machine_run, machine_copy, or a session on a machine for machines, and secrets by name in bash.";
     // The owner's drop-in extensions (PP-171): code that runs in the server with the app's host, secrets included, and
     // loads again when its file changes. Only the owner puts files there; Pi's tools do not write or name it.
     const dropIns = join(where.dataDir, "extensions");
@@ -212,7 +241,9 @@ export function keyStoreRefusal(tool: string, args: Record<string, unknown>, whe
             return DROP_INS;
         }
 
-        return stores.flatMap(spell).some((store) => command.includes(store)) || /\bSSH_AUTH_SOCK\b|\bssh-add\b/.test(command) ? STORES : undefined;
+        return stores.flatMap(spell).some((store) => command.includes(store)) || stores.some((store) => namedInItsFolder(command, store, spell)) || /\bSSH_AUTH_SOCK\b|\bssh-add\b/.test(command)
+            ? STORES
+            : undefined;
     }
 
     const { read, write } = pathsOf(tool, args);
@@ -229,7 +260,8 @@ export function keyStoreRefusal(tool: string, args: Record<string, unknown>, whe
 export default function createSecrets(host: PocketHost) {
     const { secrets } = host;
     /** Why a call may not run, if it reaches the app's key stores (`keyStoreRefusal`). */
-    const keyStores = (tool: string, args: Record<string, unknown>, cwd: string): string | undefined => keyStoreRefusal(tool, args, { dataDir: host.dataDir, home: homedir(), cwd });
+    const keyStores = (tool: string, args: Record<string, unknown>, cwd: string): string | undefined =>
+        keyStoreRefusal(tool, args, { dataDir: host.dataDir, home: homedir(), cwd, agentDir: host.agentDir });
     const cwdOf = async (api: { agent?: (context: never) => Promise<{ cwd?: string }> }, context: unknown) =>
         (await api.agent?.(context as never))?.cwd ?? "";
 
@@ -444,6 +476,9 @@ export default function createSecrets(host: PocketHost) {
             hook(ToolTask, {
                 // A command naming a secret: refused where it may not be used, held for a person where it asks first.
                 beforeTool: async (call, api, context) => {
+                    // The app's own secrets as they are now (a sign-in refreshed, say): hidden in what this call gives back.
+                    host.coreSecrets?.sync();
+
                     const args = call.arguments as Record<string, unknown>;
                     const paths = pathsOf(call.name, args);
                     // The session's folder only for a call with paths: relative ones are from there.
@@ -515,10 +550,12 @@ export default function createSecrets(host: PocketHost) {
                 },
                 // Every result, with secrets' values, and the values extensions hide in this session (`host.hide`),
                 // replaced before it is stored and reaches the model.
-                afterTool: (_call, result, api): ToolExecutionResult | undefined =>
-                    secrets.longest(api.conversationId) === 0
-                        ? undefined
-                        : redactToolResult(result, (text) => secrets.redact(text, api.conversationId)),
+                // The app's own secrets are read again first: a sign-in the call itself refreshed is hidden too (PP-563).
+                afterTool: (_call, result, api): ToolExecutionResult | undefined => {
+                    host.coreSecrets?.sync();
+
+                    return secrets.longest(api.conversationId) === 0 ? undefined : redactToolResult(result, (text) => secrets.redact(text, api.conversationId));
+                },
             }),
         ],
     });

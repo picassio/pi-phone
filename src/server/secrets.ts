@@ -342,7 +342,7 @@ export class Secrets {
 
             const stream = redactStream(
                 (text) => replaceAll(text, replacements),
-                replacements[0]!.text.length - 1,
+                replacements.map((each) => each.text),
                 options.onOutput,
             );
 
