@@ -12,7 +12,17 @@ import { after, type TestContext, test } from "node:test";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { SQLITE_MIGRATIONS, applySqliteMigrations } from "@earendil-works/pi-durable/storage/sqlite";
 import { openNodeSqliteDatabase, openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
-import { DATABASE, EARLIER_COPIES, SAFETY_COPY, type SafetyCopyStep, safetyCopyBeforeUpgrade, UPGRADE_PI, UPGRADED_SCHEMA, upgradePending } from "../src/server/storage-upgrade.ts";
+import {
+    DATABASE,
+    EARLIER_COPIES,
+    SAFETY_COPY,
+    type SafetyCopyStep,
+    safetyCopyBeforeUpgrade,
+    UPGRADE_PI,
+    UPGRADED_SCHEMA,
+    upgradeDatabase,
+    upgradePending,
+} from "../src/server/storage-upgrade.ts";
 import { startupNow, startupStep, startupText } from "../src/server/startup-step.ts";
 
 after(cleanUp);
@@ -168,6 +178,45 @@ test("without room for the copy, or when it cannot be written, nothing is upgrad
     await assert.rejects(safetyCopyBeforeUpgrade(dir), /its safety copy failed .*Your data is unchanged/);
     assert.equal(existsSync(join(dir, `${SAFETY_COPY}.partial`)), false);
     assert.equal(versionOf(file), 2);
+});
+
+test("the copy's check and the upgrade run beside the server's thread, which goes on answering the starting screen", async (t) => {
+    const dir = folder(t);
+    const file = await schemaTwo(dir);
+    const raw = new DatabaseSync(file);
+
+    // Many tasks, their kinds as JSON strings, as on the phone (614,297 there): the check reads every page, and the
+    // upgrade rewrites every kind and its index. On the server's thread each held it for seconds here, minutes there.
+    raw.exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 300000)
+        INSERT INTO tasks (id, conversation_id, kind, status, abort_requested, background, record)
+        SELECT 1000000 + i, 1, '"pi.tool"', 'terminal', 0, 0, '{"filler":"' || hex(randomblob(200)) || '"}' FROM n`);
+    raw.close();
+
+    let most = 0;
+    let last = performance.now();
+    const ticks = setInterval(() => {
+        const now = performance.now();
+
+        most = Math.max(most, now - last);
+        last = now;
+    }, 10);
+    const started = performance.now();
+
+    try {
+        assert.equal((await safetyCopyBeforeUpgrade(dir)).made, true);
+        await upgradeDatabase(dir);
+    } finally {
+        clearInterval(ticks);
+    }
+
+    assert.equal(versionOf(file), 3);
+    assert.equal(kindOf(file), "pi.tool");
+    assert.equal(versionOf(join(dir, SAFETY_COPY)), 2);
+    // The longest the thread was held, against the whole: never more than a moment.
+    assert.ok(most < 300, `the server's thread was held ${Math.round(most)} ms of ${Math.round(performance.now() - started)} ms`);
+    // Upgraded already: nothing to do, and no error.
+    await upgradeDatabase(dir);
+    assert.equal(versionOf(file), 3);
 });
 
 test("the server's starting answer says the step under way, with the copy's share and the time of each stage", () => {

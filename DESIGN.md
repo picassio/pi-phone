@@ -16,8 +16,9 @@ Built from two upstreams, cut down to what this app needs:
   slot then is `waiting` or `sleeping`, shown as running), pi-ai left out `mapStopReasonString` (Antigravity's
   `stopReasonOf`), `undici` is 8.12.4. Its data is one way: Pi Durable 1.6 stores `pi.tool` at 4 and `pi.generation`
   at 3, and 1.8 moves the database to schema 3 (indexed strings as plain text, in one transaction as it opens), which
-  no older Pi Durable opens; so the safety copy `pocket.sqlite.before-pi-1.8` comes first (`storage-upgrade.ts`), with
-  each step in the server's 503 answer (`startup-step.ts`, header `x-pi-phone-starting`) for the app's starting
+  no older Pi Durable opens; so the safety copy `pocket.sqlite.before-pi-1.8` comes first (`storage-upgrade.ts`; the
+  copy's check and the upgrade in a worker, `storage-upgrade-worker.ts`, as on the server's thread they held it 126 s
+  and 7 s with the phone's 9.6 GB database on the devbox, and it could not answer), with each step in the server's 503 answer (`startup-step.ts`, header `x-pi-phone-starting`) for the app's starting
   screen (`MainActivity.showStep`). Going back means putting that copy back. 1.5.2 (PP-510, as pi-pocket 85ed5da3 did): pi-ai reports Claude
   Code 2.1.322, as Anthropic refuses newer models below 2.1.290; chord's `Context` and `JsonValue` come from
   `@earendil-works/chord/context` and `/json`; pi-ai continues an Anthropic conversation as a message thread, so a call

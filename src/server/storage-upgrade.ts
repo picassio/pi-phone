@@ -13,6 +13,7 @@
 import { existsSync, renameSync, rmSync, statfsSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { backup, DatabaseSync } from "node:sqlite";
+import { Worker } from "node:worker_threads";
 import { CURRENT_SQLITE_SCHEMA_VERSION } from "@earendil-works/pi-durable/storage/sqlite";
 
 export const DATABASE = "pocket.sqlite";
@@ -76,7 +77,7 @@ function databaseBytes(file: string): number {
  * comes in the database's write-ahead-log mode; it leaves it first, so the copy is one file, with no `-wal` or `-shm`
  * beside it to lose when it is renamed.
  */
-function copyFault(file: string, version: number): string | undefined {
+export function copyFault(file: string, version: number): string | undefined {
     const database = new DatabaseSync(file);
 
     try {
@@ -93,6 +94,37 @@ function copyFault(file: string, version: number): string | undefined {
     const copied = schemaVersion(file);
 
     return copied === version ? undefined : `the copy has schema ${String(copied)}, the database ${version}`;
+}
+
+/** What `storage-upgrade-worker.ts` does: check a copy, or let Pi Durable upgrade the database. */
+export type UpgradeJob = { job: "check"; file: string; version: number } | { job: "upgrade"; file: string };
+
+/** A job in a worker, so the server's thread goes on answering (the app's starting screen polls it). */
+function inWorker(job: UpgradeJob): Promise<{ fault?: string }> {
+    return new Promise((resolve, reject) => {
+        const worker = new Worker(new URL("./storage-upgrade-worker.ts", import.meta.url), { workerData: job });
+        let reply: { fault?: string; error?: string } | undefined;
+
+        worker.once("message", (message: { fault?: string; error?: string }) => (reply = message));
+        worker.once("error", (error: Error) => (reply = { error: error.message }));
+        worker.once("exit", (code) => {
+            if (reply === undefined) {
+                reject(new Error(`its worker stopped (exit ${code})`));
+            } else if (reply.error !== undefined) {
+                reject(new Error(reply.error));
+            } else {
+                resolve(reply);
+            }
+        });
+    });
+}
+
+/**
+ * Pi Durable's one-way upgrade of the database (schema 3 for Pi 1.8), in a worker, before the server opens it: minutes
+ * with a large database, while the server answers the app's starting screen. Nothing to do when it is upgraded.
+ */
+export async function upgradeDatabase(dataDir: string): Promise<void> {
+    await inWorker({ job: "upgrade", file: join(dataDir, DATABASE) });
 }
 
 export type SafetyCopyResult =
@@ -181,7 +213,7 @@ export async function safetyCopyBeforeUpgrade(
         }
 
         progress({ stage: "check" });
-        const fault = copyFault(partial, version);
+        const { fault } = await inWorker({ job: "check", file: partial, version });
 
         if (fault !== undefined) {
             throw new Error(fault);

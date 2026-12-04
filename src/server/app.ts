@@ -194,7 +194,7 @@ import { ANSWER_KEY, MAX_ANSWER_STATE_BYTES, MAX_ANSWER_STATES, OpenUiStateDoc }
 import { type ApprovalRequest, Approvals, type PocketHost, type WebAccess } from "./host.ts";
 import { teammateMayUseMachines } from "./extensions/sharing.ts";
 import { waitForLock } from "./lock.ts";
-import { SAFETY_COPY_DAYS, safetyCopyBeforeUpgrade, UPGRADE_PI, UPGRADED_SCHEMA, upgradePending } from "./storage-upgrade.ts";
+import { SAFETY_COPY_DAYS, safetyCopyBeforeUpgrade, UPGRADE_PI, UPGRADED_SCHEMA, upgradeDatabase, upgradePending } from "./storage-upgrade.ts";
 import { startupStep } from "./startup-step.ts";
 import { isThinkingLevel, modelList, resolveModel, THINKING_LEVELS } from "./models.ts";
 import { configureHttp } from "./net.ts";
@@ -1847,17 +1847,18 @@ export class PocketApp {
             this.#log(`Upgrading the database to schema ${UPGRADED_SCHEMA} for Pi ${UPGRADE_PI}: once, it can take minutes.`);
         }
 
-        let storage: Awaited<ReturnType<typeof openNodeSqliteStorage>>;
-
-        try {
-            storage = await openNodeSqliteStorage(join(this.dataDir, "pocket.sqlite"));
-        } finally {
-            startupStep(undefined);
-        }
-
         if (upgrading) {
+            // In a worker: on this thread the server could not answer the starting screen meanwhile.
+            try {
+                await upgradeDatabase(this.dataDir);
+            } finally {
+                startupStep(undefined);
+            }
+
             this.#log(`Upgraded the database to schema ${UPGRADED_SCHEMA} in ${Math.round((Date.now() - upgradeStarted) / 1000)} s.`);
         }
+
+        const storage = await openNodeSqliteStorage(join(this.dataDir, "pocket.sqlite"));
 
         this.#openingStorage = storage;
 
