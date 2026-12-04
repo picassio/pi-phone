@@ -8,7 +8,13 @@
  *
  * Asked when the Providers sheet or the model menu opens (`fresh`), and after a run on the account, and kept a minute;
  * every tab gets the new figures (`usage` events).
+ *
+ * The last figures are kept across restarts too (from pi-pocket 10c60bcc, PP-562): `provider-usage.json` in the data
+ * folder holds each account's windows (numbers, labels and reset times; no sign-in), so the top bar's meter has them at
+ * once after a restart. A saved account more than 7 days old, or whose every window has reset since, is left out when
+ * read; a sign-in or sign-out forgets the account's (the figures were another account's).
  */
+import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { readStoredCredential } from "@earendil-works/pi-coding-agent";
 import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { baseProvider } from "./accounts.ts";
@@ -200,7 +206,43 @@ export type UsageLimitsOptions = {
     antigravity?: (provider: string) => Promise<{ windows: UsageWindow[]; plan?: string }>;
     fetch?: typeof fetch;
     now?: () => number;
+    /** Where the last figures are kept across restarts (`provider-usage.json` in the data folder); none: memory only. */
+    file?: string;
+    log?: (line: string) => void;
 };
+
+/** Saved figures older than this are left out when read. */
+const MAX_SAVED_AGE_MS = 7 * 86_400_000;
+
+/** A saved window as it was written, or undefined when it is not one (a damaged or older file). */
+function savedWindow(raw: unknown): UsageWindow | undefined {
+    if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+        return undefined;
+    }
+
+    const each = raw as Record<string, unknown>;
+    const text = (value: unknown, max: number) => (typeof value === "string" && value !== "" && value.length <= max ? value : undefined);
+    const label = text(each.label, 120);
+    const used = each.usedPercent;
+
+    if (label === undefined || typeof used !== "number" || !Number.isFinite(used) || used < 0 || used > 100) {
+        return undefined;
+    }
+
+    const group = text(each.group, 120);
+    const model = text(each.model, 120);
+    const detail = text(each.detail, 200);
+    const resetsAt = typeof each.resetsAt === "number" && Number.isFinite(each.resetsAt) && each.resetsAt > 0 ? each.resetsAt : undefined;
+
+    return {
+        label,
+        ...(group === undefined ? {} : { group }),
+        ...(model === undefined ? {} : { model }),
+        usedPercent: used,
+        ...(resetsAt === undefined ? {} : { resetsAt }),
+        ...(detail === undefined ? {} : { detail }),
+    };
+}
 
 export class UsageLimits {
     readonly #options: UsageLimitsOptions;
@@ -213,6 +255,82 @@ export class UsageLimits {
         this.#options = options;
         this.#fetch = options.fetch ?? fetch;
         this.#now = options.now ?? Date.now;
+        this.#load();
+    }
+
+    /** A sign-in or sign-out of `provider`: its figures were another account's. */
+    forget(provider: string): void {
+        if (this.#kept.delete(provider)) {
+            this.#save();
+        }
+    }
+
+    /** The figures with windows, written whole to a new file that then takes the old one's place. */
+    #save(): void {
+        const file = this.#options.file;
+
+        if (file === undefined) {
+            return;
+        }
+
+        const accounts: Record<string, { at: number; windows: UsageWindow[]; plan?: string }> = {};
+
+        for (const [provider, usage] of this.#kept) {
+            if (!("error" in usage)) {
+                accounts[provider] = { at: usage.at, windows: usage.windows, ...(usage.plan === undefined ? {} : { plan: usage.plan }) };
+            }
+        }
+
+        try {
+            writeFileSync(`${file}.tmp`, JSON.stringify({ version: 1, accounts }), { mode: 0o600 });
+            renameSync(`${file}.tmp`, file);
+        } catch (error) {
+            this.#options.log?.(`Plan limits not saved: ${describe(error)}`);
+        }
+    }
+
+    /** The figures saved before a restart: a missing or damaged file, an account too old or reset since, count for nothing. */
+    #load(): void {
+        const file = this.#options.file;
+
+        if (file === undefined) {
+            return;
+        }
+
+        let saved: { version?: unknown; accounts?: unknown };
+
+        try {
+            saved = JSON.parse(readFileSync(file, "utf8")) as typeof saved;
+        } catch {
+            return;
+        }
+
+        if (saved.version !== 1 || typeof saved.accounts !== "object" || saved.accounts === null || Array.isArray(saved.accounts)) {
+            return;
+        }
+
+        const now = this.#now();
+
+        for (const [provider, raw] of Object.entries(saved.accounts as Record<string, unknown>).slice(0, 100)) {
+            if (provider === "" || provider.length > 100 || typeof raw !== "object" || raw === null) {
+                continue;
+            }
+
+            const { at, windows, plan } = raw as { at?: unknown; windows?: unknown; plan?: unknown };
+
+            if (typeof at !== "number" || !Number.isFinite(at) || at > now + 60_000 || at < now - MAX_SAVED_AGE_MS || !Array.isArray(windows)) {
+                continue;
+            }
+
+            const kept = windows.slice(0, 40).map(savedWindow).filter((each): each is UsageWindow => each !== undefined);
+
+            // Every window has reset since: the figures say nothing true any more.
+            if (kept.length === 0 || kept.every((each) => each.resetsAt !== undefined && each.resetsAt <= now)) {
+                continue;
+            }
+
+            this.#kept.set(provider, { provider, at, windows: kept, ...(typeof plan === "string" && plan.length <= 120 ? { plan } : {}) });
+        }
     }
 
     /** The figures known now, without asking anyone. */
@@ -295,6 +413,7 @@ export class UsageLimits {
         }
 
         this.#kept.set(provider, usage);
+        this.#save();
         this.#options.publish(usage);
 
         return usage;

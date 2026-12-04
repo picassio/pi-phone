@@ -992,6 +992,9 @@ export class PocketApp {
             },
             ...(options.usageFetch === undefined ? {} : { fetch: options.usageFetch }),
             antigravity: (provider) => this.#antigravity.background.usage(provider),
+            // The last figures across restarts (pi-pocket 10c60bcc): the top bar's meter has them at once.
+            file: join(options.dataDir, "provider-usage.json"),
+            log: (line) => this.#log(line),
         });
         this.voice = new VoiceService({
             // Settings › Voice's ChatGPT account (`voice.codexAccount`): the original, or one more account.

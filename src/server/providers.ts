@@ -232,6 +232,8 @@ export class Providers {
         this.#expired.delete(providerId);
         // What a gate knew of a limit was about the account that is gone (`limit-gate.ts`).
         this.#app.limits.reset(providerId);
+        // So were its plan's figures, also those kept across restarts (`usage-limits.ts`).
+        this.#app.usageLimits.forget(providerId);
     }
 
     /** A mark came or went: tabs get the models marked again, and sessions' views their model's state. */

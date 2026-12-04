@@ -1,7 +1,7 @@
 // Plan limits (usage-limits.ts): each provider's answer read as its app shows it, an answer of another shape is
 // "usage unavailable", figures are kept a minute, and each is asked with the account's own sign-in.
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -157,4 +157,64 @@ test("a ChatGPT (Codex) account's figures are asked with its own token and ChatG
 
     assert.deepEqual("windows" in work! ? [work.plan, work.windows.map((each) => each.usedPercent)] : work, ["pro", [12]]);
     assert.deepEqual(asked.map((each) => [each.authorization, each["chatgpt-account-id"]]), [[`Bearer ${jwt("acct-work")}`, "acct-work"]]);
+});
+
+test("the last figures are kept across restarts, without sign-ins; too old, all reset, damaged or signed out, they are left out (pi-pocket 10c60bcc)", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "pi-phone-usage-kept-"));
+    const authPath = join(folder, "auth.json");
+    const file = join(folder, "provider-usage.json");
+    const later = Date.now() + 3_600_000;
+
+    writeFileSync(authPath, JSON.stringify({ anthropic: { type: "oauth", access: "secret-token", refresh: "secret-refresh", expires: later } }));
+    const models = await ModelRuntime.create({ authPath, modelsPath: null, refreshOnCreate: false });
+    let now = Date.parse("2026-12-04T10:00:00Z");
+    const fiveHours = "2026-12-04T14:00:00Z";
+    const options = (fetch: typeof globalThis.fetch) => ({ models: () => models, claudeVersion: () => "2.1.322", publish: () => undefined, now: () => now, fetch, file });
+    const first = new UsageLimits(
+        options((async () => new Response(JSON.stringify({ five_hour: { utilization: 42, resets_at: fiveHours }, seven_day: { utilization: 61, resets_at: "2026-12-09T10:00:00Z" } }), { status: 200 })) as never),
+    );
+
+    await first.get("anthropic");
+    const saved = readFileSync(file, "utf8");
+
+    assert.doesNotMatch(saved, /secret/, "no sign-in in the file");
+
+    // A restart: the figures are known at once, before anyone is asked.
+    now += 120_000;
+    const asked: string[] = [];
+    const quiet = (async (url: string) => {
+        asked.push(url);
+
+        return new Response("{}", { status: 500 });
+    }) as never;
+    const again = new UsageLimits(options(quiet));
+
+    assert.deepEqual(
+        again.known().map((each) => [each.provider, "windows" in each ? each.windows.map((window) => window.usedPercent) : each.error]),
+        [["anthropic", [42, 61]]],
+    );
+    assert.deepEqual(asked, []);
+
+    // One window still to reset: kept. Both reset: left out. Over 7 days old: left out.
+    now = Date.parse("2026-12-05T10:00:00Z");
+    assert.equal(new UsageLimits(options(quiet)).known().length, 1);
+    now = Date.parse("2026-12-10T10:00:00Z");
+    assert.equal(new UsageLimits(options(quiet)).known().length, 0);
+    writeFileSync(file, saved.replace("2026-12-09", "2027-01-09").replace(/"resetsAt":\d+/g, `"resetsAt":${Date.parse("2027-01-09T00:00:00Z")}`));
+    now = Date.parse("2026-12-12T10:00:01Z");
+    assert.equal(new UsageLimits(options(quiet)).known().length, 0, "more than 7 days old");
+
+    // A damaged file counts for nothing.
+    writeFileSync(file, "{not json");
+    now = Date.parse("2026-12-04T10:05:00Z");
+    assert.deepEqual(new UsageLimits(options(quiet)).known(), []);
+
+    // Signed in or out: the account's figures go, from the file too.
+    writeFileSync(file, saved);
+    const kept = new UsageLimits(options(quiet));
+
+    assert.equal(kept.known().length, 1);
+    kept.forget("anthropic");
+    assert.deepEqual(kept.known(), []);
+    assert.deepEqual(new UsageLimits(options(quiet)).known(), []);
 });
