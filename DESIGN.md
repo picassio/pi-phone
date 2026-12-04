@@ -8,8 +8,17 @@ Built from two upstreams, cut down to what this app needs:
 - https://github.com/badlogic/pi-termux-mobile: the Android shell (plain Gradle, Java, no NDK), the embedded
   Termux runtime, and the APK workflow.
 - https://github.com/TannerMidd/pi-pocket (MIT): the server and the web UI, written against pi-durable 1.1.0; we run
-  it on the pi packages 1.5.2 (pi-durable, pi-ai, pi-coding-agent, pi-codemode, chord, pi-schema), which
-  `@earendil-works/pi-env` needs for remote machines. 1.5.2 (PP-510, as pi-pocket 85ed5da3 did): pi-ai reports Claude
+  it on the pi packages 1.8.0 (pi-durable, pi-ai, pi-coding-agent, pi-codemode, chord, pi-schema, pi-mcp), which
+  `@earendil-works/pi-env` needs for remote machines. 1.8.0 (PP-562, the owner's decision of 2026-12-04, past
+  pi-pocket's 1.7.0 of fbad1090 and 9f6c413e): hook answers, wraps and tool parks are tagged (`{ kind: "continue" }`,
+  `{ kind: "decline" }` / `{ kind: "summary" }`, `{ kind: "tool" }` / `{ kind: "section" }`, `{ kind: "sleep" }`; an
+  untagged `beforeCompact` answer is not read, so self-compaction would ask a model), a tool's `execute` may park (a
+  slot then is `waiting` or `sleeping`, shown as running), pi-ai left out `mapStopReasonString` (Antigravity's
+  `stopReasonOf`), `undici` is 8.12.4. Its data is one way: Pi Durable 1.6 stores `pi.tool` at 4 and `pi.generation`
+  at 3, and 1.8 moves the database to schema 3 (indexed strings as plain text, in one transaction as it opens), which
+  no older Pi Durable opens; so the safety copy `pocket.sqlite.before-pi-1.8` comes first (`storage-upgrade.ts`), with
+  each step in the server's 503 answer (`startup-step.ts`, header `x-pi-phone-starting`) for the app's starting
+  screen (`MainActivity.showStep`). Going back means putting that copy back. 1.5.2 (PP-510, as pi-pocket 85ed5da3 did): pi-ai reports Claude
   Code 2.1.322, as Anthropic refuses newer models below 2.1.290; chord's `Context` and `JsonValue` come from
   `@earendil-works/chord/context` and `/json`; pi-ai continues an Anthropic conversation as a message thread, so a call
   the billing patch changes is sent whole (`disableContinuation`, as pi-pocket e8d2b314). 1.5.0 (PP-378, as pi-pocket 0.28.0 did): pi-ai no longer exports
@@ -3074,7 +3083,12 @@ so Pi changes them through the settings tools; "the last session" is the one the
   (`src/server/backup.ts`): a `.tar.gz` of the data folder (its database through SQLite's backup), `.ssh`,
   `.pi/agent`, `.config/gh`, `.gitconfig`. A restore is checked (only those paths), unpacked to
   `~/.pi-phone-restore`, and swapped in by the next start (`applyRestore`, before the database opens), what was
-  there moving to `~/.pi-phone-before-restore/<time>/`.
+  there moving to `~/.pi-phone-before-restore/<time>/`. It takes an archive the size of the real data (PP-562; the
+  1 GB limit is gone): the upload goes to a file as it comes (`receiveArchive`, never whole in memory), refused 507
+  when its announced size, or the room left while it comes, leaves less than 512 MB free; the archive is listed once
+  (`tar -tvzf`, line by line) for its members and the bytes they unpack to, and unpacked only with room for those.
+  The sheet sends it with XMLHttpRequest (`apiUpload`) to show its progress. The server's 15-minute request limit
+  holds: a 10 GB backup needs about 12 MB/s, which the app's own WebView on the phone has.
 - **Phone control** (PP-141, part A of epic PP-140: this phone; owner's decisions of 2026-10-25, wiki:
   `resources/sim-use-phone-control-research`): Pi reads and operates other Android apps on the phone.
   - **Android:** `PiAccessibility.java` is an accessibility service in pi-phone's own APK (config

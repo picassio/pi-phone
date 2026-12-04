@@ -243,6 +243,8 @@ No Termux, no laptop, no cloud VM.
   5-hour and weekly windows (Copilot: the month's premium requests; Antigravity: per group of models), with reset times, as bars in Providers, in the model menu, and as a
   meter in the session's top bar that opens to every window. At 90% of a window the session says so, with **Switch to** your other
   accounts; a request that fails on the limit offers **Continue on** another account. pi-phone never switches by itself.
+  The last figures stay across a restart (no sign-in is kept with them), so the meter shows them at once; ones more
+  than 7 days old or whose windows all reset since are dropped, and a sign-in or sign-out forgets the account's.
 - **Wait out provider limits.** A run that hits a 429, an overload, or a Claude or ChatGPT plan window waits inside
   its request until the provider's own reset (its headers, else the account's usage bars, else growing gaps), then goes
   on by itself, a restart included. The live line says whose limit and when it tries again, with **Retry now** and
@@ -927,17 +929,19 @@ No Termux, no laptop, no cloud VM.
   even with no tab open. Menu › **Notifications** turns them on for that browser, lists the others, and sends a test;
   a browser with pi-phone open in front gets none. **Downloads** of any file Pi made or
   named (tap its path, then Download), and of any image in a conversation (tap it, then Download): to the phone's Downloads in the app, or as the browser's download elsewhere; **backup and
-  restore** of everything. Scheduled messages and CI watches sleep durably: they hold nothing while they wait, and a
+  restore** of everything. A restore takes a backup as large as your data (gigabytes): it is sent as it is read, with
+  its progress on the button, and refused with the sizes when the phone has no room for it or for what it unpacks to. Scheduled messages and CI watches sleep durably: they hold nothing while they wait, and a
   restart keeps their time.
-- **A safety copy before a one-way upgrade.** Pi 1.4 moves the database to a new format that older builds cannot
-  open. On the first start of a build with it, pi-phone first copies the database whole to
-  `pocket.sqlite.before-pi-1.4` in its data folder and checks the copy; without a good copy (not enough space, a write
-  that fails), it does not start and says why, with your data unchanged. The copy is removed after 14 days and left
-  out of backups. Pi 1.5 is one way too, without that copy: once a session runs on it, an older pi-phone no longer
-  opens the data (it stops at start with "has newer version 3 than 1"). Before you install the first build with Pi
-  1.5, make a backup (Menu › This phone › Back up), and do not go back to an older build with the same data. A drop-in
-  whose tool schemas use TypeBox's `Type` is refused from then on: ask Pi to rewrite it with pi-schema (the Extension
-  builder does it).
+- **A safety copy before a one-way upgrade.** Pi 1.8 moves the database to a new format (schema 3) that older builds
+  cannot open, as Pi 1.4 did (schema 2). On the first start of a build with it, pi-phone first copies the database
+  whole to `pocket.sqlite.before-pi-1.8` in its data folder and checks the copy, then lets Pi upgrade it; with a large
+  database this takes minutes, and the app's starting screen shows each step (the copy with a bar, then the check and
+  the upgrade with the time so far), so it never looks hung. Without a good copy (not enough space: the copy and as
+  much again; a write that fails), it does not start and says why, with your data unchanged. The copy is removed after
+  14 days and left out of backups; going back to an older build means putting that copy back (see Back up and
+  restore). Pi 1.5 was one way too, without a copy: a pi-phone on Pi 1.4 no longer opens data a session ran on with
+  1.5 ("has newer version 3 than 1"). A drop-in whose tool schemas use TypeBox's `Type` is refused since Pi 1.5: ask
+  Pi to rewrite it with pi-schema (the Extension builder does it).
 - **CI in the loop.** The agent's `watch_ci` tool watches GitHub Actions runs in the background and reports when
   they finish, so it pushes, ends its turn, and is woken by the result. In a session on a machine it finds the
   repository and its HEAD there.

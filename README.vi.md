@@ -231,7 +231,9 @@ dự án thật.</sub>
   nó hiển thị: khoảng 5 giờ và hàng tuần (Copilot: số yêu cầu cao cấp trong tháng; Antigravity: theo từng nhóm mô hình), kèm thời điểm đặt lại, dưới dạng thanh trong Nhà cung
   cấp, trong menu mô hình, và một thước đo trên thanh trên cùng của phiên, mở ra để xem mọi khoảng. Ở 90% một khoảng,
   phiên sẽ báo, kèm **Chuyển sang** các tài khoản khác của bạn; một yêu cầu thất bại vì giới hạn sẽ đề nghị **Tiếp tục
-  trên** tài khoản khác. pi-phone không bao giờ tự chuyển.
+  trên** tài khoản khác. pi-phone không bao giờ tự chuyển. Số liệu gần nhất được giữ qua lần khởi động lại (không kèm
+  thông tin đăng nhập nào), nên thước đo hiện ngay; số liệu cũ hơn 7 ngày hoặc có mọi khoảng đã đặt lại thì bị bỏ, và đăng
+  nhập hay đăng xuất thì quên số liệu của tài khoản đó.
 - **Chờ hết giới hạn của nhà cung cấp.** Một lượt chạy gặp lỗi 429, quá tải, hoặc khoảng gói Claude hay ChatGPT sẽ chờ
   ngay trong yêu cầu cho đến khi nhà cung cấp đặt lại (theo header của nó, nếu không thì thanh mức dùng của tài khoản,
   nếu không nữa thì giãn cách tăng dần), rồi tự tiếp tục, kể cả sau khi khởi động lại. Dòng trực tiếp cho biết giới hạn
@@ -929,17 +931,19 @@ dự án thật.</sub>
   trình duyệt đang mở pi-phone phía trước thì không nhận. **Tải xuống** bất kỳ tệp nào Pi đã tạo hoặc nhắc tới (chạm
   đường dẫn của nó, rồi Tải xuống), và bất kỳ hình nào trong cuộc trò chuyện (chạm vào hình, rồi Tải xuống): vào thư
   mục Download của điện thoại trong ứng dụng, hoặc tải xuống của trình duyệt ở nơi khác; **sao lưu và khôi phục** mọi
-  thứ. Tin nhắn hẹn giờ và theo dõi CI ngủ một cách bền vững: chúng không giữ gì trong lúc chờ, và khởi động lại vẫn
+  thứ. Khôi phục nhận bản sao lưu lớn cỡ dữ liệu của bạn (vài GB): nó được gửi dần trong lúc đọc, tiến độ hiện trên
+  nút, và bị từ chối kèm kích thước khi điện thoại không còn chỗ cho nó hay cho phần giải nén ra. Tin nhắn hẹn giờ và theo dõi CI ngủ một cách bền vững: chúng không giữ gì trong lúc chờ, và khởi động lại vẫn
   giữ đúng giờ.
-- **Một bản sao an toàn trước khi nâng cấp một chiều.** Pi 1.4 chuyển cơ sở dữ liệu sang định dạng mới mà các bản
-  dựng cũ không mở được. Ở lần khởi động đầu tiên của bản dựng có thay đổi này, pi-phone trước hết chép nguyên cơ sở
-  dữ liệu sang `pocket.sqlite.before-pi-1.4` trong thư mục dữ liệu và kiểm tra bản sao; nếu không có bản sao tốt (thiếu
-  dung lượng, ghi thất bại), nó không khởi động và nói lý do, dữ liệu của bạn giữ nguyên. Bản sao được xóa sau 14 ngày
-  và không nằm trong bản sao lưu. Pi 1.5 cũng là nâng cấp một chiều, nhưng không có bản sao đó: khi một phiên đã chạy
-  trên nó, bản pi-phone cũ hơn không mở được dữ liệu nữa (nó dừng khi khởi động với "has newer version 3 than 1").
-  Trước khi cài bản dựng đầu tiên có Pi 1.5, hãy sao lưu (Menu › Điện thoại này › Sao lưu), và đừng quay lại bản dựng
-  cũ với cùng dữ liệu. Từ đó, một drop-in có schema công cụ dùng `Type` của TypeBox sẽ bị từ chối: nhờ Pi viết lại
-  bằng pi-schema (Extension builder làm việc này).
+- **Một bản sao an toàn trước khi nâng cấp một chiều.** Pi 1.8 chuyển cơ sở dữ liệu sang định dạng mới (schema 3) mà
+  các bản dựng cũ không mở được, như Pi 1.4 đã làm (schema 2). Ở lần khởi động đầu tiên của bản dựng có thay đổi này,
+  pi-phone trước hết chép nguyên cơ sở dữ liệu sang `pocket.sqlite.before-pi-1.8` trong thư mục dữ liệu và kiểm tra bản
+  sao, rồi mới để Pi nâng cấp; với cơ sở dữ liệu lớn việc này mất vài phút, và màn hình khởi động của ứng dụng hiện từng
+  bước (chép có thanh tiến độ, rồi kiểm tra và nâng cấp kèm thời gian đã qua), nên không bao giờ trông như bị treo. Nếu
+  không có bản sao tốt (thiếu dung lượng: cần bản sao và thêm chừng ấy nữa; ghi thất bại), nó không khởi động và nói lý
+  do, dữ liệu của bạn giữ nguyên. Bản sao được xóa sau 14 ngày và không nằm trong bản sao lưu; quay lại bản dựng cũ nghĩa
+  là đặt bản sao đó về chỗ cũ. Pi 1.5 cũng là một chiều, không có bản sao: pi-phone trên Pi 1.4 không mở được dữ liệu đã
+  chạy với 1.5 ("has newer version 3 than 1"). Từ Pi 1.5, một drop-in có schema công cụ dùng `Type` của TypeBox sẽ bị từ
+  chối: nhờ Pi viết lại bằng pi-schema (Extension builder làm việc này).
 - **CI trong vòng lặp.** Công cụ `watch_ci` của agent theo dõi các lượt chạy GitHub Actions chạy nền và báo khi chúng
   xong, nên nó push, kết thúc lượt của mình, và được đánh thức bởi kết quả. Trong một phiên trên máy, nó tìm repo và
   HEAD của repo ngay trên máy đó.

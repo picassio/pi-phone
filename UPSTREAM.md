@@ -187,3 +187,15 @@ is skipped on purpose.
   as threads). Differs: pi-phone has no `anthropic-shape.ts`, request shapers or cache keeper; its billing patch
   (`claude-billing.ts`, the team server's `team-accounts.ts`) sets `disableContinuation`, and its version is the phone
   setting, raised to 2.1.322 when older. React and react-dom go to 19.3.0, chord 1.5.2's peer.
+- Pi 1.8.0 (PP-562, from pi-pocket 0.30.0 and 0.31.0, Tanner Middleton): fbad1090 (packages to 1.6.0; a tool slot's
+  `waiting` and `sleeping` statuses, `projection.ts`), 9f6c413e and fc482f10 (1.7.0: tagged hook answers, wraps and
+  parks; `submit(tx)` became `admit(tx)`), 10c60bcc (provider usage kept across restarts, `provider-usage.json`; drops
+  old and reset figures, forgets on sign-out). Differs: pi-phone goes on to 1.8.0 (the owner's decision of 2026-12-04),
+  whose schema-3 migration gets the safety copy `pocket.sqlite.before-pi-1.8` and a starting screen with each step
+  (`startup-step.ts`); a restore takes archives as large as the data (streamed, room checked). pi-phone calls no
+  `submit(tx)`, so nothing was renamed; its scripts call tools through Pi Durable's own codemode, whose nested calls
+  park as tasks, so upstream's `parked()` guard (their codemode runs tools in process) is not needed; the alias
+  `runEndTask` for drop-ins is not kept (the owner has none; one way, as with TypeBox). The usage port applies to
+  pi-phone's `UsageLimits` (`usage-limits.ts`: the plan figures each provider's endpoint gives), not pocket's
+  header-based `UsageStore`; its `REFRESHABLE_SUBSCRIPTIONS` change has no counterpart here. Antigravity keeps
+  pi-ai 1.5's finish-reason mapping as `stopReasonOf`.
