@@ -41,7 +41,7 @@ test("a backup restores on another phone: sessions, keys, and sign-ins, with wha
 
     mkdirSync(join(other, ".ssh"), { recursive: true });
     writeFileSync(join(other, ".ssh", "old"), "old\n");
-    await stageRestore(other, readFileSync(made.file), root);
+    await stageRestore(other, made.file);
     assert.deepEqual(applyRestore(other, otherData).sort(), [".pi", ".pi-pocket", ".ssh"].map((path) => (path === ".pi" ? ".pi/agent" : path)).sort());
     assert.equal(readFileSync(join(other, ".ssh", "keys", "k1"), "utf8"), "private key\n");
     assert.ok(!existsSync(join(other, ".ssh", "old")));
@@ -65,6 +65,7 @@ test("a restore takes only a pi-phone backup", async () => {
     mkdirSync(join(odd, "etc"), { recursive: true });
     writeFileSync(join(odd, "etc", "passwd"), "x\n");
     execFileSync("tar", ["-czf", join(root, "odd.tar.gz"), "-C", odd, "etc"]);
-    await assert.rejects(stageRestore(join(root, "h3"), readFileSync(join(root, "odd.tar.gz")), root), /it has etc/);
-    await assert.rejects(stageRestore(join(root, "h3"), Buffer.from("not an archive"), root), /not a .tar.gz/);
+    await assert.rejects(stageRestore(join(root, "h3"), join(root, "odd.tar.gz")), /it has etc/);
+    writeFileSync(join(root, "not.tar.gz"), "not an archive");
+    await assert.rejects(stageRestore(join(root, "h3"), join(root, "not.tar.gz")), /not a .tar.gz/);
 });

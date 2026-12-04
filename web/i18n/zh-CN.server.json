@@ -1,6 +1,8 @@
 {
     "// The server's messages in Simplified Chinese (PP-85)": "The English message is the key, as the server sends it; {1}, {2}… stand for its parts that change (a name, a path), in order. The tab shows a message from here when it matches (web/i18n.js tServer). Glossary as in zh-CN.json.",
-    "This backup is too large.": "这个备份太大了。",
+    "This backup is {1}, and the phone has {2} free: taking it needs {3}. Free some space, then restore again.": "这个备份有 {1}，手机只剩 {2} 可用：接收它需要 {3}。请腾出一些空间，然后重新恢复。",
+    "The phone ran out of room after {1} of the backup ({2} free). Free some space, then restore again.": "接收备份 {1} 后手机空间不足（剩 {2}）。请腾出一些空间，然后重新恢复。",
+    "This backup unpacks to {1}, and the phone has {2} free: it needs {3}. Free some space, then restore again.": "这个备份解压后有 {1}，手机只剩 {2} 可用：需要 {3}。请腾出一些空间，然后重新恢复。",
     "Restarting from here needs the pi-phone app, which starts the server again.": "要从这里重启，需要 pi-phone 应用重新启动服务器。",
     "Unknown API route": "未知的 API 路由",
     "{1} is not an .html, .htm, or .svg file.": "{1} 不是 .html、.htm 或 .svg 文件。",

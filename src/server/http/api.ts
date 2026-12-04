@@ -36,7 +36,7 @@ import { ImageGen } from "../image-gen.ts";
 import { DEFAULT_ASK_MODEL, DEFAULT_MAKE_MODEL } from "../video-gen.ts";
 import { DEFAULT_SPEAK_MODEL, DEFAULT_TRANSCRIBE_MODEL, DEFAULT_VOICE, VOICES as SPEAK_VOICES } from "../audio.ts";
 import { serveLocalVideo } from "./assets.ts";
-import { makeBackup, MAX_RESTORE, stageRestore } from "../backup.ts";
+import { makeBackup, receiveArchive, stageRestore } from "../backup.ts";
 import { addressOf, deviceName } from "../devices.ts";
 import { HttpError } from "../errors.ts";
 import { libraryKind } from "../library.ts";
@@ -2874,20 +2874,16 @@ export function createApi(options: HttpOptions, auth: Auth) {
                 throw new HttpError(409, "Restoring needs the pi-phone app, which starts the server again.");
             }
 
-            const chunks: Buffer[] = [];
-            let size = 0;
+            // As large as the data is (PP-562): to a file as it comes, while the phone has room for it.
+            const announced = Number(request.headers["content-length"]);
+            const file = await receiveArchive(request, Number.isSafeInteger(announced) && announced >= 0 ? announced : undefined, tmpdir());
 
-            for await (const chunk of request) {
-                size += (chunk as Buffer).length;
-
-                if (size > MAX_RESTORE) {
-                    throw new HttpError(413, "This backup is too large.");
-                }
-
-                chunks.push(chunk as Buffer);
+            try {
+                await stageRestore(app.home, file);
+            } finally {
+                rmSync(file, { force: true });
             }
 
-            await stageRestore(app.home, Buffer.concat(chunks), tmpdir());
             json(response, 200, { ok: true });
             // The restored files go in at the next start, before anything opens them.
             setTimeout(() => options.restart(), 100);

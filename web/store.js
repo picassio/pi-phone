@@ -3,7 +3,7 @@ import { BASE, routeOf } from "./base.js";
 import { onRoute, pushRoute } from "./back.js";
 import { sessionForest } from "./session-tree.js";
 import { liveMessage } from "./live.js";
-import { chooseLanguage, tServer } from "./i18n.js";
+import { chooseLanguage, t, tServer } from "./i18n.js";
 import { DICTATION_LANGUAGE_KEY, followVoiceLanguage } from "./android-speech.js";
 
 /** This device's dictation language follows the person's choice (PP-235): a tag, or "auto" for the device's own. */
@@ -546,6 +546,42 @@ export async function api(path, body, options = {}) {
     }
 
     return data;
+}
+
+/**
+ * POST a file as `api` does, telling `progress` the fraction sent (0 to 1) as it goes: for a large one, such as a backup
+ * the size of the data (PP-562), which takes minutes. fetch() says nothing until the answer comes.
+ */
+export function apiUpload(path, file, progress) {
+    return new Promise((resolve, reject) => {
+        const request = new XMLHttpRequest();
+
+        request.open("POST", `api/${path}`);
+        request.setRequestHeader("X-Pocket", "1");
+        request.setRequestHeader("content-type", file.type || "application/octet-stream");
+        request.upload.onprogress = (event) => {
+            if (event.lengthComputable && event.total > 0) {
+                progress(event.loaded / event.total);
+            }
+        };
+        request.onerror = () => reject(new Error(t("The connection to pi-phone was lost while the file was sent.")));
+        request.onload = () => {
+            let data;
+
+            try {
+                data = request.responseText ? JSON.parse(request.responseText) : {};
+            } catch {
+                data = { error: request.responseText };
+            }
+
+            if (request.status < 200 || request.status >= 300) {
+                reject(new ApiError(request.status, data.error ?? `HTTP ${request.status}`));
+            } else {
+                resolve(data);
+            }
+        };
+        request.send(file);
+    });
 }
 
 let nextNotice = 1;

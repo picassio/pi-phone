@@ -4,7 +4,7 @@
 import { useState } from "preact/hooks";
 import { downloadFile } from "../download.js";
 import { t } from "../i18n.js";
-import { api, attempt, closeSheet, notify, store } from "../store.js";
+import { api, apiUpload, attempt, closeSheet, notify, store } from "../store.js";
 import { html, Sheet, StateTag, Switch } from "../ui.js";
 
 /**
@@ -87,6 +87,7 @@ function ProgressBoardSettings({ app, thenLook }) {
 export function PhoneSheet() {
     const app = window.PiPhoneApp;
     const [, refresh] = useState(0);
+    /** While a restore runs: false, the fraction of the backup sent (0 to 1), or "checking" once it is all there. */
     const [restoring, setRestoring] = useState(false);
     const notifications = app?.notificationsEnabled?.() ?? null;
     const unrestricted = app?.runsUnrestricted?.() ?? null;
@@ -113,10 +114,11 @@ export function PhoneSheet() {
         }
 
         attempt(async () => {
-            setRestoring(true);
+            setRestoring(0);
 
             try {
-                await api("restore", file);
+                // A backup as large as the data (gigabytes) takes minutes to send: the button says how far it is.
+                await apiUpload("restore", file, (sent) => setRestoring(sent >= 1 ? "checking" : sent));
                 notify("info", t("Restored. Starting again with the backup…"));
                 // The backup has its own owner sign-in: the app signs in again once the server is back.
                 setTimeout(() => (app?.reload ? app.reload() : location.reload()), 1500);
@@ -176,9 +178,15 @@ export function PhoneSheet() {
                 </div>
                 <div class="provider-actions">
                     <button class="button small" onClick=${backup}>${t("Back up")}</button>
-                    <label class=${`button small ghost ${restoring ? "disabled" : ""}`}>
-                        ${restoring ? t("Restoring…") : t("Restore…")}
-                        <input type="file" accept=".gz,.tgz,application/gzip" hidden disabled=${restoring} onChange=${restore} />
+                    <label class=${`button small ghost ${restoring !== false ? "disabled" : ""}`}>
+                        ${
+                            restoring === false
+                                ? t("Restore…")
+                                : restoring === "checking"
+                                  ? t("Checking the backup…")
+                                  : t("Restoring… {percent}%", { percent: Math.floor(restoring * 100) })
+                        }
+                        <input type="file" accept=".gz,.tgz,application/gzip" hidden disabled=${restoring !== false} onChange=${restore} />
                     </label>
                 </div>
             </div>
