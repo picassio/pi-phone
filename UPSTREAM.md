@@ -227,3 +227,9 @@ is skipped on purpose.
   has one for the id; 3858eb9a as a check that the file did not change while the key went. Not needed: e7279b95
   (pi-phone serializes its writes and reads the file at each save), 89f99b02
   (pi-phone refuses to rewrite a models.json with comments, and says so only on a save).
+- Linked sessions and inherited folders (PP-483, pi-pocket 9f892caa and 24d91712, Tanner Middleton; a follow-up to
+  #173 by @piromagnus): checked, nothing to port. pi-phone never gives a new session the folder of the one it starts
+  from (`session_start` needs a folder; a drop-in's `host.sessions.start` without one gets the app's default), and
+  `createSession` refuses anyone invited to one session (teammates too) before any place is looked at; stop and
+  archive go through `requireSee`. Upstream's tests are taken as `test/session-start-scope.test.ts`, which passes on
+  the code before.
