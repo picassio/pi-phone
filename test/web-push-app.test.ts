@@ -55,12 +55,14 @@ after(async () => {
 });
 
 test("what the phone is told goes to the browsers with notifications on, not quiet ends, not to one with a visible tab", async () => {
-    const record = app.webPush.subscribe({ endpoint: `${base}/push/one`, keys: { p256dh: ua.getPublicKey().toString("base64url"), auth: auth.toString("base64url") } }, { name: "Chrome on Windows", language: "zh-CN", origin: "https://team.example.test" });
+    // Bound to the owner's device signed in there (PP-564).
+    const device = app.config.addDevice(owner(app).id, "Chrome on Windows", undefined).device.id;
+    const record = app.webPush.subscribe({ endpoint: `${base}/push/one`, keys: { p256dh: ua.getPublicKey().toString("base64url"), auth: auth.toString("base64url") } }, { name: "Chrome on Windows", language: "zh-CN", origin: "https://team.example.test", device });
 
     // A run ended: the browser's language (Chinese), as the owner's choice is Auto.
     app.phoneEvents.add({ kind: "done", session: 7, title: "HSE PVPower", text: "All 14 tests pass." });
     await until(() => got.length === 1, "the push");
-    assert.deepEqual(read(got[0]!), { title: "已完成：HSE PVPower", body: "All 14 tests pass.", url: "/s/7", tag: "pi-phone-s7", urgency: "normal" });
+    assert.deepEqual(read(got[0]!), { title: "已完成：HSE PVPower", body: "All 14 tests pass.", url: "/s/7", tag: "pi-phone-s7", urgency: "normal", device });
 
     // Waiting for an approval: high urgency.
     app.phoneEvents.add({ kind: "approval", session: 7, title: "HSE PVPower", text: "Pi asks before this: bash" });

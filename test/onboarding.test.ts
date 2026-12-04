@@ -244,7 +244,10 @@ test("the dictation language is one person's on all their devices, set in the ap
     const key = createECDH("prime256v1");
 
     key.generateKeys();
-    app.webPush.subscribe({ endpoint: "https://push.example.test/one", keys: { p256dh: key.getPublicKey().toString("base64url"), auth: Buffer.from("fedcba9876543210").toString("base64url") } }, { name: "Chrome on Windows", origin: "https://pi.example.test" });
+    // Bound to the owner's device signed in there (PP-564).
+    const device = app.config.addDevice(me.id, "Chrome on Windows", undefined).device.id;
+
+    app.webPush.subscribe({ endpoint: "https://push.example.test/one", keys: { p256dh: key.getPublicKey().toString("base64url"), auth: Buffer.from("fedcba9876543210").toString("base64url") } }, { name: "Chrome on Windows", origin: "https://pi.example.test", device });
     assert.equal(await notifications.read("Chrome on Windows"), "on");
     assert.deepEqual(await registry.targets.device(), ["Chrome on Windows"]);
     await notifications.apply(me, "off", "Chrome on Windows");

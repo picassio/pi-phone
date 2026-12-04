@@ -810,7 +810,12 @@ export class PocketApp {
         this.gateway = options.gateway === true;
         this.#teamServer = options.gatewayUrl !== undefined && options.ownerToken !== undefined ? { url: options.gatewayUrl.replace(/\/+$/, ""), token: options.ownerToken } : undefined;
         this.config = new ConfigStore(options.dataDir, options.ownerToken === undefined ? {} : { ownerToken: options.ownerToken });
-        this.webPush = new WebPush({ file: join(options.dataDir, "web-push.json"), log: (line) => this.log(line) });
+        // A browser's notifications last while the owner's device that turned them on is signed in (PP-564).
+        this.webPush = new WebPush({
+            file: join(options.dataDir, "web-push.json"),
+            log: (line) => this.log(line),
+            live: (record) => record.device !== undefined && this.config.userById(this.config.deviceById(record.device)?.userId ?? "")?.role === "owner",
+        });
         this.coreSecrets = new CoreSecrets({
             hidden: this.hidden,
             ownerToken: () => this.config.ownerToken,
@@ -6267,6 +6272,8 @@ export class PocketApp {
 
         this.config.removeDevices((each) => each.id === id);
         this.#closeDevices((client) => client.device?.id === id);
+        // Its notifications end with it: forgotten now (`WebPush.list`), from the file too (PP-564).
+        this.webPush.list();
     }
 
     /**
@@ -6286,6 +6293,8 @@ export class PocketApp {
 
         this.config.removeDevices((device) => device.userId === user.id && device.id !== keep);
         this.#closeDevices((client) => client.user.id === user.id && (keep === undefined || client.device?.id !== keep));
+        // The other devices' notifications end with them (PP-564).
+        this.webPush.list();
     }
 
     /**

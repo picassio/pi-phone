@@ -4,27 +4,49 @@
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
 
-self.addEventListener("push", (event) => {
-    let message = {};
+/**
+ * Whether this browser is still signed in as the device a push is for (PP-564; pi-pocket 3c74dadb by Tanner Middleton):
+ * the push service may hand over a message it kept after the device was signed out, or another person signed in here.
+ */
+async function currentDevice(device) {
+    if (typeof device !== "string" || device === "") {
+        return false;
+    }
+
+    try {
+        const response = await fetch(new URL("api/push/device", self.registration.scope).href, { credentials: "same-origin", cache: "no-store" });
+
+        return response.ok && (await response.json()).device === device;
+    } catch {
+        return false;
+    }
+}
+
+async function showPush(event) {
+    let message;
 
     try {
         message = event.data ? event.data.json() : {};
     } catch {
-        message = { body: event.data ? event.data.text() : "" };
+        return;
     }
 
-    event.waitUntil(
-        self.registration.showNotification(message.title || "pi-phone", {
-            body: message.body || "",
-            // One per session: the newest replaces the one before, and says so again.
-            tag: message.tag || "pi-phone",
-            renotify: true,
-            icon: "icon-192.png",
-            badge: "icon-192.png",
-            data: { url: message.url || "/" },
-        }),
-    );
-});
+    if (!(await currentDevice(message.device))) {
+        return;
+    }
+
+    await self.registration.showNotification(message.title || "pi-phone", {
+        body: message.body || "",
+        // One per session: the newest replaces the one before, and says so again.
+        tag: message.tag || "pi-phone",
+        renotify: true,
+        icon: "icon-192.png",
+        badge: "icon-192.png",
+        data: { url: message.url || "/" },
+    });
+}
+
+self.addEventListener("push", (event) => event.waitUntil(showPush(event)));
 
 // A tap: an open pi-phone tab goes to the session (and comes to the front); with none open, one opens there.
 self.addEventListener("notificationclick", (event) => {

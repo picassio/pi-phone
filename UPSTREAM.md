@@ -210,3 +210,9 @@ is skipped on purpose.
   upstream's shell reader (5f2a0e22, e9ad4635, 1a1036fc: globs, links, a folder searched), nor its `.env` rule (a
   project's `.env` is the owner's to show Pi), nor settings marked secret (92bdb11a: pi-phone has no module settings
   of that kind).
+- Push bound to its device (PP-564, from pi-pocket 0.31): the push part of 3c74dadb and ea1e2444 (Tanner Middleton):
+  each subscription belongs to the sign-in that made it, a sign-out ends it, each push names its device, and the
+  service worker's `currentDevice` check before it shows one. Differs: pi-phone binds to its own signed-in devices
+  (`StoredDevice`, 6c305077) instead of pocket's push cookie and credential, so `WebPush.list()` drops a subscription
+  whose device is gone, and no 409 retry (ea1e2444's re-binding) is needed; pi-phone's push is the owner's only. The
+  rest of 3c74dadb (requester checks, fork uploads, relay) is not taken (digest S4, S5).

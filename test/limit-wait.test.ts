@@ -208,10 +208,12 @@ test("a browser that turns notifications on tells its time zone, and one no serv
     await http(app);
 
     const { subscription } = browserSubscription();
+    // A browser signed in as a device of the owner's: its subscription is bound to it (PP-564).
+    const { token } = app.config.addDevice(owner(app).id, "Chrome on Windows", "127.0.0.1");
     const subscribe = (zone: string) =>
         fetch(`http://127.0.0.1:${port}/api/push`, {
             method: "POST",
-            headers: { authorization: `Bearer ${app.config.ownerToken}`, "x-pocket": "1", "content-type": "application/json", origin: `http://127.0.0.1:${port}` },
+            headers: { cookie: `pocket_auth=${encodeURIComponent(token)}`, "x-pocket": "1", "content-type": "application/json", origin: `http://127.0.0.1:${port}` },
             body: JSON.stringify({ subscription, language: "en", zone }),
         });
 

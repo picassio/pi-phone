@@ -315,7 +315,13 @@ so Pi changes them through the settings tools; "the last session" is the one the
   again), then `Bearer` (the phone's service, the renderer). `GET /api/devices`: the owner's list is everyone's, others
   see their own; `POST /api/devices/<id>/sign-out`: the owner any, others their own; the device's tabs close (each
   event connection carries its device). `POST /api/sign-out-everywhere`: every other device of the person's, and a new
-  token for them (`rotateOwnerToken`, or `rotateUserToken`). Removing a person removes their devices. The phone's app
+  token for them (`rotateOwnerToken`, or `rotateUserToken`). Removing a person removes their devices. **Web push**
+  (PP-564; pi-pocket 3c74dadb, ea1e2444): `POST /api/push` binds the subscription to the device signed in there
+  (`PushSubscriptionRecord.device`; none: refused), and `WebPush.list()` keeps only those whose device is still the
+  owner's, forgetting the rest from `web-push.json` (both sign-outs call it), so a signed-out browser gets no more
+  pushes and one from before devices none. Each push names its device; `web/sw.js` shows it only when
+  `GET /api/push/device` (this browser's device; null for others) answers the same, so one the push service kept
+  for a browser since signed out stays hidden. The phone's app
   (its WebView, `; wv)` from this phone) stays one device, replaced at each of its sign-ins, and signs in again by itself
   through the bridge's `signIn()`. People shows Devices ("Your devices" for others).
   **Recovery code** (break glass, owner's request of 2026-10-19): `POST /api/recovery-code` makes one **only from the app

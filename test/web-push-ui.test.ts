@@ -143,11 +143,16 @@ test("Menu › Notifications turns them on here; a run's end is pushed; the serv
     });
     await cdp.send("ServiceWorker.enable");
     await until(() => registrations.length > 0, "the worker's registration");
-    await cdp.send("ServiceWorker.deliverPushMessage", { origin: base, registrationId: registrations[0], data: JSON.stringify({ title: "Done: HSE PVPower", body: "All tests pass.", url: "/s/3", tag: "pi-phone-s3" }) });
+    // A push names the device it is for (PP-564): this browser's own shows.
+    await cdp.send("ServiceWorker.deliverPushMessage", { origin: base, registrationId: registrations[0], data: JSON.stringify({ title: "Done: HSE PVPower", body: "All tests pass.", url: "/s/3", tag: "pi-phone-s3", device: app.webPush.list()[0]!.device }) });
     await until(async () => (await inPage<number>(`navigator.serviceWorker.ready.then((r) => r.getNotifications()).then((n) => n.length)`)) === 1, "the notification");
     assert.deepEqual(await inPage(`navigator.serviceWorker.ready.then((r) => r.getNotifications()).then((n) => n.map((e) => ({ title: e.title, body: e.body, tag: e.tag, url: e.data.url })))`), [
         { title: "Done: HSE PVPower", body: "All tests pass.", tag: "pi-phone-s3", url: "/s/3" },
     ]);
+    // One for another sign-in here (a queued one after a sign-out, say) shows nothing.
+    await cdp.send("ServiceWorker.deliverPushMessage", { origin: base, registrationId: registrations[0], data: JSON.stringify({ title: "Not here", body: "x", url: "/", tag: "pi-phone-other", device: "another-device" }) });
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    assert.ok(!(await inPage<string[]>(`navigator.serviceWorker.ready.then((r) => r.getNotifications()).then((n) => n.map((e) => e.title))`)).includes("Not here"));
 
     // Send a test: to this browser's subscription.
     assert.ok(await click("Send a test"));

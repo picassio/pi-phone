@@ -303,6 +303,7 @@
     "Only the owner opens ports of machines.": "Chỉ chủ sở hữu mở cổng của các máy.",
     "machineId is required": "Cần machineId",
     "Turn notifications on from the app's page.": "Hãy bật thông báo từ trang của ứng dụng.",
+    "Open the app's page again in this browser, then turn notifications on.": "Hãy mở lại trang của ứng dụng trong trình duyệt này, rồi bật thông báo.",
     "Notifications are not on for that device.": "Thiết bị đó chưa bật thông báo.",
     "That device's notifications ended: turn them on there again.": "Thông báo trên thiết bị đó đã dừng: hãy bật lại ở đó.",
     "The notification did not go: {why}": "Thông báo không gửi được: {why}",

@@ -678,19 +678,31 @@ export function createApi(options: HttpOptions, auth: Auth) {
             });
         }
 
-        // This browser turned notifications on: its subscription, named after the browser, at the app's address it uses.
+        // The device this browser is signed in as (PP-564): the service worker shows a push only when it names this device.
+        if (first === "push" && second === "device" && third === undefined && method === "GET") {
+            return json(response, 200, { device: user.role === "owner" ? (auth.session(request)?.device?.id ?? null) : null });
+        }
+
+        // This browser turned notifications on: its subscription, named after the browser, at the app's address it uses,
+        // bound to the device signed in here, so that device's sign-out ends it (PP-564).
         if (first === "push" && second === undefined && method === "POST") {
             requireOwner(user);
 
             const body = await readJson<{ subscription?: unknown; language?: unknown; zone?: unknown }>(request);
             const origin = request.headers.origin;
+            const device = auth.session(request)?.device?.id;
 
             if (typeof origin !== "string" || origin === "null") {
                 throw new HttpError(400, "Turn notifications on from the app's page.");
             }
 
+            if (device === undefined) {
+                throw new HttpError(400, "Open the app's page again in this browser, then turn notifications on.");
+            }
+
             try {
                 const record = app.webPush.subscribe(body.subscription, {
+                    device,
                     name: deviceName(String(request.headers["user-agent"] ?? ""), addressOf(request)),
                     ...(typeof body.language === "string" ? { language: body.language } : {}),
                     // Its time zone: a time in a notification is said in it (the limit notice's "at HH:MM").

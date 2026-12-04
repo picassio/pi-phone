@@ -6,6 +6,10 @@
  * `test/web-push.test.ts`), and the app server named by a VAPID token (RFC 8292, ES256). This pi-phone makes its own key
  * pair on first use and keeps it, with the subscriptions, in `web-push.json` in its data folder (mode 600): nobody sets
  * anything. A push service that answers 404 or 410 says the subscription is gone: it is forgotten.
+ *
+ * Each subscription is bound to the signed-in device that made it (PP-564; pi-pocket 3c74dadb and ea1e2444 by Tanner
+ * Middleton): one whose device is signed out is forgotten (`live`), and each push names its device, so the service
+ * worker shows it only while that browser is still signed in as it (`/api/push/device`, `web/sw.js`).
  */
 import { createCipheriv, createECDH, createHash, createHmac, createPrivateKey, randomBytes, sign, type ECDH } from "node:crypto";
 import { chmodSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -26,6 +30,11 @@ export type PushSubscriptionRecord = {
     zone?: string;
     /** The app's address it was turned on at (`https://host`): the VAPID token's `sub`. */
     origin: string;
+    /**
+     * The signed-in device that turned them on (`StoredDevice.id`, PP-564): signing it out, or the owner signing out
+     * everywhere, ends them. One without (from before) gets nothing: its browser turns notifications on again.
+     */
+    device?: string;
     createdAt: number;
     lastSentAt?: number;
     /** Why the last push did not go, until one does. */
@@ -144,13 +153,16 @@ export class WebPush {
     readonly #fetch: typeof fetch;
     readonly #now: () => number;
     readonly #log: (line: string) => void;
+    readonly #live: (record: PushSubscriptionRecord) => boolean;
     #stored: Stored | undefined;
 
-    constructor(options: { file: string; fetch?: typeof fetch; now?: () => number; log: (line: string) => void }) {
+    /** `live`: whether a subscription's device is still signed in (the app's rule); absent, every one is. */
+    constructor(options: { file: string; fetch?: typeof fetch; now?: () => number; log: (line: string) => void; live?: (record: PushSubscriptionRecord) => boolean }) {
         this.#file = options.file;
         this.#fetch = options.fetch ?? fetch;
         this.#now = options.now ?? Date.now;
         this.#log = options.log;
+        this.#live = options.live ?? (() => true);
     }
 
     /** What is kept: read once, and the key pair made on first use. */
@@ -185,12 +197,21 @@ export class WebPush {
         return this.#data().publicKey;
     }
 
+    /** The subscriptions whose device is still signed in; the others are forgotten now, from the file too. */
     list(): readonly PushSubscriptionRecord[] {
-        return this.#data().subscriptions;
+        const data = this.#data();
+        const live = data.subscriptions.filter((each) => this.#live(each));
+
+        if (live.length !== data.subscriptions.length) {
+            data.subscriptions = live;
+            this.#save();
+        }
+
+        return live;
     }
 
-    /** A browser turned notifications on (or again): kept by its endpoint. */
-    subscribe(subscription: unknown, about: { name: string; language?: string; zone?: string; origin: string }): PushSubscriptionRecord {
+    /** A browser turned notifications on (or again): kept by its endpoint, bound to the device signed in there. */
+    subscribe(subscription: unknown, about: { name: string; language?: string; zone?: string; origin: string; device?: string }): PushSubscriptionRecord {
         const given = (subscription ?? {}) as { endpoint?: unknown; keys?: { p256dh?: unknown; auth?: unknown } };
         const endpoint = pushAddress(given.endpoint);
         const p256dh = typeof given.keys?.p256dh === "string" ? fromB64u(given.keys.p256dh) : Buffer.alloc(0);
@@ -215,6 +236,7 @@ export class WebPush {
             ...(about.language === undefined || about.language === "" ? {} : { language: about.language.slice(0, 35) }),
             ...(about.zone === undefined ? {} : { zone: knownZone(about.zone) }),
             origin: new URL(about.origin).origin,
+            ...(about.device === undefined ? {} : { device: about.device }),
             createdAt: this.#now(),
         };
         const data = this.#data();
@@ -243,7 +265,12 @@ export class WebPush {
     async send(record: PushSubscriptionRecord, message: PushMessage): Promise<"sent" | "gone" | "failed"> {
         const data = this.#data();
         const keys = { publicKey: fromB64u(data.publicKey), privateKey: fromB64u(data.privateKey) };
-        const limited = { ...message, body: message.body.length > 1500 ? `${message.body.slice(0, 1499)}…` : message.body };
+        // The device it is for: the service worker shows it only while its browser is signed in as that device.
+        const limited = {
+            ...message,
+            body: message.body.length > 1500 ? `${message.body.slice(0, 1499)}…` : message.body,
+            ...(record.device === undefined ? {} : { device: record.device }),
+        };
         let outcome: "sent" | "gone" | "failed";
         let error: string | undefined;
 
