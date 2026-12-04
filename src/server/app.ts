@@ -194,7 +194,8 @@ import { ANSWER_KEY, MAX_ANSWER_STATE_BYTES, MAX_ANSWER_STATES, OpenUiStateDoc }
 import { type ApprovalRequest, Approvals, type PocketHost, type WebAccess } from "./host.ts";
 import { teammateMayUseMachines } from "./extensions/sharing.ts";
 import { waitForLock } from "./lock.ts";
-import { SAFETY_COPY_DAYS, safetyCopyBeforeUpgrade } from "./storage-upgrade.ts";
+import { SAFETY_COPY_DAYS, safetyCopyBeforeUpgrade, UPGRADE_PI, UPGRADED_SCHEMA, upgradePending } from "./storage-upgrade.ts";
+import { startupStep } from "./startup-step.ts";
 import { isThinkingLevel, modelList, resolveModel, THINKING_LEVELS } from "./models.ts";
 import { configureHttp } from "./net.ts";
 import { type ClientEntry, type LimitOffer, projectEntry, snippet } from "./projection.ts";
@@ -1816,16 +1817,44 @@ export class PocketApp {
         await this.#themeDefaultStillHere();
         await this.loader.loadAll();
 
-        // Pi Durable 1.4 upgrades the database as it opens, one way: a checked copy first, or no start (PP-134).
-        const copied = await safetyCopyBeforeUpgrade(this.dataDir);
+        // Pi Durable upgrades the database as it opens, one way (1.4: schema 2; 1.8: schema 3): a checked copy first, or no
+        // start (PP-134, PP-562). Minutes with a large database: each step is in the server's "starting" answer.
+        const upgrading = upgradePending(this.dataDir);
+        const copyStarted = Date.now();
+        let copied: Awaited<ReturnType<typeof safetyCopyBeforeUpgrade>>;
 
-        if (copied.made) {
-            this.#log(`Kept a copy of the database before Pi 1.4's upgrade: ${copied.file} (${copied.bytes} bytes, removed after ${SAFETY_COPY_DAYS} days).`);
-        } else if (copied.removed !== undefined) {
-            this.#log(`Removed the database's copy from before Pi 1.4's upgrade (${SAFETY_COPY_DAYS} days old): ${copied.removed}.`);
+        try {
+            copied = await safetyCopyBeforeUpgrade(this.dataDir, { progress: (step) => startupStep(step) });
+        } finally {
+            startupStep(undefined);
         }
 
-        const storage = await openNodeSqliteStorage(join(this.dataDir, "pocket.sqlite"));
+        if (copied.made) {
+            this.#log(
+                `Kept a copy of the database before Pi ${UPGRADE_PI}'s upgrade: ${copied.file} (${copied.bytes} bytes, ${Math.round((Date.now() - copyStarted) / 1000)} s, removed after ${SAFETY_COPY_DAYS} days).`,
+            );
+        } else if (copied.removed !== undefined) {
+            this.#log(`Removed a copy of the database from before an upgrade (${SAFETY_COPY_DAYS} days old): ${copied.removed}.`);
+        }
+
+        const upgradeStarted = Date.now();
+
+        if (upgrading) {
+            startupStep({ stage: "upgrade" });
+            this.#log(`Upgrading the database to schema ${UPGRADED_SCHEMA} for Pi ${UPGRADE_PI}: once, it can take minutes.`);
+        }
+
+        let storage: Awaited<ReturnType<typeof openNodeSqliteStorage>>;
+
+        try {
+            storage = await openNodeSqliteStorage(join(this.dataDir, "pocket.sqlite"));
+        } finally {
+            startupStep(undefined);
+        }
+
+        if (upgrading) {
+            this.#log(`Upgraded the database to schema ${UPGRADED_SCHEMA} in ${Math.round((Date.now() - upgradeStarted) / 1000)} s.`);
+        }
 
         this.#openingStorage = storage;
 

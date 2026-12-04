@@ -16,6 +16,11 @@
     <string name="unpacking_note">安装或更新后的首次启动，需要大约一分钟。</string>
     <string name="updating">正在更新…</string>
     <string name="updating_note">正在换上新版本。</string>
+    <string name="upgrade_copy">正在保留一份你的数据副本…</string>
+    <string name="upgrade_check">正在检查副本…</string>
+    <string name="upgrade_data">正在升级你的数据…</string>
+    <string name="upgrade_note">只此一次，为了新版 Pi。可能需要几分钟：请让 pi-phone 保持打开。</string>
+    <string name="upgrade_elapsed">已用 %1$d 分 %2$02d 秒</string>
     <string name="runtime_failed">运行时出错</string>
     <string name="cannot_sign_in">无法登录</string>
     <string name="last_error">最后的错误</string>

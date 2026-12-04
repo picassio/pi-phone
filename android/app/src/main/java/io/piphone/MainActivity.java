@@ -519,6 +519,7 @@ public final class MainActivity extends Activity {
 
     private void waitForServer() {
         PiService.State last = null;
+        String lastStep = null;
         while (!loaded) {
             PiService.State state = PiService.state();
             if (state == PiService.State.FAILED) {
@@ -530,6 +531,18 @@ public final class MainActivity extends Activity {
                 if (state == PiService.State.INSTALLING) status(getString(R.string.unpacking), getString(R.string.unpacking_note));
                 if (state == PiService.State.UPDATING) status(getString(R.string.updating), getString(R.string.updating_note));
                 if (state == PiService.State.STARTING) status(getString(R.string.starting_server), null);
+            }
+            // A long first start (an upgrade of the data, PP-562): what the server does, so it never looks hung.
+            if (state == PiService.State.STARTING) {
+                JSONObject step = startingStep();
+                String seen = step == null ? null : step.optString("stage") + ":" + step.optLong("done") + ":" + step.optLong("seconds");
+                if (step != null && !seen.equals(lastStep)) {
+                    lastStep = seen;
+                    showStep(step);
+                } else if (step == null && lastStep != null) {
+                    lastStep = null;
+                    status(getString(R.string.starting_server), null);
+                }
             }
             if ((state == PiService.State.STARTING || state == PiService.State.RUNNING) && answers()) {
                 PiService.markRunning();
@@ -562,6 +575,47 @@ public final class MainActivity extends Activity {
             } catch (InterruptedException e) {
                 return;
             }
+        }
+    }
+
+    /**
+     * What the server does while it starts, when that takes long (`x-pi-phone-starting` on its 503, `startup-step.ts`):
+     * `{ stage: "copy", done, total, seconds }` (pages of the database's safety copy), `{ stage: "check" }` or
+     * `{ stage: "upgrade" }`; null when it says nothing (a short start) or already answers.
+     */
+    static JSONObject startingStep() {
+        try {
+            HttpURLConnection connection = (HttpURLConnection) new URL(BASE + "/").openConnection();
+            connection.setConnectTimeout(1000);
+            connection.setReadTimeout(2000);
+            connection.setInstanceFollowRedirects(false);
+            int code = connection.getResponseCode();
+            String step = connection.getHeaderField("x-pi-phone-starting");
+            connection.disconnect();
+            return code == 503 && step != null ? new JSONObject(step) : null;
+        } catch (IOException | JSONException e) {
+            return null;
+        }
+    }
+
+    /** A step of a long start on the status screen: the copy with its bar, the check and the upgrade with the time so far. */
+    private void showStep(JSONObject step) {
+        String stage = step.optString("stage");
+        long seconds = step.optLong("seconds");
+        String elapsed = getString(R.string.upgrade_elapsed, seconds / 60, seconds % 60);
+        try {
+            if ("copy".equals(stage)) {
+                long done = step.optLong("done");
+                long total = step.optLong("total");
+                double fraction = total > 0 ? Math.min(1.0, (double) done / total) : 0;
+                show(new JSONObject().put("title", getString(R.string.upgrade_copy)).put("note", getString(R.string.upgrade_note))
+                        .put("fraction", fraction).put("amount", Math.round(fraction * 100) + "% · " + elapsed));
+            } else {
+                show(new JSONObject().put("title", getString("check".equals(stage) ? R.string.upgrade_check : R.string.upgrade_data))
+                        .put("note", getString(R.string.upgrade_note)).put("amount", elapsed));
+            }
+        } catch (JSONException impossible) {
+            throw new IllegalStateException(impossible);
         }
     }
 

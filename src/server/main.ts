@@ -27,6 +27,7 @@ import { Tailnet } from "./tailnet.ts";
 import { ChromeEngine } from "./browser/pi-browser.ts";
 import { ChromeRenderer } from "./chrome-renderer.ts";
 import { installFatalLog } from "./fatal.ts";
+import { startupNow, startupText } from "./startup-step.ts";
 
 const RESTART_CODE = 75;
 /**
@@ -155,19 +156,25 @@ process.on("unhandledRejection", (error) => console.error("Unhandled rejection:"
 // An exception nothing caught: its stack in the log under a FATAL line, then exit 1 (the phone's failure screen shows it).
 installFatalLog();
 
-/** Answers requests once the app is open; until then, a short "starting". */
+/**
+ * Answers requests once the app is open; until then, a short "starting", and during a long first start (an upgrade of
+ * the data, `startup-step.ts`) what it does, in words and as JSON in `x-pi-phone-starting` for the app's own screen.
+ */
 let handle: ReturnType<typeof createHandler> | undefined;
 const server = createServer((request, response) => {
     if (handle !== undefined) {
         return void handle(request, response);
     }
 
+    const step = startupNow();
+
     response.writeHead(503, {
         "content-type": "text/plain; charset=utf-8",
         "retry-after": "2",
         "cache-control": "no-store",
+        ...(step === undefined ? {} : { "x-pi-phone-starting": JSON.stringify(step) }),
     });
-    response.end("pi-phone is starting…");
+    response.end(startupText());
 });
 
 // The whole request must arrive within this: long enough for a 50 MB upload on a slow phone connection. Event streams

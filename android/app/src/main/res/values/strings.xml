@@ -17,6 +17,11 @@
     <string name="unpacking_note">First start after an install or update; this takes a minute.</string>
     <string name="updating">Updating…</string>
     <string name="updating_note">Swapping in the new version.</string>
+    <string name="upgrade_copy">Keeping a copy of your data…</string>
+    <string name="upgrade_check">Checking the copy…</string>
+    <string name="upgrade_data">Upgrading your data…</string>
+    <string name="upgrade_note">Once, for the new version of Pi. It can take a few minutes: leave pi-phone open.</string>
+    <string name="upgrade_elapsed">%1$d min %2$02d s so far</string>
     <string name="runtime_failed">The runtime failed</string>
     <string name="cannot_sign_in">Cannot sign in</string>
     <string name="last_error">Last error</string>

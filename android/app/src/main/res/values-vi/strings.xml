@@ -16,6 +16,11 @@
     <string name="unpacking_note">Lần khởi động đầu sau khi cài hoặc cập nhật; mất khoảng một phút.</string>
     <string name="updating">Đang cập nhật…</string>
     <string name="updating_note">Đang chuyển sang phiên bản mới.</string>
+    <string name="upgrade_copy">Đang giữ một bản sao dữ liệu của bạn…</string>
+    <string name="upgrade_check">Đang kiểm tra bản sao…</string>
+    <string name="upgrade_data">Đang nâng cấp dữ liệu của bạn…</string>
+    <string name="upgrade_note">Chỉ một lần, cho phiên bản Pi mới. Có thể mất vài phút: cứ để pi-phone mở.</string>
+    <string name="upgrade_elapsed">Đã %1$d phút %2$02d giây</string>
     <string name="runtime_failed">Runtime bị lỗi</string>
     <string name="cannot_sign_in">Không đăng nhập được</string>
     <string name="last_error">Lỗi gần nhất</string>
