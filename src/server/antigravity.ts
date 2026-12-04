@@ -47,7 +47,6 @@ import {
     convertMessages,
     convertTools,
     isThinkingPart,
-    mapStopReasonString,
     mapToolChoice,
     retainThoughtSignature,
 } from "@earendil-works/pi-ai/api/google-shared";
@@ -64,6 +63,14 @@ export const AGY_NAME = "Google Antigravity";
 /** The agy release whose requests these are, and its build: in the User-Agent. Raise both with agy's. */
 export const AGY_VERSION = "1.5.15";
 export const AGY_BUILD = "1027820220";
+
+/**
+ * A Cloud Code answer's finish reason, as pi-ai's `mapStopReasonString` said before Pi 1.7 left it out: `STOP` ends the
+ * turn, `MAX_TOKENS` cuts it at the length, anything else is an error.
+ */
+export function stopReasonOf(reason: string): AssistantMessage["stopReason"] {
+    return reason === "STOP" ? "stop" : reason === "MAX_TOKENS" ? "length" : "error";
+}
 
 const API = "google-antigravity";
 const HOST = "https://daily-cloudcode-pa.googleapis.com";
@@ -1361,7 +1368,7 @@ export function antigravity(options: AgyOptions = {}): AgyRuntime {
 
                     if (candidate?.finishReason !== undefined) {
                         output.rawStopReason = candidate.finishReason;
-                        output.stopReason = mapStopReasonString(candidate.finishReason);
+                        output.stopReason = stopReasonOf(candidate.finishReason);
 
                         if (output.stopReason === "stop" && blocks.some((each) => each.type === "toolCall")) {
                             output.stopReason = "toolUse";

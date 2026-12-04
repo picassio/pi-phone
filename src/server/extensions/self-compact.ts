@@ -104,7 +104,7 @@ export default function createSelfCompact(host: PocketHost) {
 
                     await host.selfCompact.apply(api.conversationId, decision);
 
-                    return decision.continue === undefined ? undefined : { continue: decision.continue };
+                    return decision.continue === undefined ? undefined : { kind: "continue" as const, continue: decision.continue };
                 },
             }),
             hook(CompactionTask, {
@@ -115,7 +115,8 @@ export default function createSelfCompact(host: PocketHost) {
 
                     const summary = await host.selfCompact.summaryFor(api.conversationId, compaction.messages);
 
-                    return summary === undefined ? { decline: true as const } : { summary };
+                    // Pi Durable 1.7 tags the answer; an untagged one is not read, and the compaction would ask a model.
+                    return summary === undefined ? { kind: "decline" as const } : { kind: "summary" as const, summary };
                 },
             }),
         ],

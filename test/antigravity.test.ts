@@ -24,7 +24,7 @@ import {
 import { fauxAssistantMessage, fauxText } from "@earendil-works/pi-ai/providers/faux";
 import { accountProvider } from "../src/server/accounts.ts";
 import { AGY_START } from "../src/server/agy-wire.ts";
-import { AGY_PROVIDER, type AgyCatalog, type AgySend, antigravity, antigravityProvider, catalogModels, notAllowed } from "../src/server/antigravity.ts";
+import { AGY_PROVIDER, type AgyCatalog, type AgySend, antigravity, antigravityProvider, catalogModels, notAllowed, stopReasonOf } from "../src/server/antigravity.ts";
 import { classify } from "../src/server/limits.ts";
 import { isRetryableAssistantError } from "@earendil-works/pi-ai/utils/retry";
 import { appSettings } from "../src/server/settings-registry.ts";
@@ -1350,4 +1350,11 @@ test("in the app: a Workspace account's sign-in asks for its project on the card
     assert.equal(done.ok, true, JSON.stringify(done));
     assert.equal((JSON.parse((await app.models.getAuth(account.id))!.auth.apiKey!) as { project: string }).project, "corp-gemini-1");
     await app.accounts.remove(account.id);
+});
+
+test("a Cloud Code finish reason maps as pi-ai's did before Pi 1.7 left it out", () => {
+    assert.equal(stopReasonOf("STOP"), "stop");
+    assert.equal(stopReasonOf("MAX_TOKENS"), "length");
+    assert.equal(stopReasonOf("SAFETY"), "error");
+    assert.equal(stopReasonOf("MALFORMED_FUNCTION_CALL"), "error");
 });

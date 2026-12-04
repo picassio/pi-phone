@@ -335,6 +335,11 @@ function scopedToolSearch(options: McpExtensionOptions): ToolRegistration {
             const deferred = [...agent.deferred.filter((tool) => !ours.has(tool.name) && !tool.name.startsWith("mcp__")), ...inScope];
             const result = await base.execute(args, { ...api, agent: async () => ({ ...agent, deferred }) }, context);
 
+            // A park (Pi Durable 1.6) has no output to add notes to: it goes back as it is.
+            if (result.kind !== undefined) {
+                return result;
+            }
+
             return notes.length === 0 ? result : { ...result, output: [...(result.output ?? []), { type: "text" as const, text: notes.join("\n") }] };
         },
     };

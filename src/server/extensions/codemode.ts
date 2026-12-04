@@ -82,6 +82,7 @@ export default function createCodemode(host: PocketHost) {
             .filter((name) => !DECLARED.has(name))
             .map(
                 (name): Wrap => ({
+                    kind: "tool",
                     tool: name,
                     // Not the model's: scripts keep what they could call (a tool for the model alone, tool_search, for nobody).
                     wrap: (tool: ToolRegistration): ToolRegistration => ({ ...tool, callers: (tool.callers ?? ["model", "tools"]).filter((caller) => caller !== "model") }),
@@ -90,6 +91,7 @@ export default function createCodemode(host: PocketHost) {
         // A declared tool that would wait for tool_search (extension_create) is offered: tool_search is for scripts too.
         ...[...DECLARED].map(
             (name): Wrap => ({
+                kind: "tool",
                 tool: name,
                 wrap: (tool: ToolRegistration) => {
                     const { deferred: _waits, ...offered } = tool;
@@ -99,7 +101,7 @@ export default function createCodemode(host: PocketHost) {
             }),
         ),
         // tool_search's note says to load tools with it: in Only mode scripts call every tool, and searchTools() finds them.
-        { section: TOOL_SEARCH_TOOL_NAME, wrap: (shown: PromptSection): PromptSection => ({ ...shown, render: () => undefined }) },
+        { kind: "section", section: TOOL_SEARCH_TOOL_NAME, wrap: (shown: PromptSection): PromptSection => ({ ...shown, render: () => undefined }) },
     ];
 
     return defineExtension({

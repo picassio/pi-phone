@@ -686,7 +686,7 @@ export default function createScreenshot(host: PocketHost) {
                         return found !== undefined && isThrowaway(found, temps);
                     });
 
-                    return files.length === 0 ? undefined : { continue: reminderText(files) };
+                    return files.length === 0 ? undefined : { kind: "continue" as const, continue: reminderText(files) };
                 },
             }),
         ],
