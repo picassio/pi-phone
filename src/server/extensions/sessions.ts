@@ -75,6 +75,59 @@ export default function createSessions(host: PocketHost) {
         replay: "safe",
         execute: async (args, api) => reply(await host.sessions.read(api.conversationId, args.session, args.count ?? 30)),
     });
+    // Old sessions searched and read (PP-588): the full-text index, any part of a long session, its key places, its facts.
+    const kind = opt(str({ description: "text, tool_use, tool_result or summary" }));
+    const from = opt(str({ description: "person, pi, tool, or a person's name" }));
+    const search = defineTool({
+        name: "session_search",
+        description:
+            "Search every session you may see, archived ones and retired subagents too, for words in messages, Pi's answers, tool calls (commands, paths) and short tool output. Best first: session, entry, time, snippet.",
+        parameters: obj({
+            query: str({ description: 'Words (all must match), "a phrase", word* for a prefix, OR between words for any' }),
+            session: opt(num({ description: "Only this session, with its subagents and forks" })),
+            folder: opt(str({ description: "Only sessions in this folder or under it" })),
+            since: opt(str({ description: "2026-12-01, 2026-12-01T09:00, or 3d, 12h ago" })),
+            until: opt(str({ description: "The same, before" })),
+            from,
+            kind,
+            limit: opt(num({ description: "At most this many (default 10, at most 50)" })),
+        }, { open: true }),
+        replay: "safe",
+        execute: async (args, api) => reply(await host.sessionSearch.search(api.conversationId, args)),
+    });
+    const entries = defineTool({
+        name: "session_entries",
+        description:
+            "Read any part of a session or subagent: around an entry, its whole turn, a page after or before an entry (none: the newest), or each place an exact text is (find, between after and before).",
+        parameters: obj({
+            session: num({ description: "A session's or subagent's id" }),
+            around: opt(num({ description: "An entry: those before and after it" })),
+            turn: opt(num({ description: "An entry: its whole turn, from the person's message" })),
+            after: opt(num({ description: "Entries after this one (0: from the start)" })),
+            before: opt(num({ description: "Entries before this one" })),
+            find: opt(str({ description: "Exact text to find (case and accents aside)" })),
+            from,
+            kind,
+            limit: opt(num({ description: "Entries (default 20, at most 100)" })),
+            chars: opt(num({ description: "Characters of each part (default 1500)" })),
+        }, { open: true }),
+        replay: "safe",
+        execute: async (args, api) => reply(await host.sessionSearch.entries(api.conversationId, args)),
+    });
+    const sketch = defineTool({
+        name: "session_sketch",
+        description: "A long session's key places within a budget: each person's message, summaries, Pi's answers, with entries to read on from.",
+        parameters: obj({ session, chars: opt(num({ description: "Budget (default 4000, at most 20000)" })) }, { open: true }),
+        replay: "safe",
+        execute: async (args, api) => reply(await host.sessionSearch.sketch(api.conversationId, args)),
+    });
+    const facts = defineTool({
+        name: "session_facts",
+        description: "A session's facts: folder, created, last active, archived, models and cost, counts of messages and tool calls by tool, people, forks and subagents with their states.",
+        parameters: obj({ session }, { open: true }),
+        replay: "safe",
+        execute: async (args, api) => reply(await host.sessionSearch.facts(api.conversationId, args)),
+    });
     const start = defineTool({
         name: "session_start",
         description: "Start a new session in a folder (on this phone, or machine:<id>:<path> on a machine) with a first message.",
@@ -437,7 +490,7 @@ export default function createSessions(host: PocketHost) {
 
     return defineExtension({
         name: "pocket-sessions",
-        tools: [list, artifacts, read, start, send, unsend, wait, stop, settle, archive, fork, newContext, compact, approvals, groupsList, groupCreate, groupRename, groupPin, groupFold, groupOrder, groupMove, groupDelete],
+        tools: [list, artifacts, read, search, entries, sketch, facts, start, send, unsend, wait, stop, settle, archive, fork, newContext, compact, approvals, groupsList, groupCreate, groupRename, groupPin, groupFold, groupOrder, groupMove, groupDelete],
         sections: [section("sessions", () => GUIDE)],
     });
 }

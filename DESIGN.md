@@ -2671,6 +2671,32 @@ so Pi changes them through the settings tools; "the last session" is the one the
   0.28.0; `LinkedMessage` in `transcript.js`, on the subagent report's card): the session's name from the list (or the
   marker's title, for one this person cannot see, without Open), Open, its text as Markdown, folded past 10 lines or
   900 characters at a whole line. The text the model reads is unchanged; a tap opens the message sheet as before.
+- **Session search** (PP-588; `src/server/session-index.ts`, `session-search.ts`, tools in `extensions/sessions.ts`,
+  deferred): `session_search`, `session_entries`, `session_sketch`, `session_facts`. Owner's decisions (2026-12-05,
+  #993): keyword search only, no model (funes was turned down for its local embedding and rerank models), no raw SQL
+  from Pi.
+  - **Index:** SQLite FTS5 in `<data>/search/sessions.fts.sqlite`, its own file, contentless (`content=''`,
+    `contentless_delete=1`, `unicode61 remove_diacritics 2`): words only, no text kept, no images, base64 or thinking.
+    A row is one part of an entry (conversation, entry, part, time, kind text/tool_use/tool_result/summary, role
+    person/pi/tool, person, tool, folder, size); messages up to 8000 characters, tool arguments and output up to 1000.
+    Snippets come from the entry read again (`rowsOfEntry` gives the same rows each time). The key-store guard keeps
+    Pi's tools out of the folder.
+  - **Build:** `SessionIndexer` reads each conversation through Pi Durable's `conversation.entries` (one page of 48
+    entries a batch, from its high-water mark, kept with its rows in one transaction), and writes one transaction here.
+    Paced to 20 % of the time when no run goes, 5 % (at least 2 s apart) while Pi works (`indexPace`); it starts a minute
+    after the app opens; commits with entries queue their conversation (`#committed`). The most recently active first.
+    A pass that ends takes out the rows of conversations no longer known. A lost file (checked each batch) or a corrupt
+    one (at open, or an error saying so) is made again from nothing; `pocket.sqlite` is never touched.
+  - **Search:** FTS5 `bm25`, the query made of quoted terms (nothing Pi writes is FTS5 syntax); filters by session
+    (with its subagents and forks), folder, since/until, from (person, pi, tool, or a person's name), kind. Rights:
+    `canSee` for each conversation (a guest's list goes into the query). A search for one session catches it up first
+    (5000 entries); the conversations the index has not read are scanned, newest entries first (1500 entries, 40
+    conversations at most), and the answer says how far the index is.
+  - **Removal for good (PP-573):** `SessionSearch.forgetSessions(ids)` takes the sessions' rows out, with their
+    subagents' and every conversation under them; `session_remove` calls it after its commit.
+  - **Output:** fenced in `<session-transcript>` (`defang`), with `Secrets.redact` for the session read and the calling
+    one (parts of values too, PP-582); titles too.
+  - **Measured** (`scripts/session-index-bench.ts`, on a copy of the owner's 9.6 GB database of 2026-12-04): see PP-588.
 - **Notifications** (`src/server/phone-events.ts`, PiService): a session's run ending (with the end of its answer),
   failing, or waiting for an approval becomes an event; PiService long-polls `GET /api/phone/events` with the owner
   token and posts a notification per session while the app is not in front. Tapping one opens the session

@@ -287,6 +287,14 @@ No Termux, no laptop, no cloud VM.
   session works (at any depth), the one that started it shows as working too: it waits for the report. A message from
   another session shows as an agent's card, not as yours: that session's name, **Open**, its text as Markdown, and a
   long one folded to **Show all**.
+- **Searching old sessions.** Pi can find what was said in any session you may see, archived ones and retired
+  subagents too: your messages, its answers, the commands and paths it used, and the start of what tools gave back
+  (`session_search`, by words, with filters for a session, a folder, a time, who said it and what kind). It reads any
+  part of a long session (`session_entries`: around a hit, its whole turn, a page, or each place an exact text is),
+  sketches one in a few lines (`session_sketch`), and gives its facts (`session_facts`: models and cost, counts of
+  messages and tool calls, forks and subagents). It uses a word index kept beside the app's database, built a little at a
+  time while the phone is idle; until it is done, a search also scans the newest messages it has not reached. A guest
+  finds only the sessions shared with them, and secrets stay hidden in what Pi reads.
 - **Projects** (an extension, off until you turn it on in Settings › Extensions): boards of tasks that keep work from
   being forgotten. Pi asks once before it tracks a session's work on a board ("Track this on the board?"), then keeps
   its tasks current with `task_create`, `task_update`, and `task_comment`. Boards (and the app's SSH keys) are kept in

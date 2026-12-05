@@ -56,6 +56,11 @@ export const DEFERRED_TOOLS: readonly string[] = [
     "session_group_order",
     "session_group_move",
     "session_group_delete",
+    // Old sessions searched and read (PP-588).
+    "session_search",
+    "session_entries",
+    "session_sketch",
+    "session_facts",
     // A session compacting itself while it waits (PP-473): the compact reminder names it.
     "compact_self",
     // Pi in a machine's terminal.
