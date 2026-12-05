@@ -2,7 +2,7 @@
 import { useState } from "preact/hooks";
 import { actions, attempt, canSteer, closeSheet, store } from "../store.js";
 import { formatWhen, html, Icon, Sheet, StateTag } from "../ui.js";
-import { t } from "../i18n.js";
+import { t, tn } from "../i18n.js";
 
 /** Messages that go to Pi later or on repeat: set one up, see what is coming, cancel one. */
 export function SchedulesSheet() {
@@ -68,6 +68,13 @@ export function SchedulesSheet() {
                             <div class="muted small">
                                 ${schedule.repeat ? t("{repeat} · next {when}", { repeat: schedule.repeat, when: formatWhen(schedule.next) }) : formatWhen(schedule.next)} · ${setBy(schedule.by)}
                             </div>
+                            ${
+                                // Times skipped while its last message waited in the queue (PP-571).
+                                schedule.skipped > 0 &&
+                                html`<div class="muted small" data-part="schedule-skipped">
+                                    ${tn(schedule.skipped, "Skipped {n} time: its last message still waited.", "Skipped {n} times: its last message still waited.")}
+                                </div>`
+                            }
                         </div>
                         ${
                             steer &&

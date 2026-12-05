@@ -4073,5 +4073,7 @@
     "{n} messages wait: Pi gets them when they are sent.": "{n} 条消息在等待：发送后 Pi 才会收到。",
     "Send now": "立即发送",
     "Stop a command that prints nothing for": "命令无输出多久后停止",
+    "Skipped {n} time: its last message still waited.": "已跳过 {n} 次：上一条消息仍在等待。",
+    "Skipped {n} times: its last message still waited.": "已跳过 {n} 次：上一条消息仍在等待。",
     "A command of Pi's that prints nothing for this long, on this phone or a machine, is stopped with the processes it started, and Pi gets what it printed. A command that sets its own timeout keeps it.": "Pi 的命令在本机或远程机器上这么久没有任何输出时，会连同它启动的进程一起被停止，Pi 会收到已输出的内容。自己设了 timeout 的命令保留其 timeout。"
 }

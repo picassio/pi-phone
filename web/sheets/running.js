@@ -152,6 +152,13 @@ function Scheduled({ schedules, now, steer, go }) {
                             · ${formatWhen(schedule.next - serverClockOffset())}${schedule.repeat ? ` · ${schedule.repeat}` : ""} · ${schedule.sessionTitle} · ${setBy(schedule)}
                         </div>
                         ${
+                            // Times skipped while its last message waited in the queue (PP-571).
+                            schedule.skipped > 0 &&
+                            html`<div class="muted small" data-part="running-skipped">
+                                ${tn(schedule.skipped, "Skipped {n} time: its last message still waited.", "Skipped {n} times: its last message still waited.")}
+                            </div>`
+                        }
+                        ${
                             schedule.held &&
                             html`<div class="rb-held small">
                                 <${StateTag} tone="warn" label=${t("Held")} />

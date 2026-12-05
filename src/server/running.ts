@@ -78,6 +78,8 @@ export type BoardSchedule = {
     requestedBy?: string;
     createdAt: number;
     runs: number;
+    /** Times it skipped while its last message waited in the queue (PP-571). */
+    skipped?: number;
     /** The next times it goes out, the first being `next`: up to `UPCOMING`, within `UPCOMING_MS`. */
     upcoming: number[];
     /** Why it would not go out now (a spend limit, or nobody left to steer): at its time it is cancelled. */
@@ -445,6 +447,7 @@ export async function runningBoard(app: PocketApp, user: User): Promise<RunningB
                 ...(schedule.requestedBy === undefined ? {} : { requestedBy: schedule.requestedBy }),
                 createdAt: schedule.createdAt,
                 runs: schedule.runs,
+                ...(schedule.skipped === undefined ? {} : { skipped: schedule.skipped }),
                 upcoming: upcomingOf(schedule.id, schedule.next, schedule.every, schedule.zone),
                 ...(held === undefined ? {} : { held }),
             });

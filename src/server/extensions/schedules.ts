@@ -37,7 +37,7 @@ export default function createSchedules(host: PocketHost) {
         execute: async (args, api) => {
             const reply = (text: string) => ({ output: [{ type: "text" as const, text }] });
             const line = (item: Schedule) =>
-                `${item.id}: ${item.every === undefined ? describeMoment(item.next, item.zone) : `${describeRepeat(item.every)}, next ${describeMoment(item.next, item.zone)}`} · ${item.text}`;
+                `${item.id}: ${item.every === undefined ? describeMoment(item.next, item.zone) : `${describeRepeat(item.every)}, next ${describeMoment(item.next, item.zone)}`}${item.skipped === undefined ? "" : `, skipped ${item.skipped} time${item.skipped === 1 ? "" : "s"} while its last message waited`} · ${item.text}`;
 
             if (args.action === "list") {
                 const items = await host.schedules.list(api.conversationId);

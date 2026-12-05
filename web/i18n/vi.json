@@ -4053,5 +4053,7 @@
     "{n} messages wait: Pi gets them when they are sent.": "{n} tin nhắn đang chờ: Pi nhận được khi các tin được gửi.",
     "Send now": "Gửi ngay",
     "Stop a command that prints nothing for": "Dừng lệnh không in gì trong",
+    "Skipped {n} time: its last message still waited.": "Đã bỏ qua {n} lần: tin trước của nó vẫn còn chờ.",
+    "Skipped {n} times: its last message still waited.": "Đã bỏ qua {n} lần: tin trước của nó vẫn còn chờ.",
     "A command of Pi's that prints nothing for this long, on this phone or a machine, is stopped with the processes it started, and Pi gets what it printed. A command that sets its own timeout keeps it.": "Lệnh của Pi không in gì trong khoảng thời gian này, trên điện thoại hay trên máy, sẽ bị dừng cùng các tiến trình nó đã chạy, và Pi nhận phần đã in. Lệnh tự đặt timeout thì giữ timeout của nó."
 }

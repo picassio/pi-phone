@@ -3146,6 +3146,14 @@ so Pi changes them through the settings tools; "the last session" is the one the
   scripts (`appPolicy`). The Android shell's own stages (unpacking, starting, a failed runtime) stay on its status
   screen (`assets/status.html`), which hands over to the page only once the server answers. Not taken: the
   `fingerprint.js` rename (pi-phone has no such file).
+- **A repeat does not pile up** (PP-571, from pi-pocket a58fde47 and 9983ea0f). At its time a repeating schedule whose
+  last message (its request id for `runs - 1`, `sendingRequest`) is still `queued` in the session sends no other
+  (`Schedules.#queued`; a phase run again after a crash that finds its own message sent counts it as sent): the time
+  is skipped (`#skip`: `Schedule.skipped`, `skippedAt`, the next time; `runs` stays so the next check finds the same
+  message), and the chat says it in one line from "Schedules", which counts while nothing else is said
+  (`sayWhatWasSkipped`). The Schedules sheet, the Running now board and the schedule tool's list show the count. A
+  one-time schedule never skips. pi-phone has no edit or pause of a schedule, so 81ca1479's hand-off is not needed.
+  `test/schedules-queue.test.ts`, `test/schedules-ui.test.ts`.
 - **Archiving with repeating schedules** (PP-338, pi-pocket #215): archiving cancels no schedule. `updateSession`
   answers `{ repeating }` (the session's schedules with `every`, when it archived it), `POST /api/sessions/<id>` passes
   it on, `setArchived` adds a notice per session that opens its Schedules, and `SessionControl.update` gives it to

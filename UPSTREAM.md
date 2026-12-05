@@ -269,3 +269,7 @@ is skipped on purpose.
   session notice, not pocket's owner alert push; no classifier (0.31's 7c7a9b50), by time only, as the digest chose.
   Not taken: 512abf78 (Agent Teams' linked sessions: pi-phone has none), d8cfe2bd (queued messages in status),
   9e815432's cards in the warning color, and a person's Stop said as no failure (e3aa23d1's part).
+- A repeat does not pile up (PP-571, F8, from pi-pocket 0.29: the schedules part of a58fde47 by John Ross, @jnyross;
+  9983ea0f by Tanner Middleton): `#queued`, `#skip`, `sayWhatWasSkipped`, `sendingRequest` and the test, as upstream's;
+  shown in the Schedules sheet, the Running now board and the tool's list. Not needed: 81ca1479 (pi-phone has no edit
+  or pause of a schedule, so no task hand-off).

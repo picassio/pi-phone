@@ -1,7 +1,8 @@
 // Archiving a session with repeating schedules (PP-338, from pi-pocket #215): a notice says how many keep running and
 // leads to them; the Schedules sheet marks each schedule of an archived session. With PHONE_SHOTS set to a folder,
 // screenshots at 390 and 1280 px go there.
-import { type App, cleanUp, cleanUpAll, newSession, openApp, owner, root, scriptedModel, until } from "./helpers.ts";
+import { type App, cleanUp, cleanUpAll, context, newSession, openApp, owner, root, scriptedModel, until } from "./helpers.ts";
+import { ScheduleDoc } from "../src/server/docs.ts";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
@@ -86,6 +87,38 @@ for (const [size, viewport] of [["390", VIEWPORTS.mobile], ["1280", VIEWPORTS.de
         await until(async () => (await marked()) === "Session archived", "the schedule marked in the sheet", 20_000);
         assert.equal(await inPage<string>(`return JSON.stringify(location.pathname)`), `/s/${Number(id)}`);
         await shot(`schedules-archived-${size}`);
+    });
+}
+
+for (const [size, viewport] of [["390", VIEWPORTS.mobile], ["1280", VIEWPORTS.desktop]] as const) {
+    test(`at ${size} px, the Schedules sheet says how often a repeat skipped while its last message waited (PP-571)`, real, async () => {
+        const id = await newSession(app);
+        const repeat = await app.commands.schedule(id, owner(app), { when: "every 20m check the deploy", zone: "UTC" });
+        const skippedLine = () => inPage<string>(`return JSON.stringify(document.querySelector('[data-part="schedule-skipped"]')?.textContent.trim() ?? "")`);
+
+        // As the schedule's task counts a skipped time (`Schedules.#skip`, test/schedules-queue.test.ts).
+        await app.harness.commit(async (tx) => {
+            const item = (await tx.doc(ScheduleDoc, id)).items[repeat.id]!;
+
+            item.skipped = 2;
+            item.skippedAt = Date.now();
+        }, context);
+        await page.setViewport(viewport);
+        await page.navigate(`${base}/s/${Number(id)}`);
+        await until(
+            async () => await inPage<boolean>(`
+                const { store, openSheet } = await import("/store.js");
+                if (store.state.sessions.length === 0) return JSON.stringify(false);
+                openSheet({ type: "schedules" });
+                return JSON.stringify(document.querySelector(".schedule") !== null);
+            `),
+            "the sheet",
+            20_000,
+        );
+        await until(async () => (await skippedLine()) !== "", "the skipped line");
+        assert.equal(await skippedLine(), "Skipped 2 times: its last message still waited.");
+        await shot(`schedules-skipped-${size}`);
+        await app.commands.cancelSchedule(id, owner(app), repeat.id);
     });
 }
 

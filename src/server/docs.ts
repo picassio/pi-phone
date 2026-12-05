@@ -521,6 +521,9 @@ export type Schedule = {
     taskId: TaskId;
     /** Set by the same call already, when a tool call is replayed: its `taskId:callId`. */
     key?: string;
+    /** Times a repeat skipped because its last message still waited in the queue (PP-571), and the newest. */
+    skipped?: number;
+    skippedAt?: number;
 };
 
 /** Messages that go to Pi later, or on repeat. A fork starts without them: they belong to who set them up. */
