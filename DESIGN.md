@@ -2725,10 +2725,13 @@ so Pi changes them through the settings tools; "the last session" is the one the
     (`ROW_STEPS`, `moveImagesToFiles`): one row at a time found by SQLite, files flushed before the batch's
     transaction (8 MB) that names them, the room checked before each batch (stops there when short). The plan carries
     each session's and subagent's folder (`mediaMovePlan`); others take their owner's or fork parent's.
-  - **Storage use** (Menu): the database, its copies, the pictures here, the cache, and what waits for each machine,
-    with the push's progress and **Send now** (`GET /api/media/usage`, `POST /api/media/push`).
-  - Not yet: a sweep of media files no entry names (after a purge), and T1c slimming `pocketMedia` parts in a later
-    cleanup.
+  - **Menu › Storage** (PP-573's sheet): its line's hint and its top (`web/sheets/storage-use.js`) say the database,
+    its copies, the pictures here, the cache, and what waits for each machine, with the push's progress and **Send
+    now** (`GET /api/media/usage`, `POST /api/media/push`).
+  - **Later cleanups:** the slimming turns a `pocketMedia` part before the head into the same line as an image (what
+    it frees is the file's room on the phone); the media step then sweeps the media folder and the outbox of files no
+    entry names, once a day old (after a purge, a slimming, or a stopped batch). Files on machines are not swept yet,
+    and going back to the copy from before a cleanup finds swept pictures gone (they were before a compaction).
 - **Notifications** (`src/server/phone-events.ts`, PiService): a session's run ending (with the end of its answer),
   failing, or waiting for an approval becomes an event; PiService long-polls `GET /api/phone/events` with the owner
   token and posts a notification per session while the app is not in front. Tapping one opens the session
@@ -3286,7 +3289,9 @@ so Pi changes them through the settings tools; "the last session" is the one the
     (its call's `path`, `file`, `url` or `artifact`) and the size; user messages stay. The model's context is
     unchanged, as it starts at that head. Slimming is the first of the row steps (`ROW_STEPS`: between the purge and
     the compaction, in order, each when its plan asks, with its progress; one that throws fails the cleanup before the
-    compaction); PP-587's move of images to files goes next in that list. Then `VACUUM INTO pocket.sqlite.compact`, rows counted and `quick_check`,
+    compaction); the second is PP-587's move of the pictures left to files (`media`, see Pictures as files: the plan's
+    `media` carries each conversation's place; it checks the room before each batch itself). Then `VACUUM INTO
+    pocket.sqlite.compact`, rows counted and `quick_check`,
     the database closed (its log must be gone) and the file renamed over it: one write, room for one copy (owner's
     decision, instead of upstream's `VACUUM` in place). A stop before the rename leaves the database whole; the next
     start marks the record `stopped` and removes partial files. The record's purge marks `pocket.deleted` (`purged`,

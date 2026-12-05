@@ -4093,7 +4093,6 @@
     "{titles} was forked from it and reads its history. Remove that session first, or with it.": "{titles} 从它分叉而来，正在读取它的历史。请先移除那个会话，或与它一起移除。",
     "{titles} were forked from it and read its history. Remove those sessions first, or with it.": "{titles} 从它分叉而来，正在读取它的历史。请先移除那些会话，或与它一起移除。",
     "Storage": "存储",
-    "archived sessions, old images, cleanup": "已归档会话、旧图片、清理",
     "its rows go at the next cleanup": "其数据在下次清理时删除",
     "the copy": "副本",
     "the purge": "删除",

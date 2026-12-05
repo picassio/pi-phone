@@ -14,7 +14,10 @@
  *      compaction (the model's context starts at the newest head entry's `head`, so it reads those entries no more)
  *      becomes a line naming the tool, the file and the size. The owner's own images (user messages) stay, and so does
  *      every entry of a conversation a fork still reads.
- *    - PP-587's move of images to files goes right after it, as the next item of `ROW_STEPS`.
+ *    - the pictures left in the database moved out of it (PP-587, `media-move.ts`), on what the slimming left: a
+ *      session on the phone's into `<data>/media`, a session on a machine's into the outbox for that machine (pushed
+ *      once the app is open), each entry naming its file. It checks the room for its files before each batch, and
+ *      stops there (what it moved moved) when the phone lacks it.
  * 4. the compaction: `VACUUM INTO pocket.sqlite.compact`, its rows counted and SQLite's check, then renamed over
  *    `pocket.sqlite` (the owner's decision: one write, room for one copy; a stop before the rename leaves the database
  *    whole, and the next start removes the partial file).
@@ -34,6 +37,8 @@ import { existsSync, readFileSync, renameSync, rmSync, statfsSync, statSync, wri
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { SEARCH_FOLDER } from "./session-index.ts";
+import { type MediaMovePlan, type MediaMoveResult, moveImagesToFiles } from "./media-move.ts";
+import { isMediaPart } from "./media-store.ts";
 
 export const DATABASE = "pocket.sqlite";
 export const MAINTENANCE_PLAN = "pending-maintenance.json";
@@ -65,10 +70,12 @@ export type MaintenancePlan = {
     purge: Record<string, number[]>;
     /** Slim old images. */
     slim: boolean;
+    /** Move the pictures left in the database to files (PP-587): each conversation's folder on a machine, the machines. */
+    media?: MediaMovePlan;
 };
 
 /** The steps between the purge and the compaction that go through rows and say how far they got (`ROW_STEPS`). */
-export type RowStage = "slim";
+export type RowStage = "slim" | "media";
 export type MaintenanceStage = "copy" | "purge" | RowStage | "compact" | "check";
 export type MaintenanceStep = { stage: Exclude<MaintenanceStage, RowStage> } | { stage: RowStage; done: number; total: number };
 
@@ -88,6 +95,7 @@ export type LastMaintenance = {
     copy?: { file: string; bytes: number };
     purge?: PurgeResult;
     slim?: SlimResult;
+    media?: MediaMoveResult;
     /** Seconds each step took. */
     seconds: Partial<Record<MaintenanceStage, number>>;
     error?: string;
@@ -453,7 +461,10 @@ function slimCuts(database: DatabaseSync): Map<number, number> {
 export function slimImages(database: DatabaseSync, { write, progress = () => {} }: { write: boolean; progress?: (done: number, total: number) => void }): SlimResult {
     const cuts = slimCuts(database);
     const candidates: { id: number; conversation: number }[] = [];
-    const select = database.prepare(`SELECT id FROM entries WHERE conversation_id = ? AND id < ? AND octet_length(record) >= ${SLIM_MIN_BYTES} ORDER BY id`);
+    // A picture kept as a file (PP-587) is a small row: found by its reference.
+    const select = database.prepare(
+        `SELECT id FROM entries WHERE conversation_id = ? AND id < ? AND (octet_length(record) >= ${SLIM_MIN_BYTES} OR instr(record, '"pocketMedia"') > 0) ORDER BY id`,
+    );
 
     for (const [conversation, cut] of cuts) {
         for (const row of select.all(conversation, cut) as Row[]) {
@@ -503,6 +514,18 @@ export function slimImages(database: DatabaseSync, { write, progress = () => {} 
 
                 message.content = (message.content as unknown[]).map((block) => {
                     const image = block as ImageBlock;
+
+                    // A picture kept as a file (PP-587) becomes the same line; its file goes with the media step's sweep
+                    // when no entry names it any more. What it frees is the file's room on the phone.
+                    if (isMediaPart(block)) {
+                        const ref = block.pocketMedia;
+
+                        changed = true;
+                        result.images += 1;
+                        result.bytes += ref.store === "media" ? ref.bytes : 0;
+
+                        return { type: "text", text: slimmedText(message.toolName ?? "a tool", fileOf(callOf(message.toolCallId)), { mimeType: ref.mimeType, bytes: ref.bytes }) };
+                    }
 
                     if (image?.type !== "image" || typeof image.data !== "string") {
                         return block;
@@ -592,10 +615,10 @@ export type RowStep = {
 /**
  * The row steps, in this order, after the purge and before the compaction (so what they free is compacted away too).
  *
- * PP-587 (moving images out to files) joins here as the next item after `slim`, on the images slimming left: its stage
- * in `RowStage`, its flag in `MaintenancePlan`, its result in `LastMaintenance`, its words on the starting screen
- * (`startup-step.ts`, `MainActivity` and its `cleanup_*` strings in three languages) and in Storage's last result
- * (`storage-cleanup.ts`). The room it needs for its files goes into the check before the copy, in `runMaintenance`.
+ * `media` (PP-587, moving the pictures left to files) comes after `slim`, so it moves only what the model still reads:
+ * its stage in `RowStage`, its plan in `MaintenancePlan.media`, its result in `LastMaintenance.media`, its words on the
+ * starting screen (`startup-step.ts`, `MainActivity`'s `cleanup_media` in three languages) and in Storage's last result
+ * (`storage-cleanup.ts`, `storage.js`). It checks the room its files need before each batch itself (`media-move.ts`).
  */
 export const ROW_STEPS: readonly RowStep[] = [
     {
@@ -603,6 +626,13 @@ export const ROW_STEPS: readonly RowStep[] = [
         wanted: (plan) => plan.slim,
         run: (database, { record, progress }) => {
             record.slim = slimImages(database, { write: true, progress });
+        },
+    },
+    {
+        stage: "media",
+        wanted: (plan) => plan.media !== undefined,
+        run: (database, { dataDir, plan, record, progress }) => {
+            record.media = moveImagesToFiles(database, { dataDir, plan: plan.media!, freeBytes: () => freeBytesOf(dataDir), progress });
         },
     },
 ];

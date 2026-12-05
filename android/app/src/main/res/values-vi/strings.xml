@@ -24,6 +24,7 @@
     <string name="cleanup_copy">Đang giữ một bản sao dữ liệu trước khi dọn…</string>
     <string name="cleanup_purge">Đang xóa các phiên bạn đã gỡ hẳn…</string>
     <string name="cleanup_slim">Đang gỡ ảnh cũ…</string>
+    <string name="cleanup_media">Đang chuyển ảnh ra file, ngoài dữ liệu…</string>
     <string name="cleanup_compact">Đang nén dữ liệu…</string>
     <string name="cleanup_check">Đang kiểm tra dữ liệu đã nén…</string>
     <string name="cleanup_note">Lần dọn dẹp bạn đã hẹn trong Dung lượng. Có thể mất vài phút: cứ để pi-phone mở.</string>

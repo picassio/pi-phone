@@ -4,11 +4,12 @@
 // model and the route get them back; a second run changes nothing; with too little room it stops before writing.
 import { cleanUp, newSession, openApp, owner, root, say, scriptedModel, work } from "./helpers.ts";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, test } from "node:test";
 import type { ConversationId } from "@earendil-works/pi-durable";
+import { type MaintenanceStep, nextSeq, runMaintenance } from "../src/server/db-maintenance.ts";
 import { type MediaMovePlan, moveImagesToFiles } from "../src/server/media-move.ts";
 import { MEDIA_FOLDER, OUTBOX_FOLDER } from "../src/server/media-store.ts";
 import { imagesIn, type Message, type Part, png, reader } from "./media-fixtures.ts";
@@ -112,6 +113,25 @@ test("pictures left in the database go to the media folder, or the outbox of the
 
     assert.equal(again.entries, 0);
     assert.equal(again.transactions, 0);
+    assert.deepEqual(again.swept, { files: 0, bytes: 0 }, "every file is named, and none is a day old");
+
+    // The sweep: files no entry names go once a day old (a stopped batch's, a purged session's); named ones stay.
+    const orphan = join(dataDir, MEDIA_FOLDER, "ab", `${"ab".repeat(32)}.png`);
+    const orphanOut = join(dataDir, OUTBOX_FOLDER, "m1", "cd", `${"cd".repeat(32)}.png`);
+
+    for (const file of [orphan, orphanOut]) {
+        mkdirSync(join(file, ".."), { recursive: true });
+        writeFileSync(file, "left");
+    }
+
+    writeFileSync(`${orphanOut}.path`, "/home/u/x.png");
+    assert.deepEqual(moveImagesToFiles(database, { dataDir, plan, freeBytes: () => 1e12 }).swept, { files: 0, bytes: 0 }, "not a day old yet");
+    const later = moveImagesToFiles(database, { dataDir, plan, freeBytes: () => 1e12, now: Date.now() + 2 * 86_400_000 });
+
+    assert.deepEqual(later.swept, { files: 2, bytes: 8 });
+    assert.equal(existsSync(orphan) || existsSync(orphanOut) || existsSync(`${orphanOut}.path`), false);
+    assert.ok(existsSync(waiting), "the named picture stays");
+    assert.ok(existsSync(`${waiting}.path`));
     database.close();
 
     // Pi Durable opens the database as it is now: the model gets the phone session's pictures from the media folder.
@@ -125,6 +145,37 @@ test("pictures left in the database go to the media folder, or the outbox of the
     } finally {
         await app.close();
     }
+});
+
+test("the cleanup at a start runs it as its row step after the slimming, says its progress, and compacts what it freed", async () => {
+    const dataDir = join(root, "data-cleanup");
+    const { database, sessions } = await oldDatabase(dataDir);
+    const plan = {
+        version: 1 as const,
+        requestedAt: Date.now(),
+        requestedBy: "owner",
+        nextSeq: nextSeq(database),
+        purge: {},
+        slim: true,
+        media: { places: { [String(sessions[1])]: "machine:m1:/home/u/project" }, machines: { m1: { name: "box", home: "/home/u", windows: false } } },
+    };
+
+    database.close();
+    const steps: MaintenanceStep[] = [];
+    const record = runMaintenance(dataDir, plan, { progress: (step) => steps.push(step) });
+
+    assert.equal(record.state, "done", record.error ?? "");
+    assert.equal(record.media?.images, 4);
+    assert.equal(Object.keys(record.media?.machines ?? {}).join(), "m1");
+    assert.equal(typeof record.seconds.media, "number");
+    const order = [...new Set(steps.map((step) => step.stage))];
+
+    assert.deepEqual(order, ["copy", "purge", "slim", "media", "compact", "check"], "media right after slim, before the compaction");
+    assert.ok(steps.some((step) => step.stage === "media" && "total" in step && step.total > 0), "with its progress");
+    const after = new DatabaseSync(join(dataDir, "pocket.sqlite"), { readOnly: true });
+
+    assert.equal(imageRows(after), 0);
+    after.close();
 });
 
 test("with too little room for its next files it stops before writing any: the database stays as it was", async () => {

@@ -72,6 +72,9 @@ function summary(record: LastMaintenance): string {
         `${gb(record.beforeBytes)} to ${gb(record.afterBytes)}`,
         record.purge === undefined ? undefined : `${record.purge.purgedKeys.length} sessions purged (${record.purge.rows} rows), ${record.purge.keptKeys.length} kept`,
         record.slim === undefined ? undefined : `${record.slim.images} images in ${record.slim.entries} entries slimmed (${gb(record.slim.bytes)})`,
+        record.media === undefined
+            ? undefined
+            : `${record.media.images} pictures moved to files (${gb(record.media.base64Bytes)} of base64; ${record.media.phone.files} files on the phone, ${Object.values(record.media.machines).reduce((sum, each) => sum + each.files, 0)} to push to machines, ${record.media.reused} already there; longest transaction ${record.media.longestTransactionMs} ms)${record.media.stopped === undefined ? "" : `: ${record.media.stopped}`}`,
         `seconds ${JSON.stringify(record.seconds)}`,
         record.error,
     ];
@@ -114,7 +117,7 @@ export async function maintainAtStart(dataDir: string, log: (line: string) => vo
 
     // Removed first: a cleanup that fails, or stops the server, is not tried again at every start.
     clearPlan(dataDir);
-    log(`Cleaning up the database before it opens (scheduled ${new Date(plan.requestedAt).toISOString()}): ${Object.keys(plan.purge).length} removed sessions to purge, ${plan.slim ? "old images slimmed" : "images kept"}, then compacted.`);
+    log(`Cleaning up the database before it opens (scheduled ${new Date(plan.requestedAt).toISOString()}): ${Object.keys(plan.purge).length} removed sessions to purge, ${plan.slim ? "old images slimmed" : "images kept"}${plan.media === undefined ? "" : ", the other pictures moved to files"}, then compacted.`);
 
     try {
         const record = await maintenanceJob<LastMaintenance>({ job: "run", dataDir, plan }, progress);
@@ -241,7 +244,9 @@ export class StorageCleanup {
 
         const removed = await this.#removed();
 
-        writePlan(this.#app.dataDir, { version: 1, requestedAt: Date.now(), requestedBy: user.id, nextSeq: seq, purge: removed.groups, slim: options.slim });
+        // The pictures left in the database go to files in the same cleanup (PP-587, the owner's decision): where each
+        // conversation works is the app's to say now; the worker at the start has no app to ask.
+        writePlan(this.#app.dataDir, { version: 1, requestedAt: Date.now(), requestedBy: user.id, nextSeq: seq, purge: removed.groups, slim: options.slim, media: this.#app.mediaMovePlan() });
         this.#app.log(`The owner scheduled a database cleanup for the next start (${removed.waiting.length} removed sessions, slim ${String(options.slim)}).`);
 
         return this.status(user);

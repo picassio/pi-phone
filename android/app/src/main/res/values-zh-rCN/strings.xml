@@ -24,6 +24,7 @@
     <string name="cleanup_copy">正在清理前保留一份数据副本…</string>
     <string name="cleanup_purge">正在删除你已移除的会话…</string>
     <string name="cleanup_slim">正在移除旧图片…</string>
+    <string name="cleanup_media">正在把图片从数据中移到文件…</string>
     <string name="cleanup_compact">正在压缩你的数据…</string>
     <string name="cleanup_check">正在检查压缩后的数据…</string>
     <string name="cleanup_note">这是你在“存储”中安排的清理。可能需要几分钟：请让 pi-phone 保持打开。</string>

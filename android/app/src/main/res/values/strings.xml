@@ -25,6 +25,7 @@
     <string name="cleanup_copy">Keeping a copy of your data before the cleanup…</string>
     <string name="cleanup_purge">Removing the sessions you removed…</string>
     <string name="cleanup_slim">Removing old images…</string>
+    <string name="cleanup_media">Moving pictures out of your data into files…</string>
     <string name="cleanup_compact">Compacting your data…</string>
     <string name="cleanup_check">Checking the compacted data…</string>
     <string name="cleanup_note">The cleanup you asked for in Storage. It can take a few minutes: leave pi-phone open.</string>

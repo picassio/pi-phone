@@ -19,15 +19,20 @@
  * never an entry naming a file that is not there, and the next run finds those files and uses them. A run again
  * changes nothing: the entries hold no image parts any more. Before each batch, the phone must have room for it and
  * 512 MB more; if not, it stops there, with what it moved moved and the rest as it was.
+ *
+ * Then the sweep: a file of the media folder or the outbox that no entry names any more (its session purged, its picture
+ * slimmed to a line, a batch a stop left uncommitted) goes, once it is a day old (a file just written may wait for the
+ * commit that names it). Files on machines stay: nothing reaches them from here.
  */
 import { createHash } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { machinePaths } from "./machine-paths.ts";
 import {
     candidateOnMachine,
     isImagePart,
+    isMediaPart,
     lineFor,
     MEDIA_FOLDER,
     type MediaPart,
@@ -60,6 +65,8 @@ export type MediaMoveResult = {
     longestTransactionMs: number;
     /** Why it stopped before the end. */
     stopped?: string;
+    /** Files no entry names any more, removed from the phone. */
+    swept: { files: number; bytes: number };
 };
 
 type Row = Record<string, unknown>;
@@ -67,6 +74,8 @@ type Message = { role?: string; toolCallId?: string; toolName?: string; content?
 type Record_ = { kind?: string; model?: Message[] };
 
 const BATCH_BYTES = 8 * 1024 * 1024;
+/** A file no entry names waits this long before the sweep removes it. */
+const SWEEP_AFTER_MS = 24 * 60 * 60 * 1000;
 const SPARE_BYTES = 512 * 1024 * 1024;
 const PREFIX = "machine:";
 
@@ -153,6 +162,7 @@ export function moveImagesToFiles(
         progress = () => {},
         freeBytes,
         batchBytes = BATCH_BYTES,
+        now = Date.now(),
     }: {
         dataDir: string;
         plan: MediaMovePlan;
@@ -160,9 +170,21 @@ export function moveImagesToFiles(
         /** The bytes free on the data folder's file system. */
         freeBytes: () => number;
         batchBytes?: number;
+        /** The clock for the sweep's day. */
+        now?: number;
     },
 ): MediaMoveResult {
-    const result: MediaMoveResult = { entries: 0, images: 0, base64Bytes: 0, phone: { files: 0, bytes: 0 }, machines: {}, reused: 0, transactions: 0, longestTransactionMs: 0 };
+    const result: MediaMoveResult = {
+        entries: 0,
+        images: 0,
+        base64Bytes: 0,
+        phone: { files: 0, bytes: 0 },
+        machines: {},
+        reused: 0,
+        transactions: 0,
+        longestTransactionMs: 0,
+        swept: { files: 0, bytes: 0 },
+    };
     const placeOfConversation = placesOf(database, plan);
     const last = Number((database.prepare("SELECT coalesce(max(id), 0) AS id FROM entries").get() as Row).id);
     // One row at a time, found by SQLite: only rows with an image part come to JavaScript, and one is in memory at once.
@@ -318,7 +340,90 @@ export function moveImagesToFiles(
     }
 
     flush();
+    result.swept = sweepMedia(database, dataDir, now);
     progress(last, last);
 
     return result;
+}
+
+/** Remove the files of the media folder and the outbox no entry names, a day old or more (see the top). */
+export function sweepMedia(database: DatabaseSync, dataDir: string, now = Date.now()): { files: number; bytes: number } {
+    const named = new Set<string>();
+
+    for (const row of database.prepare(`SELECT record FROM entries WHERE instr(record, '"pocketMedia"') > 0`).iterate() as Iterable<Row>) {
+        for (const message of (JSON.parse(String(row.record)) as Record_).model ?? []) {
+            for (const part of Array.isArray(message?.content) ? (message.content as unknown[]) : []) {
+                if (!isMediaPart(part)) {
+                    continue;
+                }
+
+                const ref = part.pocketMedia;
+                const relative = mediaRelative(ref.sha256, ref.mimeType);
+
+                // The media folder holds a machine's pictures too once that machine is gone from pi-phone.
+                named.add(join(MEDIA_FOLDER, relative));
+
+                if (ref.store === "machine") {
+                    named.add(join(OUTBOX_FOLDER, ref.machine, relative));
+                }
+            }
+        }
+    }
+
+    const swept = { files: 0, bytes: 0 };
+    const sweep = (folder: string) => {
+        let shards: string[];
+
+        try {
+            shards = readdirSync(join(dataDir, folder));
+        } catch {
+            return;
+        }
+
+        for (const shard of shards) {
+            let names: string[];
+
+            try {
+                names = readdirSync(join(dataDir, folder, shard));
+            } catch {
+                continue;
+            }
+
+            for (const name of names) {
+                const file = join(folder, shard, name);
+                const picture = name.endsWith(".path") ? file.slice(0, -".path".length) : name.endsWith(".part") ? undefined : file;
+
+                if (picture !== undefined && named.has(picture)) {
+                    continue;
+                }
+
+                try {
+                    const stat = statSync(join(dataDir, file));
+
+                    if (stat.isFile() && now - stat.mtimeMs >= SWEEP_AFTER_MS) {
+                        rmSync(join(dataDir, file), { force: true });
+
+                        if (!name.endsWith(".path")) {
+                            swept.files++;
+                            swept.bytes += stat.size;
+                        }
+                    }
+                } catch {}
+            }
+        }
+    };
+
+    sweep(MEDIA_FOLDER);
+
+    let machines: string[] = [];
+
+    try {
+        machines = readdirSync(join(dataDir, OUTBOX_FOLDER));
+    } catch {}
+
+    for (const machine of machines) {
+        sweep(join(OUTBOX_FOLDER, machine));
+    }
+
+    return swept;
 }

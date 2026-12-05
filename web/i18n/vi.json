@@ -4073,7 +4073,6 @@
     "{titles} was forked from it and reads its history. Remove that session first, or with it.": "{titles} được fork từ phiên này và đang đọc lịch sử của nó. Hãy gỡ phiên đó trước, hoặc gỡ cùng lúc.",
     "{titles} were forked from it and read its history. Remove those sessions first, or with it.": "{titles} được fork từ phiên này và đang đọc lịch sử của nó. Hãy gỡ các phiên đó trước, hoặc gỡ cùng lúc.",
     "Storage": "Dung lượng",
-    "archived sessions, old images, cleanup": "phiên đã lưu trữ, ảnh cũ, dọn dẹp",
     "its rows go at the next cleanup": "dữ liệu của nó đi ở lần dọn tới",
     "the copy": "bản sao",
     "the purge": "bước xóa",

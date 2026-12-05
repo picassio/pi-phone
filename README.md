@@ -184,8 +184,9 @@ No Termux, no laptop, no cloud VM.
 - **Pictures beside the database.** Pictures Pi sees and the ones you send are kept as files, not inside the app's
   database: a session on this phone's in the app's media folder, a session on a machine's on that machine (they wait on
   the phone until it answers). The phone keeps a small cache of machines' pictures; when a machine is off, its pictures
-  say so in the transcript and to Pi. **Menu › Storage use** shows the database, its copies, the pictures, the cache and
-  what waits to go to each machine (**Send now**).
+  say so in the transcript and to Pi. **Menu › Storage** shows, in its line and at its top, the database, its copies, the
+  pictures, the cache and what waits to go to each machine (**Send now**). Pictures an older pi-phone kept in the
+  database move out in the Storage cleanup, after its old images are slimmed.
 - **MCP servers.** Menu › **MCP servers**: add one (a command and where it runs, or a URL; the folders it serves; its
   env), turn it on or off, **Test** it for a folder (its tools' count), reconnect or stop it, or **Import JSON** (an
   `mcpServers` block from Claude, Cursor or Pi). Or ask Pi and approve its card, which shows the whole entry, where it

@@ -610,11 +610,12 @@ public final class MainActivity extends Activity {
                 int title = "copy".equals(part) ? R.string.cleanup_copy
                         : "purge".equals(part) ? R.string.cleanup_purge
                         : "slim".equals(part) ? R.string.cleanup_slim
+                        : "media".equals(part) ? R.string.cleanup_media
                         : "compact".equals(part) ? R.string.cleanup_compact
                         : R.string.cleanup_check;
                 JSONObject shown = new JSONObject().put("title", getString(title)).put("note", getString(R.string.cleanup_note));
                 long total = step.optLong("total");
-                if ("slim".equals(part) && total > 0) {
+                if (("slim".equals(part) || "media".equals(part)) && total > 0) {
                     double fraction = Math.min(1.0, (double) step.optLong("done") / total);
                     shown.put("fraction", fraction).put("amount", Math.round(fraction * 100) + "% · " + elapsed);
                 } else {

@@ -6,6 +6,7 @@ import { useEffect, useState } from "preact/hooks";
 import { t, tn } from "../i18n.js";
 import { api, attempt, closeSheet, notify, openSheet, store } from "../store.js";
 import { formatBytes as smallBytes, html, Loader, Sheet, StateTag, Switch, timeAgo } from "../ui.js";
+import { StorageUseList } from "./storage-use.js";
 
 /** Sizes as the app writes them, and gigabytes past one: the database is several. */
 const formatBytes = (bytes = 0) => (bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(2)} GB` : smallBytes(bytes));
@@ -28,7 +29,7 @@ function stayWords(each) {
 }
 
 /** The words for a cleanup's step, as the record names it. */
-const STEPS = () => ({ copy: t("the copy"), purge: t("the purge"), slim: t("slimming old images"), compact: t("compacting"), check: t("the check") });
+const STEPS = () => ({ copy: t("the copy"), purge: t("the purge"), slim: t("slimming old images"), media: t("moving pictures to files"), compact: t("compacting"), check: t("the check") });
 
 function LastCleanup({ last }) {
     const tone = last.state === "done" ? "ok" : last.state === "skipped" ? "warn" : last.state === "running" ? "warn" : "err";
@@ -40,6 +41,8 @@ function LastCleanup({ last }) {
             <div class="muted small">${timeAgo(last.endedAt ?? last.startedAt)} · ${formatBytes(last.beforeBytes)} → ${formatBytes(last.afterBytes ?? last.beforeBytes)}</div>
             ${last.purge && html`<div class="muted small">${tn(last.purge.purgedKeys.length, "{n} removed session purged", "{n} removed sessions purged")}${last.purge.keptKeys.length > 0 ? ` · ${tn(last.purge.keptKeys.length, "{n} kept: a session that stays needs it", "{n} kept: sessions that stay need them")}` : ""}</div>`}
             ${last.slim && html`<div class="muted small">${tn(last.slim.images, "{n} old image slimmed ({size})", "{n} old images slimmed ({size})", { size: formatBytes(last.slim.bytes) })}</div>`}
+            ${last.media && html`<div class="muted small">${tn(last.media.images, "{n} picture moved to files ({size} out of the database)", "{n} pictures moved to files ({size} out of the database)", { size: formatBytes(last.media.base64Bytes) })}</div>`}
+            ${last.media?.stopped && html`<div class="warn small">${last.media.stopped}</div>`}
             ${last.step && last.state !== "done" && html`<div class="muted small">${t("It got as far as {step}.", { step: STEPS()[last.step] ?? last.step })}</div>`}
             ${last.error && html`<div class="warn small">${last.error}</div>`}
         </div>
@@ -106,6 +109,7 @@ export function StorageSheet() {
     const estimateDone = status.estimate && !status.estimate.running && !status.estimate.error;
 
     return html`<${Sheet} title=${t("Storage")} onClose=${closeSheet}>
+        <${StorageUseList} />
         <p class="muted small">${t("pi-phone keeps every session, with the images Pi looked at, in one database on this phone. Remove archived sessions you no longer need, then clean up: it runs at a start, before pi-phone opens.")}</p>
         <div class="label">${t("Database")}</div>
         <div class="sheet-list" data-part="storage-database">

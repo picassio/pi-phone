@@ -217,8 +217,9 @@ test("slimming: tools' images before the newest head become a line naming the to
 const plan = (purge: Record<string, number[]> = {}, nextSeq = 500): MaintenancePlan => ({ version: 1, requestedAt: Date.now(), requestedBy: "owner", nextSeq, purge, slim: true });
 
 test("the row steps run in their list's order after the purge, each when its plan asks, with its progress; one that throws stops the cleanup before the compaction, the copy kept", async (t) => {
-    // PP-587's move of images to files joins this list after `slim` (`ROW_STEPS` in db-maintenance.ts).
-    assert.deepEqual(ROW_STEPS.map((each) => each.stage), ["slim"]);
+    // PP-587's move of images to files is the next after `slim` (`ROW_STEPS` in db-maintenance.ts); a plan without
+    // `media` does not ask for it.
+    assert.deepEqual(ROW_STEPS.map((each) => each.stage), ["slim", "media"]);
 
     const dir = folder(t);
     const database = await schemaThree(dir);

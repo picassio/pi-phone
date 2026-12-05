@@ -49,9 +49,11 @@ export function startupText(now = Date.now()): string {
                   ? "removing the sessions you removed from its data"
                   : step.step === "slim"
                     ? `removing old images from its data (${percent(step.done, step.total)}%)`
-                    : step.step === "compact"
-                      ? `compacting its data (${step.seconds} s so far)`
-                      : `checking the compacted data (${step.seconds} s so far)`;
+                    : step.step === "media"
+                      ? `moving pictures out of its data into files (${percent(step.done, step.total)}%)`
+                      : step.step === "compact"
+                        ? `compacting its data (${step.seconds} s so far)`
+                        : `checking the compacted data (${step.seconds} s so far)`;
 
         return `pi-phone is starting: ${what}. You asked for this cleanup; it can take a few minutes.`;
     }
