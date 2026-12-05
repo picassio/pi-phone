@@ -2135,6 +2135,23 @@ export function appSettings(app: PocketApp): { settings: Setting[]; actions: App
             },
         },
         {
+            id: "artifacts.delete",
+            area: "artifacts",
+            title: "Delete an artifact with all its versions",
+            help: "For good: its pages, its versions, and its place on anyone's rail go; the messages that published it stay.",
+            owner: false,
+            args: {
+                session: "The number of the session (or of its subagent's conversation) the artifact is in",
+                artifact: "The artifact's id",
+            },
+            describe: (args) => `Delete the artifact ${args.artifact ?? ""} of session ${args.session ?? ""} with all its versions, for good`,
+            run: async (user, args) => {
+                const done = await app.commands.deleteArtifact(session(args.session), user, args.artifact);
+
+                return `Deleted “${done.title}” (${done.versions === 1 ? "one version" : `${done.versions} versions`}).`;
+            },
+        },
+        {
             id: "pages.order",
             area: "artifacts",
             title: "Put the pages on the rail of the person you work for in a new order",
@@ -2344,6 +2361,48 @@ export function appSettings(app: PocketApp): { settings: Setting[]; actions: App
                 } finally {
                     rmSync(made.file, { force: true });
                 }
+            },
+        },
+        {
+            id: "storage.cleanup",
+            area: "backup",
+            title: "Schedule a cleanup of the database for the next start",
+            help: "Menu › Storage's: a copy first (kept 14 days), then the rows of sessions removed for good, old images in tools' results the model no longer reads (slim on), and a compaction. Minutes with a large database; server.restart starts it now.",
+            owner: true,
+            args: { slim: "on to slim old images (the owner's own images stay), off to keep them" },
+            describe: (args) => `Clean up the database at the next start: a copy first, then removed sessions purged${onOff(args.slim ?? "") ? ", old images slimmed" : ""}, and compacted`,
+            run: async (user, args) => {
+                const status = await app.storageCleanup.schedule(user, { slim: onOff(args.slim ?? "") });
+
+                return `Scheduled for the next start: ${status.scheduled?.sessions ?? 0} removed sessions purged, ${status.scheduled?.slim === true ? "old images slimmed" : "images kept"}, then compacted. The database is ${Math.round(status.databaseBytes / 1e6)} MB; the phone has ${Math.round(status.phoneFreeBytes / 1e6)} MB free.`;
+            },
+        },
+        {
+            id: "storage.cancelCleanup",
+            area: "backup",
+            title: "Cancel the scheduled cleanup of the database",
+            help: "Nothing changes at the next start.",
+            owner: true,
+            args: {},
+            describe: () => "Cancel the cleanup scheduled for the next start",
+            run: async (user) => {
+                await app.storageCleanup.cancel(user);
+
+                return "Cancelled: the next start opens the database as it is.";
+            },
+        },
+        {
+            id: "storage.restoreCopy",
+            area: "backup",
+            title: "Go back to the copy from before the last cleanup",
+            help: "At the next start the copy takes the database's place; what is there now is set aside for 14 days. Everything since the cleanup is lost from the app.",
+            owner: true,
+            args: { on: "on to go back at the next start, off to cancel" },
+            describe: (args) => (onOff(args.on ?? "") ? "Go back to the database copy from before the last cleanup, at the next start (what happened since is set aside)" : "Cancel going back to the copy"),
+            run: async (user, args) => {
+                await app.storageCleanup.restoreCopy(user, onOff(args.on ?? ""));
+
+                return onOff(args.on ?? "") ? "The copy goes back in at the next start (server.restart)." : "Cancelled: the database stays.";
             },
         },
         {

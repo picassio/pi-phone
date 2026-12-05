@@ -2320,6 +2320,12 @@ function AllSessions({ compact = false }) {
                     </button>`
                 }
                 ${
+                    // For good (PP-573): the owner's, from the archive.
+                    archived &&
+                    store.state.me?.role === "owner" &&
+                    html`<button class="button" onClick=${() => openSheet({ type: "storage-remove", ids: chosen })}>${t("Remove for good…")}</button>`
+                }
+                ${
                     !archived &&
                     html`<button class="button" onClick=${pinChosen}>
                         ${allPinned ? t("Unpin") : t("Pin")}

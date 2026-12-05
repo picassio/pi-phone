@@ -212,6 +212,7 @@ export const BUILT_IN_TOOLS: ReadonlySet<string> = new Set([
     "show_screen",
     "session_stop",
     "session_archive",
+    "session_remove",
     "session_fork",
     "session_new_context",
     "session_compact",

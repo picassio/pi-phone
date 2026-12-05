@@ -884,5 +884,14 @@
     "Give the minutes ({1}) or off.": "Hãy cho số phút ({1}) hoặc off.",
     "subagentStall.part must be notice or stop": "subagentStall.part phải là notice hoặc stop",
     "subagentStall.minutes must be one of {1} (0: never).": "subagentStall.minutes phải là một trong {1} (0: không bao giờ).",
-    "Only the person Pi works for here, or the owner, can send or cancel this interview.": "Chỉ người mà Pi đang làm việc cho ở đây, hoặc chủ sở hữu, mới gửi hoặc huỷ được biểu mẫu này."
+    "Only the person Pi works for here, or the owner, can send or cancel this interview.": "Chỉ người mà Pi đang làm việc cho ở đây, hoặc chủ sở hữu, mới gửi hoặc huỷ được biểu mẫu này.",
+    "Name the artifact by its id.": "Nêu artifact bằng id của nó.",
+    "Only the owner can remove sessions for good.": "Chỉ chủ sở hữu mới gỡ hẳn được phiên.",
+    "Give the sessions as 1 to {1} numbers.": "Đưa các phiên dưới dạng 1 đến {1} số.",
+    "It is not an archived session anymore.": "Đây không còn là phiên đã lưu trữ.",
+    "A session was forked from it meanwhile.": "Trong lúc đó đã có một phiên được fork từ phiên này.",
+    "Only the owner can clean up the database.": "Chỉ chủ sở hữu mới dọn được cơ sở dữ liệu.",
+    "slim is true or false.": "slim là true hoặc false.",
+    "No cleanup is scheduled.": "Chưa hẹn lần dọn nào.",
+    "on is true or false.": "on là true hoặc false."
 }

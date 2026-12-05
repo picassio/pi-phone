@@ -1173,6 +1173,8 @@ const ICONS = {
     home: "M3 11l9-7 9 7M5 10v10h14V10",
     archive: "M3 4h18v4H3zM5 8v12h14V8M10 12h4",
     unarchive: "M3 4h18v4H3zM5 8v12h14V8M12 18v-6M9 15l3-3 3 3",
+    // Deleting for good (PP-573): an artifact.
+    trash: "M4 7h16M10 11v6M14 11v6M5 7l1 13h12l1-13M9 7V4h6v3",
     unread: "M3 6h18v12H3zM3 7l9 5 9-5M20.5 3.5h.01",
     check: "M5 12l5 5L20 7",
     logout: "M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10",

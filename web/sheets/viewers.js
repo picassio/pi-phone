@@ -1,13 +1,40 @@
 // Artifacts and images, each in a viewer of its own. Images zoom by pinching, double-tapping, the wheel, or the bar's
 // buttons.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { attempt, closeSheet, openSheet, store } from "../store.js";
+import { api, attempt, canSteer, closeSheet, notify, openSheet, store } from "../store.js";
 import { downloadImage } from "../download.js";
 import { OpenUiFrame } from "../openui.js";
 import { ARTIFACT_SANDBOX, KeepButton, themeQuery, useComposeBridge } from "../pages.js";
 import { modeOf, paletteOf } from "../theme.js";
 import { formatBytes, html, Icon, Sheet, timeAgo } from "../ui.js";
-import { t } from "../i18n.js";
+import { t, tn } from "../i18n.js";
+
+/**
+ * Delete an artifact with all its versions, after a confirm (PP-573): for whoever steers. The view follows the
+ * conversation's artifacts, so its card goes by itself. `then` runs once it is gone.
+ */
+function deleteArtifact(artifact, then = () => {}) {
+    const count = artifact.versions.length;
+
+    if (
+        !confirm(
+            tn(
+                count,
+                "Delete “{title}” for good?\n\nIts one version goes, and so does its page on anyone's rail. Pi's messages that published it stay.",
+                "Delete “{title}” for good?\n\nAll its {n} versions go, and so does its page on anyone's rail. Pi's messages that published it stay.",
+                { title: artifact.title },
+            ),
+        )
+    ) {
+        return;
+    }
+
+    attempt(async () => {
+        await api(`c/${store.state.view.conversation.id}/artifacts/${encodeURIComponent(artifact.id)}`, undefined, { method: "DELETE" });
+        notify("info", t("Deleted “{title}”.", { title: artifact.title }));
+        then();
+    });
+}
 
 export function ArtifactsSheet() {
     const { artifacts } = store.state.view;
@@ -25,7 +52,22 @@ export function ArtifactsSheet() {
         <div class="artifact-grid">
             ${items.map((artifact) =>
                 [...artifact.versions].reverse().map(
-                    (version) => html`<button
+                    (version, index) => html`<div class="artifact-tile" key=${`${artifact.id}@${version.version}`}>
+                    ${
+                        // On its newest card: it deletes every version.
+                        index === 0 &&
+                        canSteer() &&
+                        html`<button
+                            class="icon-button artifact-delete"
+                            data-part="artifact-delete"
+                            title=${t("Delete with all its versions")}
+                            aria-label=${t("Delete {title}", { title: artifact.title })}
+                            onClick=${() => deleteArtifact(artifact)}
+                        >
+                            <${Icon} name="trash" size=${16} />
+                        </button>`
+                    }
+                    <button
                         class="artifact-card"
                         onClick=${() => openSheet({ type: "viewer", id: artifact.id, version: version.version })}
                     >
@@ -40,7 +82,8 @@ export function ArtifactsSheet() {
                                 ${artifact.type} v${version.version} · ${formatBytes(version.size)} · ${timeAgo(version.createdAt)}
                             </span>
                         </span>
-                    </button>`,
+                    </button>
+                    </div>`,
                 ),
             )}
         </div>
@@ -85,6 +128,13 @@ export function ArtifactViewer({ id, version }) {
                 </select>`
             }
             ${artifact && html`<${KeepButton} conversation=${view.conversation.id} artifact=${id} />`}
+            ${
+                artifact &&
+                canSteer() &&
+                html`<button class="icon-button" data-part="artifact-delete" title=${t("Delete with all its versions")} aria-label=${t("Delete {title}", { title: artifact.title })} onClick=${() => deleteArtifact(artifact, closeSheet)}>
+                    <${Icon} name="trash" />
+                </button>`
+            }
             <button class="icon-button" title=${t("Reload")} aria-label=${t("Reload")} onClick=${() => setNonce(nonce + 1)}>
                 <${Icon} name="reload" />
             </button>

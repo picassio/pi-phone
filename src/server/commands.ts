@@ -35,7 +35,9 @@ import {
 import { baseProvider } from "./accounts.ts";
 import type { PocketApp } from "./app.ts";
 import type { User } from "./config.ts";
+import { retireArtifacts } from "./artifact-delete.ts";
 import {
+    ArtifactsDoc,
     AuthorsDoc,
     ChatDoc,
     NotesDoc,
@@ -872,6 +874,28 @@ export class Commands {
         const repeating = patch.archived === true ? (await app.schedules.list(id)).filter((item) => item.every !== undefined).length : 0;
 
         return { repeating };
+    }
+
+    /**
+     * Delete one of a conversation's artifacts with all its versions (PP-573, `artifact-delete.ts`): for whoever sees the
+     * conversation and steers; viewers cannot.
+     */
+    async deleteArtifact(id: ConversationId, user: User, artifact: unknown): Promise<{ versions: number; title: string }> {
+        const app = this.#app;
+
+        app.requireSee(user, id);
+        app.requireSteer(user);
+
+        if (typeof artifact !== "string" || artifact === "") {
+            throw new HttpError(400, "Name the artifact by its id.");
+        }
+
+        const title = (await app.harness.snapshot(ArtifactsDoc, id, context))?.items[artifact]?.title ?? artifact;
+        const versions = await app.harness.commit((tx) => retireArtifacts(tx, id, artifact), context);
+
+        await app.collab.activity(id, user, `deleted the artifact “${title}” (${versions === 1 ? "its one version" : `its ${versions} versions`})`);
+
+        return { versions, title };
     }
 
     /**

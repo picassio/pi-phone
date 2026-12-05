@@ -295,6 +295,28 @@ is skipped on purpose.
   person's words reach Pi carries them (`commands.submit`, `session_send` via `requestFor`, schedules, subagents);
   without them Pi could not go on after `watch_ci` with the owner's tools. Tests: `test/requester-rights.test.ts`,
   `test/fork-uploads-scope.test.ts`, and the machine case in `test/remote-session.test.ts`; each fails before.
+- Removing archived sessions for good, the database's purge and compaction, and deleting artifacts (PP-573, T1 and T2,
+  from pi-pocket #367 8b5f6197, 87252bef, 907fe632, cf4f84ce, 6e1ba440, a602728b; #396 c2453a56, cb35f499, c7fccff1,
+  7e347bda, b7ef387a, 8aaa78a1; #365 359c8a2e, 46d0e4c0, 5ba92ca3, 6f801b0d; by Tanner Middleton, and "Pi Sandbox" for
+  cb35f499, c7fccff1 and 7e347bda). Taken: `pocket.deleted` and removal in one commit (out of the catalogue, groups,
+  rails, its artifacts retired), then its schedules and unfinished tasks, its clean worktree (kept with uncommitted
+  changes or an env file git ignores, a602728b's walk), and its uploads, each step again at a start; the purge before
+  the storage opens, with upstream's fixed-point retention (a surviving fork's parent, a subagent's owner) and busy
+  groups kept, `record_ids` and task documents with it, `durable_metadata` untouched; the plan's `next_seq` against a
+  restored database (8aaa78a1); room checked first (7e347bda); artifact delete with `ended` so a number never names
+  two pages, owners and steerers only. Rewritten for pi-phone: synchronous `node:sqlite` in a worker, each step on the
+  starting screen (PP-562's machinery); a copy first (`pocket.sqlite.before-cleanup`, 14 days, out of backups, and a
+  way back to it); compaction by `VACUUM INTO` and a rename instead of `VACUUM` in place (the owner's decision: one
+  write, room for one copy); ownership through a task (pi-phone's subagents and helpers are owned by a task of the
+  session's, not by the conversation); a session a live fork reads stays in the app too, instead of upstream's upload
+  retention records (pi-phone has no `managed-storage.ts`); uploads on a machine stay there (the owner's decision);
+  no background job with progress (pi-phone's removals are sequential and short; the cleanup itself runs at a start).
+  pi-phone adds slimming old images (the owner's decision, 2026-12-05: on the phone's data, images were 6.2 of
+  9.6 GB and archived sessions 0.03 GB): an image in a tool's result before the conversation's newest head becomes a
+  line naming the tool, the file and the size; the owner's own images and every conversation a fork reads stay.
+  Not taken: the asset sweep (pi-phone keeps no artifact assets), share links and design comments (pi-phone has
+  neither), upstream's bulk "clean up worktrees only". Tests: `test/db-maintenance.test.ts`,
+  `test/storage-cleanup.test.ts`.
 - Back to main session goes up (PP-572, F9, from pi-pocket 0.28.1: #302 13a69ee2 by nohj, @vitalNohj): the route's
   `from`, `navigateUp` and the test, as upstream's. Differs: pi-phone's back.js has no `popRoute`, so going back is
   `upTo` (a traversal of `depth() + 1` that the app follows), and with a layer open the parent takes the route's place.

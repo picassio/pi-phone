@@ -26,6 +26,7 @@ import { pipeline } from "node:stream/promises";
 import { promisify } from "node:util";
 import { APP_DATABASE } from "./app-database.ts";
 import { HttpError } from "./errors.ts";
+import { COMPACT_FILE, MAINTENANCE_FILES } from "./db-maintenance.ts";
 import { SEARCH_FOLDER } from "./session-index.ts";
 import { EARLIER_COPIES, freeBytesOf, SAFETY_COPY } from "./storage-upgrade.ts";
 
@@ -80,6 +81,9 @@ export async function makeBackup(home: string, dataDir: string, tmp: string): Pr
             `--exclude=${data}/${SEARCH_FOLDER}`,
             // The copies from before Pi Durable's upgrades (`storage-upgrade.ts`): the database above is newer and whole.
             ...[SAFETY_COPY, ...EARLIER_COPIES].flatMap((copy) => [`--exclude=${data}/${copy}`, `--exclude=${data}/${copy}.partial`]),
+            // So are a cleanup's copy, the database a restore of it set aside, and a cleanup's partial files (PP-573).
+            ...MAINTENANCE_FILES.map((file) => `--exclude=${data}/${file}`),
+            `--exclude=${data}/${COMPACT_FILE}`,
             `--transform=s,^${data.replace(/\./g, "\\.")}\\(/\\|$\\),.pi-pocket\\1,`,
             "-C",
             dirname(dataDir),

@@ -784,6 +784,8 @@ export interface PocketHost {
         | "fork"
         | "newContext"
         | "compact"
+        | "removalPlan"
+        | "remove"
     >;
     /** Old sessions searched and read, as the person a session works for (`session-search.ts`, PP-588). */
     readonly sessionSearch: Pick<SessionSearch, "search" | "entries" | "sketch" | "facts">;

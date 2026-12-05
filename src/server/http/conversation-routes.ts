@@ -344,6 +344,11 @@ export async function conversationRoutes(
         return json(response, 200, { ok: true });
     }
 
+    // Delete an artifact with all its versions (PP-573): the viewer's and the Artifacts sheet's bin.
+    if (third === "artifacts" && fourth !== undefined && method === "DELETE") {
+        return json(response, 200, await app.commands.deleteArtifact(id, user, decodeURIComponent(fourth)));
+    }
+
     // What was typed and picked in an interactive answer (`openui.ts`), by its key.
     if (third === "answer-state" && fourth !== undefined && method === "GET") {
         return json(response, 200, { state: await app.answerState(id, fourth, user) });

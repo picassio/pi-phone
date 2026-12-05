@@ -22,6 +22,12 @@
     <string name="upgrade_data">Upgrading your data…</string>
     <string name="upgrade_note">Once, for the new version of Pi. It can take a few minutes: leave pi-phone open.</string>
     <string name="upgrade_elapsed">%1$d min %2$02d s so far</string>
+    <string name="cleanup_copy">Keeping a copy of your data before the cleanup…</string>
+    <string name="cleanup_purge">Removing the sessions you removed…</string>
+    <string name="cleanup_slim">Removing old images…</string>
+    <string name="cleanup_compact">Compacting your data…</string>
+    <string name="cleanup_check">Checking the compacted data…</string>
+    <string name="cleanup_note">The cleanup you asked for in Storage. It can take a few minutes: leave pi-phone open.</string>
     <string name="runtime_failed">The runtime failed</string>
     <string name="cannot_sign_in">Cannot sign in</string>
     <string name="last_error">Last error</string>

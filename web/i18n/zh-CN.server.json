@@ -885,5 +885,14 @@
     "Give the minutes ({1}) or off.": "请给出分钟数（{1}）或 off。",
     "subagentStall.part must be notice or stop": "subagentStall.part 必须是 notice 或 stop",
     "subagentStall.minutes must be one of {1} (0: never).": "subagentStall.minutes 必须是以下之一：{1}（0：从不）。",
-    "Only the person Pi works for here, or the owner, can send or cancel this interview.": "只有 Pi 在这里为之工作的人或所有者，才能提交或取消这份问卷。"
+    "Only the person Pi works for here, or the owner, can send or cancel this interview.": "只有 Pi 在这里为之工作的人或所有者，才能提交或取消这份问卷。",
+    "Name the artifact by its id.": "请用 id 指明产物。",
+    "Only the owner can remove sessions for good.": "只有所有者才能永久移除会话。",
+    "Give the sessions as 1 to {1} numbers.": "请以 1 到 {1} 个编号给出会话。",
+    "It is not an archived session anymore.": "它已不再是已归档的会话。",
+    "A session was forked from it meanwhile.": "在此期间有会话从它分叉出来。",
+    "Only the owner can clean up the database.": "只有所有者才能清理数据库。",
+    "slim is true or false.": "slim 为 true 或 false。",
+    "No cleanup is scheduled.": "没有已安排的清理。",
+    "on is true or false.": "on 为 true 或 false。"
 }

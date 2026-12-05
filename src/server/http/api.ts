@@ -2917,6 +2917,45 @@ export function createApi(options: HttpOptions, auth: Auth) {
             return;
         }
 
+        // Menu › Storage (PP-573): the database's size, archived sessions to remove for good, and the cleanup at a start.
+        if (first === "storage") {
+            requireOwner(user);
+
+            if (second === undefined && method === "GET") {
+                return json(response, 200, await app.storageCleanup.status(user));
+            }
+
+            if (second === "sessions" && method === "GET") {
+                return json(response, 200, await app.sessionRemoval.plan(user));
+            }
+
+            if (second === "remove" && method === "POST") {
+                const body = await readJson<{ ids?: unknown }>(request);
+
+                return json(response, 200, { outcomes: await app.sessionRemoval.remove(user, body.ids) });
+            }
+
+            if (second === "estimate" && method === "POST") {
+                return json(response, 200, await app.storageCleanup.estimate(user));
+            }
+
+            if (second === "cleanup" && method === "POST") {
+                const body = await readJson<{ slim?: unknown }>(request);
+
+                return json(response, 200, await app.storageCleanup.schedule(user, { slim: body.slim }));
+            }
+
+            if (second === "cleanup" && method === "DELETE") {
+                return json(response, 200, await app.storageCleanup.cancel(user));
+            }
+
+            if (second === "restore-copy" && method === "POST") {
+                const body = await readJson<{ on?: unknown }>(request);
+
+                return json(response, 200, await app.storageCleanup.restoreCopy(user, body.on));
+            }
+        }
+
         if (first === "restart" && method === "POST") {
             requireOwner(user);
 

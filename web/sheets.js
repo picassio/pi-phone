@@ -50,6 +50,7 @@ import { CompactSheet } from "./sheets/compact.js";
 import { GroupSheet, MoveSheet } from "./sheets/session-groups.js";
 import { ShortcutsSheet } from "./sheets/shortcuts.js";
 import { SpendSheet } from "./sheets/spend.js";
+import { RemoveSessionsSheet, StorageSheet } from "./sheets/storage.js";
 import { TextSheet } from "./sheets/text.js";
 import { ArtifactsSheet, ArtifactViewer, ImageViewer } from "./sheets/viewers.js";
 import { AllArtifactsSheet } from "./sheets/all-artifacts.js";
@@ -392,6 +393,13 @@ function sheetBody(sheet) {
             body = view.conversation
                 ? html`<${FindSheet} key=${view.conversation.id} initial=${sheet.query ?? ""} />`
                 : null;
+            break;
+        // Menu › Storage (PP-573): the owner's.
+        case "storage":
+            body = store.state.me?.role === "owner" ? html`<${StorageSheet} />` : null;
+            break;
+        case "storage-remove":
+            body = store.state.me?.role === "owner" ? html`<${RemoveSessionsSheet} key=${(sheet.ids ?? []).join(",")} ids=${sheet.ids} />` : null;
             break;
         case "spend":
             body = html`<${SpendSheet} />`;

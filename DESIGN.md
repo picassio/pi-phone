@@ -2693,7 +2693,10 @@ so Pi changes them through the settings tools; "the last session" is the one the
     (5000 entries); the conversations the index has not read are scanned, newest entries first (1500 entries, 40
     conversations at most), and the answer says how far the index is.
   - **Removal for good (PP-573):** `SessionSearch.forgetSessions(ids)` takes the sessions' rows out, with their
-    subagents' and every conversation under them; `session_remove` calls it after its commit.
+    subagents' and every conversation under them; `SessionRemoval` calls it right after its commit. A removal it missed
+    (the index could not open) and the rows a start's cleanup purged go at the build's first pass (`#sweep`: every
+    conversation the catalogue no longer has); slimmed images need nothing (the index holds no pictures). Going back to
+    the cleanup's copy removes the index's folder, so it is built again from the copy.
   - **Output:** fenced in `<session-transcript>` (`defang`), with `Secrets.redact` for the session read and the calling
     one (parts of values too, PP-582); titles too.
   - **Measured** (`scripts/session-index-bench.ts`, on a copy of the owner's 9.6 GB database of 2026-12-04): see PP-588.
@@ -3233,6 +3236,38 @@ so Pi changes them through the settings tools; "the last session" is the one the
   (`tar -tvzf`, line by line) for its members and the bytes they unpack to, and unpacked only with room for those.
   The sheet sends it with XMLHttpRequest (`apiUpload`) to show its progress. The server's 15-minute request limit
   holds: a 10 GB backup needs about 12 MB/s, which the app's own WebView on the phone has.
+- **Storage** (PP-573, the owner's decisions of 2026-12-05; `web/sheets/storage.js`, `src/server/storage-cleanup.ts`,
+  `session-remove.ts`, `db-maintenance.ts`, `artifact-delete.ts`). Measured on the phone's 9.6 GB database of
+  2026-12-04: images in entries 6.2 GB, 3.7 GB of them before their conversation's newest head; archived sessions
+  0.03 GB. So the cleanup does three things, at a start, before the storage opens (rows never change behind an open
+  `Harness`): purge the rows of sessions removed for good, slim old images, compact.
+  - **Removing** an archived session (the owner's; Pi's `session_remove` on a card each time, which only the owner can
+    allow): one commit moves it from `pocket.sessions` to `pocket.deleted`, out of folder groups and rails, and retires
+    its artifacts; then its schedules and live tasks stop, its clean worktree goes (branch kept), and its uploads on
+    the phone go; a machine's stay (owner's decision). Each step again at a start until `done`. It stays when a session
+    forked from it is still in the app (forks go first when both are chosen), when Pi works in it or its worktree,
+    when the worktree has changes, an env file git ignores or another session in it, and for the Wiki capture session.
+  - **The cleanup** (`pending-maintenance.json`, removed before it runs; `last-maintenance.json`, `running` until it
+    ends): no Pi Durable schema 3, a `next_seq` behind the plan's (a restored copy), or less free than twice the live
+    pages plus 512 MB, and nothing changes. Then `VACUUM INTO pocket.sqlite.before-cleanup` (rows counted against the
+    database's; kept 14 days, left out of backups); the purge in one transaction (groups grow by owned subagents,
+    owner conversation or owner task; a group stays with unfinished work or when a surviving conversation needs it as a
+    fork's parent or an owner, to a fixed point); slimming in one transaction: in every conversation no fork reads,
+    each `pi.tool-result` image before the newest head entry's `head` becomes a text block naming the tool, the file
+    (its call's `path`, `file`, `url` or `artifact`) and the size; user messages stay. The model's context is
+    unchanged, as it starts at that head. Slimming is the first of the row steps (`ROW_STEPS`: between the purge and
+    the compaction, in order, each when its plan asks, with its progress; one that throws fails the cleanup before the
+    compaction); PP-587's move of images to files goes next in that list. Then `VACUUM INTO pocket.sqlite.compact`, rows counted and `quick_check`,
+    the database closed (its log must be gone) and the file renamed over it: one write, room for one copy (owner's
+    decision, instead of upstream's `VACUUM` in place). A stop before the rename leaves the database whole; the next
+    start marks the record `stopped` and removes partial files. The record's purge marks `pocket.deleted` (`purged`,
+    or `kept`) once the storage is open. The worker (`db-maintenance-worker.ts`) tells each step to the starting
+    screen (`startup-step.ts`, stage `cleanup`).
+  - **Going back**: `restore-cleanup-copy.json` puts the copy in at the next start and sets the database aside as
+    `pocket.sqlite.before-restore` (with its log; 14 days).
+  - **Deleting an artifact** (viewer and Artifacts card; `app_action artifacts.delete`): one commit retires every
+    version's body (current-only documents: their revisions go), removes it from the index and from every rail, and
+    keeps its last version in `ended`, so the artifact tool's next version for that id is past it.
 - **Phone control** (PP-141, part A of epic PP-140: this phone; owner's decisions of 2026-10-25, wiki:
   `resources/sim-use-phone-control-research`): Pi reads and operates other Android apps on the phone.
   - **Android:** `PiAccessibility.java` is an accessibility service in pi-phone's own APK (config

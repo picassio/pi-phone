@@ -9594,6 +9594,11 @@ pre.diff .del {
     overflow-wrap: anywhere;
 }
 
+/* Menu › Storage's removal list (PP-573): a session's size, and why it stays, each on a line of its own. */
+.storage-line {
+    display: block;
+}
+
 .subagent-model .muted {
     display: block;
 }
@@ -9786,11 +9791,34 @@ pre.diff .del {
 .artifact-card {
     display: flex;
     flex-direction: column;
+    width: 100%;
     min-width: 0;
     overflow: hidden;
     border: 1px solid var(--hair);
     border-radius: var(--r-window);
     text-align: left;
+}
+
+/* A card and, on an artifact's newest card, its bin (PP-573) over the cover's corner. */
+.artifact-tile {
+    position: relative;
+    display: flex;
+    min-width: 0;
+}
+
+.artifact-delete {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    z-index: 1;
+    background: var(--bg);
+    color: var(--muted);
+}
+
+@media (hover: hover) {
+    .artifact-delete:hover {
+        color: var(--err);
+    }
 }
 
 @media (hover: hover) {

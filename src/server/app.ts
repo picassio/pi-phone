@@ -154,6 +154,8 @@ import { WebPush } from "./web-push.ts";
 import { Forwards } from "./forwards.ts";
 import { SessionControl } from "./session-control.ts";
 import { SessionSearch } from "./session-search.ts";
+import { SessionRemoval } from "./session-remove.ts";
+import { maintainAtStart, StorageCleanup } from "./storage-cleanup.ts";
 import { APP_DATABASE, moveAppTables } from "./app-database.ts";
 import { ExtensionSessions } from "./extension-sessions.ts";
 import { Para } from "./para.ts";
@@ -742,6 +744,9 @@ export class PocketApp {
     readonly sessionControl = new SessionControl(this);
     /** Pi searches and reads old sessions (PP-588, `session-search.ts`): the full-text index beside the storage. */
     readonly sessionSearch: SessionSearch;
+    /** Archived sessions removed for good, and the database's cleanup at a start (PP-573). */
+    readonly sessionRemoval = new SessionRemoval(this);
+    readonly storageCleanup = new StorageCleanup(this);
     /** Ordinary sessions extensions start (`extension-sessions.ts`, PP-380: `host.sessions.start`). */
     readonly extensionSessions = new ExtensionSessions(this);
     /** Theme folders: the app's look and layout, built in and the owner's (`themes.ts`). */
@@ -1912,6 +1917,18 @@ export class PocketApp {
             this.#log(`Upgraded the database to schema ${UPGRADED_SCHEMA} in ${Math.round((Date.now() - upgradeStarted) / 1000)} s.`);
         }
 
+        // The cleanup the owner scheduled (Menu › Storage, PP-573): before the storage opens, as rows never change behind
+        // it. Minutes with a large database, each step on the starting screen.
+        try {
+            await maintainAtStart(
+                this.dataDir,
+                (line) => this.#log(line),
+                (step) => startupStep("done" in step ? { stage: "cleanup", step: step.stage, done: step.done, total: step.total } : { stage: "cleanup", step: step.stage }),
+            );
+        } finally {
+            startupStep(undefined);
+        }
+
         const storage = await openNodeSqliteStorage(join(this.dataDir, "pocket.sqlite"));
 
         this.#openingStorage = storage;
@@ -2020,6 +2037,9 @@ export class PocketApp {
         await this.upgradeModels().catch((error: unknown) => this.log(`models: old ids not moved: ${describe(error)}`));
         // Work a previous process left unfinished continues now.
         this.harness.resume();
+        // The last cleanup's purge, said in `pocket.deleted`; removals a stop cut short, finished (PP-573).
+        await this.storageCleanup.syncLast().catch((error: unknown) => this.log(`storage: the last cleanup not recorded: ${describe(error)}`));
+        void this.sessionRemoval.resume().catch((error: unknown) => this.log(`storage: removals not finished: ${describe(error)}`));
         // Idle sessions' captures into the wiki, from now on.
         this.paraCapture.start();
         // The session search's index (PP-588): opened now, built in small batches once the app has settled.
@@ -5716,6 +5736,11 @@ export class PocketApp {
             const answerer = request.requestedBy ?? this.config.users.find((each) => each.role === "owner")?.id;
 
             return answerer === user.id ? undefined : "Only the person Pi works for here can answer this.";
+        }
+
+        // Removing sessions for good is the owner's (PP-573), whoever else may allow calls.
+        if (request.tool === "session_remove" && user.role !== "owner") {
+            return "Only the owner removes sessions for good.";
         }
 
         // In a session shared through the team server, only its owner allows calls (PP-57).

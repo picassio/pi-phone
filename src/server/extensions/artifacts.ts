@@ -6,6 +6,7 @@
 import { arr, obj, opt, str, union } from "@earendil-works/pi-schema";
 import { literal } from "../tool-schema.ts";
 import { defineExtension, defineTool, section } from "@earendil-works/pi-durable";
+import { nextVersion } from "../artifact-delete.ts";
 import { ArtifactBodyDoc, type ArtifactMeta, ArtifactsDoc, type ArtifactType } from "../docs.ts";
 import type { PocketHost } from "../host.ts";
 import { describeLayout } from "../layout-check.ts";
@@ -183,7 +184,8 @@ export default function createArtifacts(host: PocketHost) {
                         return again.version;
                     }
 
-                    const next = (current?.versions.at(-1)?.version ?? 0) + 1;
+                    // Past a deleted artifact's last version too (`artifact-delete.ts`): a number never names two pages.
+                    const next = nextVersion(doc, id);
                     const record = {
                         version: next,
                         taskId: api.taskId,

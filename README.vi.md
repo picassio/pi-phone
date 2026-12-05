@@ -422,7 +422,10 @@ dự án thật.</sub>
   hiển thị trước chúng.
 - **Câu trả lời phong phú.** Công thức toán (KaTeX), sơ đồ và biểu đồ Mermaid, artifact HTML trong sandbox (cùng các
   skill thiết kế của [effective-html](https://github.com/plannotator/effective-html)), và **câu trả lời tương tác**:
-  một chuyến đi kèm bản đồ, một máy tính, một danh sách kiểm, được vẽ thành giao diện dùng được và giữ trạng thái.
+  một chuyến đi kèm bản đồ, một máy tính, một danh sách kiểm, được vẽ thành giao diện dùng được và giữ trạng thái. Nút
+  thùng rác trong trình xem artifact, hoặc trên thẻ mới nhất của một artifact trong Artifact, xóa artifact đó cùng mọi
+  phiên bản và trang của nó trên thanh bên của mọi người (sau khi xác nhận; người xem không xóa được); artifact mới cùng
+  id bắt đầu sau phiên bản cuối của nó. Pi xóa bằng `app_action artifacts.delete`, qua một thẻ.
 - **Hệ thống thiết kế.** 152 phong cách từ [OpenDesign](https://github.com/nexu-io/open-design) (phong cách công khai của
   các thương hiệu như Stripe hay Linear, và các phong cách như editorial hay brutalist), mỗi cái là một DESIGN.md và
   các token CSS của nó: nêu tên một cái, hoặc chọn mặc định ở **Menu › Hệ thống thiết kế**, và Pi dùng màu, phông chữ và
@@ -944,6 +947,21 @@ dự án thật.</sub>
   là đặt bản sao đó về chỗ cũ. Pi 1.5 cũng là một chiều, không có bản sao: pi-phone trên Pi 1.4 không mở được dữ liệu đã
   chạy với 1.5 ("has newer version 3 than 1"). Từ Pi 1.5, một drop-in có schema công cụ dùng `Type` của TypeBox sẽ bị từ
   chối: nhờ Pi viết lại bằng pi-schema (Extension builder làm việc này).
+- **Dung lượng: gỡ hẳn phiên đã lưu trữ, gỡ ảnh cũ, nén.** Menu › **Dung lượng** (của chủ sở hữu) cho biết cơ sở dữ
+  liệu lớn bao nhiêu, điện thoại còn trống bao nhiêu, và khi bấm **Đo**, ảnh trong kết quả công cụ mà mô hình không còn
+  đọc chiếm bao nhiêu. **Gỡ hẳn…** (ở đó, khi nhấn giữ một phiên đã lưu trữ, hoặc cho nhiều phiên chọn trong mục lưu
+  trữ) liệt kê các phiên đã lưu trữ cùng kích thước và lý do một phiên phải giữ (có fork đang đọc lịch sử, Pi đang làm
+  việc trong đó, worktree có thay đổi chưa commit hoặc tệp env, phiên Wiki capture); gỡ thì phiên rời khỏi app ngay,
+  cùng artifact, nhóm, trang trên thanh bên, tệp đã tải lên phiên trên điện thoại và worktree riêng đã sạch (nhánh vẫn
+  giữ; tệp trên máy khác vẫn giữ), và lịch của nó bị hủy. Dữ liệu của phiên rời khỏi cơ sở dữ liệu ở **lần dọn** bạn
+  hẹn cho lần khởi động tới: trước hết là bản sao cả cơ sở dữ liệu (`pocket.sqlite.before-cleanup`, giữ 14 ngày, không
+  nằm trong bản sao lưu), rồi xóa dữ liệu của các phiên đã gỡ, rồi (Gỡ ảnh cũ, bật sẵn) mỗi ảnh trong kết quả công cụ từ
+  trước lần nén gần nhất của phiên được thay bằng một dòng ghi tên công cụ, tệp và kích thước (ảnh bạn tự gửi vẫn giữ,
+  phiên có fork đang đọc cũng vậy), rồi cơ sở dữ liệu được nén vào một tệp mới thay chỗ tệp cũ. Việc này chạy trước
+  khi pi-phone mở, từng bước hiện trên màn hình khởi động; không đủ chỗ cho bản sao và cơ sở dữ liệu đã nén, hoặc cơ sở
+  dữ liệu cũ hơn kế hoạch (vừa khôi phục từ bản sao), thì không gì thay đổi; dừng giữa chừng thì cơ sở dữ liệu vẫn
+  nguyên và lần khởi động sau nói rõ. **Quay lại bản sao này…** đưa bản sao về chỗ cũ ở lần khởi động tới. Pi gỡ phiên
+  bằng `session_remove` và hẹn lần dọn bằng `app_action storage.cleanup`, mỗi việc qua một thẻ bạn trả lời.
 - **CI trong vòng lặp.** Công cụ `watch_ci` của agent theo dõi các lượt chạy GitHub Actions chạy nền và báo khi chúng
   xong, nên nó push, kết thúc lượt của mình, và được đánh thức bởi kết quả. Trong một phiên trên máy, nó tìm repo và
   HEAD của repo ngay trên máy đó.

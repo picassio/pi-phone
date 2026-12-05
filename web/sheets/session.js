@@ -61,6 +61,12 @@ export function SessionSheet({ id }) {
                 then(() => setArchived([id], !session.archived)),
             )
         }
+        ${
+            // For good (PP-573): the owner's, from the archive.
+            store.state.me?.role === "owner" &&
+            session.archived &&
+            item("Remove for good…", () => openSheet({ type: "storage-remove", ids: [id] }), "its rows go at the next cleanup")
+        }
         ${item(
             "Select",
             then(() => selectFromList(id)),

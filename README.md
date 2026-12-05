@@ -441,7 +441,10 @@ No Termux, no laptop, no cloud VM.
   viewer previews them.
 - **Rich replies.** Math (KaTeX), Mermaid diagrams and charts, HTML artifacts in a sandbox (with
   [effective-html](https://github.com/plannotator/effective-html)'s design skills), and **interactive answers**: a
-  trip with a map, a calculator, a checklist, drawn as a working UI that keeps its state.
+  trip with a map, a calculator, a checklist, drawn as a working UI that keeps its state. The bin in the artifact
+  viewer, or on an artifact's newest card in Artifacts, deletes it with all its versions and its page on anyone's rail
+  (after a confirm; viewers cannot); a new artifact with that id starts after its last version. Pi deletes one with
+  `app_action artifacts.delete`, on a card.
 - **Design systems.** 152 looks from [OpenDesign](https://github.com/nexu-io/open-design) (brands' public styles such
   as Stripe or Linear, and styles such as editorial or brutalist), each a DESIGN.md and its CSS tokens: name one, or
   pick a default in **Menu › Design system**, and Pi uses its colours, fonts, and spacing in pages, artifacts, and
@@ -950,6 +953,22 @@ No Termux, no laptop, no cloud VM.
   restore). Pi 1.5 was one way too, without a copy: a pi-phone on Pi 1.4 no longer opens data a session ran on with
   1.5 ("has newer version 3 than 1"). A drop-in whose tool schemas use TypeBox's `Type` is refused since Pi 1.5: ask
   Pi to rewrite it with pi-schema (the Extension builder does it).
+- **Storage: remove archived sessions for good, slim old images, compact.** Menu › **Storage** (the owner's) shows
+  how big the database is, how much the phone has free, and, on **Measure**, how much the images in tools' results the
+  model no longer reads take. **Remove for good…** (there, on an archived session's long press, or for several
+  selected in the archive) lists the archived sessions with their sizes and why one stays (a fork reads its history,
+  Pi works in it, its worktree has uncommitted changes or an env file, the Wiki capture session); removing takes a
+  session out of the app at once, with its artifacts, folder groups, pages on the rail, files uploaded to it on the
+  phone and its own clean worktree (its branch stays; files on a machine stay), and cancels its schedules. Its rows
+  leave the database at the **cleanup** you schedule for the next start: first a copy of the whole database
+  (`pocket.sqlite.before-cleanup`, kept 14 days, left out of backups), then the removed sessions' rows, then (Slim old
+  images, on by default) each image in a tool's result from before the session's last compaction becomes a line naming
+  the tool, the file and the size (the images you sent stay, and so does every session a fork reads), then the
+  database is compacted into a new file that takes the old one's place. It runs before pi-phone opens, its steps on
+  the starting screen; no room for the copy and the compacted database, or a database older than the plan (restored
+  from a copy), and nothing changes; a stop halfway leaves the database whole and the next start says so. **Go back to
+  this copy…** puts the copy back at the next start. Pi removes sessions with `session_remove` and schedules a cleanup
+  with `app_action storage.cleanup`, each on a card you answer.
 - **CI in the loop.** The agent's `watch_ci` tool watches GitHub Actions runs in the background and reports when
   they finish, so it pushes, ends its turn, and is woken by the result. In a session on a machine it finds the
   repository and its HEAD there.

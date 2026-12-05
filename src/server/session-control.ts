@@ -22,6 +22,7 @@ import { clip, defang, quoted } from "./fence.ts";
 import type { SessionsApi, SessionStart } from "./host.ts";
 import { formatPlace } from "./places.ts";
 import type { SessionGroup, SessionGroupsRequest, SessionGroupsView } from "./session-groups.ts";
+import type { RemovalOutcome, RemovalPlan } from "./session-remove.ts";
 
 /** A Pi session file changed this recently may still be written by a `pi` running there: listed as busy. */
 const BUSY_MS = 2 * 60_000;
@@ -472,6 +473,26 @@ export class SessionControl implements SessionsApi {
         const { user, target } = this.#target(caller, id, false);
 
         return await this.#app.commands.updateSession(target, user, patch);
+    }
+
+    /**
+     * Archived sessions removed for good (PP-573, `session-remove.ts`), as the person the calling session works for: the
+     * owner only. `plan` says, before the card, what each removal does and what stops one; `remove` does it.
+     */
+    async removalPlan(caller: ConversationId, ids: readonly number[]): Promise<RemovalPlan[]> {
+        return await this.#app.sessionRemoval.plan(this.#removing(caller, ids), [...ids]);
+    }
+
+    async remove(caller: ConversationId, ids: readonly number[]): Promise<RemovalOutcome[]> {
+        return await this.#app.sessionRemoval.remove(this.#removing(caller, ids), [...ids]);
+    }
+
+    #removing(caller: ConversationId, ids: readonly number[]): User {
+        for (const id of ids) {
+            this.#target(caller, id, true);
+        }
+
+        return this.#caller(caller).user;
     }
 
     async stop(caller: ConversationId, id: number): Promise<void> {

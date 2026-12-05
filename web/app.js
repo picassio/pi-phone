@@ -963,6 +963,9 @@ const LINKED_SHEETS = new Set([
     "shortcuts",
     "spend",
     "ssh-keys",
+    // `/?sheet=storage`: Menu › Storage; `storage-remove`, its archived sessions to remove for good (PP-573).
+    "storage",
+    "storage-remove",
     // `/?sheet=subagent-settings`: Menu › Subagents, where idle subagents' retirement is set (PP-515).
     "subagent-settings",
     // `/s/:id?sheet=system-prompt`: Menu › System prompt, the session's own (PP-560).

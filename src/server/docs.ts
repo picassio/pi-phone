@@ -97,6 +97,33 @@ export const SessionsDoc = defineDoc<{ items: Record<string, SessionMeta> }>({
     initial: () => ({ items: {} }),
 });
 
+/**
+ * A session the owner removed (`session-remove.ts`, PP-573): out of the app, its files gone (`done`), and its rows in
+ * the database until a cleanup at a start purges them (`purged`; `kept`: the purge left them, as a conversation that
+ * stays needs them). `conversations`: the session and the subagents the app knew of; the purge finds the rest.
+ */
+export type RemovedSession = {
+    title?: string;
+    cwd: string;
+    conversations: number[];
+    by: string;
+    at: number;
+    worktree?: Worktree;
+    done?: number;
+    /** What could not go, and why. */
+    left?: string[];
+    purged?: number;
+    kept?: number;
+};
+
+export const DeletedDoc = defineDoc<{ items: Record<string, RemovedSession> }>({
+    kind: "pocket.deleted",
+    version: 1,
+    ...rebased,
+    scope: "session",
+    initial: () => ({ items: {} }),
+});
+
 /** Favorite working folders in shortcut order, private to each person and shared by their devices. */
 export const FolderFavoritesDoc = defineDoc<{ users: Record<string, string[]> }>({
     kind: "pocket.folder-favorites",
@@ -171,8 +198,11 @@ export type ArtifactMeta = {
     versions: ArtifactVersion[];
 };
 
-/** The artifacts of one conversation, newest version last. Bodies live in `ArtifactBodyDoc`. */
-export const ArtifactsDoc = defineDoc<{ items: Record<string, ArtifactMeta> }>({
+/**
+ * The artifacts of one conversation, newest version last. Bodies live in `ArtifactBodyDoc`. `ended`: the last version
+ * of each deleted artifact (`artifact-delete.ts`), so its id starts again after it.
+ */
+export const ArtifactsDoc = defineDoc<{ items: Record<string, ArtifactMeta>; ended?: Record<string, number> }>({
     kind: "pocket.artifacts",
     version: 1,
     ...rebased,

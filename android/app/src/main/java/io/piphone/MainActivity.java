@@ -604,6 +604,25 @@ public final class MainActivity extends Activity {
         long seconds = step.optLong("seconds");
         String elapsed = getString(R.string.upgrade_elapsed, seconds / 60, seconds % 60);
         try {
+            // A cleanup the owner scheduled (PP-573): its copy, purge, slimming (with a bar), compaction and check.
+            if ("cleanup".equals(stage)) {
+                String part = step.optString("step");
+                int title = "copy".equals(part) ? R.string.cleanup_copy
+                        : "purge".equals(part) ? R.string.cleanup_purge
+                        : "slim".equals(part) ? R.string.cleanup_slim
+                        : "compact".equals(part) ? R.string.cleanup_compact
+                        : R.string.cleanup_check;
+                JSONObject shown = new JSONObject().put("title", getString(title)).put("note", getString(R.string.cleanup_note));
+                long total = step.optLong("total");
+                if ("slim".equals(part) && total > 0) {
+                    double fraction = Math.min(1.0, (double) step.optLong("done") / total);
+                    shown.put("fraction", fraction).put("amount", Math.round(fraction * 100) + "% · " + elapsed);
+                } else {
+                    shown.put("amount", elapsed);
+                }
+                show(shown);
+                return;
+            }
             if ("copy".equals(stage)) {
                 long done = step.optLong("done");
                 long total = step.optLong("total");

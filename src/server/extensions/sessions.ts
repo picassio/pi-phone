@@ -233,6 +233,43 @@ export default function createSessions(host: PocketHost) {
     });
     // ─── Getting a session past what stops it (PP-99): another session's menu actions, each asked on a card ───
     const why = str({ description: "Why, in a sentence: shown on the card" });
+    // Archived sessions removed for good (PP-573): the owner's, on a card every time (the owner's decision, 2026-12-05).
+    const remove = defineTool({
+        name: "session_remove",
+        description:
+            "Remove archived sessions for good, with their subagents, artifacts, uploads on this phone and own worktree (its branch stays); asks the owner on a card each time. Their rows leave the database at the next cleanup (Menu › Storage).",
+        parameters: obj({ sessions: arr(session, { description: "Archived sessions, by id" }), reason: why }, { open: true }),
+        execute: async (args, api, context) => {
+            const plans = await host.sessions.removalPlan(api.conversationId, args.sessions);
+            const blocked = plans.filter((plan) => plan.blocked !== undefined);
+
+            if (blocked.length > 0 || plans.length === 0) {
+                return reply(plans.length === 0 ? "None of those is a session that can be removed." : `Nothing removed: ${blocked.map((plan) => `#${plan.id} ${host.text.quoted(plan.title)}: ${plan.blocked}`).join(" ")}`);
+            }
+
+            const megabytes = (bytes: number) => `${Math.max(1, Math.round(bytes / 1_000_000))} MB`;
+            const lines = plans.map((plan) => `#${plan.id} “${plan.title}” (${megabytes((plan.dbBytes ?? 0) + plan.uploadBytes)}${plan.schedules > 0 ? `, ${plan.schedules} schedules cancelled` : ""}${plan.worktree === undefined ? "" : `, worktree ${plan.worktree.path} removed`})`);
+            const answer = await asked(
+                api,
+                context,
+                "session_remove",
+                `Remove for good, with their artifacts and the files uploaded to them on this phone (no undo but the copy a cleanup keeps): ${lines.join("; ")}`,
+                args.reason,
+            );
+
+            if (!answer.allow) {
+                return reply(`${answer.by} said no: ${plans.map((plan) => `#${plan.id}`).join(", ")} stay archived.`);
+            }
+
+            const outcomes = await host.sessions.remove(api.conversationId, args.sessions);
+
+            return reply(
+                outcomes
+                    .map((each) => (each.done ? `Removed #${each.id} ${host.text.quoted(each.title)}${each.left === undefined ? "" : ` (left: ${each.left.join("; ")})`}.` : `#${each.id} stays: ${each.why}`))
+                    .join("\n") + "\nTheir rows leave the database at the next cleanup (Menu › Storage; app_action storage.cleanup schedules one).",
+            );
+        },
+    });
     /** The person's yes on a card, for a change to another session: false when they say no. */
     const asked = async (
         api: { conversationId: Parameters<typeof host.sessions.status>[0]; taskId: unknown; callId: string },
@@ -490,7 +527,7 @@ export default function createSessions(host: PocketHost) {
 
     return defineExtension({
         name: "pocket-sessions",
-        tools: [list, artifacts, read, search, entries, sketch, facts, start, send, unsend, wait, stop, settle, archive, fork, newContext, compact, approvals, groupsList, groupCreate, groupRename, groupPin, groupFold, groupOrder, groupMove, groupDelete],
+        tools: [list, artifacts, read, search, entries, sketch, facts, start, send, unsend, wait, stop, settle, archive, remove, fork, newContext, compact, approvals, groupsList, groupCreate, groupRename, groupPin, groupFold, groupOrder, groupMove, groupDelete],
         sections: [section("sessions", () => GUIDE)],
     });
 }
