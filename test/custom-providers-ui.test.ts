@@ -209,6 +209,23 @@ test("add a provider with Find models, see its models in the pickers, edit it an
     await until(async () => (await count(".cp-found .subagent-model input:checked")) === 2, "the saved models ticked");
     await shot("provider-custom-form-1280", ".cp-form");
     await shot("provider-custom-models-1280", ".cp-find");
+    // A new address with a saved key "As it is": the form says the key will not go there (PP-482), on a phone too.
+    assert.ok(await press(".cp-form .segmented", "New key"));
+    await typeInto('.cp-form input[placeholder="sk-…"]', "sk-test-key-12345678");
+    assert.ok(await press(".cp-form .sheet-actions", "Save"));
+    await until(async () => (await count(".cp-form")) === 0, "the key saved");
+    assert.ok(await press(".custom-providers .sheet-list", "Edit"));
+    await until(async () => (await count(".cp-form .cp-model")) === 2, "the form with its key");
+    assert.doesNotMatch(await text(".cp-form"), /At a new address/);
+    await typeInto('.cp-form input[aria-label="Base URL"]', "http://127.0.0.1:9/v1");
+    await until(async () => (await count(".cp-form p.warn")) === 1 && /At a new address/.test(await text(".cp-form")), "the new-address warning");
+    assert.deepEqual(await outside(), []);
+    await shot("provider-custom-moved-1280", ".cp-form .segmented");
+    await page.setViewport(VIEWPORTS.mobile);
+    await until(async () => /At a new address/.test(await text(".cp-form")), "the warning at 390 px");
+    assert.deepEqual(await outside(), []);
+    await shot("provider-custom-moved-390", ".cp-form .segmented");
+    await page.setViewport(VIEWPORTS.desktop);
     assert.ok(await press(".cp-form .sheet-actions", "Cancel"));
 
     await inPage(`window.confirm = () => true; return "1"`);
