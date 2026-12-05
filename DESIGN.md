@@ -3374,6 +3374,14 @@ so Pi changes them through the settings tools; "the last session" is the one the
     screen (`startup-step.ts`, stage `cleanup`).
   - **Going back**: `restore-cleanup-copy.json` puts the copy in at the next start and sets the database aside as
     `pocket.sqlite.before-restore` (with its log; 14 days).
+  - **Removing a copy sooner** (PP-592, the owner's request of 2026-12-06: a 9.06 GB copy otherwise waits 14 days):
+    `POST /api/storage/remove-copy` (`StorageCleanup.removeCopy`, the owner's; `app_action storage.removeCopy` on a card)
+    removes `pocket.sqlite.before-cleanup` or a copy from before a Pi upgrade (`pocket.sqlite.before-pi-1.8`, the
+    earlier `before-pi-1.4`), only those names, with its `-wal`, `-shm` and `-journal`, and answers the status with the
+    bytes freed. Refused (409) for the cleanup's copy while `restore-cleanup-copy.json` asks for it, and for any copy
+    while `last-maintenance.json` says `running`. Storage's status lists the upgrade copies (`upgradeCopies`) so the
+    sheet can offer the same button; `pocket.sqlite.before-restore` stays out: it is the database a going back set
+    aside, and waits its 14 days.
   - **Deleting an artifact** (viewer and Artifacts card; `app_action artifacts.delete`): one commit retires every
     version's body (current-only documents: their revisions go), removes it from the index and from every rail, and
     keeps its last version in `ended`, so the artifact tool's next version for that id is past it.

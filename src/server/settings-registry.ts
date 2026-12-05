@@ -19,6 +19,7 @@ import { isBelowClaudeCodeVersion } from "./phone-settings.ts";
 import { MAX_COMPACT_AT, MIN_COMPACT_AT } from "./auto-compact.ts";
 import { CACHE_RETENTIONS } from "./cache-retention.ts";
 import { makeBackup } from "./backup.ts";
+import { copyBytes, REMOVABLE_COPIES, sizeWords } from "./storage-cleanup.ts";
 import { DESIGN_MODULE } from "./design-systems.ts";
 import type { KeptPagesView } from "./kept-pages.ts";
 import { type CustomProviderView, idFromName, type KeyChoice } from "./custom-providers.ts";
@@ -2403,6 +2404,25 @@ export function appSettings(app: PocketApp): { settings: Setting[]; actions: App
                 await app.storageCleanup.restoreCopy(user, onOff(args.on ?? ""));
 
                 return onOff(args.on ?? "") ? "The copy goes back in at the next start (server.restart)." : "Cancelled: the database stays.";
+            },
+        },
+        {
+            id: "storage.removeCopy",
+            area: "backup",
+            title: "Remove a copy of the database now, before its 14 days",
+            help: "Menu › Storage's: the copy from before the last cleanup, or from before a Pi upgrade. There is no going back to it after. Refused while the cleanup's copy is to go back in at the next start.",
+            owner: true,
+            args: { copy: `the copy's file name: ${REMOVABLE_COPIES.join(", ")}` },
+            describe: (args) => {
+                const file = join(app.dataDir, args.copy ?? "");
+                const size = REMOVABLE_COPIES.includes(args.copy ?? "") && existsSync(file) ? ` (${sizeWords(copyBytes(file))})` : "";
+
+                return `Remove the database copy ${args.copy ?? ""}${size} now: there is no going back to it after`;
+            },
+            run: async (user, args) => {
+                const status = await app.storageCleanup.removeCopy(user, args.copy);
+
+                return `Removed ${status.freed.name}: ${sizeWords(status.freed.bytes)} freed. The phone has ${sizeWords(status.phoneFreeBytes)} free.`;
             },
         },
         {

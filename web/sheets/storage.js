@@ -1,7 +1,7 @@
 // Menu › Storage (PP-573, src/server/storage-cleanup.ts): how much room the database takes and what a cleanup frees,
 // archived sessions to remove for good (src/server/session-remove.ts), the cleanup scheduled for the next start, its
-// last result, and going back to the copy it kept. Pi does the same with session_remove and app_action storage.*,
-// after the owner's card.
+// last result, going back to the copy it kept, and removing a copy before its 14 days (PP-592). Pi does the same with
+// session_remove and app_action storage.*, after the owner's card.
 import { useEffect, useState } from "preact/hooks";
 import { t, tn } from "../i18n.js";
 import { api, attempt, closeSheet, notify, openSheet, store } from "../store.js";
@@ -55,6 +55,8 @@ export function StorageSheet() {
     const [archived, setArchived] = useState(null);
     const [slim, setSlim] = useState(true);
     const [busy, setBusy] = useState(false);
+    // Read the phone's room again (the list at the top) after a copy is removed.
+    const [used, setUsed] = useState(0);
     const load = () => attempt(async () => setStatus(await api("storage")));
 
     useEffect(() => {
@@ -99,6 +101,30 @@ export function StorageSheet() {
 
         run(() => api("storage/restore-copy", { on }));
     };
+    const removeCopy = (copy, question) => {
+        if (!confirm(question)) {
+            return;
+        }
+
+        run(async () => {
+            const next = await api("storage/remove-copy", { copy });
+
+            setUsed((n) => n + 1);
+            notify("info", t("Removed the copy: {size} back on the phone.", { size: formatBytes(next.freed.bytes) }));
+
+            return next;
+        });
+    };
+    const removeCleanupCopy = () =>
+        removeCopy(
+            "pocket.sqlite.before-cleanup",
+            t("Remove the copy from before the last cleanup now ({size})?\n\nYou can no longer go back to the database as it was before that cleanup. {size} comes back on the phone.", { size: formatBytes(status.copy.bytes) }),
+        );
+    const removeUpgradeCopy = (copy) =>
+        removeCopy(
+            copy.name,
+            t("Remove the copy from before the Pi upgrade now ({size})?\n\nYou can no longer go back to the database as it was before that upgrade. {size} comes back on the phone.", { size: formatBytes(copy.bytes) }),
+        );
 
     if (status === null) {
         return html`<${Sheet} title=${t("Storage")} onClose=${closeSheet}><${Loader} label=${t("Looking")} /><//>`;
@@ -107,9 +133,10 @@ export function StorageSheet() {
     const removable = (archived ?? []).filter((plan) => !plan.blocked);
     const archivedBytes = (archived ?? []).reduce((sum, plan) => sum + (plan.dbBytes ?? 0) + plan.uploadBytes, 0);
     const estimateDone = status.estimate && !status.estimate.running && !status.estimate.error;
+    const cleaning = status.last?.state === "running";
 
     return html`<${Sheet} title=${t("Storage")} onClose=${closeSheet}>
-        <${StorageUseList} />
+        <${StorageUseList} refresh=${used} />
         <p class="muted small">${t("pi-phone keeps every session, with the images Pi looked at, in one database on this phone. Remove archived sessions you no longer need, then clean up: it runs at a start, before pi-phone opens.")}</p>
         <div class="label">${t("Database")}</div>
         <div class="sheet-list" data-part="storage-database">
@@ -182,7 +209,7 @@ export function StorageSheet() {
             status.copy &&
             html`<div class="label">${t("Copy from before the cleanup")}</div>
                 <div class="sheet-list" data-part="storage-copy">
-                    <div class="provider">
+                    <div class="provider family">
                         <div>
                             <div>${formatBytes(status.copy.bytes)} ${status.copy.restoring && html`<${StateTag} tone="warn" label=${t("goes back in at the next start")} />`}</div>
                             <div class="muted small">${t("Made {when}; removed {date}.", { when: timeAgo(status.copy.at), date: new Date(status.copy.removedAt).toLocaleDateString() })}</div>
@@ -193,8 +220,26 @@ export function StorageSheet() {
                                     ? html`<button class="button small quiet" disabled=${busy} onClick=${() => restoreCopy(false)}>${t("Cancel")}</button>`
                                     : html`<button class="button small danger" disabled=${busy} onClick=${() => restoreCopy(true)}>${t("Go back to this copy…")}</button>`
                             }
+                            <button class="button small danger" data-action="remove-copy" disabled=${busy || cleaning || status.copy.restoring} onClick=${removeCleanupCopy}>${t("Remove this copy now…")}</button>
                         </div>
                     </div>
+                </div>`
+        }
+        ${
+            status.upgradeCopies?.length > 0 &&
+            html`<div class="label">${t("Copy from before a Pi upgrade")}</div>
+                <div class="sheet-list" data-part="storage-upgrade-copy">
+                    ${status.upgradeCopies.map(
+                        (copy) => html`<div class="provider" key=${copy.name}>
+                            <div>
+                                <div>${formatBytes(copy.bytes)}</div>
+                                <div class="muted small">${copy.name} · ${t("Made {when}; removed {date}.", { when: timeAgo(copy.at), date: new Date(copy.removedAt).toLocaleDateString() })}</div>
+                            </div>
+                            <div class="provider-actions">
+                                <button class="button small danger" data-action="remove-copy" disabled=${busy || cleaning} onClick=${() => removeUpgradeCopy(copy)}>${t("Remove this copy now…")}</button>
+                            </div>
+                        </div>`,
+                    )}
                 </div>`
         }
     <//>`;

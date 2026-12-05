@@ -17,8 +17,8 @@ const waiting = (use) => use.outbox.reduce((sum, each) => sum + each.bytes, 0);
 const copies = (use) => use.copies.reduce((sum, each) => sum + each.bytes, 0);
 const percent = (push) => (push.totalBytes > 0 ? Math.floor((push.doneBytes / push.totalBytes) * 100) : 0);
 
-/** The phone's room, read now and again every few seconds while pictures go to a machine. */
-export function useStorageUse() {
+/** The phone's room, read now and again every few seconds while pictures go to a machine; again when `refresh` changes. */
+export function useStorageUse(refresh) {
     const [use, setUse] = useState(null);
 
     useEffect(() => {
@@ -41,7 +41,7 @@ export function useStorageUse() {
             gone = true;
             clearTimeout(timer);
         };
-    }, []);
+    }, [refresh]);
 
     return [use, setUse];
 }
@@ -90,8 +90,8 @@ function Row({ label, value, note, part }) {
 }
 
 /** The parts of the phone's room, and what waits to go to machines: the top of Storage (PP-573). */
-export function StorageUseList() {
-    const [use, setUse] = useStorageUse();
+export function StorageUseList({ refresh }) {
+    const [use, setUse] = useStorageUse(refresh);
     const [busy, setBusy] = useState(false);
     const push = () =>
         attempt(async () => {

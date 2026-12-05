@@ -2954,6 +2954,12 @@ export function createApi(options: HttpOptions, auth: Auth) {
 
                 return json(response, 200, await app.storageCleanup.restoreCopy(user, body.on));
             }
+
+            if (second === "remove-copy" && method === "POST") {
+                const body = await readJson<{ copy?: unknown }>(request);
+
+                return json(response, 200, await app.storageCleanup.removeCopy(user, body.copy));
+            }
         }
 
         // The phone's room, for Menu › Storage's line and top (PP-587): the database, its copies, the pictures, and their

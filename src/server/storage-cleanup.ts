@@ -1,9 +1,10 @@
 /**
  * Menu › Storage (PP-573): how much room pi-phone's database takes and what a cleanup would free, the cleanup the owner
  * schedules for the next start (`db-maintenance.ts` does it there, before the storage opens), its result, and going
- * back to the copy it kept. The sessions it purges are those removed for good (`session-remove.ts`).
+ * back to the copy it kept. The sessions it purges are those removed for good (`session-remove.ts`). The copies, the
+ * cleanup's and the one from before a Pi upgrade (`storage-upgrade.ts`), can be removed before their 14 days (PP-592).
  */
-import { existsSync, statSync } from "node:fs";
+import { existsSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { Worker } from "node:worker_threads";
@@ -27,6 +28,7 @@ import {
     requestRestoreCopy,
     restoreCopyIfRequested,
     restoreRequested,
+    sidecars,
     type SlimResult,
     SPARE_BYTES,
     tidyAtStart,
@@ -35,9 +37,14 @@ import {
 } from "./db-maintenance.ts";
 import { DeletedDoc } from "./docs.ts";
 import { describe, HttpError } from "./errors.ts";
+import { EARLIER_COPIES, SAFETY_COPY, SAFETY_COPY_DAYS } from "./storage-upgrade.ts";
 
 const context = BACKGROUND_CONTEXT;
 const DAY_MS = 24 * 60 * 60 * 1000;
+/** The copies from before a Pi upgrade, newest first. */
+const UPGRADE_COPIES = [SAFETY_COPY, ...EARLIER_COPIES];
+/** The copies the owner may remove before their 14 days (PP-592): the cleanup's, and the upgrades'. */
+export const REMOVABLE_COPIES = [CLEANUP_COPY, ...UPGRADE_COPIES];
 
 /** A job in the maintenance worker (`db-maintenance-worker.ts`), off the server's thread; `onStep` hears its steps. */
 export function maintenanceJob<T>(job: MaintenanceJob, onStep?: (step: MaintenanceStep) => void): Promise<T> {
@@ -63,6 +70,16 @@ export function maintenanceJob<T>(job: MaintenanceJob, onStep?: (step: Maintenan
             }
         });
     });
+}
+
+/** A copy's bytes with SQLite's files beside it: what removing it frees. */
+export function copyBytes(file: string): number {
+    return sidecars(file).reduce((sum, each) => sum + (existsSync(each) ? statSync(each).size : 0), 0);
+}
+
+/** Bytes as Menu › Storage writes them: MB under a gigabyte, GB from there. */
+export function sizeWords(bytes: number): string {
+    return bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(2)} GB` : `${Math.round(bytes / 1024 ** 2)} MB`;
 }
 
 function summary(record: LastMaintenance): string {
@@ -148,6 +165,8 @@ export type StorageStatus = {
     databaseBytes: number;
     phoneFreeBytes: number;
     copy?: { bytes: number; at: number; removedAt: number; restoring: boolean };
+    /** The copies from before a Pi upgrade (`storage-upgrade.ts`), removed at a start after 14 days. */
+    upgradeCopies: { name: string; bytes: number; at: number; removedAt: number }[];
     removed: { waiting: number; kept: number };
     scheduled?: { requestedAt: number; slim: boolean; sessions: number };
     last?: LastMaintenance;
@@ -199,8 +218,13 @@ export class StorageCleanup {
             databaseBytes: databaseBytes(this.#file),
             phoneFreeBytes: freeBytesOf(dataDir),
             ...(existsSync(copy)
-                ? { copy: { bytes: statSync(copy).size, at: statSync(copy).mtimeMs, removedAt: statSync(copy).mtimeMs + COPY_DAYS * DAY_MS, restoring: restoreRequested(dataDir) } }
+                ? { copy: { bytes: copyBytes(copy), at: statSync(copy).mtimeMs, removedAt: statSync(copy).mtimeMs + COPY_DAYS * DAY_MS, restoring: restoreRequested(dataDir) } }
                 : {}),
+            upgradeCopies: UPGRADE_COPIES.filter((name) => existsSync(join(dataDir, name))).map((name) => {
+                const at = statSync(join(dataDir, name)).mtimeMs;
+
+                return { name, bytes: copyBytes(join(dataDir, name)), at, removedAt: at + SAFETY_COPY_DAYS * DAY_MS };
+            }),
             removed: { waiting: removed.waiting.length, kept: removed.kept },
             ...(plan === undefined ? {} : { scheduled: { requestedAt: plan.requestedAt, slim: plan.slim, sessions: Object.keys(plan.purge).length } }),
             ...(last === undefined ? {} : { last }),
@@ -279,6 +303,44 @@ export class StorageCleanup {
         }
 
         return this.status(user);
+    }
+
+    /**
+     * Remove a copy now, before its 14 days (PP-592): the cleanup's or an upgrade's, with SQLite's files beside it. There
+     * is no going back to it after. Refused while the cleanup's copy is to go back in at the next start, and while a
+     * cleanup runs.
+     */
+    async removeCopy(user: User, copy: unknown): Promise<StorageStatus & { freed: { name: string; bytes: number } }> {
+        this.#requireOwner(user);
+        const dataDir = this.#app.dataDir;
+
+        if (typeof copy !== "string" || !REMOVABLE_COPIES.includes(copy)) {
+            throw new HttpError(400, `copy is one of ${REMOVABLE_COPIES.join(", ")}.`);
+        }
+
+        const file = join(dataDir, copy);
+
+        if (!existsSync(file)) {
+            throw new HttpError(404, `There is no ${copy} to remove.`);
+        }
+
+        if (copy === CLEANUP_COPY && restoreRequested(dataDir)) {
+            throw new HttpError(409, "This copy goes back in at the next start. Cancel that first, then remove it.");
+        }
+
+        if (readLast(dataDir)?.state === "running") {
+            throw new HttpError(409, "A cleanup is running. Remove the copy after it ends.");
+        }
+
+        const bytes = copyBytes(file);
+
+        for (const each of sidecars(file)) {
+            rmSync(each, { force: true });
+        }
+
+        this.#app.log(`The owner removed ${copy} before its 14 days (${bytes} bytes).`);
+
+        return { ...(await this.status(user)), freed: { name: copy, bytes } };
     }
 
     /** After the storage opened: the sessions the last cleanup purged, or kept, say so in `pocket.deleted`. */

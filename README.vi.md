@@ -958,7 +958,8 @@ dự án thật.</sub>
   sao, rồi mới để Pi nâng cấp; với cơ sở dữ liệu lớn việc này mất vài phút, và màn hình khởi động của ứng dụng hiện từng
   bước (chép có thanh tiến độ, rồi kiểm tra và nâng cấp kèm thời gian đã qua), nên không bao giờ trông như bị treo. Nếu
   không có bản sao tốt (thiếu dung lượng: cần bản sao và thêm chừng ấy nữa; ghi thất bại), nó không khởi động và nói lý
-  do, dữ liệu của bạn giữ nguyên. Bản sao được xóa sau 14 ngày và không nằm trong bản sao lưu; quay lại bản dựng cũ nghĩa
+  do, dữ liệu của bạn giữ nguyên. Bản sao được xóa sau 14 ngày (sớm hơn với Menu › Dung lượng › **Xóa bản sao này
+  ngay…**) và không nằm trong bản sao lưu; quay lại bản dựng cũ nghĩa
   là đặt bản sao đó về chỗ cũ. Pi 1.5 cũng là một chiều, không có bản sao: pi-phone trên Pi 1.4 không mở được dữ liệu đã
   chạy với 1.5 ("has newer version 3 than 1"). Từ Pi 1.5, một drop-in có schema công cụ dùng `Type` của TypeBox sẽ bị từ
   chối: nhờ Pi viết lại bằng pi-schema (Extension builder làm việc này).
@@ -975,8 +976,12 @@ dự án thật.</sub>
   phiên có fork đang đọc cũng vậy), rồi cơ sở dữ liệu được nén vào một tệp mới thay chỗ tệp cũ. Việc này chạy trước
   khi pi-phone mở, từng bước hiện trên màn hình khởi động; không đủ chỗ cho bản sao và cơ sở dữ liệu đã nén, hoặc cơ sở
   dữ liệu cũ hơn kế hoạch (vừa khôi phục từ bản sao), thì không gì thay đổi; dừng giữa chừng thì cơ sở dữ liệu vẫn
-  nguyên và lần khởi động sau nói rõ. **Quay lại bản sao này…** đưa bản sao về chỗ cũ ở lần khởi động tới. Pi gỡ phiên
-  bằng `session_remove` và hẹn lần dọn bằng `app_action storage.cleanup`, mỗi việc qua một thẻ bạn trả lời.
+  nguyên và lần khởi động sau nói rõ. **Quay lại bản sao này…** đưa bản sao về chỗ cũ ở lần khởi động tới. **Xóa bản
+  sao này ngay…** xóa nó (cùng tệp `-wal` và `-shm` của SQLite bên cạnh) trước khi đủ 14 ngày, sau một bước xác nhận nói
+  rõ bạn sẽ không quay lại được cơ sở dữ liệu trước lần dọn nữa và điện thoại có lại bao nhiêu dung lượng; nút bị tắt
+  khi bản sao đang chờ được đưa lại, hoặc khi đang có một lần dọn chạy. Bản sao từ trước lần nâng cấp Pi, nếu có, cũng
+  có nút này. Pi gỡ phiên bằng `session_remove`, hẹn lần dọn bằng `app_action storage.cleanup` và xóa bản sao bằng
+  `app_action storage.removeCopy`, mỗi việc qua một thẻ bạn trả lời.
 - **CI trong vòng lặp.** Công cụ `watch_ci` của agent theo dõi các lượt chạy GitHub Actions chạy nền và báo khi chúng
   xong, nên nó push, kết thúc lượt của mình, và được đánh thức bởi kết quả. Trong một phiên trên máy, nó tìm repo và
   HEAD của repo ngay trên máy đó.

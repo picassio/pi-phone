@@ -965,7 +965,7 @@ No Termux, no laptop, no cloud VM.
   database this takes minutes, and the app's starting screen shows each step (the copy with a bar, then the check and
   the upgrade with the time so far), so it never looks hung. Without a good copy (not enough space: the copy and as
   much again; a write that fails), it does not start and says why, with your data unchanged. The copy is removed after
-  14 days and left out of backups; going back to an older build means putting that copy back (see Back up and
+  14 days (sooner with Menu › Storage › **Remove this copy now…**) and left out of backups; going back to an older build means putting that copy back (see Back up and
   restore). Pi 1.5 was one way too, without a copy: a pi-phone on Pi 1.4 no longer opens data a session ran on with
   1.5 ("has newer version 3 than 1"). A drop-in whose tool schemas use TypeBox's `Type` is refused since Pi 1.5: ask
   Pi to rewrite it with pi-schema (the Extension builder does it).
@@ -983,8 +983,12 @@ No Termux, no laptop, no cloud VM.
   database is compacted into a new file that takes the old one's place. It runs before pi-phone opens, its steps on
   the starting screen; no room for the copy and the compacted database, or a database older than the plan (restored
   from a copy), and nothing changes; a stop halfway leaves the database whole and the next start says so. **Go back to
-  this copy…** puts the copy back at the next start. Pi removes sessions with `session_remove` and schedules a cleanup
-  with `app_action storage.cleanup`, each on a card you answer.
+  this copy…** puts the copy back at the next start. **Remove this copy now…** removes it (with SQLite's `-wal` and
+  `-shm` beside it) before its 14 days, after a confirm that says you can no longer go back to the database before the
+  cleanup and how much room comes back; it is off while the copy is to go back in, or while a cleanup runs. The copy
+  from before a Pi upgrade, when there is one, has the same button. Pi removes sessions with `session_remove`,
+  schedules a cleanup with `app_action storage.cleanup` and removes a copy with `app_action storage.removeCopy`, each on
+  a card you answer.
 - **CI in the loop.** The agent's `watch_ci` tool watches GitHub Actions runs in the background and reports when
   they finish, so it pushes, ends its turn, and is woken by the result. In a session on a machine it finds the
   repository and its HEAD there.

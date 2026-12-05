@@ -28,7 +28,8 @@
  * left alone. Before the copy, the phone must have room for the copy and the compacted database together.
  *
  * Going back: Menu › Storage › "Go back to the copy" (`requestRestoreCopy`) puts the copy in at the next start and sets
- * what was there aside as `pocket.sqlite.before-restore`, also kept 14 days.
+ * what was there aside as `pocket.sqlite.before-restore`, also kept 14 days. "Remove this copy now" (PP-592,
+ * `StorageCleanup.removeCopy`) removes the copy before its 14 days, refused while it is to go back in.
  *
  * Everything here is synchronous `node:sqlite`, run in a worker (`db-maintenance-worker.ts`): the server's thread goes
  * on answering the starting screen.
@@ -192,7 +193,8 @@ function rowCounts(database: DatabaseSync): Record<string, number> {
     return Object.fromEntries(TABLES.map((table) => [table, Number((database.prepare(`SELECT count(*) AS n FROM ${table}`).get() as Row).n)]));
 }
 
-function sidecars(file: string): string[] {
+/** A database file and SQLite's files beside it. */
+export function sidecars(file: string): string[] {
     return [file, `${file}-wal`, `${file}-shm`, `${file}-journal`];
 }
 
