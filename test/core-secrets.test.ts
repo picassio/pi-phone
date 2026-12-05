@@ -2,6 +2,7 @@
 // CoreSecrets finds and hides. The app's sessions and the key-store guard: test/core-secrets-app.test.ts.
 import { cleanUp, root } from "./helpers.ts";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -54,15 +55,18 @@ test("old values are kept hidden up to a bound: a sign-in that keeps refreshing 
     const hidden = new HiddenValues();
     const core = new CoreSecrets({ hidden, ownerToken: () => "owner-token-0123456789abcdef", dataDir, agentDir, log: () => {} });
 
+    // Tokens as random as real ones: no two share 12 characters in a row, so none is a part of another (PP-582).
+    const token = (round: number) => `at-${createHash("sha256").update(String(round)).digest("hex").slice(0, 24)}`;
+
     for (let round = 0; round < MAX_RETIRED + 20; round++) {
-        writeFileSync(join(agentDir, "auth.json"), JSON.stringify({ x: { access: `access-token-${String(round).padStart(4, "0")}` } }));
+        writeFileSync(join(agentDir, "auth.json"), JSON.stringify({ x: { access: token(round) } }));
         core.sync();
     }
 
     // The owner token, the newest access token, and at most MAX_RETIRED old ones.
     assert.equal(hidden.for(1).length, 2 + MAX_RETIRED);
-    assert.equal(hidden.replace("access-token-0000", 1), "access-token-0000", "the oldest went");
-    assert.equal(hidden.replace(`access-token-${String(MAX_RETIRED + 19).padStart(4, "0")}`, 1), "[auth x]");
+    assert.equal(hidden.replace(token(0), 1), token(0), "the oldest went");
+    assert.equal(hidden.replace(token(MAX_RETIRED + 19), 1), "[auth x]");
 });
 
 test("authSecrets takes the strings under fields that name keys and tokens, and nothing else", () => {

@@ -48,6 +48,11 @@ type Hidden = { value: string; replacement: string; conversationId?: number };
 
 export class HiddenValues {
     readonly #values = new Set<Hidden>();
+    /**
+     * Each session's replacements, longest first, until a value is added or taken away: the same list each time, so
+     * what is built from it to find parts of values (`Fragments`) is built once.
+     */
+    readonly #lists = new Map<string, Replacement[]>();
     /** The session a conversation belongs to: a subagent's values are its session's. */
     readonly #rootOf: (conversationId: number) => number;
 
@@ -82,25 +87,45 @@ export class HiddenValues {
         };
 
         this.#values.add(entry);
+        this.#lists.clear();
 
         return () => {
-            this.#values.delete(entry);
+            if (this.#values.delete(entry)) {
+                this.#lists.clear();
+            }
         };
     }
 
-    /** The values hidden in a session, as replacements. */
-    for(conversationId: ConversationId | number): Replacement[] {
+    /** The values hidden in a session, as replacements, longest first: the same list while none is added or taken away. */
+    for(conversationId: ConversationId | number): readonly Replacement[] {
         const id = Number(conversationId);
+        // By the session too: a subagent's is known only once it is linked.
         const root = this.#rootOf(id);
+        const key = `${id}:${root}`;
+        const known = this.#lists.get(key);
 
-        return [...this.#values]
-            .filter((each) => each.conversationId === undefined || each.conversationId === id || each.conversationId === root)
-            .map((each) => ({ text: each.value, replacement: each.replacement }));
+        if (known !== undefined) {
+            return known;
+        }
+
+        const list = longestFirst(
+            [...this.#values]
+                .filter((each) => each.conversationId === undefined || each.conversationId === id || each.conversationId === root)
+                .map((each) => ({ text: each.value, replacement: each.replacement })),
+        );
+
+        if (this.#lists.size >= 1000) {
+            this.#lists.clear();
+        }
+
+        this.#lists.set(key, list);
+
+        return list;
     }
 
-    /** `text` with each value hidden in the session replaced. */
+    /** `text` with each value hidden in the session replaced, and each part of one (`replaceAll`). */
     replace(text: string, conversationId: ConversationId | number): string {
-        return replaceAll(text, longestFirst(this.for(conversationId)));
+        return replaceAll(text, this.for(conversationId));
     }
 }
 
@@ -109,8 +134,19 @@ export function longestFirst(replacements: readonly Replacement[]): Replacement[
     return [...replacements].sort((a, b) => b.text.length - a.text.length);
 }
 
-/** `text` with each replacement made, in the order given (longest first: `longestFirst`). */
+/**
+ * `text` with each replacement made, in the order given (longest first: `longestFirst`), and then each part of a value
+ * left, of `MIN_FRAGMENT` characters or more (`Fragments`). Give the same list each time where you can: what finds the
+ * parts is built once for each list.
+ */
 export function replaceAll(text: string, replacements: readonly Replacement[]): string {
+    const whole = replaceWhole(text, replacements);
+
+    return whole.length < MIN_FRAGMENT ? whole : fragmentsOf(replacements).hide(whole);
+}
+
+/** `text` with each whole value replaced, in the order given. */
+function replaceWhole(text: string, replacements: readonly Replacement[]): string {
     let out = text;
 
     for (const each of replacements) {
@@ -120,6 +156,267 @@ export function replaceAll(text: string, replacements: readonly Replacement[]): 
     }
 
     return out;
+}
+
+/**
+ * The shortest part of a hidden value that is hidden on its own (PP-582): a start or an end a command cut off (`head -c`,
+ * `cut -c`, a log line cut short), a middle, or the lines of a value `fold` split. Shorter parts of random text turn up
+ * by chance; a part of 12 says little of a key, and a whole key is far longer.
+ */
+export const MIN_FRAGMENT = 12;
+/** The most parts indexed for one list; past it, every second (third, …) start is, and a part must be that much longer. */
+const MAX_GRAMS = 300_000;
+/** The most values one part is looked up in: a part many values share says nothing of any one. */
+const MAX_SHARED = 8;
+/**
+ * A key's public start, as providers write them (`sk-ant-oat01-`, `github_pat_`, `sk-or-v1-`): lowercase words, each
+ * ending in `-` or `_`. Alone it says nothing of the key, so a part that is only that is not hidden.
+ */
+const PUBLIC_PREFIX = /^(?:[a-z]{2,10}[0-9]{0,3}[-_]){1,4}/;
+
+/** How many characters `value` starts with that every key of its kind starts with: at most 20, with 8 or more after. */
+function publicPrefix(value: string): number {
+    const length = PUBLIC_PREFIX.exec(value)?.[0].length ?? 0;
+
+    return length <= 20 && value.length - length >= 8 ? length : 0;
+}
+
+const isBreak = (code: number) => code === 10 || code === 13;
+
+/** A rolling hash of MIN_FRAGMENT characters (`Fragments`), and how many of its bits the filter keeps. */
+const HASH_BASE = 0x01000193;
+const HASH_BITS = 1 << 20;
+const HASH_SHIFT = 12;
+/** HASH_BASE to the power MIN_FRAGMENT - 1: what the character leaving the window weighs. */
+const HASH_TOP = (() => {
+    let top = 1;
+
+    for (let each = 1; each < MIN_FRAGMENT; each++) {
+        top = Math.imul(top, HASH_BASE);
+    }
+
+    return top;
+})();
+
+function hashOf(text: string, at: number): number {
+    let hash = 0;
+
+    for (let each = 0; each < MIN_FRAGMENT; each++) {
+        hash = (Math.imul(hash, HASH_BASE) + text.charCodeAt(at + each)) | 0;
+    }
+
+    return hash >>> 0;
+}
+
+/** Where a part of a value is in a text, what shows instead, and whether the text ends before the value does. */
+type Region = { start: number; end: number; replacement: string; open: boolean };
+
+/**
+ * Finds parts of hidden values in a text (PP-582): each `MIN_FRAGMENT` characters of each value, past its public prefix,
+ * by where they start in it. A part found grows as far as the text goes on as the value does, across a line break (a
+ * value `fold` split) too, so the whole of what shows of it is one region.
+ */
+class Fragments {
+    readonly #values: Replacement[];
+    /** Each part: the values it is in, and where, as pairs. */
+    readonly #grams = new Map<string, number[]>();
+    /** The parts' rolling hashes, as bits: most places in a text are told at once, without taking out a string. */
+    readonly #seen = new Uint8Array(HASH_BITS / 8);
+
+    constructor(replacements: readonly Replacement[]) {
+        this.#values = replacements.filter((each) => each.text.length > MIN_FRAGMENT);
+
+        const total = this.#values.reduce((sum, each) => sum + each.text.length - MIN_FRAGMENT + 1, 0);
+        const step = Math.max(1, Math.ceil(total / MAX_GRAMS));
+
+        this.#values.forEach(({ text }, index) => {
+            const prefix = publicPrefix(text);
+
+            for (let at = 0; at + MIN_FRAGMENT <= text.length; at += step) {
+                // A part that is only the public prefix is not one.
+                if (at + MIN_FRAGMENT <= prefix) {
+                    continue;
+                }
+
+                const gram = text.slice(at, at + MIN_FRAGMENT);
+                const where = this.#grams.get(gram);
+
+                if (where === undefined) {
+                    this.#grams.set(gram, [index, at]);
+                    const bit = hashOf(gram, 0) >>> HASH_SHIFT;
+
+                    this.#seen[bit >>> 3]! |= 1 << (bit & 7);
+                } else if (where.length < MAX_SHARED * 2) {
+                    where.push(index, at);
+                }
+            }
+        });
+    }
+
+    get empty(): boolean {
+        return this.#grams.size === 0;
+    }
+
+    /** The parts of values in `text`, in order, none overlapping. */
+    regions(text: string): Region[] {
+        const regions: Region[] = [];
+
+        if (this.empty) {
+            return regions;
+        }
+
+        let floor = 0;
+        let hash = 0;
+        let fresh = true;
+
+        for (let at = 0; at + MIN_FRAGMENT <= text.length; at++) {
+            // The hash of the MIN_FRAGMENT characters from `at`, rolled on from the one before.
+            hash = fresh
+                ? hashOf(text, at)
+                : (Math.imul(hash - Math.imul(text.charCodeAt(at - 1), HASH_TOP), HASH_BASE) + text.charCodeAt(at + MIN_FRAGMENT - 1)) >>> 0;
+            fresh = false;
+
+            const bit = hash >>> HASH_SHIFT;
+
+            if ((this.#seen[bit >>> 3]! & (1 << (bit & 7))) === 0) {
+                continue;
+            }
+
+            const where = this.#grams.get(text.slice(at, at + MIN_FRAGMENT));
+
+            if (where === undefined) {
+                continue;
+            }
+
+            let best: Region | undefined;
+
+            for (let each = 0; each < where.length; each += 2) {
+                const { text: value, replacement } = this.#values[where[each]!]!;
+                const from = where[each + 1]!;
+                const start = backward(text, at, value, from, floor);
+                const { end, open } = forward(text, at + MIN_FRAGMENT, value, from + MIN_FRAGMENT);
+
+                if (best === undefined || end - start > best.end - best.start) {
+                    best = { start, end, replacement, open };
+                }
+            }
+
+            regions.push(best!);
+            floor = best!.end;
+            // Go on after it, with the hash taken again there.
+            at = best!.end - 1;
+            fresh = true;
+        }
+
+        return regions;
+    }
+
+    /** `text` with each part of a value replaced. */
+    hide(text: string): string {
+        return applyRegions(text, this.regions(text));
+    }
+}
+
+/** `text` with each region replaced. */
+function applyRegions(text: string, regions: readonly Region[]): string {
+    if (regions.length === 0) {
+        return text;
+    }
+
+    let out = "";
+    let from = 0;
+
+    for (const region of regions) {
+        out += text.slice(from, region.start) + region.replacement;
+        from = region.end;
+    }
+
+    return out + text.slice(from);
+}
+
+/**
+ * Where a part of `value` that goes on in `text` from `at` (the value from `from`) ends: past one line break (`\n`,
+ * `\r\n`) where the value goes on after it. Open: the text ended first, so more of the value may come in a stream.
+ */
+function forward(text: string, at: number, value: string, from: number): { end: number; open: boolean } {
+    let end = at;
+    let next = from;
+
+    while (next < value.length) {
+        if (end === text.length) {
+            return { end, open: true };
+        }
+
+        if (text.charCodeAt(end) === value.charCodeAt(next)) {
+            end++;
+            next++;
+            continue;
+        }
+
+        let breaks = 0;
+
+        while (breaks < 2 && end + breaks < text.length && isBreak(text.charCodeAt(end + breaks))) {
+            breaks++;
+        }
+
+        if (breaks === 0) {
+            break;
+        }
+
+        if (end + breaks === text.length) {
+            return { end, open: true };
+        }
+
+        if (text.charCodeAt(end + breaks) !== value.charCodeAt(next)) {
+            break;
+        }
+
+        end += breaks;
+    }
+
+    return { end, open: false };
+}
+
+/** Where a part of `value` that is in `text` at `at` (the value at `from`) starts, going back no further than `floor`. */
+function backward(text: string, at: number, value: string, from: number, floor: number): number {
+    let start = at;
+    let before = from;
+
+    while (before > 0 && start > floor) {
+        if (text.charCodeAt(start - 1) === value.charCodeAt(before - 1)) {
+            start--;
+            before--;
+            continue;
+        }
+
+        let breaks = 0;
+
+        while (breaks < 2 && start - 1 - breaks >= floor && isBreak(text.charCodeAt(start - 1 - breaks))) {
+            breaks++;
+        }
+
+        if (breaks === 0 || start - 1 - breaks < floor || text.charCodeAt(start - 1 - breaks) !== value.charCodeAt(before - 1)) {
+            break;
+        }
+
+        start -= breaks;
+    }
+
+    return start;
+}
+
+/** What finds parts of values, for each list of replacements: built once for each. */
+const fragmentsCache = new WeakMap<readonly Replacement[], Fragments>();
+
+function fragmentsOf(replacements: readonly Replacement[]): Fragments {
+    let fragments = fragmentsCache.get(replacements);
+
+    if (fragments === undefined) {
+        fragments = new Fragments(replacements);
+        fragmentsCache.set(replacements, fragments);
+    }
+
+    return fragments;
 }
 
 /** Values by how they start, so a place in a text is checked only against the values that can start there. */
@@ -219,14 +516,16 @@ function safeCut(text: string, starts: Starts): number {
  * An output callback that replaces values as they stream. It holds back only an end of each stream that could still be
  * the start of one of `values` (pi-pocket ecc77ef8 by @0xSamman, 944f5e2c: the app's own secrets are hidden in every
  * session, so every command's output comes through here, and a long one such as a sign-in's token held back that much
- * of ordinary output), and `flush` sends it once the command ends.
+ * of ordinary output), and `flush` sends it once the command ends. A part of a value (`replaceAll`) the end of what came
+ * reaches is held back too, so a value the command cuts off, or that comes in two pieces, is found whole (PP-582).
  */
 export function redactStream(
-    replace: (text: string) => string,
-    values: readonly string[],
+    replacements: readonly Replacement[],
     onOutput: NonNullable<ShellExecOptions["onOutput"]>,
 ): { onOutput: NonNullable<ShellExecOptions["onOutput"]>; flush: () => void } {
-    const starts = new Starts(values);
+    const starts = new Starts(replacements.map((each) => each.text));
+    const fragments = fragmentsOf(replacements);
+    const replace = (text: string) => replaceAll(text, replacements);
     const pending = new Map<string, { text: string; context: Context; info: ShellOutputInfo }>();
 
     const emit = (text: string, context: Context, info: ShellOutputInfo) => {
@@ -257,11 +556,27 @@ export function redactStream(
             }
 
             const before = pending.get(info.stream)?.text ?? "";
-            const joined = replace(before + text);
-            const cut = safeCut(joined, starts);
+            const joined = replaceWhole(before + text, replacements);
+            let cut = safeCut(joined, starts);
+            const regions = fragments.regions(joined);
+            const shown: Region[] = [];
+
+            // A part of a value that the cut falls in, or that reaches the end and may go on, waits for what comes next.
+            for (const region of regions) {
+                if (region.start >= cut) {
+                    break;
+                }
+
+                if (region.end > cut || region.open) {
+                    cut = region.start;
+                    break;
+                }
+
+                shown.push(region);
+            }
 
             pending.set(info.stream, { text: joined.slice(cut), context, info });
-            emit(joined.slice(0, cut), context, info);
+            emit(applyRegions(joined.slice(0, cut), shown), context, info);
         },
         flush: () => {
             flushOne("stdout");

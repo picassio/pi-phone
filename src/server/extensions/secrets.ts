@@ -148,8 +148,11 @@ function namedInItsFolder(command: string, store: string, spell: (path: string) 
         return false;
     }
 
-    return spell(dirname(store)).some((folder) => new RegExp(`${escaped(folder)}/?(?=$|[\\s'";|&<>)])`).test(command));
+    return spell(dirname(store)).some((folder) => new RegExp(`${folder}/?(?=$|[\\s'";|&<>)])`).test(command));
 }
+
+/** A shell variable as a command spells it: `$H`, `${H}`. */
+const VARIABLE = "\\$\\{?[A-Za-z_][A-Za-z0-9_]*\\}?";
 
 /** A phone path in `machine_copy` (`/…` or `~/…`); `<machine>:<path>` is on a machine, out of the app's stores. */
 const onPhone = (spec: string) => !(spec.indexOf(":") > 0 && !spec.startsWith("/") && !spec.startsWith("~"));
@@ -225,8 +228,14 @@ export function keyStoreRefusal(tool: string, args: Record<string, unknown>, whe
         join(where.dataDir, MCP_FOLDER),
         ...coreSecretFiles(where.dataDir, where.agentDir ?? join(where.home, ".pi", "agent")),
     ];
+    // How a command may spell a path, as patterns: as it is, from `~`, or from any variable (`H=$HOME; cd $H/.pi/agent`,
+    // PP-582). Only a best effort: a shell spells a path in more ways than any check reads, and hiding the values in
+    // what comes back (`replaceAll`, parts of them too) is what holds.
     const spell = (path: string) =>
-        path.startsWith(`${where.home}/`) ? [path, ...["~", "$HOME", "${HOME}"].map((home) => `${home}${path.slice(where.home.length)}`)] : [path];
+        path.startsWith(`${where.home}/`)
+            ? [escaped(path), ...["~", VARIABLE].map((home) => `${home}${escaped(path.slice(where.home.length))}`)]
+            : [escaped(path)];
+    const names = (command: string, path: string) => spell(path).some((pattern) => new RegExp(pattern).test(command));
     const STORES =
         "The app keeps its keys (SSH keys, its ssh-agent, the secrets, the MCP servers, the owner token, the push keys, Pi's sign-ins) out of Pi's tools: use machine_run, machine_copy, or a session on a machine for machines, and secrets by name in bash.";
     // The owner's drop-in extensions (PP-171): code that runs in the server with the app's host, secrets included, and
@@ -237,11 +246,11 @@ export function keyStoreRefusal(tool: string, args: Record<string, unknown>, whe
     if (tool === "bash" && typeof args.command === "string") {
         const command = args.command;
 
-        if (spell(dropIns).some((folder) => command.includes(folder))) {
+        if (names(command, dropIns)) {
             return DROP_INS;
         }
 
-        return stores.flatMap(spell).some((store) => command.includes(store)) || stores.some((store) => namedInItsFolder(command, store, spell)) || /\bSSH_AUTH_SOCK\b|\bssh-add\b/.test(command)
+        return stores.some((store) => names(command, store)) || stores.some((store) => namedInItsFolder(command, store, spell)) || /\bSSH_AUTH_SOCK\b|\bssh-add\b/.test(command)
             ? STORES
             : undefined;
     }

@@ -95,6 +95,8 @@ export class Secrets {
     readonly #listeners = new Set<() => void>();
     /** Each value's forms that are replaced in output, longest first, with `[secret NAME]`. */
     #patterns: Replacement[] = [];
+    /** The secrets' and a session's hidden values together, while neither changes: the same list (`replaceAll`). */
+    #merged = new WeakMap<readonly Replacement[], { patterns: readonly Replacement[]; list: Replacement[] }>();
     /** Values extensions hide (`host.hide`), redacted with the secrets in the session they are hidden in. */
     readonly hidden: HiddenValues;
 
@@ -305,7 +307,21 @@ export class Secrets {
 
         const hidden = this.hidden.for(conversationId);
 
-        return hidden.length === 0 ? this.#patterns : longestFirst([...this.#patterns, ...hidden]);
+        if (hidden.length === 0) {
+            return this.#patterns;
+        }
+
+        const known = this.#merged.get(hidden);
+
+        if (known !== undefined && known.patterns === this.#patterns) {
+            return known.list;
+        }
+
+        const list = longestFirst([...this.#patterns, ...hidden]);
+
+        this.#merged.set(hidden, { patterns: this.#patterns, list });
+
+        return list;
     }
 
     /**
@@ -340,11 +356,7 @@ export class Secrets {
                 return env.exec(command, options, context);
             }
 
-            const stream = redactStream(
-                (text) => replaceAll(text, replacements),
-                replacements.map((each) => each.text),
-                options.onOutput,
-            );
+            const stream = redactStream(replacements, options.onOutput);
 
             try {
                 return await env.exec(command, { ...options, onOutput: stream.onOutput }, context);
