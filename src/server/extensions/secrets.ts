@@ -26,6 +26,7 @@ import { MCP_FOLDER } from "../mcp/config.ts";
 /** A redline spec that names a file (a tokens.css), not a plain list (PP-398, `redline.ts`'s `specFrom`). */
 const isSpecFile = (spec: string) => /\.css$/i.test(spec.trim()) && !/[\n,;]/.test(spec);
 import { namesIn, SECRET_NAME } from "../secrets.ts";
+import { SEARCH_FOLDER } from "../session-index.ts";
 import { mayUseMachines, NOT_FOR_TEAMMATES } from "./sharing.ts";
 
 const reply = (text: string, isError = false) => ({
@@ -220,7 +221,9 @@ export function keyStoreRefusal(tool: string, args: Record<string, unknown>, whe
     // The private SSH keys are in app.sqlite since PP-382; pocket.sqlite (Pi Durable's) held them before.
     // The MCP servers' file (PP-523): its headers may hold tokens, and what runs is the owner's to approve.
     // The owner token, the push private key and Pi's sign-ins (PP-563, pi-pocket #308 by @0xSamman).
+    // The session search's index (PP-588): the words of every session, the guests' too; Pi reads it through its tools.
     const stores = [
+        join(where.dataDir, SEARCH_FOLDER),
         join(where.dataDir, "ssh"),
         join(where.dataDir, "app.sqlite"),
         join(where.dataDir, "pocket.sqlite"),

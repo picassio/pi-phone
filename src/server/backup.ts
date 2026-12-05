@@ -26,6 +26,7 @@ import { pipeline } from "node:stream/promises";
 import { promisify } from "node:util";
 import { APP_DATABASE } from "./app-database.ts";
 import { HttpError } from "./errors.ts";
+import { SEARCH_FOLDER } from "./session-index.ts";
 import { EARLIER_COPIES, freeBytesOf, SAFETY_COPY } from "./storage-upgrade.ts";
 
 const run = promisify(execFile);
@@ -75,6 +76,8 @@ export async function makeBackup(home: string, dataDir: string, tmp: string): Pr
             ...DATABASES.flatMap((file) => [`--exclude=${data}/${file}`, `--exclude=${data}/${file}-wal`, `--exclude=${data}/${file}-shm`]),
             `--exclude=${data}/harness.lock`,
             `--exclude=${data}/harness.lock.identity`,
+            // The session search's index (PP-588): made again from the database after a restore, and live while it builds.
+            `--exclude=${data}/${SEARCH_FOLDER}`,
             // The copies from before Pi Durable's upgrades (`storage-upgrade.ts`): the database above is newer and whole.
             ...[SAFETY_COPY, ...EARLIER_COPIES].flatMap((copy) => [`--exclude=${data}/${copy}`, `--exclude=${data}/${copy}.partial`]),
             `--transform=s,^${data.replace(/\./g, "\\.")}\\(/\\|$\\),.pi-pocket\\1,`,

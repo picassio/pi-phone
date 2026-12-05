@@ -153,6 +153,7 @@ import {
 import { WebPush } from "./web-push.ts";
 import { Forwards } from "./forwards.ts";
 import { SessionControl } from "./session-control.ts";
+import { SessionSearch } from "./session-search.ts";
 import { APP_DATABASE, moveAppTables } from "./app-database.ts";
 import { ExtensionSessions } from "./extension-sessions.ts";
 import { Para } from "./para.ts";
@@ -739,6 +740,8 @@ export class PocketApp {
     readonly paraCapture: ParaCapture = new ParaCapture(this);
     /** Sessions acting on other sessions (`session-control.ts`). */
     readonly sessionControl = new SessionControl(this);
+    /** Pi searches and reads old sessions (PP-588, `session-search.ts`): the full-text index beside the storage. */
+    readonly sessionSearch: SessionSearch;
     /** Ordinary sessions extensions start (`extension-sessions.ts`, PP-380: `host.sessions.start`). */
     readonly extensionSessions = new ExtensionSessions(this);
     /** Theme folders: the app's look and layout, built in and the owner's (`themes.ts`). */
@@ -843,6 +846,7 @@ export class PocketApp {
         this.sshAgent = new SshAgent(sshDir, (line) => this.log(line));
         this.sshKeys = new SshKeys(options.dataDir, this.sshAgent, sshDir, this.#home);
         this.secrets = new Secrets(options.dataDir, Date.now, (line) => this.log(line), this.hidden);
+        this.sessionSearch = new SessionSearch(this);
         this.policy = new PolicyStore(options.dataDir);
         this.web = new WebSearch(this.config, this.secrets, async (provider) => (await this.models.getAuth(provider))?.auth.apiKey);
         // Every tab's machines (the folder picker, Ports, Pi sessions on a machine) come with `hello`: a machine connected,
@@ -1810,6 +1814,7 @@ export class PocketApp {
             },
             schedules: this.schedules,
             sessions: this.sessionControl,
+            sessionSearch: this.sessionSearch,
             para: this.para,
             secrets: this.secrets,
             policy: this.policy,
@@ -2017,6 +2022,8 @@ export class PocketApp {
         this.harness.resume();
         // Idle sessions' captures into the wiki, from now on.
         this.paraCapture.start();
+        // The session search's index (PP-588): opened now, built in small batches once the app has settled.
+        this.sessionSearch.start();
         // Tabs nobody uses cost memory (a WebView, a Chrome tab: 50–150 MB each): closed after a while.
         this.#browserSweep = setInterval(() => void this.sweepBrowsers(Date.now()), BROWSER_SWEEP_MS);
         this.#browserSweep.unref();
@@ -2160,6 +2167,9 @@ export class PocketApp {
                 if (this.#documentCommitted(change)) {
                     sessionsChanged = true;
                 }
+            } else if (change.type === "entry") {
+                // The session search's index reads it soon (PP-588).
+                this.sessionSearch.entryCommitted(change.value.conversationId);
             } else if (change.type === "submission") {
                 this.attribution.submissionCommitted(change.value);
 
@@ -4003,6 +4013,21 @@ export class PocketApp {
         } else {
             this.#subagents.set(id, { agents: { ...agents }, reporting: reportingOf(doc), retired: [...retired] });
         }
+    }
+
+    /** Every subagent conversation (retired ones and `/better` helpers too): a session's, for the session search (PP-588). */
+    childConversations(): ConversationId[] {
+        return [...this.#parents.keys()];
+    }
+
+    /** A conversation's subagents, each with its record, or how it was retired (PP-515): for the session search's facts (PP-588). */
+    subagentsOf(parent: ConversationId): { name: string; conversationId: ConversationId; record?: SubagentRecord; retired?: RetiredSubagent }[] {
+        const known = this.#subagents.get(parent);
+
+        return [
+            ...Object.entries(known?.agents ?? {}).map(([name, record]) => ({ name, conversationId: record.conversationId, record })),
+            ...(known?.retired ?? []).map((retired) => ({ name: retired.name, conversationId: retired.conversationId, retired })),
+        ];
     }
 
     /** A session's retired subagents (PP-515), newest first: the subagents bar's Retired list. */
@@ -8694,6 +8719,8 @@ export class PocketApp {
             this.#antigravity.close();
             // First: a look at idle sessions that fired while the rest closes read a closed storage ("Session is closed").
             this.paraCapture.stop();
+            // The session search's build stops, its batch that runs ends, before the storage closes (PP-588).
+            const searchClosed = this.sessionSearch.close();
             this.phoneControl.close();
             this.computerControl.close();
             this.voice.endAll();
@@ -8728,6 +8755,7 @@ export class PocketApp {
 
             this.providers.close();
             this.github.cancel();
+            await searchClosed;
 
             // A timer that holds the process: with nothing else to do, Node would end it here, before the rest closed.
             let limit: NodeJS.Timeout | undefined;

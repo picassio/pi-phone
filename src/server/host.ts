@@ -24,6 +24,7 @@ import type { ColdSubagents } from "./cold-subagent.ts";
 import type { SubagentRetirement } from "./subagent-retire.ts";
 import type { Schedules } from "./schedules.ts";
 import type { SessionControl } from "./session-control.ts";
+import type { SessionSearch } from "./session-search.ts";
 import type { Para } from "./para.ts";
 import type { ParaCapture } from "./para-capture.ts";
 import type { Secrets } from "./secrets.ts";
@@ -784,6 +785,8 @@ export interface PocketHost {
         | "newContext"
         | "compact"
     >;
+    /** Old sessions searched and read, as the person a session works for (`session-search.ts`, PP-588). */
+    readonly sessionSearch: Pick<SessionSearch, "search" | "entries" | "sketch" | "facts">;
     /** Messages to Pi for later: the schedule tool sets up Pi's own. */
     readonly schedules: Pick<Schedules, "add" | "cancel" | "list" | "task">;
     /** Sessions' goals: the goals extension runs their checks and counts them. */
