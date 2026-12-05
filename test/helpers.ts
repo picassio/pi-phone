@@ -196,8 +196,10 @@ export async function say(
 /** The texts of a conversation's entries as the model sees them, oldest first. */
 export async function modelTexts(app: App, id: ConversationId): Promise<string[]> {
     const view = await (await app.harness.conversation(id, context))!.context(context);
+    // Pictures kept as files come back as the model gets them (PP-587).
+    const messages = (await app.media.hydrate(view.messages)) ?? view.messages;
 
-    return view.messages.map((message) => JSON.stringify(message.content));
+    return messages.map((message) => JSON.stringify(message.content));
 }
 
 /** A browser tab as the app sees it, recording every event it is sent. Attach it with `app.attach(tab.client)`. */
