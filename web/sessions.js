@@ -4,7 +4,7 @@ import { t, tn } from "./i18n.js";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Avatar, folderColor, initials } from "./avatar.js";
 import { goHome, useBack } from "./back.js";
-import { ExtensionRailButtons } from "./extension-ui.js";
+import { ExtensionRailButtons, extensionRowActions } from "./extension-ui.js";
 import { KeptPageRailButtons } from "./pages.js";
 import { LibraryRailButton } from "./library.js";
 import { GATEWAY_PAGE, openGatewayPage } from "./gateway-panel.js";
@@ -752,6 +752,7 @@ function SessionRow({
     need = null,
     me,
     rule,
+    extActs = NO_ACTS,
 }) {
     // Where it rises in, in turn, when it is new to this page; null when it shows as it was.
     const [arrival] = useState(() => (shownRows.has(session.id) ? null : index));
@@ -794,7 +795,9 @@ function SessionRow({
     // Archive (and Settle, and Move to group) for people who steer, pin, and mark-unread show on hover; an archived
     // session only comes back. None where nothing hovers (`hovers`): a long press opens them there.
     const movable = grouping && !session.archived;
-    const acts = hovers ? (steers ? (session.archived ? 1 : 2) : 0) + (session.archived ? 0 : 2) + (movable ? 1 : 0) : 0;
+    // Extensions' buttons after the app's own (`pocket.sessionMenu` with `row`, PP-579): not where Review or Dismiss is.
+    const ext = hovers && need === null ? extActs : NO_ACTS;
+    const acts = hovers ? (steers ? (session.archived ? 1 : 2) : 0) + (session.archived ? 0 : 2) + (movable ? 1 : 0) + ext.length : 0;
     // A task session (a project's): its task's ref leads its third line; its title says the rest.
     const task = session.group?.role === "task" ? /^([A-Z][A-Z0-9]{1,5}-\d+) · (.*)$/.exec(title) : null;
     const shownTitle = task ? task[2] : title;
@@ -807,7 +810,7 @@ function SessionRow({
     const when = session.waiting ? "waits" : session.limited !== undefined ? clockAt(session.limited) : session.busy && session.busySince ? workingFor(session.busySince) : timeAgo(session.updatedAt);
 
     return html`<div
-        class=${`session-row ${kids > 0 ? "with-fold" : ""} ${need === null ? "" : "needs-you"} ${arrival === null ? "" : "arriving"} ${open ? "active" : ""} ${selected ? "selected" : ""} ${pressing ? "pressing" : ""} ${moving ? "moving" : ""} ${marked ? "marked-unread" : ""} ${unseen ? "unseen" : ""} ${team ? "team" : ""} ${settled ? "settled" : ""} ${["no-acts", "one-act", "", "three-acts", "four-acts", "five-acts"][acts]}`}
+        class=${`session-row ${kids > 0 ? "with-fold" : ""} ${need === null ? "" : "needs-you"} ${arrival === null ? "" : "arriving"} ${open ? "active" : ""} ${selected ? "selected" : ""} ${pressing ? "pressing" : ""} ${moving ? "moving" : ""} ${marked ? "marked-unread" : ""} ${unseen ? "unseen" : ""} ${team ? "team" : ""} ${settled ? "settled" : ""} ${["no-acts", "one-act", "", "three-acts", "four-acts", "five-acts", "six-acts", "seven-acts"][acts]}`}
         data-part="session-row"
         data-state=${ROW_STATES[mark.shape.split(" ")[0]]}
         data-id=${session.id}
@@ -982,10 +985,26 @@ function SessionRow({
                     <${Icon} name=${marked ? "check" : "unread"} size=${16} />
                 </button>`
             }
+            ${ext.map(
+                (action) => html`<button
+                    key=${action.key}
+                    type="button"
+                    class="session-act session-ext-act"
+                    data-part="session-ext-action"
+                    title=${action.label}
+                    aria-label=${action.label}
+                    onClick=${() => action.run(session.id)}
+                >
+                    <${Icon} path=${action.iconPath} size=${16} />
+                </button>`,
+            )}
         </span>`
         }
     </div>`;
 }
+
+/** No extension buttons on a row: the same array each time, so a memoized row does not draw again for it. */
+const NO_ACTS = Object.freeze([]);
 
 /**
  * A row draws again when what it shows changes. Its place (`index`) counts only as it mounts, for its rise-in. `minute`
@@ -2018,6 +2037,13 @@ function AllSessions({ compact = false }) {
     const steers = canSteer();
     // Row buttons that only a hovering pointer shows (`NO_HOVER`): touch screens draw none, a long press opens them.
     const hovers = !NO_HOVER.matches;
+    // Extensions' row buttons (PP-579), made again only when what extensions add changes; none, the same empty list.
+    const extensionsRev = store.state.extensionsRev;
+    const extActs = useMemo(() => {
+        const made = extensionRowActions();
+
+        return made.length === 0 ? NO_ACTS : made;
+    }, [extensionsRev]);
 
     const rowOf = ({ session, branches, descendants }, index, group, folder) => {
         const open = session.id === conversationId && !session.archived;
@@ -2057,6 +2083,7 @@ function AllSessions({ compact = false }) {
             steers=${steers}
             grouping=${mayGroup}
             hovers=${hovers}
+            extActs=${extActs}
             minute=${minute}
             tick=${session.busy && session.busySince ? tick : 0}
             need=${group.slot === "needs" ? needOf(session) : null}
@@ -2353,7 +2380,8 @@ function AllSessions({ compact = false }) {
  * The store's keys the session list reads as it draws, itself and through what it calls: `canSteer()`, `scoped()`, and
  * `collab()` (`me`, `server`), `isPinned` and `workspaceOrder` (`pinned`), `isUnread` (`unread`), `sessionUnread`
  * (`conversationId`, `chatRead`, `chatReads`, `me`), `finishedUnseen` and `sessionMark` (`peekSeen`, and `server` for
- * when this browser started), and the folder groups (`sessionGroups`). The sheet and the launcher it reads only as keys
+ * when this browser started), the folder groups (`sessionGroups`), and extensions' row buttons (`extensionsRev`,
+ * PP-579: a drop-in switched on or off adds or takes them away). The sheet and the launcher it reads only as keys
  * are pressed.
  */
 const LIST_KEYS = [
@@ -2369,6 +2397,7 @@ const LIST_KEYS = [
     "chatRead",
     "chatReads",
     "peekSeen",
+    "extensionsRev",
 ];
 
 /**

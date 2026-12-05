@@ -21306,6 +21306,17 @@ button.rail-needs:focus-visible {
     .session-row.five-acts:has(:focus-visible) .session-side {
         min-width: 122px;
     }
+
+    /* With extensions' row buttons (`pocket.sessionMenu` with `row`, PP-579): two more at most. */
+    .session-row.six-acts:hover .session-side,
+    .session-row.six-acts:has(:focus-visible) .session-side {
+        min-width: 150px;
+    }
+
+    .session-row.seven-acts:hover .session-side,
+    .session-row.seven-acts:has(:focus-visible) .session-side {
+        min-width: 178px;
+    }
 }
 
 /* The scope menu as the design has it: a project's key in a chip. */

@@ -340,4 +340,17 @@ is skipped on purpose.
   `test/turn-notes-ui.test.ts`. `host.inbox.deliver` (0.29: 977d0caf; `mode` from 0.32's #433, merge a77fea90, by
   Tanner Middleton): `inbox.ts` as upstream's, through `Commands.submit` with `via`. Differs: pi-phone has no webhooks
   or relay, so drop-ins are its only callers; a PiP target is a 410 (pi-phone has no PiP to turn on, so no 503); no
-  `checkCurrent` (no admission leases). Test: `test/inbox.test.ts`.
+  `checkCurrent` (no admission leases). Test: `test/inbox.test.ts`. `pocket.formatAgo` and `formatDuration` (0.32:
+  #457, f5713c98 by Tanner Middleton): pi-phone's own words in the person's language (`agoText`, "5m ago"; a
+  `formatDuration` in `i18n.js` that `subagents.js` now uses), not upstream's English "5 minutes ago". Buttons on
+  session rows and opening a session to dictate (0.32: 4548d73c by Tanner Middleton, #435): `row: true` (with `icon` or
+  `iconPath`) on pi-phone's `pocket.sessionMenu`, as pi-phone has no `sessionAction`: a button after the row's own
+  hover buttons, the first 2, none on a touch screen; and `pocket.openConversation(id, { artifact?, version?, dictate?
+  })`, which pi-phone lacked (its `artifact` option is 0.29's), with `dictateInSession` in `voice.js` as upstream's.
+  Test: `test/session-row-actions-ui.test.ts` (390 and 1280 px), from upstream's session-list and voice cases.
+  Skipped, with why: `linkedSessions.reports` (pi-phone gives drop-ins no `host.linkedSessions`: its linked sessions
+  are Pi's session tools); `pocket.dictation` and `pocket.speech` (engines for Hush and Pippen, skipped by the
+  digest; pi-phone's dictation is the browser's, Android's, Codex's or Antigravity's); the classifier
+  (`host.classify`, ONNX); `surfaceComponent` (no Surfaces); isolated workspace providers (pi-phone has no
+  `registerWorkspaceProvider`); `sessionAction`, `sessionChips` and the rest of 0.20's session-list points, and the
+  upstream UI rework they sit in (the owner's choice).

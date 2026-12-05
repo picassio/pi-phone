@@ -557,10 +557,15 @@ export function Composer() {
         };
     });
     // Dictation writes into the box as typing does, so the draft keeps what was heard.
-    const dictation = useDictation(box, (value, at) => {
-        setBrowsing(null);
-        update(value, at);
-    });
+    const dictation = useDictation(
+        box,
+        (value, at) => {
+            setBrowsing(null);
+            update(value, at);
+        },
+        // The session it writes to: a module that opens it to dictate (`pocket.openConversation`, PP-579) starts it here.
+        { conversation: conversationId },
+    );
     // What is above the message box, and how it shares the room with the conversation (`dock.js`).
     const dock = useRef(null);
     const picker = useRef(null);
