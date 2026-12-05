@@ -1072,17 +1072,18 @@ export class Commands {
         // The tools it is offered, as its `tools` says (PP-276): every tool, or the rarer ones when Pi loads them.
         await app.syncTools(id);
 
+        const draft = { type: "input" as const, content, whenBusy: request.mode === "steer" ? ("steer" as const) : ("followUp" as const), requestId };
+        // Notes extensions add for Pi (`host.annotateTurns`, PP-579) go in the same commit, when the message is placed at
+        // once; never on a PiP's conversation.
+        const noted =
+            interrupting || app.turnNotes.size === 0 || app.sessionMeta(app.rootOf(id))?.pip !== undefined
+                ? undefined
+                : await app.turnNotes.submit(conversation, draft, { by: user.id, ...(via === undefined ? {} : { via }), text, at: app.now() }, context);
         const submission = interrupting
             ? (await app.harness.submission(await this.#firstAhead(id, { type: "input", content, requestId }), context))!
-            : await conversation.submit(
-                  {
-                      type: "input",
-                      content,
-                      whenBusy: request.mode === "steer" ? "steer" : "followUp",
-                      requestId,
-                  },
-                  context,
-              );
+            : noted !== undefined
+              ? (await app.harness.submission(noted, context))!
+              : await conversation.submit(draft, context);
 
         app.collab.setTyping(id, user, null);
         // A spoken request's title is its words, not its voice mark.

@@ -92,8 +92,8 @@ Each is a real drop-in that loads as it is. Read its files, then copy them.
 
 | For | File |
 |---|---|
-| The server part: files, `defineExtension`, tools, prompt sections, routes, events, `host` | `references/server-part.md` |
-| The browser part: `pocket` (rail, menu, launcher, page, sheet, dock, overlay, panelTab, sessionMenu, theme, compose, notify, on, toolCall, pickFolder), the app's pieces, icons, theme variables, words | `references/browser-part.md` |
+| The server part: files, tools, sections, routes (a `Response` too), events, `host` (annotateTurns, inbox…) | `references/server-part.md` |
+| The browser part: what `pocket` adds (rail, page, sheet, dock, sessionMenu, row buttons…) and does (openConversation, formatAgo…), its pieces, icons, theme, words | `references/browser-part.md` |
 | Choosing tools, data, events and cards; what not to do | `references/practices.md` |
 | Checking it in the live app, and what to report | `references/verify.md` |
 

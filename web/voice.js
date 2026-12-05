@@ -57,6 +57,55 @@ let current = null;
  */
 const boxes = [];
 
+/**
+ * A dictation a module asked for as it opened a session (`pocket.openConversation(id, { dictate: true })`, PP-579, from
+ * pi-pocket 0.32's 4548d73c): that session's message box starts it when it shows, if it shows in time.
+ */
+let wanted = null;
+const WANTED_MS = 10_000;
+
+/** Whether `self`, a session's box that shows and takes words, is the one a module asked to dictate into. */
+function takesWanted(self) {
+    const element = self.box.current;
+
+    return wanted !== null && self.conversation !== null && Number(self.conversation) === wanted.conversationId && element?.isConnected === true && !element.readOnly && !element.disabled;
+}
+
+/**
+ * Start dictation in the message box of session `conversationId` now, or when its box shows: the session is on its way.
+ * A notice says when dictation cannot work here, or when the box did not show in time (a viewer has none).
+ */
+export function dictateInSession(conversationId) {
+    if (!voiceAvailable()) {
+        notify("error", t("Dictation is not available in this browser."));
+
+        return;
+    }
+
+    const request = { conversationId: Number(conversationId) };
+
+    wanted = request;
+
+    const box = boxes.findLast(takesWanted);
+
+    if (box) {
+        wanted = null;
+
+        if (!box.recognition) {
+            box.start();
+        }
+
+        return;
+    }
+
+    setTimeout(() => {
+        if (wanted === request) {
+            wanted = null;
+            notify("info", t("Dictation did not start: the session's message box did not show."));
+        }
+    }, WANTED_MS);
+}
+
 /** Alt+V: start or stop dictation in PiP's box or the newest; false when no box can. */
 export function toggleDictation() {
     const shown = (each) => each.box.current?.isConnected === true;
@@ -115,9 +164,10 @@ function join(before, words, after) {
  * Dictation into a textarea (`box`, a ref). `onText(value, caret)` hears each change, as typing does, so the box's own
  * draft saving keeps it. Words go in at the caret while the box has the focus, and after its text when it does not.
  * Returns whether it listens, and `toggle` and `stop` (`stop(true)` drops words not yet settled: for sending, leaving).
- * `top` marks PiP's box, which takes Alt+V while it shows.
+ * `top` marks PiP's box, which takes Alt+V while it shows. `conversation` is the session a session's box writes to, for
+ * a dictation a module asks for as it opens that session (`dictateInSession`).
  */
-export function useDictation(box, onText, { top = false } = {}) {
+export function useDictation(box, onText, { top = false, conversation = null } = {}) {
     const [listening, setListening] = useState(false);
     const hear = useRef(onText);
     const self = useRef(null);
@@ -328,6 +378,9 @@ export function useDictation(box, onText, { top = false } = {}) {
 
     const dictation = self.current;
 
+    // The box stays as sessions change under it: it writes to the one shown now.
+    dictation.conversation = conversation;
+
     // The newest box takes the shortcut while it shows; leaving it ends dictation, as does the tab going out of sight.
     useEffect(() => {
         const hidden = () => document.hidden && dictation.stop();
@@ -341,6 +394,18 @@ export function useDictation(box, onText, { top = false } = {}) {
             dictation.stop(true);
         };
     }, []);
+    // A dictation a module asked for as it opened this session starts once the box shows and takes words: after the
+    // box's other effects of this draw, as one that clears the box for a new session stops any dictation.
+    useEffect(() => {
+        if (takesWanted(dictation)) {
+            wanted = null;
+            queueMicrotask(() => {
+                if (dictation.box.current?.isConnected && !dictation.recognition) {
+                    dictation.start();
+                }
+            });
+        }
+    });
 
     return {
         listening,

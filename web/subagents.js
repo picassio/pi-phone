@@ -6,7 +6,7 @@
 // conversation.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { nowDoing } from "./agent-now.js";
-import { t, tn } from "./i18n.js";
+import { formatDuration, t, tn } from "./i18n.js";
 import { useOnScreen } from "./peeks.js";
 import { fromServer } from "./seen.js";
 import { api, attempt, canSteer, navigate, openSheet, store } from "./store.js";
@@ -129,17 +129,7 @@ function endedText(status, when, dealt) {
 
 /** How long since `ms`, a time the server took: "45s", "3m 05s", "1h 12m". */
 export function elapsed(ms) {
-    const seconds = Math.max(0, Math.round((Date.now() - fromServer(ms)) / 1000));
-
-    if (seconds < 60) {
-        return t("{n}s", { n: seconds });
-    }
-
-    if (seconds < 3600) {
-        return t("{m}m {s}s", { m: Math.floor(seconds / 60), s: String(seconds % 60).padStart(2, "0") });
-    }
-
-    return t("{h}h {m}m", { h: Math.floor(seconds / 3600), m: String(Math.floor(seconds / 60) % 60).padStart(2, "0") });
+    return formatDuration(Date.now() - fromServer(ms));
 }
 
 /** The order of the states, in the dots and the rows: working, then trouble, then done. */

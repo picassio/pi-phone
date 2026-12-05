@@ -40,9 +40,9 @@ test("the drop-in API's names come from the app's own files", () => {
     // Every member pocketFor gives, in its order, MultiChoice (PP-367) and the places' (PP-371) among them.
     assert.deepEqual(members, [
         "version", "module", "title", "h", "html", "Fragment", "useState", "useEffect", "useLayoutEffect", "useRef", "useMemo", "useCallback", "useReducer",
-        "Icon", "Spinner", "Loader", "Markdown", "Switch", "Choice", "MultiChoice", "StateTag", "t", "tn", "tx", "language", "me", "conversationId",
+        "Icon", "Spinner", "Loader", "Markdown", "Switch", "Choice", "MultiChoice", "StateTag", "t", "tn", "tx", "language", "formatAgo", "formatDuration", "me", "conversationId",
         "api", "on", "notify", "compose", "rail", "menu", "launcher", "page", "sheet", "dock", "overlay", "panelTab", "sessionMenu", "theme",
-        "pickFolder", "pickModel", "toolCall", "openPage", "openPageOf", "closePage", "openSheet", "closeSheet", "style", "onDispose",
+        "pickFolder", "pickModel", "toolCall", "openPage", "openPageOf", "closePage", "openConversation", "openSheet", "closeSheet", "style", "onDispose",
     ]);
     // pocket.theme's tokens are colours of the app's :root, the palette's among them; sizes and fonts are not.
     assert.ok(themeTokens.length > 50 && themeTokens.includes("--o-bg") && themeTokens.includes("--accent"), themeTokens.join(", "));

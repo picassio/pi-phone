@@ -7,7 +7,14 @@ const STUBS: Record<string, string> = {
     "preact/hooks": `
         export const useState = (initial) => [typeof initial === "function" ? initial() : initial, () => {}];
         export const useRef = (current) => ({ current });
-        export const useEffect = (effect) => globalThis.voiceCleanups.push(effect());
+        export const useEffect = (effect) => {
+            const cleanup = effect();
+
+            // Only an effect that returns one has a cleanup (a module's dictation asked for, PP-579, has none).
+            if (typeof cleanup === "function") {
+                globalThis.voiceCleanups.push(cleanup);
+            }
+        };
     `,
     "./store.js": `export const notify = () => {}; export const store = { state: { me: null, server: null } };`,
     // Codex dictation (PP-190): not this test's; the browser's recognizer listens.

@@ -372,6 +372,7 @@
     "Pick a model for this conversation first.": "请先为此对话选择模型。",
     "{1} does not include {2}/{3}: pick one of its models for this session.": "{1} 不包含 {2}/{3}：请为此会话选择它提供的模型之一。",
     "Could not attach {1}: {2}": "无法附加 {1}：{2}",
+    "Turn note from {1}: {2}": "来自 {1} 的轮次备注：{2}",
     "at must be the time of the failure seen": "at 须为所见失败的时间",
     "Not a subagent": "不是子代理",
     "Could not send {1}: {2}": "无法发送 {1}：{2}",
@@ -901,5 +902,10 @@
     "slim is true or false.": "slim 为 true 或 false。",
     "No cleanup is scheduled.": "没有已安排的清理。",
     "on is true or false.": "on 为 true 或 false。",
-    "Only the owner sees the phone's storage.": "只有所有者能查看手机的存储。"
+    "Only the owner sees the phone's storage.": "只有所有者能查看手机的存储。",
+    "inbox.deliver: {1}": "inbox.deliver：{1}",
+    "This session is gone, or its person cannot reach it.": "此会话已不存在，或其用户无法访问。",
+    "This source sends {1} messages an hour at most.": "此来源每小时最多发送 {1} 条消息。",
+    "The session does not take messages now. Try again later.": "此会话现在不接收消息。请稍后再试。",
+    "Approval observations need a session where Pi works for someone.": "观察审批需要一个 Pi 正在为某人工作的会话。"
 }

@@ -55,6 +55,8 @@ const readOnly = Object.assign(tool, { annotations: { readOnlyHint: true } }); /
   `opt(...)` for a property that may be left out. `obj` is closed (no other properties); `obj(props, { open: true })`
   lets others through. Pi Durable checks the arguments against it before `execute` runs.
 - `oneOf(["add", "remove"])` for an action; related actions may share one tool.
+- `subagents: "always"` beside `name`: a subagent spawned with a tool list gets the tool too, as long as the parent
+  session has it (a tool every helper needs, such as a drop-in's lookup). Without it, a list leaves the tool out.
 - Never TypeBox: no `Type` from `@earendil-works/pi-ai` (Pi 1.5 no longer has it) and no `typebox` import. pi-phone
   refuses such a drop-in on load, and `scripts/check.mjs` says so first.
 
@@ -71,6 +73,11 @@ without a tool description saying it. A section about one of its tools looks for
   `PATCH`, `DELETE`; a part `:id` matches one part, in `request.params.id`). The handler gets `{ method, params,
   query, body, user, signal }` (`body` is the JSON object sent) and returns a value sent as JSON. `throw
   web.error(400, "words")` answers with that status and words; any other throw is a 500.
+- A handler may return a Web `Response` instead (a file, audio, a long answer): `new Response(stream, { headers: {
+  "content-type": "audio/mpeg" } })` streams as it comes. Only `content-type` (octets without it),
+  `content-disposition`, `cache-control` (`no-store` without it) and `x-*` headers go through; a 3xx is refused as a
+  500; the browser going away cancels the body (`request.signal` aborts). The browser part reads it with `fetch`
+  and the `X-Pocket: 1` header (`pocket.api` reads JSON only).
 - `web.client(entry, { access? })`: the browser part, a `.js` beside the module or a folder with `index.js`.
 - `access`: `"owner"` (the default), `"steer"` (people who can drive a session) or `"view"`. Keep the default unless
   others must use it.
@@ -94,6 +101,13 @@ without a tool description saying it. A section about one of its tools looks for
   shows as `[label]`. Returns how to stop: pass it to `web.onDispose`.
 - `host.commandEnv((run) => ({ NAME: "value" }) | undefined)`: adds variables to the commands sessions run (`run`:
   `{ conversationId, command, cwd }`). Returns how to stop: pass it to `web.onDispose`.
+- `host.annotateTurns(name, (turn) => text | undefined)`: a note for Pi right after a person's message, stored as an
+  entry of its own (the transcript shows "Note for Pi from <name>") and read by the model as `Note from extension
+  <name>:` and the text, on that turn and later ones. `turn` is `{ conversationId, by, via?, text, at,
+  previousActivityAt?, signal }`. Only a message placed at once (Pi idle there, nothing queued) gets notes, never a
+  queued one or an Interrupt. All annotators have 2 s together; a late one, a throw or over 4,000 characters adds
+  nothing. A note is made once, never again, so keep it short and say it for the model (a time gap, the person's
+  local hour). `name` is 1 to 60 of letters, digits, `. _ : -`. Returns how to stop: pass it to `web.onDispose`.
 - `host.notice(level, message, conversationId?)`: a notice to the log and the open tabs.
 - `host.requesterOf(conversationId)`: the id of the person Pi works for there now; `host.roleOf(personId)`: their role
   (`owner`, `guest` or `viewer`), or undefined for an id that is no person here. A route gets its caller as
@@ -105,6 +119,23 @@ without a tool description saying it. A section about one of its tools looks for
   spend limit, a folder that is not there, a model that cannot be used, a blank message or one with no model to take
   it. The same `key` again (use `${api.taskId}:${api.callId}` in a tool) returns the first session, for the first
   call's person, and sends the message once.
+- `host.inbox.deliver(target, { by, via, payload, key, instructions?, tag?, attributes?, sender?, limit?, mode? })`:
+  text from outside (a chat message, a feed's item, a service's event) to session `target` as a message for person
+  `by` (who must steer there; the owner or whoever set the source up, never an id from outside). Pi reads
+  `instructions` (yours, never the source's words), whether `sender.id` is one the owner trusts, then `payload` between
+  `<tag>` tags (default `outside-data`, cut to 8,000 characters, the sender's name and id as attributes inside), then a
+  line saying it is data; the transcript shows `[via <via>]`. `key` delivers once, after a restart too (use the
+  source's own event id); a second delivery answers `{ sent: false }`. `limit: { bucket, perHour }` caps a source (600
+  at most, kept in memory). `mode`: `"followUp"` (default, after the run) or `"steer"` (at its next tool boundary).
+  It throws with `status` 400 (fix the call), 410 (the session is gone or its person cannot steer), 429 (the bucket is
+  full), 409 (not now: try again later with the same key). Check a route's `target` is a session its caller may use.
+- `host.pendingApprovals.list(source)` and `.on(source, "created" | "resolved", fn)`: the approval cards and
+  questions that wait now, read-only, for a badge or a notice. `source` is a session (usually `api.conversationId`);
+  only cards the person Pi works for there and everyone who sees it may see. Each is `{ id, conversationId, session,
+  createdAt, tool: "bash" | "write" | "edit" | "ask" | "tool", summary, state }`, a resolved one with `outcome`
+  (`allowed`, `denied`, `cancelled`, `superseded`): never its words, arguments or answer. Events are live, not kept:
+  listen first, then list, and match by `id`. `on` answers how to stop: pass it to `web.onDispose`. Nothing here
+  answers a card.
 - `host.browser` is pi-pocket's and pi-phone does not have it: a drop-in that needs it is refused.
 
 ## Why a drop-in is refused or fails

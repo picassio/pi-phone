@@ -15,7 +15,7 @@ import {
 } from "preact/hooks";
 import { useBack } from "./back.js";
 import { describersChanged, setCallDescriber } from "./calls.js";
-import { currentLanguage, t, tn, tx } from "./i18n.js";
+import { agoText, currentLanguage, formatDuration, t, tn, tx } from "./i18n.js";
 import { leaveSafeMode, onSafeModeEnd, safeMode } from "./safe-mode.js";
 import {
     api,
@@ -23,6 +23,7 @@ import {
     closeSheet,
     computerState,
     insertIntoComposer,
+    navigate,
     notify,
     onExtensionEvent,
     openSheet,
@@ -31,6 +32,7 @@ import {
     store,
 } from "./store.js";
 import { setCallSummary } from "./turns.js";
+import { dictateInSession } from "./voice.js";
 import { pickFolder } from "./sheets/folder.js";
 import { pickModel } from "./sheets/model.js";
 import { browserAvailable, setBrowserOpen } from "./browser-panel.js";
@@ -906,8 +908,9 @@ function check(kind, spec) {
         throw new Error(`${name} ${spec.id}: keywords are a list of words`);
     }
 
-    // A page can keep Esc and sideways swipes for itself; a sheet can be wide, and bare (it draws its own header).
-    const flags = { page: ["escape", "swipe"], sheet: ["wide", "bare"] }[kind] ?? [];
+    // A page can keep Esc and sideways swipes for itself; a sheet can be wide, and bare (it draws its own header); a
+    // session's menu row can be a button on each session row too (PP-579).
+    const flags = { page: ["escape", "swipe"], sheet: ["wide", "bare"], sessionMenu: ["row"] }[kind] ?? [];
 
     for (const field of flags) {
         if (spec[field] !== undefined && typeof spec[field] !== "boolean") {
@@ -1103,6 +1106,13 @@ function pocketFor(record) {
         tn,
         tx,
         language: currentLanguage,
+        /**
+         * The app's words for times (PP-579, pi-pocket 0.32's `formatAgo` and `formatDuration`), in the person's language:
+         * `formatAgo(at)` how long ago a time was ("just now", "5m ago", "2h ago", then the date), `formatDuration(ms)` a
+         * span as work's length shows ("45s", "3m 05s", "1h 12m"). Uncounted: they draw.
+         */
+        formatAgo: (at) => agoText(Number(at)),
+        formatDuration: (ms) => formatDuration(Number(ms)),
         /** Who uses this tab. */
         me: () => {
             tick(record);
@@ -1320,6 +1330,34 @@ function pocketFor(record) {
 
             if (live() && store.state.page?.module === record.module && change()) {
                 closePage();
+            }
+        },
+        /**
+         * Open a session as the app does (PP-579, pi-pocket's `openConversation`): its page and any sheet close; the
+         * server still checks the person may see it. `artifact` (and `version`, the latest without it) opens the artifact
+         * viewer on one of its artifacts; `dictate: true` starts dictation in its message box once that shows (only for
+         * a person's own tap: the mic never starts by itself). A bad `artifact` or `version` is left out.
+         */
+        openConversation(id, options) {
+            tick(record);
+
+            const value = typeof id === "string" && /^\d+$/.test(id) ? Number(id) : id;
+
+            if (!Number.isSafeInteger(value) || value <= 0) {
+                throw new Error("pocket.openConversation: give it a session's id, a whole number above 0");
+            }
+
+            if (!change()) {
+                return;
+            }
+
+            const artifact = typeof options?.artifact === "string" && options.artifact !== "" ? options.artifact : null;
+            const version = Number.isSafeInteger(options?.version) && options.version > 0 ? options.version : undefined;
+
+            navigate(value, artifact === null ? {} : { sheet: { type: "viewer", id: artifact, ...(version === undefined ? {} : { version }) } });
+
+            if (options?.dictate === true) {
+                dictateInSession(value);
             }
         },
         openSheet(id, props) {
@@ -2551,6 +2589,32 @@ export function ExtensionPanel({ leaving = false }) {
 }
 
 // ─── A session's menu (`pocket.sessionMenu`, PP-371) ───────────────────────────────────────
+
+/** The most extension buttons a session row shows (`row: true`): the rest stay in the session's menu. */
+export const ROW_ACTIONS_MAX = 2;
+
+/**
+ * The session menu's rows that are also buttons on each session row (`row: true`, PP-579, from pi-pocket 0.32's
+ * 4548d73c): the first two in the server's order of modules, `{ key, label, iconPath, run(sessionId) }`. Rows show them
+ * on hover or keyboard focus, beside the app's own (`sessions.js`); a touch screen draws none.
+ */
+export function extensionRowActions() {
+    return added("sessionMenu")
+        .filter(({ spec }) => spec.row === true)
+        .slice(0, ROW_ACTIONS_MAX)
+        .map(({ record, spec }) => ({
+            key: `${record.module}:${spec.id}`,
+            label: spec.label,
+            iconPath: pathOf(spec),
+            run: (sessionId) => {
+                try {
+                    Promise.resolve(spec.run(sessionId)).catch((error) => noticeFrom(record, "error", `${record.title}: ${reason(error)}`));
+                } catch (error) {
+                    noticeFrom(record, "error", `${record.title}: ${reason(error)}`);
+                }
+            },
+        }));
+}
 
 /** The rows extensions add to a session's menu: `{ key, label, hint, run }`, `run` given the session's id. */
 export function extensionSessionMenuItems(sessionId) {

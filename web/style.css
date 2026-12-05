@@ -15136,6 +15136,33 @@ textarea.notes {
     color: var(--muted);
 }
 
+/* An extension's note for Pi (PP-579): its source, then its first 3 lines; a tap shows all of it. */
+.turn-note {
+    display: grid;
+    gap: 4px;
+}
+
+.turn-note-text {
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    width: 100%;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--body);
+    font: inherit;
+    text-align: inherit;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+}
+
+.turn-note-text.open {
+    display: block;
+}
+
 /* What was said in a voice call and did not go to Pi as a message (PP-188): quiet rows, the speaker first. */
 .voice-entry {
     display: flex;
@@ -21288,6 +21315,17 @@ button.rail-needs:focus-visible {
     .session-row.five-acts:hover .session-side,
     .session-row.five-acts:has(:focus-visible) .session-side {
         min-width: 122px;
+    }
+
+    /* With extensions' row buttons (`pocket.sessionMenu` with `row`, PP-579): two more at most. */
+    .session-row.six-acts:hover .session-side,
+    .session-row.six-acts:has(:focus-visible) .session-side {
+        min-width: 150px;
+    }
+
+    .session-row.seven-acts:hover .session-side,
+    .session-row.seven-acts:has(:focus-visible) .session-side {
+        min-width: 178px;
     }
 }
 

@@ -205,6 +205,9 @@ import { checkDraft, type Interview, InterviewsDoc } from "./interviews.ts";
 import type { JsonValue } from "@earendil-works/chord/json";
 import { ANSWER_KEY, MAX_ANSWER_STATE_BYTES, MAX_ANSWER_STATES, OpenUiStateDoc } from "./openui.ts";
 import { type ApprovalRequest, Approvals, type PocketHost, type WebAccess } from "./host.ts";
+import { pendingApprovalsFor } from "./pending-approvals.ts";
+import { TurnNotes } from "./turn-notes.ts";
+import { Inbox, type InboxDelivery } from "./inbox.ts";
 import { teammateMayUseMachines } from "./extensions/sharing.ts";
 import { waitForLock } from "./lock.ts";
 import { SAFETY_COPY_DAYS, safetyCopyBeforeUpgrade, UPGRADE_PI, UPGRADED_SCHEMA, upgradeDatabase, upgradePending } from "./storage-upgrade.ts";
@@ -699,6 +702,22 @@ export class PocketApp {
     readonly coreSecrets: CoreSecrets;
     /** What extensions add to the environment of each command (`hidden.ts`, `host.commandEnv`). */
     readonly commandEnvs = new CommandEnvs((line) => this.log(line));
+    /** What extensions add for the model after a person's message (`turn-notes.ts`, `host.annotateTurns`, PP-579). */
+    readonly turnNotes = new TurnNotes({
+        commit: (run, context) => this.harness.commit(run, context),
+        redact: (text, id) => this.secrets.redact(text, id),
+        notice: (level, message, id) => this.notice(level, message, id),
+        now: () => this.now(),
+    });
+    /** Outside data a drop-in delivers to a session as a message for a person (`inbox.ts`, `host.inbox`, PP-579). */
+    readonly inbox = new Inbox({
+        steering: (target, by) => (this.canSteer(by, target) ? this.config.userById(by) : undefined),
+        sessionMeta: (id) => this.sessionMeta(id),
+        sent: async (target, requestId) => (await this.harness.commit((tx) => tx.submissionByRequest(target, requestId), context)) !== undefined,
+        submit: (target, user, request, via) => this.commands.submit(target, user, request, via),
+        now: () => this.now(),
+        log: (line) => this.log(line),
+    });
     /** Web search's provider, its key from Pi's sign-ins or the secrets, and self-hosted addresses (`web/access.ts`). */
     readonly web: WebSearch;
     /** Other computers sessions can work on, over ssh (`machines.ts`). */
@@ -1574,6 +1593,15 @@ export class PocketApp {
         );
         const host: PocketHost = {
             approvals: this.approvals,
+            pendingApprovals: pendingApprovalsFor({
+                approvals: this.approvals,
+                config: this.config,
+                requesterOf: (id) => this.attribution.requesterOf(id),
+                sessionMeta: (id) => this.sessionMeta(id),
+                rootOf: (id) => this.rootOf(id),
+                canSee: (user, id) => this.canSee(user, id),
+                log: (line) => this.log(line),
+            }),
             agentDir: getAgentDir(),
             dataDir: this.dataDir,
             skillPaths: () => {
@@ -1840,6 +1868,8 @@ export class PocketApp {
             hide: (value) => this.hidden.add(value),
             coreSecrets: this.coreSecrets,
             commandEnv: (provider) => this.commandEnvs.add(provider),
+            annotateTurns: (name, annotate) => this.turnNotes.add(name, annotate),
+            inbox: Object.freeze({ deliver: (target: ConversationId, delivery: InboxDelivery) => this.inbox.deliver(target, delivery) }),
             notice: (level, message, conversationId) => this.notice(level, message, conversationId),
             heldBack: (conversationId) => this.spend.heldBack(conversationId),
             onLimitsChanged: (listener) => this.spend.onLimitsChanged(listener),

@@ -46,6 +46,9 @@ import type { BrowserReport, PlacesReport } from "./extension-web.ts";
 import type { ExtensionInfo } from "./reload.ts";
 import type { McpServerForm } from "./mcp/admin.ts";
 import type { SystemPromptForm } from "./system-prompt.ts";
+import type { ApprovalTransition, PendingApprovalsApi } from "./pending-approvals.ts";
+import type { TurnAnnotator } from "./turn-notes.ts";
+import type { InboxApi } from "./inbox.ts";
 
 export type { CommandEnvProvider, CommandRun, HiddenValue } from "./hidden.ts";
 
@@ -293,6 +296,7 @@ export class Approvals {
         { request: ApprovalRequest; resolve: (answer: ApprovalAnswer) => void }
     >();
     readonly #listeners = new Set<(conversationId: ConversationId) => void>();
+    readonly #observers = new Set<(change: ApprovalTransition) => void>();
     readonly #requesterOf: (conversationId: ConversationId) => string | undefined;
 
     /** `requesterOf`: who Pi works for in a conversation right now. */
@@ -310,6 +314,7 @@ export class Approvals {
 
         if (existing !== undefined) {
             existing.resolve({ allow: false, by: "superseded" });
+            this.#changed({ event: "resolved", request: existing.request, outcome: "superseded" });
         }
 
         const answered = new Promise<ApprovalAnswer>((resolve) => {
@@ -317,11 +322,13 @@ export class Approvals {
         });
 
         this.#emit(request.conversationId);
+        this.#changed({ event: "created", request });
 
         return awaitWithContext(answered, context).finally(() => {
             if (this.#pending.get(request.id)?.request === request) {
                 this.#pending.delete(request.id);
                 this.#emit(request.conversationId);
+                this.#changed({ event: "resolved", request, outcome: "cancelled" });
             }
         });
     }
@@ -336,6 +343,7 @@ export class Approvals {
         this.#pending.delete(id);
         pending.resolve(answer);
         this.#emit(pending.request.conversationId);
+        this.#changed({ event: "resolved", request: pending.request, outcome: answer.allow ? "allowed" : "denied" });
 
         return true;
     }
@@ -354,6 +362,23 @@ export class Approvals {
         this.#listeners.add(listener);
 
         return () => this.#listeners.delete(listener);
+    }
+
+    /** Each card as it comes and goes, with its whole request: for `pendingApprovals` (PP-579), which redacts it. */
+    observe(listener: (change: ApprovalTransition) => void): () => void {
+        this.#observers.add(listener);
+
+        return () => this.#observers.delete(listener);
+    }
+
+    #changed(change: ApprovalTransition): void {
+        for (const observer of this.#observers) {
+            try {
+                observer(change);
+            } catch {
+                // An observer never stops a card.
+            }
+        }
     }
 
     #emit(conversationId: ConversationId): void {
@@ -415,6 +440,14 @@ export interface SessionsApi {
 
 export interface PocketHost {
     readonly approvals: Approvals;
+    /**
+     * What waits for a person, read-only (PP-579, pi-pocket 0.30's #351): `list(source)` the cards waiting now that the
+     * person Pi works for in `source` and everyone who sees it may see, `on(source, "created" | "resolved", fn)` as they
+     * come and go. The kind of action only, never its arguments, reasons, fields or answers.
+     *
+     * @experimental As in pi-pocket 0.30.
+     */
+    readonly pendingApprovals: PendingApprovalsApi;
     readonly agentDir: string;
     readonly dataDir: string;
     /** Pi's configured extra skill paths, from its settings. */
@@ -690,6 +723,24 @@ export interface PocketHost {
      * @experimental As in pi-pocket 0.22: it can change in a minor release.
      */
     commandEnv(provider: CommandEnvProvider): () => void;
+    /**
+     * Add a note for the model right after a person's message, as an entry of its own (PP-579, pi-pocket 0.30's
+     * `annotateTurns`): `annotate` gets the turn and returns the note's text, or undefined for none. Only a message placed
+     * at once (Pi idle there, nothing queued) gets notes; all annotators have 2 s together, and a note is at most 4,000
+     * characters. `name` (1 to 60 letters, digits, `.`, `_`, `:`, `-`) shows with each note. Returns how to stop; pass
+     * that to `web.onDispose`.
+     *
+     * @experimental As in pi-pocket 0.30.
+     */
+    annotateTurns(name: string, annotate: TurnAnnotator): () => void;
+    /**
+     * Outside data (a chat message, a feed's item, a service's event) to a session as a message for a person (PP-579,
+     * pi-pocket 0.29's `inbox.deliver`, with 0.32's `mode`): fenced as data, once per `key`, capped per `limit.bucket`.
+     * Throws an error whose `status` says why it did not go: 400, 410, 429, or 409 (try again later, same key).
+     *
+     * @experimental As in pi-pocket 0.29.
+     */
+    readonly inbox: InboxApi;
     /** Report something odd to the log and the connected clients: with `conversationId`, to that session's tabs only. */
     notice(
         level: "info" | "warning" | "error",
@@ -837,8 +888,10 @@ export interface WebRequest {
 }
 
 /**
- * What a route answers: a value sent as JSON (undefined sends `{}`). An error made with `web.error` answers with its
- * status and words; any other throw is a 500, whose words only the owner sees.
+ * What a route answers: a value sent as JSON (undefined sends `{}`), or a Web `Response`, streamed for a file or a long
+ * answer (PP-579, pi-pocket 0.32): only its `content-type`, `content-disposition`, `cache-control` and `x-*` headers go
+ * through, and a 3xx is refused. An error made with `web.error` answers with its status and words; any other throw is
+ * a 500, whose words only the owner sees.
  */
 export type WebHandler = (request: WebRequest) => unknown;
 

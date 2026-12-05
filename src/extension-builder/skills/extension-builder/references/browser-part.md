@@ -31,7 +31,7 @@ Adding the same id again replaces it. All of it goes when the module reloads or 
 | `pocket.dock(spec)` | `component` (gets `{ pocket, sessionId }`), `sessions(sessionId)` (true where it shows; every session without it) | a strip one line (32 px) high right above the message box; at most two modules' docks show, the newest loaded |
 | `pocket.overlay(spec)` | `title`, `component`, `width` (whole px, 160 to 480; 240) | a small panel floating over the app, dragged by its title, closed with ×; where it was put is kept in that browser; on a phone it stays above the message box and the keyboard |
 | `pocket.panelTab(spec)` | `title`, `icon`, `component` (gets `{ pocket, sessionId, close }`) | a tab in the side panel beside Pi's browser and computer, opened from the top bar's panel button; on a phone the panel covers the screen, as Pi's browser does |
-| `pocket.sessionMenu(spec)` | `label`, `hint`, `run(sessionId)` | a row in a session's menu (the top bar's title or ⋯) |
+| `pocket.sessionMenu(spec)` | `label`, `hint`, `run(sessionId)`, `row` (true: also a button on each session row), `icon` or `iconPath` (the row button's) | a row in a session's menu (the top bar's title or ⋯); with `row: true` also an icon button at the right of each row in the session list, after the app's own, shown on hover or keyboard focus (the first 2 such buttons only; none on a touch screen, where the session's menu has it) |
 
 `page`, `sheet`, `panelTab` and `overlay` in a rail, menu or launcher spec are the ids of its own; `overlay` shows one
 closed with × again (adding it again does too); `run` is a function. A component gets `{ pocket, close }` (and a sheet
@@ -60,6 +60,14 @@ newest loaded wins, and `extension_inspect` says whose shows. Setting `--o-*` re
   the transcript.
 - `pocket.openPage(id)`, `pocket.closePage()`, `pocket.openSheet(id, props?)`, `pocket.closeSheet()`,
   `pocket.openPageOf(module, id)` (another module's page).
+- `pocket.openConversation(id, { artifact?, version?, dictate? })`: opens a session as the app does (its page and
+  sheets close; the server still checks access). `artifact` (with `version`, the latest without it) opens the artifact
+  viewer on one of its artifacts; `dictate: true` starts dictation in its message box once that shows, never sending
+  (a notice says when this browser cannot dictate). Use `dictate` only from a person's own tap, such as a row button:
+  `pocket.sessionMenu({ id: "dictate", label: "Open and dictate", icon: "mic", row: true, run: (id) =>
+  pocket.openConversation(id, { dictate: true }) })`.
+- `pocket.formatAgo(at)` ("just now", "5m ago", "3h ago", then the date) and `pocket.formatDuration(ms)` ("18s",
+  "2m 04s", "1h 02m"): times in the app's words and the person's language.
 - `pocket.style("look.css")`: a stylesheet from its own folder (the folder form, `<name>/index.js`).
 - `pocket.onDispose(fn)`: runs when this version goes: stop timers and listeners there.
 - `pocket.me()` (`{ id, name, role }`), `pocket.conversationId()` (the open session, or null), `pocket.module`,

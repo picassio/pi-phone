@@ -355,3 +355,37 @@ is skipped on purpose.
 - Back to main session goes up (PP-572, F9, from pi-pocket 0.28.1: #302 13a69ee2 by nohj, @vitalNohj): the route's
   `from`, `navigateUp` and the test, as upstream's. Differs: pi-phone's back.js has no `popRoute`, so going back is
   `upTo` (a traversal of `depth() + 1` that the app follows), and with a layer open the parent takes the route's place.
+- New extension APIs from 0.29–0.32 (PP-579, T10): only what a drop-in uses, put into pi-phone's own screens; the
+  upstream UI rework (Places, the new rail, the Pocket theme, the new Extensions library) is skipped by the owner's
+  choice. `subagents: "always"` on a tool (0.29: #296 by @vitalNohj, merge c92e1769, with Tanner Middleton's
+  f5d3b4de): a subagent spawned with a tool list gets the parent's marked tools, of the extensions a subagent keeps.
+  Differs: pi-phone's spawn keeps its `extensions: { remove }` (cd737ebd's inherited list is for upstream's fixed
+  lists of remote sessions) and gives no `modelTools` (its deferred tools load through `tool_search`). Test:
+  `test/subagent-tools.test.ts`, adapted. A route's Web `Response`, streamed (0.32: c33f8fad and 2a465121 by Tanner
+  Middleton): the safe headers only, no 3xx, cancelled when the browser goes; as upstream's, in
+  `http/extension-routes.ts`. Test: `test/extension-stream.test.ts`, from upstream's `extension-web` case.
+  `host.pendingApprovals` (0.30: #351 by nohj, @vitalNohj, merge 447130fe): `pending-approvals.ts` and
+  `Approvals.observe`, as upstream's. Differs: pi-phone's cards are tools' own (no guard, so no `created-at` memo),
+  and an `ask` or `interview` form is a question, any other form a tool. Test: `test/pending-approvals.test.ts`,
+  shorter than upstream's. `host.annotateTurns` (0.30: #366 34ebebb6 and #368 f544c68d by Tanner Middleton):
+  `turn-notes.ts`, `pocket.turn-note` entries, the transcript's row, as upstream's. Differs: notes go through
+  pi-phone's `Commands.submit` (no admission leases, so no `checkAdmission`); a retry is found by its request id
+  before the annotators are asked; notes are redacted as a message is (`secrets.redact`, secrets and `host.hide`'s
+  values). Tests: `test/turn-notes.test.ts` (upstream's, with the time-gap example as a drop-in) and
+  `test/turn-notes-ui.test.ts`. `host.inbox.deliver` (0.29: 977d0caf; `mode` from 0.32's #433, merge a77fea90, by
+  Tanner Middleton): `inbox.ts` as upstream's, through `Commands.submit` with `via`. Differs: pi-phone has no webhooks
+  or relay, so drop-ins are its only callers; a PiP target is a 410 (pi-phone has no PiP to turn on, so no 503); no
+  `checkCurrent` (no admission leases). Test: `test/inbox.test.ts`. `pocket.formatAgo` and `formatDuration` (0.32:
+  #457, f5713c98 by Tanner Middleton): pi-phone's own words in the person's language (`agoText`, "5m ago"; a
+  `formatDuration` in `i18n.js` that `subagents.js` now uses), not upstream's English "5 minutes ago". Buttons on
+  session rows and opening a session to dictate (0.32: 4548d73c by Tanner Middleton, #435): `row: true` (with `icon` or
+  `iconPath`) on pi-phone's `pocket.sessionMenu`, as pi-phone has no `sessionAction`: a button after the row's own
+  hover buttons, the first 2, none on a touch screen; and `pocket.openConversation(id, { artifact?, version?, dictate?
+  })`, which pi-phone lacked (its `artifact` option is 0.29's), with `dictateInSession` in `voice.js` as upstream's.
+  Test: `test/session-row-actions-ui.test.ts` (390 and 1280 px), from upstream's session-list and voice cases.
+  Skipped, with why: `linkedSessions.reports` (pi-phone gives drop-ins no `host.linkedSessions`: its linked sessions
+  are Pi's session tools); `pocket.dictation` and `pocket.speech` (engines for Hush and Pippen, skipped by the
+  digest; pi-phone's dictation is the browser's, Android's, Codex's or Antigravity's); the classifier
+  (`host.classify`, ONNX); `surfaceComponent` (no Surfaces); isolated workspace providers (pi-phone has no
+  `registerWorkspaceProvider`); `sessionAction`, `sessionChips` and the rest of 0.20's session-list points, and the
+  upstream UI rework they sit in (the owner's choice).

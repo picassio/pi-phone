@@ -35,6 +35,7 @@ import {
     type SubmissionRecord,
     type TaskRuntime,
     type ToolExecutionApi,
+    type ToolRegistration,
     type Tx,
 } from "@earendil-works/pi-durable";
 import { type ColdCompacted, type PendingReport, REPORT_PREFIX, SelfCompactDoc, STOPPED, type SubagentRecord, SubagentsDoc } from "../docs.ts";
@@ -52,6 +53,15 @@ import { retiredText } from "../subagent-retire.ts";
 
 // Exclude Agent Teams by name even while it is off; enabling it later must not give nested agents delegation.
 const AgentTeams = defineExtension({ name: "pocket-agent-teams" });
+
+/**
+ * pi-phone's options on a tool definition, beside Pi Durable's own (PP-579, pi-pocket 0.29's #296 by @vitalNohj):
+ * `subagents: "always"` gives the tool to every subagent spawned with a tool list too, while its extension runs in the
+ * parent session. A tool the parent's session left out stays out.
+ */
+export interface ToolOptions {
+    readonly subagents?: "always";
+}
 
 function textOf(message: AssistantMessage | undefined): string {
     return (message?.content ?? [])
@@ -1552,6 +1562,23 @@ export default function createSubagents(host: PocketHost) {
 
                           return found;
                       });
+
+            // Tools marked for every subagent come along with a list too: those this session has, of the extensions a
+            // subagent keeps (never the subagent tools' own).
+            if (tools !== undefined) {
+                const kept = new Set(
+                    parent.extensions
+                        .filter((extension) => extension.name !== SubagentTools.name && extension.name !== AgentTeams.name)
+                        .flatMap((extension) => (extension.tools ?? []).map((tool) => tool.name)),
+                );
+
+                for (const tool of parentTools) {
+                    if (kept.has(tool.name) && (tool as ToolRegistration & ToolOptions).subagents === "always" && !tools.some((each) => each.name === tool.name)) {
+                        tools.push(tool);
+                    }
+                }
+            }
+
             const codemode = parentTools.find((tool) => tool.name === "codemode");
 
             // Without codemode, a subagent given only tools that scripts call could call none of them.
