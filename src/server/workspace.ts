@@ -7,7 +7,7 @@
 import { lstatSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { readFile, writeFile } from "node:fs/promises";
-import { basename, extname, isAbsolute, join, resolve, sep } from "node:path";
+import { basename, dirname, extname, isAbsolute, join, resolve, sep } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import type { ConversationId } from "@earendil-works/pi-durable";
@@ -316,17 +316,37 @@ export class Workspace {
             return file;
         }
 
-        const folders = [remote.cwd, ...this.#lineage(id).map((each) => this.#machineUploads(remote, each))];
-        const [real, roots] = await Promise.all([
-            remote.env.canonicalPath(file, BACKGROUND_CONTEXT),
-            Promise.all(folders.map((each) => remote.env.canonicalPath(each, BACKGROUND_CONTEXT))),
-        ]);
+        const [own, ...inherited] = this.#lineage(id).map((each) => this.#machineUploads(remote, each));
+        const canonical = async (each: string) => {
+            const found = await remote.env.canonicalPath(each, BACKGROUND_CONTEXT);
 
-        if (!real.ok || !roots.some((root) => root.ok && remote.paths.within(remote.paths.normal(root.value), remote.paths.normal(real.value)))) {
-            throw new HttpError(404, `${path} is not there.`);
+            return found.ok ? remote.paths.normal(found.value) : undefined;
+        };
+        const [real, [cwd, ownFolder, uploads], folders] = await Promise.all([
+            canonical(file),
+            Promise.all([remote.cwd, own!, remote.paths.join(remote.machine.remote!.home, ".pi", "mobile", "uploads")].map(canonical)),
+            Promise.all(inherited.map(canonical)),
+        ]);
+        const paths = remote.paths;
+        const within = (root: string | undefined) => root !== undefined && real !== undefined && paths.within(root, real);
+
+        // In the uploads there, only the rules for uploads: a session whose folder holds them gives no other session's.
+        if (within(ownFolder) || (within(cwd) && !within(uploads))) {
+            return real!;
         }
 
-        return remote.paths.normal(real.value);
+        // A folder a fork came from gives only the files at its top, as `conversationFile` does here (PP-577 S5).
+        const parent = real === undefined ? undefined : paths.dirname(real);
+
+        if (
+            real !== undefined &&
+            folders.some((folder) => folder !== undefined && paths.within(folder, parent!) && paths.within(parent!, folder)) &&
+            await remote.env.fileInfo(real, BACKGROUND_CONTEXT).then((info) => info.ok && info.value.kind === "file")
+        ) {
+            return real;
+        }
+
+        throw new HttpError(404, `${path} is not there.`);
     }
 
     /**
@@ -618,21 +638,20 @@ export class Workspace {
         };
 
         const target = real(file);
-        const cwd = this.#app.cwdOf(id);
+        const [own, ...inherited] = this.#lineage(id).map((each) => real(join(this.#app.dataDir, "uploads", String(each))));
+        const roots = [real(this.#app.cwdOf(id)), own].filter((root): root is string => root !== undefined);
         // A fork shows the messages it inherited, with the files attached to them in the sessions it came from. Their
         // later uploads are in the same folders, but an upload's name has random bits in it and shows only in its
-        // message, so nobody who cannot read that message can name the file.
-        const uploads = this.#lineage(id).map((each) =>
-            join(this.#app.dataDir, "uploads", String(each)),
-        );
-        const roots = [cwd, ...uploads]
-            .map(real)
-            .filter((root): root is string => root !== undefined);
+        // message, so nobody who cannot read that message can name the file. So a folder a fork came from gives only
+        // the files at its top, never its listing, which would name them all, nor a folder in it (PP-577 S5).
+        const inheritedFile = (folder: string | undefined) =>
+            folder !== undefined && target !== undefined && dirname(target) === folder && statSync(target, { throwIfNoEntry: false })?.isFile() === true;
+        const within = (root: string | undefined) => root !== undefined && target !== undefined && (target === root || target.startsWith(root + sep));
+        const uploads = real(join(this.#app.dataDir, "uploads"));
+        // In the uploads, only these rules: a session whose folder holds the app's data (home) gives no other session's.
+        const allowed = within(uploads) ? within(own) || inherited.some(inheritedFile) : roots.some(within) || inherited.some(inheritedFile);
 
-        if (
-            target === undefined ||
-            !roots.some((root) => target === root || target.startsWith(root + sep))
-        ) {
+        if (target === undefined || !allowed) {
             throw new HttpError(404, "Image not found");
         }
 

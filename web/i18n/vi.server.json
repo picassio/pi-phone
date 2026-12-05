@@ -883,5 +883,6 @@
     "commandQuietMinutes must be one of {1}": "commandQuietMinutes phải là một trong {1}",
     "Give the minutes ({1}) or off.": "Hãy cho số phút ({1}) hoặc off.",
     "subagentStall.part must be notice or stop": "subagentStall.part phải là notice hoặc stop",
-    "subagentStall.minutes must be one of {1} (0: never).": "subagentStall.minutes phải là một trong {1} (0: không bao giờ)."
+    "subagentStall.minutes must be one of {1} (0: never).": "subagentStall.minutes phải là một trong {1} (0: không bao giờ).",
+    "Only the person Pi works for here, or the owner, can send or cancel this interview.": "Chỉ người mà Pi đang làm việc cho ở đây, hoặc chủ sở hữu, mới gửi hoặc huỷ được biểu mẫu này."
 }

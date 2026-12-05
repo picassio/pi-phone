@@ -1005,7 +1005,16 @@ so Pi changes them through the settings tools; "the last session" is the one the
   by `POST /api/asks/<id>` through `answerAsk`, which checks each field (`checkValues`) and hands the values to the
   asker in `ApprovalAnswer.values` only. The person Pi works for answers it (the owner when nobody is known;
   `cannotAllow`), anyone who can steer declines, and a plain Allow is refused. `AskCard` in `transcript.js`; the
-  decision is kept with `ask: true` (Answered / Declined). Built-in modules and drop-ins use them; pi-pocket's
+  decision is kept with `ask: true` (Answered / Declined). An interview's Submit and Skip are its person's or the
+  owner's too (`answerInterview`; others help with the draft), and nothing is allowed for someone who can no longer
+  steer there (`canSteer`). **Access ends, work ends** (PP-577, pi-pocket 3c74dadb): `setAccess`, `removeUser` and a
+  teammate's change run `#cancelRevoked`, which withdraws that person's queued messages (one scan of Pi Durable's
+  `queued` submissions) where they can no longer steer, declines the approvals they asked for there, and stops Pi's
+  runs for them (`commands.stopFor`, holding others' queued messages as a Stop does). **A fork's uploads:** someone
+  invited to one session loads its folder and its own uploads, and of the uploads folders it was forked from only the
+  files at their top (named in the messages it inherited, with random bits), never their listing; in the uploads only
+  these rules hold, so a session in a folder that holds them (home) gives no other session's (`conversationFile`,
+  `#remotePath`). Built-in modules and drop-ins use them; pi-pocket's
   `host.browser` is not ported (Pi's browser here is pi-phone's own). `host.roleOf(personId)` (from pi-pocket 0.27,
   PP-343) gives a person's role from `config.userById`, undefined for an id that is no person; its other half, the
   scroll position in `host.browser`'s snapshot, is not taken with `host.browser`.

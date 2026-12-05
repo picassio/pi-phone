@@ -63,6 +63,7 @@ import {
     ProviderDoc,
     type Registry,
     type Storage,
+    type SubmissionId,
     ToolTask,
     UsageDoc,
     type UsageState,
@@ -178,6 +179,7 @@ import { installImageGuard } from "./image-guard.ts";
 import { appSettings } from "./settings-registry.ts";
 import { type BrowserEngine, type BrowserFrame, type FrameSize, PERMISSION_MODES, type PermissionMode, PhoneEngine, PiBrowser, POPUP_MODES, type PopupMode } from "./browser/pi-browser.ts";
 import { PhoneRequests } from "./phone-requests.ts";
+import { requestPerson } from "./requests.ts";
 import { PhoneControl } from "./phone-control.ts";
 import { ComputerControl, type ComputerControlOptions, shellWord } from "./computer-control.ts";
 import { askSessionModel, chargeSession } from "./side-model.ts";
@@ -534,6 +536,8 @@ function checkSendLimit(limit: unknown): number | null {
 export class PocketApp {
     readonly config: ConfigStore;
     readonly approvals = new Approvals((id) => this.attribution.requesterOf(id));
+    /** The newest `#cancelRevoked` (an access change's): for tests to wait on. */
+    revoking: Promise<void> = Promise.resolve();
     /** What the app's background service notifies the owner of (`phone-events.ts`). */
     readonly phoneEvents = new PhoneEvents();
     /** What Pi does in every session, for the phone's notification and floating board (`progress.ts`, PP-283). */
@@ -787,7 +791,10 @@ export class PocketApp {
     #closing: Promise<void> | undefined;
     /** This process's data lock, once taken: released last, when the storage is closed (`lock.ts`). */
     #releaseLock: (() => void) | undefined;
-    /** The storage between opening it and the harness taking it: closed by `close` if the harness never opened. */
+    /**
+     * The storage, from before the harness takes it: closed by `close` if the harness never opened; scanned for queued
+     * messages across sessions (`#cancelRevoked`).
+     */
     #openingStorage: Awaited<ReturnType<typeof openNodeSqliteStorage>> | undefined;
     readonly #log: (line: string) => void;
     readonly #configureModels: ((models: ModelRuntime) => void) | undefined;
@@ -3893,6 +3900,16 @@ export class PocketApp {
         return user.sessions === undefined || user.sessions.includes(String(root));
     }
 
+    /**
+     * Whether someone may still steer Pi in a session: known here, not a viewer, and seeing it (pi-pocket 3c74dadb's
+     * `steeringUser`, by Tanner Middleton). Work done for someone who no longer may is stopped (`#cancelRevoked`).
+     */
+    canSteer(personId: string | undefined, id: ConversationId): boolean {
+        const person = personId === undefined ? undefined : this.config.userById(personId);
+
+        return person !== undefined && person.role !== "viewer" && this.canSee(person, id);
+    }
+
     requireSee(user: User, id: ConversationId): void {
         if (!this.canSee(user, id)) {
             throw new HttpError(404, "This session is not shared with you.");
@@ -5663,6 +5680,11 @@ export class PocketApp {
             return "You can view this session but not steer Pi.";
         }
 
+        // What someone asked for who can no longer steer here goes on for nobody (PP-577 S4, from pi-pocket 3c74dadb).
+        if (request.requestedBy !== undefined && !this.canSteer(request.requestedBy, request.conversationId)) {
+            return "Whoever asked for this can no longer steer here, so it cannot be allowed.";
+        }
+
         // An ask (`host.ask`) is answered by the person Pi works for: what it asks for is theirs. With nobody known, the
         // owner answers it. Anyone who can steer can decline it (pi-pocket 0.22.0).
         if (request.form?.type === "ask") {
@@ -5961,6 +5983,15 @@ export class PocketApp {
 
         if (action !== "save" && action !== "submit" && action !== "cancel") {
             throw new HttpError(400, "action is save, submit, or cancel");
+        }
+
+        // The answers reach Pi as the words of the person it works for, and it goes on with their rights: so they end it,
+        // or the owner, never someone with fewer rights (PP-577 S4; an ask is answered so too, `cannotAllow`). With nobody
+        // known, the owner. Anyone who can steer helps with the draft.
+        const asked = this.approvals.forConversation(id).find((request) => request.form?.type === "interview" && request.form.callId === callId);
+
+        if (action !== "save" && asked !== undefined && user.role !== "owner" && asked.requestedBy !== user.id) {
+            throw new HttpError(403, "Only the person Pi works for here, or the owner, can send or cancel this interview.");
         }
 
         const draft = body.draft === undefined ? undefined : await this.#placeInterviewPhotos(id, callId, body.draft);
@@ -6266,6 +6297,7 @@ export class PocketApp {
 
         void this.#refreshUser(userId);
         this.#peopleChanged();
+        this.#accessChanged(userId);
     }
 
     removeUser(owner: User, userId: string): void {
@@ -6407,6 +6439,7 @@ export class PocketApp {
             this.config.updateUser(known.id, { name: account.name, role: account.role, sessions, budget });
             void this.#refreshUser(known.id);
             this.#peopleChanged();
+            this.#accessChanged(known.id);
 
             return { id: known.id };
         }
@@ -6421,8 +6454,11 @@ export class PocketApp {
     }
 
     #forget(userId: string): void {
+        const name = this.config.userById(userId)?.name;
+
         this.config.removeUser(userId);
         removeAvatar(this.dataDir, userId);
+        this.#accessChanged(userId, name);
 
         // Their open tabs end now; reconnecting fails, so they land on the sign-in screen.
         for (const client of [...this.#clients]) {
@@ -6436,6 +6472,63 @@ export class PocketApp {
         }
 
         this.#peopleChanged();
+    }
+
+    /**
+     * Someone's access changed (a role, the sessions they may open, or they were removed): what they set going where they
+     * can no longer steer stops, in the background (`#cancelRevoked`).
+     */
+    #accessChanged(userId: string, name = this.config.userById(userId)?.name): void {
+        this.revoking = this.#cancelRevoked(userId, name ?? "Someone").catch((error: unknown) =>
+            this.#log(`Cannot stop the work of someone whose access changed: ${describe(error)}`),
+        );
+    }
+
+    /**
+     * Stop what someone set going where they can no longer steer (PP-577 S4; pi-pocket 3c74dadb by Tanner Middleton,
+     * `#cancelRevoked`): their messages waiting in a queue (held by a Stop too) are withdrawn, the calls waiting for an
+     * approval they asked for are declined, and a run Pi does for them stops, whose other people's waiting messages stay,
+     * held as a person's Stop holds them. Otherwise the work goes on with their name, and an approval of another person
+     * lets their call through. A schedule of theirs is cancelled when it is due (`Schedules`).
+     */
+    async #cancelRevoked(userId: string, name: string): Promise<void> {
+        const storage = this.#openingStorage;
+
+        // Not open yet (a sign-in dropped at startup): nothing runs, and nothing is answered.
+        if (storage === undefined || this.harness === undefined) {
+            return;
+        }
+
+        const queued: { id: SubmissionId; conversationId: ConversationId }[] = [];
+        let cursor: Cursor | undefined;
+
+        do {
+            const page = await storage.scanSubmissions({ status: "queued" }, 256, cursor, context);
+
+            for (const record of page.items) {
+                if (requestPerson(record.requestId)?.userId === userId && !this.canSteer(userId, record.conversationId)) {
+                    queued.push({ id: record.id, conversationId: record.conversationId });
+                }
+            }
+
+            cursor = page.next;
+        } while (cursor !== undefined);
+
+        for (const each of queued) {
+            await this.harness.abortSubmission(each.id, context, each.conversationId);
+        }
+
+        for (const request of this.approvals.all()) {
+            if (request.requestedBy === userId && !this.canSteer(userId, request.conversationId)) {
+                this.approvals.answer(request.id, { allow: false, by: `${name} can no longer steer here` });
+            }
+        }
+
+        for (const id of this.busyConversations()) {
+            if (this.attribution.requesterOf(id) === userId && !this.canSteer(userId, id)) {
+                await this.commands.stopFor(id, `${name} can no longer steer here`);
+            }
+        }
     }
 
     /** Take a tab out of a conversation it may no longer see; it keeps app-wide events. */

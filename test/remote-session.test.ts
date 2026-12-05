@@ -849,6 +849,55 @@ test("attachments on a machine: per server, copied whole, never over another; an
     }
 });
 
+test("a fork's guest loads a file of the uploads it inherited on the machine, never that folder's listing (PP-577 S5)", { skip }, async () => {
+    const project = join(remoteHome, "project");
+    const { id: source } = await app.commands.createSession(owner(app), { cwd: `machine:${machineId}:${project}` });
+
+    await app.commands.configure(source, owner(app), { model: { provider: "faux", modelId: "faux-1" }, thinkingLevel: "off" });
+    const { submissionId } = await app.commands.submit(source, owner(app), { text: "hello", requestId: crypto.randomUUID() });
+
+    await (await app.harness.submission(submissionId, context))!.wait(context);
+    await app.harness.waitForIdle(context);
+    const page = await (await app.harness.conversation(source, context))!.entries({}, 64, undefined, context);
+    const answer = Number(page.items.find((entry) => entry.kind === "pi.assistant")!.id);
+    const { id: fork } = await app.commands.fork(source, owner(app), { entryId: answer });
+    const home = app.machines.get(machineId).remote!.home;
+    const folder = join(home, ".pi", "mobile", "uploads", app.config.serverId, String(source));
+    let guestId: string | undefined;
+
+    mkdirSync(join(folder, "nested"), { recursive: true });
+    writeFileSync(join(folder, "k1-1a2b3c4d-plan.txt"), "the plan");
+    writeFileSync(join(folder, "k9-9f8e7d6c-later.txt"), "later");
+    writeFileSync(join(folder, "nested", "deep.txt"), "deeper");
+
+    try {
+        const guest = app.config.addUser("Fork visitor", "guest", [String(fork)]).user;
+
+        guestId = guest.id;
+        assert.equal((await app.workspace.viewFile(fork, guest, join(folder, "k1-1a2b3c4d-plan.txt"))).kind, "text");
+        await assert.rejects(app.workspace.viewFile(fork, guest, folder), /is not there/);
+        await assert.rejects(app.workspace.viewFile(fork, guest, join(folder, "nested")), /is not there/);
+        await assert.rejects(app.workspace.viewFile(fork, guest, join(folder, "nested", "deep.txt")), /is not there/);
+        assert.equal((await app.workspace.viewFile(fork, owner(app), folder)).kind, "folder");
+
+        // A session in the machine's home, whose folder holds the uploads there: its guest gets no other session's.
+        const { id: inHome } = await app.commands.createSession(owner(app), { cwd: `machine:${machineId}:${home}` });
+
+        app.setAccess(owner(app), guest.id, { sessions: [String(inHome)] });
+        const homeGuest = app.config.userById(guest.id)!;
+
+        await assert.rejects(app.workspace.viewFile(inHome, homeGuest, join(folder, "k1-1a2b3c4d-plan.txt")), /is not there/);
+        await assert.rejects(app.workspace.viewFile(inHome, homeGuest, join(home, ".pi", "mobile", "uploads")), /is not there/);
+        assert.equal((await app.workspace.viewFile(inHome, owner(app), join(folder, "k1-1a2b3c4d-plan.txt"))).kind, "text");
+    } finally {
+        if (guestId !== undefined) {
+            app.removeUser(owner(app), guestId);
+        }
+
+        rmSync(folder, { recursive: true, force: true });
+    }
+});
+
 test("a photo added to an interview in a session on a machine is copied there: Pi reads it, the form shows it from there", { skip }, async () => {
     calls["ask for a photo"] = ["interview", { questions: JSON.stringify({ title: "Photos", questions: [{ id: "shot", type: "image", question: "A photo?" }] }) }];
     const { id } = await app.commands.createSession(owner(app), { cwd: `machine:${machineId}:${join(remoteHome, "project")}` });

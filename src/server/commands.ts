@@ -1510,6 +1510,30 @@ export class Commands {
     }
 
     /**
+     * Stop a run whose person can no longer steer here (PP-577 S4, `PocketApp.#cancelRevoked`): as a Stop that holds, so
+     * other people's waiting messages stay for someone to send, edit or withdraw. The activity line says why, as the
+     * owner's, who changed the access.
+     */
+    async stopFor(id: ConversationId, why: string): Promise<void> {
+        const app = this.#app;
+        const conversation = await app.conversation(id);
+        const held = await this.#keepQueue(id, true);
+
+        await conversation.abort(context);
+
+        const owner = app.config.users.find((each) => each.role === "owner");
+
+        if (owner !== undefined) {
+            await app.collab.activity(
+                id,
+                owner,
+                `stopped Pi's run: ${why}${held === 0 ? "" : `; ${held} queued ${held === 1 ? "message waits" : "messages wait"} to be sent`}`,
+                false,
+            );
+        }
+    }
+
+    /**
      * Mark the messages waiting in `id`'s queue to stay through the abort that follows (Pi Durable's `onAbort: "keep"`),
      * in one commit, or with `keep` false to go with it. A batch of subagents' reports is never kept: withdrawn, it
      * goes back to its courier, which sends it again unless a person discarded it (`#discardReports`). Writes stay by

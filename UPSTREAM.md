@@ -215,7 +215,7 @@ is skipped on purpose.
   service worker's `currentDevice` check before it shows one. Differs: pi-phone binds to its own signed-in devices
   (`StoredDevice`, 6c305077) instead of pocket's push cookie and credential, so `WebPush.list()` drops a subscription
   whose device is gone, and no 409 retry (ea1e2444's re-binding) is needed; pi-phone's push is the owner's only. The
-  rest of 3c74dadb (requester checks, fork uploads, relay) is not taken (digest S4, S5).
+  requester checks and fork uploads of 3c74dadb are PP-577; its relay part is not taken (pi-phone has no relay).
 - A custom provider's key only to its address (PP-482, from pi-pocket 0.28: the review fixes by Tanner Middleton to
   #255, OpenAI-compatible endpoints by @vitalNohj):
   13249dc8 (Find models sends the saved key only to the saved address), b00536de (a save with a new address needs
@@ -275,6 +275,26 @@ is skipped on purpose.
   9983ea0f by Tanner Middleton): `#queued`, `#skip`, `sayWhatWasSkipped`, `sendingRequest` and the test, as upstream's;
   shown in the Schedules sheet, the Running now board and the tool's list. Not needed: 81ca1479 (pi-phone has no edit
   or pause of a schedule, so no task hand-off).
+- The requester's rights and a fork's uploads (PP-577, S4 and S5, from pi-pocket 0.31: the attribution, approval,
+  ask and file parts of 3c74dadb by Tanner Middleton, "Revalidate session access and bind deliveries and files to
+  their recorded scope"). Taken: work for someone whose access ends stops with it (`#cancelRevoked`, as upstream's
+  `#accessChanged`, with `canSteer` as its `steeringUser`): their queued messages, held ones too, are withdrawn,
+  Pi's run for them stops (others' waiting messages stay held, as a Stop holds them), and a call they asked for is
+  declined and can no longer be allowed (`cannotAllow`). pi-phone's own counterpart of upstream's ask rule: an
+  interview, whose answers Pi takes as its person's words, is sent or cancelled only by that person or the owner
+  (a guest could send the owner's, and Pi went on with the owner's rights). Rewritten for pi-phone: one scan of
+  Pi Durable's queued submissions instead of upstream's `pruneQueued` over its `HeldDoc`; schedules already cancel
+  on a person who can no longer steer (`Schedules.#stopped`). For a fork's uploads, pi-phone keeps its folders and
+  random names instead of upstream's issued-upload records, `managed-storage.ts` and SHA-256 checks (so #476,
+  34433088 and 657f4810, which fix those for Android's birth times and refused hard links, has nothing to fix
+  here), and closes the gap a name could not: a folder a fork came from gives a fork's guest only the files at its
+  top, never its listing or a folder in it, here and on a machine; and a session whose folder holds the uploads (a
+  home folder) gives its guest no other session's (upstream's protected roots). Not taken: a message from nobody (a CI report,
+  an async interview's answers, a subagent's report) dropping who Pi works for, and a subagent no longer falling
+  back to its root's person: in pi-phone these are the follow-ups of that person's own work, and each way a
+  person's words reach Pi carries them (`commands.submit`, `session_send` via `requestFor`, schedules, subagents);
+  without them Pi could not go on after `watch_ci` with the owner's tools. Tests: `test/requester-rights.test.ts`,
+  `test/fork-uploads-scope.test.ts`, and the machine case in `test/remote-session.test.ts`; each fails before.
 - Back to main session goes up (PP-572, F9, from pi-pocket 0.28.1: #302 13a69ee2 by nohj, @vitalNohj): the route's
   `from`, `navigateUp` and the test, as upstream's. Differs: pi-phone's back.js has no `popRoute`, so going back is
   `upTo` (a traversal of `depth() + 1` that the app follows), and with a layer open the parent takes the route's place.
