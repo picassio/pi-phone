@@ -119,6 +119,16 @@ without a tool description saying it. A section about one of its tools looks for
   spend limit, a folder that is not there, a model that cannot be used, a blank message or one with no model to take
   it. The same `key` again (use `${api.taskId}:${api.callId}` in a tool) returns the first session, for the first
   call's person, and sends the message once.
+- `host.inbox.deliver(target, { by, via, payload, key, instructions?, tag?, attributes?, sender?, limit?, mode? })`:
+  text from outside (a chat message, a feed's item, a service's event) to session `target` as a message for person
+  `by` (who must steer there; the owner or whoever set the source up, never an id from outside). Pi reads
+  `instructions` (yours, never the source's words), whether `sender.id` is one the owner trusts, then `payload` between
+  `<tag>` tags (default `outside-data`, cut to 8,000 characters, the sender's name and id as attributes inside), then a
+  line saying it is data; the transcript shows `[via <via>]`. `key` delivers once, after a restart too (use the
+  source's own event id); a second delivery answers `{ sent: false }`. `limit: { bucket, perHour }` caps a source (600
+  at most, kept in memory). `mode`: `"followUp"` (default, after the run) or `"steer"` (at its next tool boundary).
+  It throws with `status` 400 (fix the call), 410 (the session is gone or its person cannot steer), 429 (the bucket is
+  full), 409 (not now: try again later with the same key). Check a route's `target` is a session its caller may use.
 - `host.pendingApprovals.list(source)` and `.on(source, "created" | "resolved", fn)`: the approval cards and
   questions that wait now, read-only, for a badge or a notice. `source` is a session (usually `api.conversationId`);
   only cards the person Pi works for there and everyone who sees it may see. Each is `{ id, conversationId, session,

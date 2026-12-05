@@ -337,4 +337,7 @@ is skipped on purpose.
   pi-phone's `Commands.submit` (no admission leases, so no `checkAdmission`); a retry is found by its request id
   before the annotators are asked; notes are redacted as a message is (`secrets.redact`, secrets and `host.hide`'s
   values). Tests: `test/turn-notes.test.ts` (upstream's, with the time-gap example as a drop-in) and
-  `test/turn-notes-ui.test.ts`.
+  `test/turn-notes-ui.test.ts`. `host.inbox.deliver` (0.29: 977d0caf; `mode` from 0.32's #433, merge a77fea90, by
+  Tanner Middleton): `inbox.ts` as upstream's, through `Commands.submit` with `via`. Differs: pi-phone has no webhooks
+  or relay, so drop-ins are its only callers; a PiP target is a 410 (pi-phone has no PiP to turn on, so no 503); no
+  `checkCurrent` (no admission leases). Test: `test/inbox.test.ts`.

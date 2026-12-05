@@ -48,6 +48,7 @@ import type { McpServerForm } from "./mcp/admin.ts";
 import type { SystemPromptForm } from "./system-prompt.ts";
 import type { ApprovalTransition, PendingApprovalsApi } from "./pending-approvals.ts";
 import type { TurnAnnotator } from "./turn-notes.ts";
+import type { InboxApi } from "./inbox.ts";
 
 export type { CommandEnvProvider, CommandRun, HiddenValue } from "./hidden.ts";
 
@@ -730,6 +731,14 @@ export interface PocketHost {
      * @experimental As in pi-pocket 0.30.
      */
     annotateTurns(name: string, annotate: TurnAnnotator): () => void;
+    /**
+     * Outside data (a chat message, a feed's item, a service's event) to a session as a message for a person (PP-579,
+     * pi-pocket 0.29's `inbox.deliver`, with 0.32's `mode`): fenced as data, once per `key`, capped per `limit.bucket`.
+     * Throws an error whose `status` says why it did not go: 400, 410, 429, or 409 (try again later, same key).
+     *
+     * @experimental As in pi-pocket 0.29.
+     */
+    readonly inbox: InboxApi;
     /** Report something odd to the log and the connected clients: with `conversationId`, to that session's tabs only. */
     notice(
         level: "info" | "warning" | "error",

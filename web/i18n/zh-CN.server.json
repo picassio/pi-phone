@@ -896,5 +896,10 @@
     "slim is true or false.": "slim 为 true 或 false。",
     "No cleanup is scheduled.": "没有已安排的清理。",
     "on is true or false.": "on 为 true 或 false。",
-    "Only the owner sees the phone's storage.": "只有所有者能查看手机的存储。"
+    "Only the owner sees the phone's storage.": "只有所有者能查看手机的存储。",
+    "inbox.deliver: {1}": "inbox.deliver：{1}",
+    "This session is gone, or its person cannot reach it.": "此会话已不存在，或其用户无法访问。",
+    "This source sends {1} messages an hour at most.": "此来源每小时最多发送 {1} 条消息。",
+    "The session does not take messages now. Try again later.": "此会话现在不接收消息。请稍后再试。",
+    "Approval observations need a session where Pi works for someone.": "观察审批需要一个 Pi 正在为某人工作的会话。"
 }
