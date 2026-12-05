@@ -947,7 +947,24 @@ so Pi changes them through the settings tools; "the last session" is the one the
   gh error's `https://api.github.com` stays whole beside a webhook secret on `https://api.…` (`publicPart`). `Fragments` indexes each value's
   12-character parts by a rolling hash, built once per list of replacements (HiddenValues and Secrets keep the same list
   while nothing changes); about 30 to 50 ms for 1 MB of output on the phone. A stream holds back a part that reaches
-  the end of what came, until the next chunk or the end. Parts under 12 characters stay as they are. **The app's own secrets** (PP-563, pi-pocket #308 by @0xSamman; `core-secrets.ts`): the owner token
+  the end of what came, until the next chunk or the end. Parts under 12 characters stay as they are. **Keys by their
+  shape** (PP-578, `secret-scan.ts`, from pi-pocket's scanner): after the values, `Secrets.redact` and the stream hide
+  any key no one saved whose shape is a provider's (`ghp_`, `github_pat_`, `sk-ant-api03-`/`oat01-`, `sk-proj-`,
+  `sk-or-v1-`, `AKIA`, `AIza`, `ya29.`, `xoxb-`, Slack and Discord webhooks, npm, PyPI, GitLab, Hugging Face,
+  DigitalOcean, Linear, Stripe live, SendGrid, Telegram bots), a signed JWT, or a PEM private key with its body (`\n`
+  in a JSON string too; a cut-off one to its last base64 line), as `[hidden <kind>]`. Regexes only. Not a key: an
+  example or a mask (upstream's checks: `EXAMPLE`, `your-`, `xxxxx`, one character over and over), a random part
+  without both letters and digits (`sk-ant-oat01-something-else`), a shape inside a longer word (`task-ant-`), a PEM
+  header without a body (code that names it), public keys and certificates. A text with none of the shapes' starts is
+  passed in one regex test; about 26 ms for 1 MB of code on the phone. The stream holds back an end that may still
+  become one (`secretTail`: a shape started, its start cut short, a private key without its END, at most 16 KB), and
+  the tool's result is hidden again at `afterTool`, which now runs with no values saved too. It reaches people's
+  messages, every tool's result, bash's stream, what the phone and push are told (`PhoneEvents` redacts each event's
+  words and its sentences' values with `Secrets.redact`), and the progress notification's few words (`progress.ts`
+  hides before it cuts). A `!` command holding one runs with it, and is stored and shown as `[hidden <kind>]` (its entry,
+  Running now, what Pi gets): the command as typed stays only in memory until it runs (`Shell.#typed`), and a restart
+  before then fails it without running. One holding a hidden value is still refused. Pi's own words are not
+  rewritten in the transcript (Pi Durable has no hook before an answer is committed). **The app's own secrets** (PP-563, pi-pocket #308 by @0xSamman; `core-secrets.ts`): the owner token
   (`config.json`), the push private key (`web-push.json`) and every string under a key or token field of Pi's
   `auth.json` go to `HiddenValues` with no session, so every session and subagent shows `[owner token]`,
   `[push private key]`, `[auth <provider>]`. `CoreSecrets.sync` runs as the app opens, after the owner token rotates,

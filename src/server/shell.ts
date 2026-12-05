@@ -22,6 +22,8 @@ import { ShellRequestsDoc } from "./docs.ts";
 import { SHELL_ENTRY, type ShellData } from "./entry-format.ts";
 import { HttpError } from "./errors.ts";
 import { ownRequest } from "./requests.ts";
+import { hideSecrets } from "./secret-scan.ts";
+import { randomUUID } from "node:crypto";
 
 const TASK = "pocket.shell";
 /** How long a command may run. */
@@ -32,7 +34,11 @@ const MAX_COMMAND = 4000;
 /** Terminal escape codes (colors, cursor moves): some tools print them even when nobody reads a terminal. */
 const ANSI = /\u001b\[[0-9;?]*[A-Za-z]/g;
 
-export type ShellInput = { command: string; by: string; name: string; context: boolean };
+/**
+ * `command` as stored and shown; with `typed`, the command as typed is kept in memory under that id (it held a key found
+ * by its shape, PP-578).
+ */
+export type ShellInput = { command: string; by: string; name: string; context: boolean; typed?: string };
 
 const finished = { status: "terminal", outcome: { status: "completed", result: null } } as const;
 
@@ -67,6 +73,11 @@ function shellMessage(data: ShellData, speaker: (text: string) => string): strin
     );
 }
 
+/** What of a command's input is stored in its entry and shown: not the id of the command as typed. */
+function shown({ typed: _, ...input }: ShellInput): Omit<ShellInput, "typed"> {
+    return input;
+}
+
 /** How many request ids of finished commands a conversation keeps, to run a retried `!` request once. A running command's is always kept. */
 const KEEP_REQUESTS = 100;
 
@@ -75,6 +86,11 @@ export class Shell {
     readonly task: Task<ShellInput, { phase: "run" }, null, object>;
     /** What each running command printed so far, so a stopped one keeps it. Lost with a restart, as the command is. */
     readonly #tails = new Map<number, { output: string; clipped: boolean }>();
+    /**
+     * Commands as typed that held a key found by its shape (PP-578), by `ShellInput.typed`: in memory only, so the key
+     * is never stored. A restart before one runs loses it, and the command does not run.
+     */
+    readonly #typed = new Map<string, string>();
 
     constructor(app: PocketApp) {
         this.#app = app;
@@ -90,7 +106,7 @@ export class Shell {
                     let data: ShellData;
 
                     if (started !== undefined) {
-                        data = { ...task.input, output: "", status: "interrupted", taskId };
+                        data = { ...shown(task.input), output: "", status: "interrupted", taskId };
                     } else {
                         await runtime.memo("started", Date.now(), context);
                         data = await this.#run(
@@ -115,7 +131,7 @@ export class Shell {
                 await this.#record(
                     runtime.conversationId,
                     {
-                        ...task.input,
+                        ...shown(task.input),
                         output: tail?.output ?? "",
                         ...(tail?.clipped ? { clipped: true } : {}),
                         status: "stopped",
@@ -137,7 +153,20 @@ export class Shell {
         env: ExecutionEnv | undefined,
         context: Context,
     ): Promise<ShellData> {
-        const base = { ...input, taskId };
+        const base = { ...shown(input), taskId };
+        const command = input.typed === undefined ? input.command : this.#typed.get(input.typed);
+
+        if (input.typed !== undefined) {
+            this.#typed.delete(input.typed);
+        }
+
+        if (command === undefined) {
+            return {
+                ...base,
+                output: "The command held a key, which is kept only until it runs, and the app restarted first. Type it again.",
+                status: "failed",
+            };
+        }
 
         if (env === undefined) {
             return {
@@ -150,7 +179,7 @@ export class Shell {
         let output = "";
         let clipped = false;
         const result = await env.exec(
-            input.command,
+            command,
             {
                 timeout: TIMEOUT_SECONDS,
                 onOutput: (text) => {
@@ -194,7 +223,8 @@ export class Shell {
     /** Write a command's entry, once per command whatever runs it again. */
     async #record(id: ConversationId, raw: ShellData, context: Context): Promise<void> {
         const app = this.#app;
-        const data = { ...raw, output: raw.output.replace(ANSI, "") };
+        // The stream hid keys as they came; an error's words did not go through it.
+        const data = { ...raw, output: app.secrets.redact(raw.output.replace(ANSI, ""), id) };
         const entry: EntryDraft = {
             kind: SHELL_ENTRY,
             data,
@@ -262,23 +292,33 @@ export class Shell {
             );
         }
 
+        // A key found by its shape (PP-578) runs as typed, and is stored and shown as `[hidden <kind>]`: the command as
+        // typed stays in memory until it runs.
+        const hidden = hideSecrets(command);
+        const typed = hidden === command ? undefined : randomUUID();
         const input: ShellInput = {
-            command,
+            command: hidden,
             by: user.id,
             name: user.name,
             context: request.context !== false,
+            ...(typed === undefined ? {} : { typed }),
         };
+
+        if (typed !== undefined) {
+            this.#typed.set(typed, command);
+        }
+
         // The command and its request id go in one commit: a request sent again finds its command, after a restart too.
         const key =
             typeof request.requestId === "string" && request.requestId !== ""
                 ? `${user.id}:${request.requestId.slice(0, 64)}`
                 : undefined;
-        const taskId = await app.harness.commit(async (tx) => {
+        const { taskId, made } = await app.harness.commit(async (tx) => {
             const requests = await tx.doc(ShellRequestsDoc, id);
             const known = key === undefined ? undefined : requests.items[key];
 
             if (known !== undefined) {
-                return known;
+                return { taskId: known, made: false };
             }
 
             // Past the most kept, the oldest finished ones make room; a command still running keeps its request id,
@@ -315,8 +355,19 @@ export class Shell {
                 requests.items[key] = created;
             }
 
-            return created;
-        }, BACKGROUND_CONTEXT);
+            return { taskId: created, made: true };
+        }, BACKGROUND_CONTEXT).catch((error: unknown) => {
+            if (typed !== undefined) {
+                this.#typed.delete(typed);
+            }
+
+            throw error;
+        });
+
+        // A request sent again finds its command: this one's copy is not used.
+        if (typed !== undefined && !made) {
+            this.#typed.delete(typed);
+        }
 
         return { taskId };
     }

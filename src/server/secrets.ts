@@ -12,6 +12,9 @@
  * Values extensions hide (`host.hide`, `hidden.ts`) go through the same redaction, in the session they are hidden in:
  * given a session, `redact`, `longest`, and `guard` replace them too, as `[label]`.
  *
+ * Keys no one saved, found by their shape (`secret-scan.ts`, PP-578: `ghp_…`, `sk-ant-…`, a JWT, a private key), are
+ * hidden by `redact` and `guard` too, as `[hidden <kind>]`, after the values.
+ *
  * They live in one file in the app's data folder, readable by the app alone (mode 0600), and go into backups with it,
  * as Pi's `auth.json` does.
  */
@@ -20,6 +23,7 @@ import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { chmodSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { HiddenValues, longestFirst, redactStream, type Replacement, replaceAll } from "./hidden.ts";
+import { hideSecrets } from "./secret-scan.ts";
 
 /** What a secret is called: an environment variable's name, upper case. */
 export const SECRET_NAME = /^[A-Z_][A-Z0-9_]{0,63}$/;
@@ -326,10 +330,11 @@ export class Secrets {
 
     /**
      * Text with every secret's value, raw, base64, or URL-encoded, replaced by `[secret NAME]`; with `conversationId`,
-     * the values extensions hide in that session too, by `[label]`.
+     * the values extensions hide in that session too, by `[label]`; then each key found by its shape, by
+     * `[hidden <kind>]` (PP-578).
      */
     redact(text: string, conversationId?: ConversationId | number): string {
-        return replaceAll(text, this.#replacements(conversationId));
+        return hideSecrets(replaceAll(text, this.#replacements(conversationId)));
     }
 
     /** The longest text that is replaced: how much of a stream is held back so none is cut in two. */
@@ -352,7 +357,8 @@ export class Secrets {
         const exec: ExecutionEnv["exec"] = async (command, options, context) => {
             const replacements = this.#replacements(conversationId);
 
-            if (options?.onOutput === undefined || replacements.length === 0) {
+            // With no values to replace, keys found by their shape still are (PP-578).
+            if (options?.onOutput === undefined) {
                 return env.exec(command, options, context);
             }
 
