@@ -5,6 +5,7 @@
  */
 import type { ImageContent, TextContent } from "@earendil-works/pi-ai";
 import { defineTask, type EntryId } from "@earendil-works/pi-durable";
+import { isMediaPart, type MediaPart } from "./media-store.ts";
 import { ownRequest } from "./requests.ts";
 
 /** What a fork sends: the text, by whom, and the message whose images go along, when the model takes images. */
@@ -15,9 +16,10 @@ export const resendRequest = (resend: Resend) => ownRequest(resend.by, "resend")
 
 /**
  * A message's text and images, from a `pi.user` entry's model message. Files sent along with it (`<file>` parts) are
- * left out: sent again, the message mentions them as before.
+ * left out: sent again, the message mentions them as before. Its pictures kept as files (PP-587) go as they are: the
+ * new message names the same files.
  */
-export function userContent(model: unknown): { text: string; images: ImageContent[] } {
+export function userContent(model: unknown): { text: string; images: (ImageContent | MediaPart)[] } {
     const content = (model as { content?: unknown } | undefined)?.content;
 
     if (typeof content === "string") {
@@ -29,17 +31,17 @@ export function userContent(model: unknown): { text: string; images: ImageConten
     return {
         text: parts
             .flatMap((part, index) =>
-                part.type === "text" && (index === 0 || !part.text.startsWith('<file name="'))
+                part.type === "text" && !isMediaPart(part) && (index === 0 || !part.text.startsWith('<file name="'))
                     ? [part.text]
                     : [],
             )
             .join("\n"),
-        images: parts.filter((part): part is ImageContent => part.type === "image"),
+        images: parts.filter((part): part is ImageContent | MediaPart => part.type === "image" || isMediaPart(part)),
     };
 }
 
 /** The message to send: its text, with the images of the message it repeats. */
-export const resendContent = (text: string, images: readonly ImageContent[]) =>
+export const resendContent = (text: string, images: readonly (ImageContent | MediaPart)[]) =>
     images.length === 0 ? text : [{ type: "text" as const, text }, ...images];
 
 const finished = { status: "terminal", outcome: { status: "completed", result: null } } as const;
@@ -52,7 +54,7 @@ export const ResendTask = defineTask<Resend, { phase: "send" }, null>({
     phases: {
         send: async (task, runtime, context) => {
             const resend = task.input;
-            let images: ImageContent[] = [];
+            let images: (ImageContent | MediaPart)[] = [];
             const original = resend.images?.entry;
 
             if (original !== undefined) {

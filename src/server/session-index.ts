@@ -53,14 +53,18 @@ export type IndexRow = {
     text: string;
 };
 
-type Part = { type: string; text?: string; name?: string; arguments?: unknown; data?: unknown };
+type Part = { type: string; text?: string; name?: string; arguments?: unknown; data?: unknown; pocketMedia?: unknown };
 type ModelMessage = { role?: string; content?: string | Part[]; toolName?: string; timestamp?: number };
 
 const cut = (text: string, max: number) => (text.length > max ? text.slice(0, max) : text);
 
-/** The words of a message's content: its text parts, without files sent along (their names stay) and wiki pages. */
+/**
+ * The words of a message's content: its text parts, without files sent along (their names stay), wiki pages, and the
+ * lines that name pictures kept as files (PP-587: a picture is no words).
+ */
 function wordsOf(content: string | Part[] | undefined): string {
-    const parts = typeof content === "string" ? [content] : (content ?? []).flatMap((part) => (part.type === "text" && typeof part.text === "string" ? [part.text] : []));
+    const parts =
+        typeof content === "string" ? [content] : (content ?? []).flatMap((part) => (part.type === "text" && typeof part.text === "string" && part.pocketMedia === undefined ? [part.text] : []));
 
     return parts
         .filter((text) => !text.startsWith(WIKI_BLOCK))

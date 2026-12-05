@@ -1036,7 +1036,17 @@ export class Commands {
             }
         });
 
-        const content = parts.length === 1 ? body : parts;
+        // The pictures become files before the message is committed (PP-587): beside the database, or on the session's
+        // machine. A full disk keeps them in the message, as before.
+        let kept: (TextContent | ImageContent)[] | undefined;
+
+        try {
+            kept = app.media.stash(parts, app.mediaPlace(id)) as (TextContent | ImageContent)[] | undefined;
+        } catch (error) {
+            app.log(`The pictures of a message in session ${String(id)} stay in the database: ${describe(error)}`);
+        }
+
+        const content = parts.length === 1 ? body : (kept ?? parts);
         const requestId =
             via === undefined
                 ? ownRequest(user.id, clientKey(request.requestId))

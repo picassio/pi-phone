@@ -55,6 +55,7 @@ import {
     defineExtension,
     type DocumentCommitChange,
     type EntryRecord,
+    GenerationTask,
     Harness,
     type HarnessSettings,
     hook,
@@ -188,6 +189,9 @@ import { ComputerControl, type ComputerControlOptions, shellWord } from "./compu
 import { askSessionModel, chargeSession } from "./side-model.ts";
 import { OfficeCli, type OfficeCliOptions } from "./officecli.ts";
 import { isRemote, parsePlace, Places } from "./places.ts";
+import { candidateOnMachine, MediaStore, type MediaPlace } from "./media-store.ts";
+import { MachineMedia } from "./media-sync.ts";
+import type { MediaMovePlan } from "./media-move.ts";
 import { SshKeys } from "./ssh-keys.ts";
 import { SshAgent } from "./ssh-agent.ts";
 import { namesIn, Secrets } from "./secrets.ts";
@@ -479,6 +483,12 @@ export interface OpenOptions {
      * `os.tmpdir()` (`phoneTempFolders`). Tests, whose folders are all under the system's temp folder, give their own.
      */
     tempFolders?: readonly string[];
+    /**
+     * Folders on machines whose files go away by themselves (PP-587): a picture read there is kept in the machine's
+     * media folder, never named by its file. Default `/tmp`, `/var/tmp`, `/dev/shm` and `.cache` folders; tests, whose
+     * machine folders are under `/tmp`, give their own.
+     */
+    machineTempFolders?: RegExp;
     /** OfficeCLI as tests stand it in (a binary of their own); default the bundled one, on Android. */
     officecli?: Omit<OfficeCliOptions, "dataDir">;
     /** Where Pi's browser comes from: the phone's WebView unless a test or a computer gives another (a Chrome). */
@@ -724,6 +734,10 @@ export class PocketApp {
     #boards: Projects | undefined;
     /** Where sessions work, here or on a machine, and each place's execution environment (`places.ts`). */
     readonly places: Places;
+    /** Pictures kept as files beside the database, or on a session's machine (PP-587, `media-store.ts`). */
+    readonly media: MediaStore;
+    /** Machines' pictures: pushed there from the outbox, fetched back (`media-sync.ts`). */
+    readonly mediaSync: MachineMedia;
     readonly mcpServers: McpServers;
     readonly mcp: McpManager;
     readonly mcpTools: McpToolCache;
@@ -810,6 +824,7 @@ export class PocketApp {
     readonly #antigravity: ReturnType<typeof antigravity>;
     readonly #home: string;
     readonly #tempFolders: readonly string[];
+    readonly #machineTempFolders: RegExp | undefined;
     /** The clock durable work runs by. */
     readonly now: () => number;
 
@@ -823,6 +838,7 @@ export class PocketApp {
         });
         this.#home = options.home ?? (process.env.HOME || homedir());
         this.#tempFolders = options.tempFolders ?? phoneTempFolders(this.#home);
+        this.#machineTempFolders = options.machineTempFolders;
         this.now = options.now ?? Date.now;
         this.dataDir = options.dataDir;
         this.defaultCwd = options.defaultCwd;
@@ -865,6 +881,9 @@ export class PocketApp {
             void this.#refreshClients().catch((error: unknown) => this.log(`machines not sent to the tabs: ${describe(error)}`));
         });
         this.places = new Places(this.machines, () => this.#toolPath());
+        this.media = new MediaStore(options.dataDir);
+        this.mediaSync = new MachineMedia({ store: this.media, machines: this.machines, places: this.places, dataDir: options.dataDir, log: (line) => this.log(line) });
+        this.media.remote = this.mediaSync;
         // The owner's MCP servers (PP-517): the file, the running instances, and their tools' cache.
         this.mcpServers = new McpServers(options.dataDir, (line) => this.log(line));
         this.mcp = new McpManager({
@@ -1524,6 +1543,30 @@ export class PocketApp {
                             return undefined;
                         },
                     }),
+                    // A tool result's pictures become files before it is committed: beside the database for a session on the
+                    // phone, on its machine for one there (PP-587). The entry keeps a line that names each.
+                    hook(ToolTask, {
+                        afterTool: (call, result, api) => {
+                            try {
+                                const output = this.media.stash(result.output ?? [], this.mediaPlace(api.conversationId, call));
+
+                                return output === undefined ? undefined : { ...result, output: output as never };
+                            } catch (error) {
+                                // A full disk: the pictures stay in the entry, as before.
+                                this.#log(`The pictures of ${call.name} in session ${String(api.conversationId)} stay in the database: ${describe(error)}`);
+
+                                return undefined;
+                            }
+                        },
+                    }),
+                    // Each request gets the pictures back from their files, for that request only (PP-587).
+                    hook(GenerationTask, {
+                        beforeRequest: async (request) => {
+                            const messages = await this.media.hydrate(request.messages);
+
+                            return messages === undefined ? undefined : { messages };
+                        },
+                    }),
                 ],
             }),
         );
@@ -2044,6 +2087,8 @@ export class PocketApp {
         this.paraCapture.start();
         // The session search's index (PP-588): opened now, built in small batches once the app has settled.
         this.sessionSearch.start();
+        // Machines' pictures that wait on the phone go to their machines (PP-587).
+        this.mediaSync.start();
         // Tabs nobody uses cost memory (a WebView, a Chrome tab: 50–150 MB each): closed after a while.
         this.#browserSweep = setInterval(() => void this.sweepBrowsers(Date.now()), BROWSER_SWEEP_MS);
         this.#browserSweep.unref();
@@ -6709,6 +6754,83 @@ export class PocketApp {
         return this.#agents.get(id)?.cwd ?? this.#sessions[String(id)]?.cwd ?? this.defaultCwd;
     }
 
+    /**
+     * Where a conversation's pictures are kept (PP-587): the phone's media folder, or its machine, with the file a tool
+     * call's picture may already be there (what `read` read). A machine gone from pi-phone: the phone.
+     */
+    mediaPlace(id: ConversationId, call?: { name: string; arguments: unknown }): MediaPlace {
+        const place = parsePlace(this.cwdOf(id));
+
+        if (place.machineId === undefined) {
+            return {};
+        }
+
+        let machine;
+
+        try {
+            machine = this.machines.get(place.machineId);
+        } catch {
+            return {};
+        }
+
+        const paths = machinePaths(machine.remote);
+        const home = machine.remote?.home;
+        const path =
+            call === undefined || typeof call.arguments !== "object" || call.arguments === null
+                ? undefined
+                : candidateOnMachine(
+                      call.name,
+                      call.arguments as Record<string, unknown>,
+                      (value) => {
+                          const expanded = home === undefined ? value : paths.expandHome(value, home);
+
+                          return paths.isAbsolute(expanded) ? paths.normal(expanded) : paths.resolve(place.path, expanded);
+                      },
+                      this.#machineTempFolders,
+                  );
+
+        return { machine: { id: machine.id, name: machine.name }, ...(path === undefined ? {} : { path }) };
+    }
+
+    /**
+     * What the maintenance's step that moves pictures out of the database needs to know of places (PP-587, with
+     * PP-573's cleanup): each session's and subagent's folder on a machine, and the machines pi-phone has. Written into
+     * the cleanup's plan when the owner schedules it; the worker at the next start has no app to ask.
+     */
+    mediaMovePlan(): MediaMovePlan {
+        const places: Record<string, string> = {};
+
+        for (const id of new Set([...Object.keys(this.#sessions), ...[...this.#agents.keys()].map(String)])) {
+            const cwd = this.cwdOf(Number(id) as unknown as ConversationId);
+
+            if (isRemote(cwd)) {
+                places[id] = cwd;
+            }
+        }
+
+        const machines: MediaMovePlan["machines"] = {};
+
+        for (const machine of this.machines.list()) {
+            if (machine.remote !== undefined) {
+                machines[machine.id] = { name: machine.name, home: machine.remote.home, windows: machine.remote.platform === "windows" };
+            }
+        }
+
+        return { places, machines };
+    }
+
+    /**
+     * The phone's room for the Menu's line (PP-587): the database, its copies, the pictures here, the cache, and what
+     * waits to go to machines, with the push's progress. The owner's.
+     */
+    storageUse(user: User) {
+        if (user.role !== "owner") {
+            throw new HttpError(403, "Only the owner sees the phone's storage.");
+        }
+
+        return this.mediaSync.usage();
+    }
+
     /** When Pi's settings were last read: Pi's CLI, or a person, can change them while Pi Pocket runs. */
     #settingsReadAt = Date.now();
 
@@ -8746,6 +8868,7 @@ export class PocketApp {
             this.paraCapture.stop();
             // The session search's build stops, its batch that runs ends, before the storage closes (PP-588).
             const searchClosed = this.sessionSearch.close();
+            this.mediaSync.close();
             this.phoneControl.close();
             this.computerControl.close();
             this.voice.endAll();

@@ -20,6 +20,7 @@ import {
     type VoiceData,
 } from "./entry-format.ts";
 import type { WaitView } from "./limit-gate.ts";
+import { isMediaPart, isPicturePart } from "./media-store.ts";
 import type { StreamTiming } from "./timing.ts";
 
 /** Shortest first-to-last-token window, in ms, that reads as a genuine stream rather than one buffered flush. */
@@ -43,6 +44,8 @@ export type ClientEntry =
           kind: "user";
           text: string;
           images: number;
+          /** Each image's machine, for one kept on a machine (PP-587): the transcript says where when it cannot load. */
+          imageMachines?: string[];
           from?: string;
           files?: string[];
           /** The wiki's pages that came with the message (PP-276): their paths. */
@@ -71,6 +74,7 @@ export type ClientEntry =
           clipped?: number;
           /** Image parts in the result; browsers load them from `/api/c/:id/image/:entry/:index`. */
           images?: number;
+          imageMachines?: string[];
       }
     | { id: number; kind: "compaction"; summary: string }
     | { id: number; kind: "reset"; text?: string }
@@ -180,15 +184,22 @@ function textOfContent(content: unknown): string {
 
     return (content as ContentPart[])
         .flatMap((part) =>
-            part.type === "text" && typeof part.text === "string" ? [part.text] : [],
+            part.type === "text" && typeof part.text === "string" && !isMediaPart(part) ? [part.text] : [],
         )
         .join("\n");
 }
 
+/** Image parts, and pictures kept as files in their place (PP-587): the image route loads both, in this order. */
 function countImages(content: unknown): number {
-    return Array.isArray(content)
-        ? (content as ContentPart[]).filter((part) => part.type === "image").length
-        : 0;
+    return Array.isArray(content) ? (content as ContentPart[]).filter(isPicturePart).length : 0;
+}
+
+/** Each picture's machine ("" for one on the phone), when one of them is kept on a machine. */
+function imageMachines(content: unknown): { imageMachines?: string[] } {
+    const pictures = Array.isArray(content) ? (content as ContentPart[]).filter(isPicturePart) : [];
+    const names = pictures.map((part) => (isMediaPart(part) && part.pocketMedia.store === "machine" ? (part.pocketMedia.machineName ?? "a machine") : ""));
+
+    return names.some((name) => name !== "") ? { imageMachines: names } : {};
 }
 
 function clip(text: string, limit: number): { text: string; clipped?: number } {
@@ -362,12 +373,13 @@ export function projectEntry(entry: EntryRecord, full = false): ClientEntry | un
             const prefixed = FROM_PREFIX.exec(text);
 
             return prefixed === null
-                ? { id, kind: "user", text, images, ...named, ...madeAt(message) }
+                ? { id, kind: "user", text, images, ...imageMachines(content), ...named, ...madeAt(message) }
                 : {
                       id,
                       kind: "user",
                       text: text.slice(prefixed[0].length),
                       images,
+                      ...imageMachines(content),
                       from: prefixed[1]!,
                       ...named,
                       ...madeAt(message),
@@ -409,7 +421,7 @@ export function projectEntry(entry: EntryRecord, full = false): ClientEntry | un
                 isError: message?.isError === true,
                 ...(details === undefined ? {} : { details }),
                 ...(clipped === undefined ? {} : { clipped }),
-                ...(images === 0 ? {} : { images }),
+                ...(images === 0 ? {} : { images, ...imageMachines(message?.content) }),
                 ...madeAt(message),
             };
         }

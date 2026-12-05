@@ -14,6 +14,7 @@ import type { PocketApp } from "./app.ts";
 import type { User } from "./config.ts";
 import { AuthorsDoc } from "./docs.ts";
 import { transcriptMarkdown } from "./export.ts";
+import { isMediaPart, isPicturePart } from "./media-store.ts";
 import { homePath } from "./paths.ts";
 import { type ClientEntry, projectEntry } from "./projection.ts";
 
@@ -48,9 +49,15 @@ export class Transcripts {
             return undefined;
         }
 
-        const part = (content as { type?: string; data?: unknown; mimeType?: unknown }[]).filter(
-            (each) => each?.type === "image",
-        )[index];
+        const part = (content as { type?: string; data?: unknown; mimeType?: unknown }[]).filter(isPicturePart)[index];
+
+        // A picture kept as a file (PP-587): from the phone's folders or its machine, checked by its SHA-256. Who may see
+        // the session sees it; the route never takes a path, a hash or a machine from the browser: the entry names them.
+        if (isMediaPart(part)) {
+            const got = await this.#app.media.load(part.pocketMedia);
+
+            return "data" in got ? { mimeType: part.pocketMedia.mimeType, data: Buffer.from(got.data, "base64") } : undefined;
+        }
 
         if (typeof part?.data !== "string" || typeof part.mimeType !== "string") {
             return undefined;

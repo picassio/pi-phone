@@ -17,6 +17,7 @@ import type {
 } from "@earendil-works/pi-durable";
 import type { PocketApp } from "./app.ts";
 import { withoutTexts } from "./system-prompt.ts";
+import { isMediaPart, isPicturePart } from "./media-store.ts";
 import type { Head } from "./branches.ts";
 import type { User } from "./config.ts";
 import {
@@ -236,9 +237,9 @@ function queuedText(content: unknown): string {
     }
 
     const parts = content as ({ type?: unknown; text?: unknown } | null)[];
-    const text = parts.find((part) => part?.type === "text" && typeof part.text === "string")
+    const text = parts.find((part) => part?.type === "text" && typeof part.text === "string" && !isMediaPart(part))
         ?.text as string | undefined;
-    const images = parts.filter((part) => part?.type === "image").length;
+    const images = parts.filter(isPicturePart).length;
 
     // A blank text says nothing: a message of it and images says how many.
     if (text?.trim() || images === 0) {

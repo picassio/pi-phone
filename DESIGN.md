@@ -2700,6 +2700,35 @@ so Pi changes them through the settings tools; "the last session" is the one the
   - **Output:** fenced in `<session-transcript>` (`defang`), with `Secrets.redact` for the session read and the calling
     one (parts of values too, PP-582); titles too.
   - **Measured** (`scripts/session-index-bench.ts`, on a copy of the owner's 9.6 GB database of 2026-12-04): see PP-588.
+- **Pictures as files** (PP-587; `src/server/media-store.ts`, `media-sync.ts`, `media-move.ts`). 6.2 GB of the owner's
+  9.6 GB database was base64 images in entries. Owner's decisions (2026-12-05, #993):
+  - **New pictures:** an `afterTool` hook (pocket-core, after the others) turns each image part of a tool result into
+    a file and a text part `{type: "text", text: "[Image …, kept …]", pocketMedia: {v, sha256, mimeType, bytes, width,
+    height, store: "media" | "machine", machine?, machineName?, path?}}` before the result is committed; the owner's
+    own pictures go the same way as they are sent (`commands.ts`). A `beforeRequest` hook gives each request its
+    pictures back, for that request only (Pi's image guard still shrinks them after). A text part, not an empty image:
+    an older build, Pi's summarizer and the session search read one line. Only the app writes `pocketMedia`: the hook
+    drops it from parts a tool returned.
+  - **Where:** a session on the phone: `<data>/media/<aa>/<sha256>.<ext>`, for good, in backups. A session on a
+    machine: on that machine, `~/.pi/mobile/media/…` there, or the file `read` read there while its SHA-256 matches
+    (not in `/tmp`, `/var/tmp`, `/dev/shm`, `.cache`). It waits in `<data>/media-outbox/<machine id>/` (backed up, the
+    only copy) until `MachineMedia` pushes it over the machine's pi-env connection (`.part`, rename, size checked;
+    `sha256sum` there first for a `path`); then it is a file of the phone's cache `<data>/media-cache/` (256 MB, least
+    recently used out, not backed up). A machine gone from pi-phone leaves its pictures in `<data>/media`.
+  - **Loading:** memory (64 MB) → media folder → outbox → cache → the machine (its media folder, then `path`), every
+    file checked by its SHA-256. A machine that does not answer (`Places.reach`, 8 s) is remembered as off for a
+    minute: the model gets `[Image on <machine>, which is not connected: …]`, and the transcript's image says so
+    (`imageMachines` in the projection).
+  - **Route:** `/api/c/:id/image/:entry/:index` as before: rights by session (`visibleEntry`), never a path, hash or
+    machine from the browser; a file on a machine is read only when its SHA-256 is the entry's.
+  - **Old pictures:** once, in PP-573's cleanup at a start, as a row step after the slimming and before the compaction
+    (`ROW_STEPS`, `moveImagesToFiles`): one row at a time found by SQLite, files flushed before the batch's
+    transaction (8 MB) that names them, the room checked before each batch (stops there when short). The plan carries
+    each session's and subagent's folder (`mediaMovePlan`); others take their owner's or fork parent's.
+  - **Storage use** (Menu): the database, its copies, the pictures here, the cache, and what waits for each machine,
+    with the push's progress and **Send now** (`GET /api/media/usage`, `POST /api/media/push`).
+  - Not yet: a sweep of media files no entry names (after a purge), and T1c slimming `pocketMedia` parts in a later
+    cleanup.
 - **Notifications** (`src/server/phone-events.ts`, PiService): a session's run ending (with the end of its answer),
   failing, or waiting for an approval becomes an event; PiService long-polls `GET /api/phone/events` with the owner
   token and posts a notification per session while the app is not in front. Tapping one opens the session

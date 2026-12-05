@@ -28,6 +28,7 @@ import { APP_DATABASE } from "./app-database.ts";
 import { HttpError } from "./errors.ts";
 import { COMPACT_FILE, MAINTENANCE_FILES } from "./db-maintenance.ts";
 import { SEARCH_FOLDER } from "./session-index.ts";
+import { CACHE_FOLDER } from "./media-store.ts";
 import { EARLIER_COPIES, freeBytesOf, SAFETY_COPY } from "./storage-upgrade.ts";
 
 const run = promisify(execFile);
@@ -79,6 +80,9 @@ export async function makeBackup(home: string, dataDir: string, tmp: string): Pr
             `--exclude=${data}/harness.lock.identity`,
             // The session search's index (PP-588): made again from the database after a restore, and live while it builds.
             `--exclude=${data}/${SEARCH_FOLDER}`,
+            // Machines' pictures the phone keeps a while (PP-587): they are on their machines. The media folder and the
+            // outbox (pictures still to push, their only copy) go in.
+            `--exclude=${data}/${CACHE_FOLDER}`,
             // The copies from before Pi Durable's upgrades (`storage-upgrade.ts`): the database above is newer and whole.
             ...[SAFETY_COPY, ...EARLIER_COPIES].flatMap((copy) => [`--exclude=${data}/${copy}`, `--exclude=${data}/${copy}.partial`]),
             // So are a cleanup's copy, the database a restore of it set aside, and a cleanup's partial files (PP-573).
