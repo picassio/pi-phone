@@ -32,7 +32,11 @@ async function inPage<T>(script: string): Promise<T> {
     return JSON.parse(await page.evaluate(script)) as T;
 }
 
-const see = (script: string, what: string) => until(async () => (await inPage<boolean>(script)) === true, what);
+const see = (script: string, what: string) =>
+    until(async () => (await inPage<boolean>(script)) === true, what).catch(async (error: unknown) => {
+        // What the page shows, and the browser's last lines: a CI failure said only "signed in" (PP-532).
+        throw new Error(`${String(error)}; the page shows: ${await page.evaluate(`return JSON.stringify(document.body.innerText.slice(0, 600))`)}; its last lines: ${JSON.stringify(page.logs().slice(-8))}`);
+    });
 const settled = () => new Promise((resolve) => setTimeout(resolve, 450));
 
 const problems = () =>

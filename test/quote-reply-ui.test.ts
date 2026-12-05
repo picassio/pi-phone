@@ -199,10 +199,15 @@ test("Appearance's switch turns Reply off on every device of theirs, and back on
     await opened(VIEWPORTS.mobile);
     await page.navigate(`${base}/?sheet=appearance`);
     await until(async () => await inPage<boolean>(`return JSON.stringify(document.querySelector('[role="switch"][aria-label="Reply to a passage"]') !== null)`), "the switch", 20_000);
+    // The switch shows as the sheet starts to slide up: it was still 700 px below its place, and a click measured on
+    // the way landed where it had been (PP-532: CI #550 and #551, "off for the person"). Clicked once at rest.
+    await page.still('[role="switch"][aria-label="Reply to a passage"]');
     await inPage(`document.querySelector('[role="switch"][aria-label="Reply to a passage"]').scrollIntoView({ block: "center" }); return "true"`);
     await shot("quote-reply-switch-390");
-    await page.click({ selector: '[role="switch"][aria-label="Reply to a passage"]' });
-    await until(() => app.config.userById(owner(app).id)?.appearance?.quoteReply === false, "off for the person");
+    const clicked = await page.click({ selector: '[role="switch"][aria-label="Reply to a passage"]' });
+    await until(() => app.config.userById(owner(app).id)?.appearance?.quoteReply === false, "off for the person").catch(async (error: unknown) => {
+        throw new Error(`${String(error)}; the click: ${JSON.stringify(clicked)}; the switch: ${await page.evaluate(`const sw = document.querySelector('[role="switch"][aria-label="Reply to a passage"]'); return JSON.stringify({ checked: sw?.getAttribute("aria-checked"), top: sw?.getBoundingClientRect().top, notices: (await import("/store.js")).store.state.notices.map((each) => each.message) })`)}`);
+    });
     await until(async () => await inPage<boolean>(`return JSON.stringify((await import("/store.js")).store.state.me.appearance.quoteReply === false)`), "off here");
 
     await opened(VIEWPORTS.mobile);

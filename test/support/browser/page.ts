@@ -58,6 +58,8 @@ const FRAME_WAIT_MS = 25_000;
  */
 const RETRY_WHILE_SWAPPING = new Set(["Page.reload", "Page.stopLoading"]);
 const SWAP_WAIT_MS = 3000;
+/** How long a click, a hover or a field's click waits for its element to stand still, uncovered (LOCATE_SCRIPT). */
+const SETTLE_MS = 5000;
 
 /**
  * The longest side of a screenshot's image, in pixels. Models refuse larger images once a conversation holds many of
@@ -147,6 +149,7 @@ export class BrowserPage {
     #starts = 0;
     #stops = 0;
     readonly #stopWaiters = new Set<() => void>();
+    readonly #detachWaiters = new Set<() => void>();
     #viewport: Viewport;
     #canGoBack = false;
     #canGoForward = false;
@@ -230,6 +233,10 @@ export class BrowserPage {
             }
 
             try {
+                if (method.startsWith("Input.dispatch")) {
+                    return await this.#input(method, params, timeoutMs);
+                }
+
                 return await this.#connection.send(method, params, this.#session, timeoutMs);
             } catch (error) {
                 if (
@@ -243,6 +250,32 @@ export class BrowserPage {
 
                 await wait(25);
             }
+        }
+    }
+
+    /**
+     * A touch, a mouse event or a key. Chromium answers one once the frame it went to has handled it. When its click
+     * takes that frame out of the page (a kept page's button closes the page and its sandboxed iframe), the answer may
+     * never come, though the click worked (PP-532: kept-pages-ui, "The browser did not answer Input.dispatchTouchEvent
+     * in time" on CI build #511 and under load on the devbox, Input.dispatchMouseEvent too): it is over when a frame
+     * leaves the page meanwhile.
+     */
+    async #input(method: string, params: Record<string, unknown>, timeoutMs?: number): Promise<Json> {
+        let wake = () => {};
+        const detached = new Promise<Json>((done) => {
+            wake = () => done({});
+        });
+
+        this.#detachWaiters.add(wake);
+
+        try {
+            const answered = this.#connection.send(method, params, this.#session, timeoutMs);
+
+            answered.catch(() => {});
+
+            return await Promise.race([answered, detached]);
+        } finally {
+            this.#detachWaiters.delete(wake);
         }
     }
 
@@ -306,6 +339,15 @@ export class BrowserPage {
 
                 this.#url = String(params.url);
                 this.#navigated();
+
+                return;
+            case "Page.frameDetached":
+                // A frame taken out of the page; "swap" is one moving to another process, which stays.
+                if (params.reason !== "swap") {
+                    for (const wake of this.#detachWaiters) {
+                        wake();
+                    }
+                }
 
                 return;
             case "Page.frameStartedLoading":
@@ -870,6 +912,29 @@ export class BrowserPage {
         url: string,
         options: { wait?: boolean; timeoutMs?: number; signal?: AbortSignal } = {},
     ): Promise<{ error?: string; status?: number; slow?: boolean }> {
+        for (let attempt = 1; ; attempt++) {
+            const seq = this.#logSeq;
+            const result = await this.#navigate(url, options);
+            // Chromium drops every request in flight when an address on the computer changes, the loopback's too
+            // (`net::ERR_NETWORK_CHANGED`: a shared devbox's containers come and go), and the app then stops on "A file
+            // of the app did not load" (PP-532: "Timed out waiting for the three cards"). That load says nothing of the
+            // page: it is loaded again, as a person would.
+            const dropped = this.#logs.some(
+                (entry) => entry.seq > seq && entry.text.includes("net::ERR_NETWORK_CHANGED"),
+            );
+
+            if (!dropped || options.wait === false || attempt === 3) {
+                return result;
+            }
+
+            this.#log("warn", `The computer's network changed while ${url} loaded: loading it again.`);
+        }
+    }
+
+    async #navigate(
+        url: string,
+        options: { wait?: boolean; timeoutMs?: number; signal?: AbortSignal },
+    ): Promise<{ error?: string; status?: number; slow?: boolean }> {
         this.usedAt = Date.now();
         const mark = this.#mark();
         const budget = options.wait === false ? 3000 : (options.timeoutMs ?? 30_000);
@@ -1000,9 +1065,13 @@ export class BrowserPage {
         );
     }
 
-    /** Where a target is on screen, scrolled into view. */
+    /**
+     * Where a target is on screen, scrolled into view. With `settleMs`, once it stands still and nothing covers its
+     * middle (or that long has passed): where a click or a tap would land on it.
+     */
     async locate(
         target: Target,
+        settleMs = 0,
     ): Promise<{ x: number; y: number; label: string; covered?: string; editable?: boolean }> {
         if (typeof target.x === "number" && typeof target.y === "number") {
             return {
@@ -1022,7 +1091,7 @@ export class BrowserPage {
             );
         }
 
-        return await this.#evaluate(`(${LOCATE_SCRIPT})(${JSON.stringify(target)})`);
+        return await this.#evaluate(`(${LOCATE_SCRIPT})(${JSON.stringify({ ...target, settleMs })})`);
     }
 
     async click(
@@ -1030,7 +1099,7 @@ export class BrowserPage {
         options: { count?: number; signal?: AbortSignal } = {},
     ): Promise<{ label: string; covered?: string; navigated: boolean }> {
         this.usedAt = Date.now();
-        const found = await this.locate(target);
+        const found = await this.locate(target, SETTLE_MS);
         const url = this.#url;
         const mark = this.#mark();
 
@@ -1059,7 +1128,7 @@ export class BrowserPage {
 
     async hover(target: Target): Promise<string> {
         this.usedAt = Date.now();
-        const found = await this.locate(target);
+        const found = await this.locate(target, SETTLE_MS);
 
         await this.#send("Input.dispatchMouseEvent", {
             type: "mouseMoved",
@@ -1085,7 +1154,7 @@ export class BrowserPage {
             target !== undefined &&
             (target.ref ?? target.selector ?? target.label ?? target.x) !== undefined
         ) {
-            const found = await this.locate(target);
+            const found = await this.locate(target, SETTLE_MS);
 
             await this.#click({ x: found.x, y: found.y }, "left", 1);
             label = found.label;
@@ -1333,6 +1402,38 @@ export class BrowserPage {
             }
 
             await wait(200);
+        }
+    }
+
+    /**
+     * Wait until what `selector` finds is at rest: no animation or transition runs on it, on a box around it or on one
+     * inside it (an entrance's pop, a sheet's slide), so what is measured is where it stays (PP-532: a dock measured
+     * 28 px high in a window still popping in at 87%). Endless ones (a spinner) do not count.
+     */
+    async still(selector: string, timeoutMs = 30_000): Promise<void> {
+        const check = `(() => {
+            const el = document.querySelector(${JSON.stringify(selector)});
+            if (el === null) return "not on the page";
+            const moving = document.getAnimations().filter((each) => {
+                const target = each.effect?.target;
+                return each.playState === "running" && each.effect?.getTiming().iterations !== Infinity && target instanceof Element && (target.contains(el) || el.contains(target));
+            });
+            return moving.map((each) => (each.animationName ?? each.transitionProperty ?? "an animation") + " on " + each.effect.target.tagName.toLowerCase() + "." + [...each.effect.target.classList].join(".")).join(", ");
+        })()`;
+        const until = Date.now() + timeoutMs;
+
+        for (;;) {
+            const moving = String(await this.#evaluate(check));
+
+            if (moving === "") {
+                return;
+            }
+
+            if (Date.now() >= until) {
+                throw new BrowserError(`${selector} was not at rest after ${timeoutMs} ms: ${moving}.`);
+            }
+
+            await wait(50);
         }
     }
 

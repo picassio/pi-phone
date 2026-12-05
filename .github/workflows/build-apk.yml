@@ -49,6 +49,12 @@ jobs:
       # restricts through AppArmor.
       - name: Allow Chrome's sandbox
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      # A fresh runner's first Chromes start slowly (their files read from a cold disk): in Builds #517 and #521 the UI
+      # tests of npm test's first two minutes took 3 to 15 times their usual time (artifact-overview 60 and 70 s, not 4;
+      # Menu › Audio 45 s, not 5), and artifact-check's Chrome had not started after 45 s (PP-532). Started once here,
+      # with its time in the log, the tests then time Chrome, not the disk.
+      - name: Start Chrome once
+        run: time timeout 300 chromium --headless=new --no-sandbox --disable-gpu --user-data-dir="$(mktemp -d)" --dump-dom about:blank > /dev/null
       - run: npm test
         env:
           TLA2TOOLS: ${{ github.workspace }}/native/linux-x64/tlc/tla2tools.jar

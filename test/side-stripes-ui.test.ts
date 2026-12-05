@@ -48,7 +48,11 @@ let page: BrowserPage;
 let base = "";
 
 const inPage = async <T>(script: string): Promise<T> => JSON.parse(await page.evaluate(script)) as T;
-const see = (script: string, what: string) => until(async () => (await inPage<boolean>(script)) === true, what, 30_000);
+const see = (script: string, what: string) =>
+    until(async () => (await inPage<boolean>(script)) === true, what, 30_000).catch(async (error: unknown) => {
+        // What the page shows, and the browser's last lines: a failure said only "the card" (PP-532).
+        throw new Error(`${String(error)}; the page shows: ${await page.evaluate(`return JSON.stringify(document.body.innerText.slice(0, 600))`)}; its last lines: ${JSON.stringify(page.logs().slice(-8))}`);
+    });
 const click = (selector: string) => page.evaluate(`document.querySelector(${JSON.stringify(selector)}).click(); return "true";`);
 const typeInto = (selector: string, text: string) =>
     page.evaluate(`const field = document.querySelector(${JSON.stringify(selector)}); field.value = ${JSON.stringify(text)}; field.dispatchEvent(new Event("input", { bubbles: true })); return "true";`);

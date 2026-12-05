@@ -47,11 +47,7 @@ async function inPage<T>(script: string): Promise<T> {
 }
 
 /** Wait until what `selector` finds has stopped moving: a panel slides in, and a tap during that lands elsewhere. */
-const still = (selector: string) =>
-    seen(
-        `const box = document.querySelector(${JSON.stringify(selector)}); return JSON.stringify(box !== null && box.getAnimations({ subtree: true }).every((each) => each.playState !== "running") && document.getAnimations().every((each) => each.playState !== "running" || !box.contains(each.effect?.target ?? null)))`,
-        `${selector} still`,
-    );
+const still = (selector: string) => page.still(selector);
 
 const seen = (script: string, what: string) => until(async () => (await inPage<boolean>(script)) === true, what, 30_000);
 
@@ -155,6 +151,9 @@ for (const [size, viewport] of [["390", VIEWPORTS.mobile], ["1280", VIEWPORTS.de
         await page.navigate(`${base}/s/${session}`);
         await seen(`return JSON.stringify(document.querySelectorAll('[data-part="extension-docks"] .ext-dock').length === 2)`, "two docks");
         await seen(`return JSON.stringify(document.querySelector('[data-part="extension-overlay"]') !== null)`, "the overlay");
+        // Measured at rest: on a wide screen the window pops in from 87% (PP-532: a dock 28 px high, the overlay higher).
+        await still('[data-part="extension-docks"]');
+        await still('[data-part="extension-overlay"]');
 
         const now = await places();
 

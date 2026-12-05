@@ -148,6 +148,11 @@ export const SNAPSHOT_SCRIPT = String.raw`(() => {
 /**
  * Finds what Pi points at, scrolls it into view, and returns its middle in screen coordinates (CSS pixels of the
  * visual viewport, which mouse events use), with a short description and what covers it, if anything.
+ *
+ * It waits (up to `settleMs`) until the element stands still, its box the same over two frames, and the point is its
+ * own, nothing over it: a sheet that slides in or a card that pops moves its controls for a moment, and a click at a
+ * place measured then lands beside them (PP-532: Appearance's switch, a panel's back button, under CI load). Past
+ * that time it answers as it stands, with what covers it.
  */
 export const LOCATE_SCRIPT = String.raw`(async (target) => {
 	const clip = (text, max) => { const flat = String(text ?? "").replace(/\s+/g, " ").trim(); return flat.length > max ? flat.slice(0, max - 1) + "…" : flat; };
@@ -155,35 +160,51 @@ export const LOCATE_SCRIPT = String.raw`(async (target) => {
 		const name = clip(el.getAttribute("aria-label") || el.innerText || el.value || el.getAttribute("placeholder") || el.getAttribute("title") || "", 60);
 		return el.tagName.toLowerCase() + (el.id ? "#" + el.id : "") + (name ? ' "' + name + '"' : "");
 	};
-	let el = null;
-	if (target.ref) {
-		el = window.__piPocketRefs?.get(target.ref)?.deref() ?? null;
-		if (!el || !el.isConnected) throw new Error("No element " + target.ref + " on the page now: take a new snapshot.");
-	} else if (target.selector) {
-		el = document.querySelector(target.selector);
-		if (!el) throw new Error("Nothing matches the selector " + target.selector + ".");
-	} else if (target.label) {
-		const want = target.label.replace(/\s+/g, " ").trim().toLowerCase();
-		const text = (each) => (each.getAttribute("aria-label") || each.innerText || each.value || each.getAttribute("placeholder") || each.getAttribute("title") || "").replace(/\s+/g, " ").trim().toLowerCase();
-		const seen = (each) => each.getClientRects().length > 0 && getComputedStyle(each).visibility !== "hidden";
-		const controls = [...document.querySelectorAll('a[href], button, input:not([type=hidden]), select, textarea, summary, label, [role], [onclick], [tabindex]')].filter(seen);
-		el = controls.find((each) => text(each) === want) ?? controls.find((each) => text(each).includes(want)) ?? null;
-		if (!el) {
-			const all = [...document.body.querySelectorAll("*")].filter((each) => each.children.length === 0 && seen(each) && text(each).includes(want));
-			el = all.find((each) => text(each) === want) ?? all[0] ?? null;
+	const find = () => {
+		let el = null;
+		if (target.ref) {
+			el = window.__piPocketRefs?.get(target.ref)?.deref() ?? null;
+			if (!el || !el.isConnected) throw new Error("No element " + target.ref + " on the page now: take a new snapshot.");
+		} else if (target.selector) {
+			el = document.querySelector(target.selector);
+			if (!el) throw new Error("Nothing matches the selector " + target.selector + ".");
+		} else if (target.label) {
+			const want = target.label.replace(/\s+/g, " ").trim().toLowerCase();
+			const text = (each) => (each.getAttribute("aria-label") || each.innerText || each.value || each.getAttribute("placeholder") || each.getAttribute("title") || "").replace(/\s+/g, " ").trim().toLowerCase();
+			const seen = (each) => each.getClientRects().length > 0 && getComputedStyle(each).visibility !== "hidden";
+			const controls = [...document.querySelectorAll('a[href], button, input:not([type=hidden]), select, textarea, summary, label, [role], [onclick], [tabindex]')].filter(seen);
+			el = controls.find((each) => text(each) === want) ?? controls.find((each) => text(each).includes(want)) ?? null;
+			if (!el) {
+				const all = [...document.body.querySelectorAll("*")].filter((each) => each.children.length === 0 && seen(each) && text(each).includes(want));
+				el = all.find((each) => text(each) === want) ?? all[0] ?? null;
+			}
+			if (!el) throw new Error('Nothing on the page says "' + target.label + '".');
+			// A label stands for its field.
+			if (el.tagName === "LABEL" && el.control) el = el.control;
 		}
-		if (!el) throw new Error('Nothing on the page says "' + target.label + '".');
-		// A label stands for its field.
-		if (el.tagName === "LABEL" && el.control) el = el.control;
+		return el;
+	};
+	let el = find();
+	const frame = () => new Promise((done) => requestAnimationFrame(() => done()));
+	const deadline = Date.now() + (target.settleMs ?? 0);
+	let last = null;
+	let box, x, y, covered;
+	for (;;) {
+		el.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
+		await frame();
+		await frame();
+		// Drawn again meanwhile: the element the target finds now (a ref's is gone, and says so).
+		if (!el.isConnected) el = find();
+		box = el.getBoundingClientRect();
+		x = box.left + box.width / 2;
+		y = box.top + box.height / 2;
+		const hit = document.elementFromPoint(x, y);
+		covered = hit && hit !== el && !el.contains(hit) && !hit.contains(el) ? describe(hit) : undefined;
+		const still = last !== null && last.left === box.left && last.top === box.top && last.width === box.width && last.height === box.height;
+		if ((still && covered === undefined && box.width + box.height > 0) || Date.now() >= deadline) break;
+		last = box;
 	}
-	el.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
-	await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
-	const box = el.getBoundingClientRect();
 	if (box.width === 0 && box.height === 0) throw new Error(describe(el) + " is not visible.");
-	const x = box.left + box.width / 2;
-	const y = box.top + box.height / 2;
-	const hit = document.elementFromPoint(x, y);
-	const covered = hit && hit !== el && !el.contains(hit) && !hit.contains(el) ? describe(hit) : undefined;
 	const view = window.visualViewport;
 	const scale = view?.scale ?? 1;
 	return { x: (x - (view?.offsetLeft ?? 0)) * scale, y: (y - (view?.offsetTop ?? 0)) * scale, label: describe(el), covered, editable: el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName) };
