@@ -320,3 +320,10 @@ is skipped on purpose.
 - Back to main session goes up (PP-572, F9, from pi-pocket 0.28.1: #302 13a69ee2 by nohj, @vitalNohj): the route's
   `from`, `navigateUp` and the test, as upstream's. Differs: pi-phone's back.js has no `popRoute`, so going back is
   `upTo` (a traversal of `depth() + 1` that the app follows), and with a layer open the parent takes the route's place.
+- New extension APIs from 0.29–0.32 (PP-579, T10): only what a drop-in uses, put into pi-phone's own screens; the
+  upstream UI rework (Places, the new rail, the Pocket theme, the new Extensions library) is skipped by the owner's
+  choice. `subagents: "always"` on a tool (0.29: #296 by @vitalNohj, merge c92e1769, with Tanner Middleton's
+  f5d3b4de): a subagent spawned with a tool list gets the parent's marked tools, of the extensions a subagent keeps.
+  Differs: pi-phone's spawn keeps its `extensions: { remove }` (cd737ebd's inherited list is for upstream's fixed
+  lists of remote sessions) and gives no `modelTools` (its deferred tools load through `tool_search`). Test:
+  `test/subagent-tools.test.ts`, adapted.

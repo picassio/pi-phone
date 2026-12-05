@@ -55,6 +55,8 @@ const readOnly = Object.assign(tool, { annotations: { readOnlyHint: true } }); /
   `opt(...)` for a property that may be left out. `obj` is closed (no other properties); `obj(props, { open: true })`
   lets others through. Pi Durable checks the arguments against it before `execute` runs.
 - `oneOf(["add", "remove"])` for an action; related actions may share one tool.
+- `subagents: "always"` beside `name`: a subagent spawned with a tool list gets the tool too, as long as the parent
+  session has it (a tool every helper needs, such as a drop-in's lookup). Without it, a list leaves the tool out.
 - Never TypeBox: no `Type` from `@earendil-works/pi-ai` (Pi 1.5 no longer has it) and no `typebox` import. pi-phone
   refuses such a drop-in on load, and `scripts/check.mjs` says so first.
 
