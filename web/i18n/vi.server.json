@@ -877,5 +877,7 @@
     "The mode is base or full.": "Chế độ là base hoặc full.",
     "Give the system prompt's text, or clear it.": "Hãy nhập nội dung prompt hệ thống, hoặc xóa nó.",
     "Only sessions have a system prompt of their own": "Chỉ session mới có prompt hệ thống riêng",
-    "Give the system prompt's text, or none to clear it.": "Hãy nhập nội dung prompt hệ thống, hoặc none để xóa nó."
+    "Give the system prompt's text, or none to clear it.": "Hãy nhập nội dung prompt hệ thống, hoặc none để xóa nó.",
+    "Pi is working: the waiting messages go after this run.": "Pi đang làm việc: các tin đang chờ sẽ được gửi sau lượt chạy này.",
+    "No message waits to be sent.": "Không có tin nhắn nào đang chờ gửi."
 }

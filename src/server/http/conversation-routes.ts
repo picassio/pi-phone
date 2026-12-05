@@ -228,8 +228,16 @@ export async function conversationRoutes(
         return json(response, 200, { ok: true });
     }
 
+    // A person's Stop: the queue's messages are held until someone sends them (PP-567).
     if (third === "abort" && method === "POST") {
-        await app.commands.abort(id, user);
+        await app.commands.abort(id, user, { hold: true });
+
+        return json(response, 200, { ok: true });
+    }
+
+    // Send what waits in an idle session's queue: held by a Stop, or left by a failed run (PP-567).
+    if (third === "send-held" && method === "POST") {
+        await app.commands.sendHeld(id, user);
 
         return json(response, 200, { ok: true });
     }

@@ -3090,6 +3090,18 @@ so Pi changes them through the settings tools; "the last session" is the one the
   ` → as Markdown` part dropped. Only its sender: the request id says who (`requestPerson`), a person's own (`u:`)
   for the composer's Edit; for Pi, `session_unsend` (`SessionControl.unsend`, deferred) takes back one its session
   sent with `session_send` (`p:` and `[via session #<root> …]`, stripped), whose answer now gives the message's number.
+- **Interrupt and Stop keep the queue** (PP-567, from pi-pocket #299 and 53f1a942). Interrupt marks every message in
+  `InboxDoc` `onAbort: "keep"` (Pi Durable 1.8) before it aborts the run (`Commands.#keepQueue`), then admits its own
+  message ahead of them in one commit (`#firstAhead`): the kept items leave `items` while it is admitted (an idle
+  conversation places what waits as an input comes) and come back behind it without their keep, so Pi answers the
+  Interrupt first and the others after it, each still its own submission (its sender, Edit, `session_unsend`). This
+  leans on `applyBoundary` picking by place in `items`, which `test/queue-kept.test.ts` holds. A batch of subagents'
+  reports is not kept and not discarded: withdrawn, it goes back to its courier, which sends it again. A person's Stop
+  (`POST /abort`, and voice) keeps people's messages the same way, held in the queue while the session is idle; the
+  bar above the box (`HeldBar`, also after a failed run left messages) has Send now (`Commands.sendHeld`,
+  `POST /api/c/<id>/send-held`: a `continue` submission, which places them), and each row keeps Edit and Withdraw.
+  Stop still discards reports; `session_stop` (no `hold`) withdraws everything, as its words say, kept items too.
+  Upstream takes the messages out (a handoff task, `HeldDoc`) and sends copies; pi-phone keeps them in place.
 - **A shown file read again; a subagent's model** (PP-340, pi-pocket #187 and #185): each `openFile` request and each
   pick in the Files tile carries a new `n`, which `FileView` gets as `refresh` and reads the file again on, keeping the
   text on screen until the new text arrives (another path shows the loader). A subagent's top bar line has a model tag

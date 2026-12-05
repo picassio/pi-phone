@@ -30,6 +30,7 @@ import {
     type Task,
     type TaskRuntime,
     type Tx,
+    type UserInput,
 } from "@earendil-works/pi-durable";
 import { baseProvider } from "./accounts.ts";
 import type { PocketApp } from "./app.ts";
@@ -1018,17 +1019,18 @@ export class Commands {
                 : requestFor(user.id, clientKey(request.requestId));
         // A failed subagent's failure as the person writes to it: what their message comes to settles it.
         const failure = await this.#failureOf(id);
-        // Interrupt: stop the run now, rather than waiting for its tool round or turn to end. Like Stop, this withdraws
-        // what waits in the queue. Only a person's own message interrupts, never one sent for them (`via`).
-        // A retried request finds its first submission: it must not stop the run that the first one started.
-        if (
+        // Interrupt: stop the run now, rather than waiting for its tool round or turn to end. What waits in the queue
+        // stays (PP-567, from pi-pocket #299): everyone's messages, in their order, after this one, and subagents'
+        // reports, which their courier sends again. Only a person's own message interrupts, never one sent for them
+        // (`via`). A retried request finds its first submission: it must not stop the run that the first one started.
+        const interrupting =
             request.mode === "interrupt" &&
             via === undefined &&
             app.isBusy(id) &&
-            (await app.harness.commit((tx) => tx.submissionByRequest(id, requestId), context)) ===
-                undefined
-        ) {
-            await this.#discardReports(id);
+            (await app.harness.commit((tx) => tx.submissionByRequest(id, requestId), context)) === undefined;
+
+        if (interrupting) {
+            await this.#keepQueue(id, true);
             await conversation.abort(context);
             await app.collab.activity(id, user, "interrupted the run");
         }
@@ -1036,15 +1038,17 @@ export class Commands {
         // The tools it is offered, as its `tools` says (PP-276): every tool, or the rarer ones when Pi loads them.
         await app.syncTools(id);
 
-        const submission = await conversation.submit(
-            {
-                type: "input",
-                content,
-                whenBusy: request.mode === "steer" ? "steer" : "followUp",
-                requestId,
-            },
-            context,
-        );
+        const submission = interrupting
+            ? (await app.harness.submission(await this.#firstAhead(id, { type: "input", content, requestId }), context))!
+            : await conversation.submit(
+                  {
+                      type: "input",
+                      content,
+                      whenBusy: request.mode === "steer" ? "steer" : "followUp",
+                      requestId,
+                  },
+                  context,
+              );
 
         app.collab.setTyping(id, user, null);
         // A spoken request's title is its words, not its voice mark.
@@ -1475,24 +1479,134 @@ export class Commands {
         await app.collab.activity(id, user, `moved the waiting request to ${name}`);
     }
 
-    /** Stop the run. Anyone who can steer may, even while someone else drives: stopping is the safe direction. */
-    async abort(id: ConversationId, user: User): Promise<void> {
+    /**
+     * Stop the run. Anyone who can steer may, even while someone else drives: stopping is the safe direction. `hold`
+     * (a person's Stop, PP-567, from pi-pocket 53f1a942): people's waiting messages stay in the queue, held until
+     * someone sends them (`sendHeld`), edits or withdraws them; without it (`session_stop`, whose words say so) they are
+     * withdrawn. Subagents' reports go either way: a person meant the work stopped.
+     */
+    async abort(id: ConversationId, user: User, { hold = false }: { hold?: boolean } = {}): Promise<void> {
         const app = this.#app;
 
         app.requireSee(user, id);
         app.requireSteer(user);
         const conversation = await app.conversation(id);
         const busy = app.isBusy(id);
+        // Without hold, what an earlier stop held goes too.
+        const held = await this.#keepQueue(id, hold);
 
-        // Stop withdraws what waits in the queue, subagents' reports too: a person meant them gone.
         await this.#discardReports(id);
         void conversation
             .abort(context)
             .catch((error: unknown) => app.notice("error", `Abort failed: ${describe(error)}`, id));
 
         if (busy) {
-            await app.collab.activity(id, user, "stopped the run");
+            await app.collab.activity(
+                id,
+                user,
+                held === 0 ? "stopped the run" : `stopped the run; ${held} queued ${held === 1 ? "message waits" : "messages wait"} to be sent`,
+            );
         }
+    }
+
+    /**
+     * Mark the messages waiting in `id`'s queue to stay through the abort that follows (Pi Durable's `onAbort: "keep"`),
+     * in one commit, or with `keep` false to go with it. A batch of subagents' reports is never kept: withdrawn, it
+     * goes back to its courier, which sends it again unless a person discarded it (`#discardReports`). Writes stay by
+     * themselves. How many messages stay. Pi-phone's way to upstream's handoff task and held list (pi-pocket #299,
+     * 53f1a942), which took them out and sent copies: Pi Durable 1.8 keeps them in place, each still its submission.
+     */
+    async #keepQueue(id: ConversationId, keep: boolean): Promise<number> {
+        return await this.#app.harness.commit(async (tx) => {
+            const items = (await tx.doc(InboxDoc, id)).items;
+            // Every table read comes before the commit's first table write.
+            const sending = (await tx.doc(SubagentsDoc, id)).sending;
+            const batch = sending === undefined ? undefined : await tx.submissionByRequest(id, sending.request);
+            let kept = 0;
+
+            for (const item of items) {
+                if (item.mode === "write") {
+                    continue;
+                }
+
+                if (keep && item.id !== batch?.id) {
+                    item.onAbort = "keep";
+                    kept++;
+                } else if (item.onAbort !== undefined) {
+                    delete item.onAbort;
+                }
+            }
+
+            return kept;
+        }, context);
+    }
+
+    /**
+     * Admit `input` to stopped session `id` ahead of what the stop kept in its queue (`#keepQueue`), in one commit, so
+     * Interrupt's message is answered first and the kept ones after it, in their order, each still its submission (its
+     * sender, Edit, `session_unsend`). Pi Durable places a queue's items by their place in `InboxDoc.items`
+     * (`applyBoundary` picks by index), and an idle conversation places what waits as an input comes; so the kept
+     * items leave the list while it is admitted and come back after it, without their keep, so a later stop treats
+     * them as any other. Its submission.
+     */
+    async #firstAhead(id: ConversationId, input: { type: "input"; content: UserInput; requestId: string }): Promise<SubmissionId> {
+        const conversation = await this.#app.conversation(id);
+
+        return await this.#app.harness.commit(async (tx) => {
+            // Every table read comes before the commit's first table write.
+            const known = await tx.submissionByRequest(id, input.requestId);
+            const items = (await tx.doc(InboxDoc, id)).items;
+
+            if (known !== undefined) {
+                return known.id;
+            }
+
+            // Out of the queue while it is admitted (an idle conversation places what waits at once), then back behind
+            // it, as they were but for the keep.
+            const kept = items.flatMap((item) => (item.mode === "write" ? [] : [JSON.parse(JSON.stringify(item)) as typeof item]));
+
+            for (let at = items.length - 1; at >= 0; at--) {
+                if (items[at]!.mode !== "write") {
+                    items.splice(at, 1);
+                }
+            }
+
+            const first = await conversation.admit(tx, input);
+
+            for (const item of kept) {
+                delete item.onAbort;
+                items.push(item);
+            }
+
+            return first;
+        }, context);
+    }
+
+    /**
+     * Send what waits in an idle session's queue (PP-567): messages a Stop held, or that a failed run left. One run
+     * places them all, in their order, each still its author's. Sending is sending to Pi: it takes the wheel and the
+     * spend limit, as a message does.
+     */
+    async sendHeld(id: ConversationId, user: User): Promise<void> {
+        const app = this.#app;
+
+        app.requireSee(user, id);
+        app.requireSteer(user);
+        await app.requireDriver(id, user);
+        app.spend.check(user, id);
+
+        if (app.isBusy(id)) {
+            throw new HttpError(409, "Pi is working: the waiting messages go after this run.");
+        }
+
+        const waiting = ((await app.harness.snapshot(InboxDoc, id, context))?.items ?? []).filter((item) => item.mode !== "write");
+
+        if (waiting.length === 0) {
+            throw new HttpError(409, "No message waits to be sent.");
+        }
+
+        await (await app.conversation(id)).submit({ type: "continue", requestId: ownRequest(user.id, `held-${String(waiting[0]!.id)}`) }, context);
+        await app.collab.activity(id, user, `sent the ${waiting.length === 1 ? "held message" : `${waiting.length} held messages`}`);
     }
 
     /**

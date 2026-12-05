@@ -239,3 +239,11 @@ is skipped on purpose.
   each model's entry from Pi's own resolution for that model, not from upstream's `compactionReader`; the push part
   (alerts.ts) is not needed, as pi-phone's failed runs (`FAILED_RUN`, a failed compaction is a `model_error`) already
   send the phone's `failed` event and web push; be7d9853 is PiP's only.
+- Interrupt and Stop keep the queue (PP-567, F2 and F2b, from pi-pocket 0.28.1–0.29: #299 a60b9594 by nohj,
+  @vitalNohj, and 5da1c7e1, 53f1a942 by Tanner Middleton; #348 7db54865 by nohj). The behaviour is upstream's (the
+  Interrupt answered first, the queue after it in order, reports kept; Stop holds people's messages until Send, Edit
+  or ×; reports still go on Stop), done another way: pi-phone uses Pi Durable 1.8's `onAbort: "keep"` and leaves each
+  message its own submission, instead of upstream's handoff task, `InterruptsDoc`, `HeldDoc` and copies sent again;
+  so 5da1c7e1 (a handoff that sent nothing) and 7db54865 (a held message withdrawn while Send runs) have nothing to
+  fix here: Send is one `continue` submission, and × is the queue's own withdraw. Not taken: PiP's Stop, which
+  withdraws upstream (pi-phone has no PiP).

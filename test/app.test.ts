@@ -696,7 +696,7 @@ test("a tab does not get the session list again when it did not change", async (
     }
 });
 
-test("interrupt stops a streaming run and withdraws the queue, then Pi answers the new message", async () => {
+test("interrupt stops a streaming run and Pi answers the new message first; the queue waits behind it (PP-567)", async () => {
     const { BACKGROUND_CONTEXT: context } = await import("@earendil-works/chord/context");
     const id = await newSession();
     const started = Date.now();
@@ -714,8 +714,9 @@ test("interrupt stops a streaming run and withdraws the queue, then Pi answers t
     const texts = (await modelTexts(app, id)).join("\n");
 
     assert.match(texts, /echo: never mind/);
-    assert.doesNotMatch(texts, /queued one/);
+    assert.doesNotMatch(texts, /echo: queued one/);
     assert.ok(Date.now() - started < 4000, "it did not wait for the long answer");
+    await until(async () => (await modelTexts(app, id)).join("\n").includes("echo: queued one"), "the queued message after it");
 });
 
 test("an interrupt sent again with the same request id does not stop the run that it started", async () => {

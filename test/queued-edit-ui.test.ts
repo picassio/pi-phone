@@ -104,4 +104,29 @@ for (const [size, viewport] of [["390", VIEWPORTS.mobile], ["1280", VIEWPORTS.de
             await app.commands.abort(id, owner(app));
         }
     });
+
+    test(`at ${size} px, Stop holds the queued message under a bar with Send now, which sends it (PP-567)`, real, async () => {
+        const id = await newSession(app);
+        const bar = () => inPage<string | null>(`return JSON.stringify(document.querySelector('[data-part="held-bar"]')?.textContent ?? null)`);
+
+        await page.setViewport(viewport);
+        await page.navigate(`${base}/s/${id}`);
+        await until(async () => await inPage<boolean>(`return JSON.stringify(document.querySelector('[data-part="composer"] textarea') !== null)`), "the session", 20_000);
+        await app.commands.submit(id, owner(app), { text: "stream a long answer", requestId: `held-long-${size}` });
+        await until(() => app.isBusy(id), "the run to start");
+        await app.commands.submit(id, owner(app), { text: "then run the tests", mode: "followUp", requestId: `held-${size}` });
+        await until(async () => await inPage<boolean>(`return JSON.stringify(document.querySelector('[data-part="queued-edit"]') !== null)`), "the queued row", 20_000);
+        assert.equal(await bar(), null, "no bar while Pi works");
+
+        // The Stop button, as a person presses it.
+        await page.click({ selector: '[data-part="composer"] .stop-button' });
+        await until(async () => (await bar()) !== null, "the held bar", 20_000);
+        assert.match((await bar()) ?? "", /1 message waits: Pi gets it when it is sent\.Send now/);
+        assert.equal(await inPage<number>(`return JSON.stringify(document.querySelectorAll(".inbox .queued").length)`), 1, "the message stays in the queue, with its Edit and Withdraw");
+        await shot(`held-bar-${size}`);
+
+        await page.click({ selector: '[data-part="send-held"]' });
+        await until(async () => (await inPage<string>(`return JSON.stringify(document.querySelector('[data-part="transcript"]')?.textContent ?? "")`)).includes("echo: then run the tests"), "Pi's answer to it", 20_000);
+        await until(async () => (await bar()) === null, "the bar to go");
+    });
 }

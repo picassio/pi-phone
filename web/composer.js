@@ -400,6 +400,24 @@ function PiBar() {
     </div>`;
 }
 
+/**
+ * Messages that wait while Pi does not work (PP-567, from pi-pocket 53f1a942): a Stop held them, or a run that failed
+ * left them. They go when someone sends them; each row above still edits or withdraws its own.
+ */
+function HeldBar({ blocked }) {
+    const { view } = store.state;
+    const held = (view.inbox ?? []).filter((item) => item.mode !== "write").length;
+
+    if (held === 0 || view.live.busy || (view.live.compactions ?? []).length > 0) {
+        return null;
+    }
+
+    return html`<div class="watch-bar held-bar" data-part="held-bar">
+        <span class="grow">${tn(held, "{n} message waits: Pi gets it when it is sent.", "{n} messages wait: Pi gets them when they are sent.")}</span>
+        ${!blocked && canSteer() && html`<button class="button small primary" data-part="send-held" onClick=${() => attempt(actions.sendHeld)}>${t("Send now")}</button>`}
+    </div>`;
+}
+
 /** Done when: the check Pi works toward, how many checks it took, and a way to drop it. */
 function GoalBar() {
     const { goal } = store.state.view;
@@ -1377,6 +1395,7 @@ export function Composer() {
                     )}
                 </div>`
             }
+            <${HeldBar} blocked=${blocked} />
             ${collab() && html`<${DriverBar} />`}
             <${PlanBar} blocked=${blocked} />
             <${GoalBar} />

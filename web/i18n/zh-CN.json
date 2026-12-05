@@ -4068,5 +4068,8 @@
     "After": "更改后",
     "Only the owner sees its words.": "只有所有者能看到内容。",
     "Whole text after the change": "更改后的完整内容",
-    "A session's system prompt is the owner's: only they approve this. You can deny it.": "会话的系统提示词归所有者管理：只有所有者能批准。你可以拒绝。"
+    "A session's system prompt is the owner's: only they approve this. You can deny it.": "会话的系统提示词归所有者管理：只有所有者能批准。你可以拒绝。",
+    "{n} message waits: Pi gets it when it is sent.": "{n} 条消息在等待：发送后 Pi 才会收到。",
+    "{n} messages wait: Pi gets them when they are sent.": "{n} 条消息在等待：发送后 Pi 才会收到。",
+    "Send now": "立即发送"
 }

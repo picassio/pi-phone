@@ -878,5 +878,7 @@
     "The mode is base or full.": "模式为 base 或 full。",
     "Give the system prompt's text, or clear it.": "请给出系统提示词的内容，或将其清除。",
     "Only sessions have a system prompt of their own": "只有会话才有自己的系统提示词",
-    "Give the system prompt's text, or none to clear it.": "请给出系统提示词的内容，或用 none 清除。"
+    "Give the system prompt's text, or none to clear it.": "请给出系统提示词的内容，或用 none 清除。",
+    "Pi is working: the waiting messages go after this run.": "Pi 正在工作：等待中的消息会在本次运行后发送。",
+    "No message waits to be sent.": "没有等待发送的消息。"
 }

@@ -1043,7 +1043,8 @@ export class PocketApp {
                     requestId: randomUUID(),
                 });
             },
-            stop: (call) => this.commands.abort(call.session as unknown as ConversationId, this.#voiceUser(call.userId)),
+            // A person's Stop, spoken: the queue is held, as the Stop button holds it (PP-567).
+            stop: (call) => this.commands.abort(call.session as unknown as ConversationId, this.#voiceUser(call.userId), { hold: true }),
             said: (call, turns) => this.commands.voiceTurns(call.session as unknown as ConversationId, this.#voiceUser(call.userId), turns, call.mode === "chat", call.model),
             toPage: (call, events) => {
                 for (const client of this.#clients) {

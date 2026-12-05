@@ -1479,6 +1479,8 @@ export const actions = {
     turns: (action, to) => api(`c/${current()}/turns`, { action, ...(to ? { to } : {}) }),
     setAccess: (userId, patch) => api(`users/${encodeURIComponent(userId)}`, patch),
     withdraw: (submissionId) => api(`c/${current()}/withdraw`, { submissionId }),
+    /** Send what waits in an idle session's queue: held by a Stop, or left by a failed run (PP-567). */
+    sendHeld: () => api(`c/${current()}/send-held`, {}),
     /** Take one's own queued message back to change it (PP-344): `{ text, attachments }`, for the message box. */
     editQueued: (submissionId) => api(`c/${current()}/edit-queued`, { submissionId }),
     configure: (change) => api(`c/${current()}/configure`, change),

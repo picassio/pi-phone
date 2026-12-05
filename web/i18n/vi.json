@@ -4048,5 +4048,8 @@
     "After": "Sau khi đổi",
     "Only the owner sees its words.": "Chỉ chủ sở hữu thấy nội dung.",
     "Whole text after the change": "Toàn bộ nội dung sau khi đổi",
-    "A session's system prompt is the owner's: only they approve this. You can deny it.": "Prompt hệ thống của phiên là của chủ sở hữu: chỉ họ duyệt việc này. Bạn có thể từ chối."
+    "A session's system prompt is the owner's: only they approve this. You can deny it.": "Prompt hệ thống của phiên là của chủ sở hữu: chỉ họ duyệt việc này. Bạn có thể từ chối.",
+    "{n} message waits: Pi gets it when it is sent.": "{n} tin nhắn đang chờ: Pi nhận được khi tin được gửi.",
+    "{n} messages wait: Pi gets them when they are sent.": "{n} tin nhắn đang chờ: Pi nhận được khi các tin được gửi.",
+    "Send now": "Gửi ngay"
 }
