@@ -4322,6 +4322,10 @@ export function Transcript() {
     const { sessions, sessionsLoaded } = store.state;
     const source =
         conversation.forkedFrom && sessions.find((each) => each.id === conversation.forkedFrom.id);
+    // The last run failed with no answer that says so (its compaction failed, say): the line stays until a run starts
+    // (PP-566, from pi-pocket #307). A failed answer after the newest message says it under itself already.
+    const said = entries.findLast((entry) => entry?.kind === "assistant" || entry?.kind === "user")?.stopReason === "error";
+    const failure = busy || said ? undefined : sessions.find((each) => each.id === conversation.id && each.failed === true)?.failure;
 
     return html`<main class="scroller" ref=${scroller} onScroll=${onScroll}>
         <${DecisionBar} approvals=${approvals} conversationId=${conversation.id} />
@@ -4380,6 +4384,7 @@ export function Transcript() {
             )}
             ${(view.limitOffers ?? []).map((offer) => html`<${LimitOfferCard} key=${`${offer.conversationId}-${offer.to}`} offer=${offer} />`)}
             <${PhoneControlLine} conversationId=${conversation.id} />
+            ${failure && html`<div class="error-box run-failure" data-part="run-failure" role="alert">${t("Run failed: {why}", { why: failure })}</div>`}
             ${
                 (busy || compacting) &&
                 html`<${LiveLine}

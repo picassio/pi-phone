@@ -80,6 +80,7 @@ import { Attribution, type Missing } from "./attribution.ts";
 import { inBatchOrder } from "./batch-order.ts";
 import { Collab, REACTIONS } from "./collab.ts";
 import { Commands } from "./commands.ts";
+import { compactionSettings } from "./compaction.ts";
 import { readAvatar, removeAvatar, saveAvatar } from "./avatars.ts";
 import { APP_ROOT, APPEARANCE_DEFAULTS, type AppearanceOptions, ConfigStore, type ModelChoice, type User, type WelcomeState } from "./config.ts";
 import { upgradedModel, upgradedSpec } from "./model-upgrade.ts";
@@ -2387,6 +2388,7 @@ export class PocketApp {
 
         const registry = () => this.#registry;
         const stream = () => this.streamSettings();
+        const models = () => this.models;
 
         return {
             // Pi Durable 1.4 parks a task cut off 5 times in a row without a change. Android stops the app often, and a
@@ -2402,8 +2404,9 @@ export class PocketApp {
             get stream() {
                 return stream();
             },
+            // Every model Pi knows gets room for its summary when Pi's settings set no reserve (`compaction.ts`, PP-566).
             get compaction() {
-                return safe(() => settings.getCompactionSettings()) ?? {};
+                return compactionSettings(settings, () => models().getModels());
             },
             get retry() {
                 return safe(() => settings.getRetrySettings()) ?? {};

@@ -233,3 +233,9 @@ is skipped on purpose.
   `createSession` refuses anyone invited to one session (teammates too) before any place is looked at; stop and
   archive go through `requireSee`. Upstream's tests are taken as `test/session-start-scope.test.ts`, which passes on
   the code before.
+- Room for a summary (PP-566, F1, from pi-pocket 0.29: #307 a58fde47 and be7d9853 by John Ross, @jnyross):
+  `summaryReserve` and its tests as upstream's; the "Run failed" line in the transcript as upstream's, with pi-phone's
+  `Run failed: {why}` words. Differs: pi-phone read only Pi's general compaction values, so `compactionSettings` makes
+  each model's entry from Pi's own resolution for that model, not from upstream's `compactionReader`; the push part
+  (alerts.ts) is not needed, as pi-phone's failed runs (`FAILED_RUN`, a failed compaction is a `model_error`) already
+  send the phone's `failed` event and web push; be7d9853 is PiP's only.

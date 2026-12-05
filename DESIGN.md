@@ -1835,6 +1835,17 @@ so Pi changes them through the settings tools; "the last session" is the one the
     spends): this session (inherit, 5 minutes, 1 hour) and every session; Pi's `sessions.cacheRetention` and
     `sessions.sessionCacheRetention`. `test/cache-retention.test.ts` holds it with the faux provider (the options each
     request carries) and pi-ai's Anthropic payload (no ttl by default, `ttl: "1h"` when long).
+  - **Room for a summary, and a run that failed says so** (PP-566, from pi-pocket #307; `compaction.ts`). Pi Durable
+    writes a summary in at most 0.8 × `reserveTokens` (13,107 tokens with its default 16,384), thinking included; a long
+    session's summary, which folds in the one before, outgrew it, stopped at `length`, and from then every compaction
+    and run failed. Where Pi's settings set no `compaction.reserveTokens`, the harness's settings give every model Pi
+    knows an override of its own (`summaryReserve`: room for its whole output, at most 32,768 and a quarter of its
+    window, never under 16,384), with Pi's own per-model values (`getCompactionSettings(model)`); a model's own reserve
+    in Pi's settings stays. A 200k window now compacts near 167k instead of 184k; auto-compact at a percentage and
+    self-compaction are unchanged. A run that failed with no failed answer of its own (its compaction failed) keeps a
+    "Run failed: why" line at the end of the open transcript until a run starts (`transcript.js`, from the session
+    list's `failure`); the list's row and the phone's `failed` event already said it. `test/compaction-reserve.test.ts`,
+    `test/run-failure-ui.test.ts`.
   - **Self-compaction** (PP-473, story PP-472; the owner's ask of 2026-11-09: an orchestrator session that waits long
     should not pay for a cold cache when its agents report back; `self-compact.ts`, `extensions/self-compact.ts`, module
     "Compact while waiting"). Anthropic's prompt cache lasts 5 minutes: a wake-up after it writes the whole context
