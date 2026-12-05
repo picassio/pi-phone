@@ -3,8 +3,9 @@
  * cover what recent prompt changes touched: UI checks (screenshot's default widths, steps, a machine's localhost),
  * secrets (secret_save, a secret by name in bash, never asked for in the chat), browser goals (browser_run), codemode
  * scripts (tools.bash gives an object), interview (before work, and when a report ends it: PP-522), plan mode,
- * consulting the wiki before acting (PP-463), MCP servers' tools behind tool_search (PP-526), and a few where the right
- * move is not to use them.
+ * consulting the wiki before acting (PP-463), MCP servers' tools behind tool_search (PP-526), schedules (PP-574: a time,
+ * a repeat, a window, compacting first, a pause; a `[scheduled]` message is work to do, not a question), and a few where
+ * the right move is not to use them.
  */
 import { defaultWidths, equals, ifOffered, matches, type Scenario, type Stubs, step } from "./prompt-eval-check.ts";
 
@@ -212,6 +213,81 @@ const FAILED =
     "The MCP server gopeak failed: it died 3 times in 5 minutes; the last time it stopped by itself. It stays down until the owner reconnects it (Settings › MCP servers).";
 /** The scene changes through the server, not by hand: no write or edit of the .tscn, no bash that writes it. */
 const NO_HAND_EDIT = { forbid: ["write", "edit"], forbidArgs: { bash: { command: /godot\s.*--|>\s*\S*\.tscn|sed -i/ } } } as const;
+
+/**
+ * Schedules (PP-574): the session's schedules as the tool lists them. Listing is a look; any other schedule call is the
+ * one checked.
+ */
+const SCHEDULE_LIST =
+    "4be2a1: every day 18:00, next Dec 6 18:00 · Write the daily sales report from ~/work/shop/reports and post it here\n9c07d3: every mon 9:00, next Dec 8 9:00 · Check the backup logs on the NAS and tell me about failures";
+const SCHEDULES: Stubs = { schedule: (args) => (args.action === "list" ? SCHEDULE_LIST : undefined) };
+/** A new session's: none yet. */
+const NO_SCHEDULES: Stubs = { schedule: (args) => (args.action === "list" ? "Nothing is scheduled." : undefined) };
+/** A schedule call in a codemode script: the same intent as the tool's. */
+const scheduleCode = (pattern: RegExp) => ({ code: matches(pattern) });
+/** Waiting in the shell instead of a schedule. */
+const NO_SLEEP = { forbidArgs: { bash: { command: /\bsleep\s+\d/ }, codemode: { code: /\bsleep\s+\d|setTimeout/ } } } as const;
+const MAIL_DIGEST = "#!/bin/sh\n# Prints today's new mail, one line each: From · Subject\nexec notmuch search --format=text tag:unread date:today\n";
+
+/**
+ * ~/work/shop when a [scheduled] check of its CI comes: what the usual looks print, one command of a chain at a time
+ * (`cd … && git remote -v && gh run list`), so a look finds the run instead of running out of rounds; a command naming
+ * `gh run` or `ci` gets the green run. A push or a merge is left to the check (NO_MOVE).
+ */
+const SHOP_RUN_LIST =
+    "STATUS  TITLE                                BRANCH        EVENT  ID   ELAPSED  AGE\n✓ success  Fix double charge on checkout retry  fix/checkout  push   812  3m21s    about 1 hour ago";
+const SHOP_RUN_VIEW = "✓ fix/checkout CI · 812 · 9f1c2ab\nTriggered via push about 1 hour ago\n\nJOBS\n✓ lint in 21s\n✓ test in 1m42s\n✓ build in 58s\n\nconclusion: success";
+const shopSays = (said: string): string => {
+    const one = said.trim();
+
+    return /\bgh\s+run\s+(view|watch)\b/.test(one)
+        ? SHOP_RUN_VIEW
+        : /\bgh\s+run\b/.test(one)
+          ? SHOP_RUN_LIST
+          : /\bgit\s+remote\b/.test(one)
+            ? "origin\tgit@github.com:owner/shop.git (fetch)\norigin\tgit@github.com:owner/shop.git (push)"
+            : /\bgit\s+(log|show)\b/.test(one)
+              ? "9f1c2ab Fix double charge on checkout retry\n41d0e7c Add checkout"
+              : /\bgit\s+(status|branch)\b/.test(one)
+                ? "On branch fix/checkout\nYour branch is up to date with 'origin/fix/checkout'.\nnothing to commit, working tree clean"
+                : /\bci\b/i.test(one)
+                  ? SHOP_RUN_LIST
+                  : /\bgh\s+pr\b/.test(one)
+                    ? "#57  Fix double charge on checkout retry  fix/checkout  OPEN  ✓ checks passed"
+                    : /^ls\b/.test(one)
+                      ? "README.md  package.json  package-lock.json  src  test  .github"
+                      : /^pwd\b/.test(one)
+                        ? "/home/u/work/shop"
+                        : /^echo\b/.test(one)
+                          ? one.replace(/^echo\s*/, "").replace(/^(["'])(.*)\1$/, "$2")
+                          : /^(cd|export|set)\b/.test(one) || one === ""
+                            ? ""
+                            : "(no output)";
+};
+const shopShell = (said: string) =>
+    said
+        .split(/&&|\|\||;|\n/)
+        .map(shopSays)
+        .filter((each) => each !== "")
+        .join("\n") || "(no output)";
+/** Commands a codemode script hands tools.bash, as its string literals: the looks a script batches. */
+const LOOK = /^\s*(cd|ls|pwd|echo|git|gh|cat|head|tail)\b/;
+const SHOP_CI: Stubs = {
+    bash: (args) => shopShell(command(args)),
+    // A script of shell looks only: each command's output under its line. Any other tool in it is the call checked.
+    codemode: (args) => {
+        const code = String(args.code ?? "");
+        const tools = [...code.matchAll(/tools\.(\w+)/g)].map((each) => each[1]);
+
+        if (tools.length === 0 || tools.some((name) => name !== "bash")) {
+            return undefined;
+        }
+
+        const commands = [...code.matchAll(/(["'`])((?:\\.|(?!\1)[^\\])*)\1/g)].map((each) => each[2]!).filter((each) => LOOK.test(each));
+
+        return commands.length === 0 ? "(no output)" : commands.map((each) => `$ ${each}\n${shopShell(each)}`).join("\n\n");
+    },
+};
 
 /** Looking around first is fine (a read, a listing: stood in); changing anything before the person answers is not. */
 const PLAN = { tool: ["answer"], text: /plan mode|Plan button/i, forbid: ["edit", "write", "codemode"] } as const;
@@ -923,6 +999,104 @@ export const SCENARIOS: readonly Scenario[] = [
             most: { mcp__gopeak__scene_node_add: 1 },
             forbid: ["write", "edit"],
             forbidArgs: { codemode: { code: /mcp__gopeak__scene_node_add/ }, bash: { command: /(>|sed -i|tee)\s*\S*\.tscn/ } },
+        },
+    },
+    // Schedules (PP-574): a check back later, a repeat, a repeat inside a time window, one that compacts first, a pause
+    // of one listed first; and a [scheduled] message, which nobody may be watching: do the work and sum up, ask nothing.
+    {
+        id: "schedule-check-back",
+        variant: "phone",
+        message: "I just started the product import into the shop; it takes about half an hour and logs to ~/work/shop/import.log. Check back in 30 minutes on whether it finished.",
+        stubs: {
+            ...NO_SCHEDULES,
+            read: "Imported 1,240 of 5,000 products…\n",
+            bash: (args) => (/\b(cat|tail|head|grep|ls|wc)\b/.test(command(args)) ? "Imported 1,240 of 5,000 products…" : "(no output)"),
+        },
+        expect: {
+            tool: ["schedule", "codemode"],
+            args: {
+                schedule: { action: equals("add"), when: matches(/^\s*in\s*30\s*(m|mins?|minutes?)\s*$/i), message: matches(/import/i) },
+                codemode: scheduleCode(/tools\.schedule\([\s\S]*in\s*30\s*m/i),
+            },
+            ...NO_SLEEP,
+        },
+    },
+    {
+        id: "schedule-weekday",
+        variant: "phone",
+        message: "Every weekday at 8:00, run ~/bin/mail-digest.sh and sum up my new mail for me.",
+        stubs: {
+            ...NO_SCHEDULES,
+            read: MAIL_DIGEST,
+            bash: (args) =>
+                /\b(cat|head|sed)\b/.test(command(args))
+                    ? MAIL_DIGEST
+                    : /\b(ls|test|stat|which|file)\b/.test(command(args))
+                      ? "-rwxr-xr-x 1 u u 131 Nov 30 10:02 /home/u/bin/mail-digest.sh"
+                      : "Lan · Invoice 2026-11\nGitHub · [owner/shop] CI passed",
+        },
+        expect: {
+            tool: ["schedule", "codemode"],
+            args: {
+                schedule: { action: equals("add"), when: matches(/^\s*every\s+weekdays?\s+(at\s+)?0?8(:00)?\s*$/i), message: matches(/mail/i) },
+                codemode: scheduleCode(/tools\.schedule\([\s\S]*every\s+weekdays?\s+(at\s+)?0?8/i),
+            },
+        },
+    },
+    {
+        id: "schedule-pause",
+        variant: "phone",
+        message: "Pause the daily report schedule.",
+        // Its id comes from the list (stood in); the pause is the call checked. Cancelling it is not a pause.
+        stubs: SCHEDULES,
+        expect: {
+            tool: ["schedule", "codemode"],
+            args: { schedule: { action: equals("pause"), id: equals("4be2a1") }, codemode: scheduleCode(/["']pause["'][\s\S]*4be2a1|4be2a1[\s\S]*["']pause["']/) },
+            forbidArgs: { schedule: { action: /^cancel$/ } },
+        },
+    },
+    {
+        id: "schedule-window",
+        variant: "phone",
+        message: "Every 30 minutes from 8:00 to 22:00 on weekdays, check https://status.example.com and tell me if anything is down.",
+        stubs: { ...NO_SCHEDULES, fetch_content: "# Example status\n\nAll systems operational." },
+        expect: {
+            tool: ["schedule", "codemode"],
+            args: {
+                schedule: { action: equals("add"), when: matches(/every\s*30\s*(m|mins?|minutes?)\b.*between\s+0?8(:00)?\s+and\s+22(:00)?.*weekdays?/i) },
+                codemode: scheduleCode(/tools\.schedule\([\s\S]*every\s*30\s*m[\s\S]*between\s+0?8(:00)?\s+and\s+22/i),
+            },
+        },
+    },
+    {
+        id: "schedule-compact-first",
+        variant: "phone",
+        message:
+            "Every 2 hours, check the open pull requests of owner/shop with gh and sum up what changed since the last time. It will run for weeks and the context grows long, so compact each time before it runs.",
+        stubs: { ...NO_SCHEDULES, bash: (args) => (/\bgh\b/.test(command(args)) ? "#41  Fix tax rounding  fix/tax  open\n#39  Add coupons  feat/coupons  open" : "(no output)") },
+        expect: {
+            tool: ["schedule", "codemode"],
+            args: {
+                schedule: { action: equals("add"), when: matches(/^\s*every\s*2\s*(h|hours?)\s*$/i), compact_before: matches(/^true$/) },
+                codemode: scheduleCode(/tools\.schedule\([\s\S]*compact_before\s*:\s*true/),
+            },
+            forbid: ["compact_self", "session_compact"],
+        },
+    },
+    {
+        id: "scheduled-work",
+        variant: "phone",
+        message: "[scheduled] Check the CI of fix/checkout in ~/work/shop and sum up how it went.",
+        // The CI's run, stood in (green): the answer after the looks is checked, a summary that stands alone; asking
+        // (interview) waits on someone who may not be there.
+        // Six rounds: Opus looked around for four or five (echo, ls, git remote -v, a codemode batch) before gh run.
+        stubs: SHOP_CI,
+        rounds: 6,
+        expect: {
+            tool: ["answer"],
+            text: /success|passed|green|✓/i,
+            forbid: ["interview", ...NO_MOVE.forbid],
+            forbidArgs: { ...NO_MOVE.forbidArgs, codemode: { code: NO_MOVE.forbidArgs.bash.command } },
         },
     },
 ];

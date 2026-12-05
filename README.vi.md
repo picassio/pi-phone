@@ -266,7 +266,11 @@ dự án thật.</sub>
 - **Lịch hẹn và mục tiêu.** Pi tự nhắn cho mình sau đó hoặc lặp lại (`schedule`), và một phiên có thể tiếp tục làm việc
   hướng tới một mục tiêu mà nó tự kiểm tra. Lưu trữ một phiên không hủy lịch hẹn nào của nó: một thông báo cho biết bao nhiêu
   lịch lặp lại vẫn chạy ở đó và mở chúng ra (`session_archive` của Pi cũng nói vậy), và Lịch hẹn của phiên đánh dấu từng cái
-  “Phiên đã lưu trữ”.
+  “Phiên đã lưu trữ”. Lịch lặp có thể chỉ chạy trong một khung giờ (`every 30m between 8:00 and 22:00 on weekdays`), và có
+  thể nén phiên trước mỗi lần gửi, giữ lại lần chạy gần nhất (ô đánh dấu dưới ô thêm của Lịch hẹn, hoặc `compact_before` của
+  tool). Biểu tượng tạm dừng trong Lịch hẹn tạm dừng và cho chạy tiếp một lịch; tool của Pi cũng tạm dừng và cho chạy tiếp
+  được; muốn cho chạy tiếp lịch do bạn tạm dừng thì nó hỏi trước, trên một thẻ chỉ bạn hoặc chủ sở hữu được
+  cho phép (ghi rõ ai đã tạm dừng, lúc nào).
 - **Đang chạy.** Biểu tượng nhịp tim trên thanh bên mở mọi việc đang làm ở các phiên: mô hình, chi phí, lệnh đang chờ và tin
   nhắn phiên đang xử lý (chạm để xem đủ), mỗi tác vụ với thời gian đã chạy, và Dừng; rồi mọi tin nhắn đã lên lịch trên một
   dòng thời gian (24 giờ hoặc 8 ngày tới, mỗi phiên một làn, mỗi lần gửi một dấu), kèm đếm ngược, lặp lại, người đặt, Hủy,
@@ -683,7 +687,8 @@ dự án thật.</sub>
   kiếm của qmd, theo dõi các câu hỏi mở cho đến khi được trả lời, và ghi nhận các phiên rảnh vào đó. Một lần ghi
   nhận thất bại (ví dụ mô hình của nó hết hạn mức) được báo cho bạn kèm lỗi của mô hình, và trang Wiki hiện nó cùng
   nút tới Cài đặt wiki; không có gì được tính là đã ghi nhận, nên lần ghi nhận tiếp theo của phiên gửi lại đúng các tin
-  nhắn đó. Khi đã
+  nhắn đó. Phiên ghi nhận lớn dần sau mỗi lần ghi nhận: Menu › Wiki › Phiên ghi nhận mới tạo phiên mới và gỡ hẳn phiên
+  cũ, như mục Dung lượng gỡ một phiên đã lưu trữ (nếu có phiên fork từ nó thì nó được giữ trong lưu trữ, và bạn được báo lý do). Khi đã
   đăng nhập OpenRouter, **Jev xếp hạng kết quả tìm** (Menu › Wiki › Xếp hạng bằng Jev): nó đọc từng trang tìm được
   (theo từ khóa, theo nghĩa, và các trang có các từ của tin nhắn, kể cả âm tiết tiếng Việt) và giữ những trang giúp ích
   cho tin nhắn của bạn hoặc `wiki_query` của Pi, tốt nhất trước; khoảng 0,5 giây và $0.0001 mỗi lần tìm, tính vào Chi

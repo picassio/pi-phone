@@ -1,7 +1,8 @@
 /**
  * When a scheduled message goes out, in the words people type: `in 30m`, `7:00`, `tomorrow 9am`, `fri 17:30`,
- * `every 2h`, `every day 8:00`, `every weekday 8:00`, `every mon,thu 9:00`. Clock times are wall-clock times in a time
- * zone, so `every day 8:00` stays at 8:00 across daylight saving changes.
+ * `every 2h`, `every day 8:00`, `every weekday 8:00`, `every mon,thu 9:00`, and a repeat inside a time window,
+ * `every 30m between 8:00 and 22:00 on weekdays` (PP-574, from pi-pocket 0.30's #324, Tanner Middleton). Clock times are
+ * wall-clock times in a time zone, so `every day 8:00` stays at 8:00 across daylight saving changes.
  */
 
 /** How often a schedule may repeat, at most: a runaway loop of model calls costs money. */
@@ -9,8 +10,14 @@ const MIN_INTERVAL_MINUTES = 10;
 /** How far ahead a one-time message may go. */
 const MAX_AHEAD_MS = 366 * 24 * 60 * 60_000;
 
-/** A repeat: every so many minutes, or at a clock time on some days of the week (0 Sunday … 6 Saturday; all when absent). */
-export type Repeat = { minutes: number } | { at: string; days?: number[] };
+/** When a repeat every so many minutes may go out: from `from` to `to` (`HH:MM`; a `to` at or before `from` ends on the next day), on `days` (all when absent). */
+export type RepeatWindow = { from: string; to: string; days?: number[] };
+
+/**
+ * A repeat: every so many minutes, maybe only inside a window, or at a clock time on some days of the week (0 Sunday …
+ * 6 Saturday; all when absent).
+ */
+export type Repeat = { minutes: number; window?: RepeatWindow } | { at: string; days?: number[] };
 
 export type When = { next: number; every?: Repeat };
 
@@ -154,11 +161,82 @@ export function nextClockTime(
     throw new Error(`No time matches ${at}`);
 }
 
+/** A window's start and end on a day (`day` past the month's end rolls over); undefined on a day it is not open. */
+function windowOn(window: RepeatWindow, year: number, month: number, day: number, zone: string): { start: number; end: number } | undefined {
+    const weekday = new Date(Date.UTC(year, month - 1, day)).getUTCDay();
+
+    if (window.days !== undefined && !window.days.includes(weekday)) {
+        return undefined;
+    }
+
+    const [fromHour = 0, fromMinute = 0] = window.from.split(":").map(Number);
+    const [toHour = 0, toMinute = 0] = window.to.split(":").map(Number);
+    const overnight = window.to <= window.from;
+
+    return {
+        start: zonedMoment(year, month, day, fromHour, fromMinute, zone),
+        end: zonedMoment(year, month, day + (overnight ? 1 : 0), toHour, toMinute, zone),
+    };
+}
+
+/**
+ * The next run of a repeat every `minutes` inside `window` after `after`: runs start at the window's start and are
+ * `minutes` of real time apart, so a window across a daylight saving change has a run more or less.
+ */
+function nextInWindow(minutes: number, window: RepeatWindow, after: number, zone: string): number {
+    const today = wallClock(after, zone);
+    const step = minutes * 60_000;
+    let best: number | undefined;
+
+    // From yesterday, whose window may run into today, to eight days ahead, which always reaches an open day.
+    for (let ahead = -1; ahead <= 8; ahead++) {
+        const open = windowOn(window, today.year, today.month, today.day + ahead, zone);
+
+        if (open === undefined) {
+            continue;
+        }
+
+        if (best !== undefined && open.start >= best) {
+            break;
+        }
+
+        const run = open.start > after ? open.start : open.start + (Math.floor((after - open.start) / step) + 1) * step;
+
+        if (run < open.end && (best === undefined || run < best)) {
+            best = run;
+        }
+    }
+
+    if (best === undefined) {
+        throw new Error(`No time matches ${window.from} to ${window.to}`);
+    }
+
+    return best;
+}
+
+/** Whether `at` is outside a repeat's window: a run due in its window but late past its end waits for the next one. */
+export function outsideWindow(repeat: Repeat, at: number, zone: string): boolean {
+    if (!("minutes" in repeat) || repeat.window === undefined) {
+        return false;
+    }
+
+    const window = repeat.window;
+    const today = wallClock(at, zone);
+
+    return ![-1, 0].some((ahead) => {
+        const open = windowOn(window, today.year, today.month, today.day + ahead, zone);
+
+        return open !== undefined && at >= open.start && at < open.end;
+    });
+}
+
 /** The next time a repeat goes out after `after`. */
 export function nextRepeat(repeat: Repeat, after: number, zone: string): number {
-    return "minutes" in repeat
-        ? after + repeat.minutes * 60_000
-        : nextClockTime(after, repeat.at, repeat.days, zone);
+    if ("minutes" in repeat) {
+        return repeat.window === undefined ? after + repeat.minutes * 60_000 : nextInWindow(repeat.minutes, repeat.window, after, zone);
+    }
+
+    return nextClockTime(after, repeat.at, repeat.days, zone);
 }
 
 /** `7`, `7:30`, `19:05`, `7pm`, `7:30am` as `HH:MM`; undefined for anything else. */
@@ -232,7 +310,36 @@ function duration(words: readonly string[]): { minutes: number; used: number } |
 }
 
 export const WHEN_HELP =
-    "Say when: in 30m, 7:00, 7pm, tomorrow 9:00, fri 17:30, or every 2h, every day 8:00, every weekday 8:00, every mon,thu 9:00.";
+    "Say when: in 30m, 7:00, 7pm, tomorrow 9:00, fri 17:30, or every 2h, every day 8:00, every weekday 8:00, every mon,thu 9:00, every 30m between 8:00 and 22:00 on weekdays.";
+
+const WINDOW_HELP = "Say a window as: every 30m between 9:00 and 17:00, and maybe on weekdays.";
+const SAME_ENDS = "A window must end at another time than it starts.";
+
+/** `between 9:00 and 17:00`, then maybe `on weekdays`, at the start of `words`: the window, and how many words it took. */
+function windowOf(words: readonly string[]): { window: RepeatWindow; used: number } {
+    const from = clockTime(words[1] ?? "");
+    const to = clockTime(words[3] ?? "");
+
+    if (from === undefined || words[2] !== "and" || to === undefined) {
+        throw new Error(WINDOW_HELP);
+    }
+
+    if (from === to) {
+        throw new Error(SAME_ENDS);
+    }
+
+    if (words[4] !== "on") {
+        return { window: { from, to }, used: 4 };
+    }
+
+    const days = dayList(words[5] ?? "");
+
+    if (days === undefined) {
+        throw new Error("Say the window's days as weekdays, weekends, mon,wed, or day.");
+    }
+
+    return { window: days === "every" ? { from, to } : { from, to, days }, used: 6 };
+}
 
 /**
  * Read when a message goes out from the start of `text`, and what the rest says. Throws with a short explanation
@@ -262,9 +369,11 @@ export function parseWhen(text: string, now: number, zone: string): When & { res
                 );
             }
 
-            const every = { minutes: interval.minutes };
+            // `every 30m between us` is a message, as before windows.
+            const window = next === "between" && /^\d/.test(lower[2 + interval.used] ?? "") ? windowOf(lower.slice(1 + interval.used)) : undefined;
+            const every: Repeat = window === undefined ? { minutes: interval.minutes } : { minutes: interval.minutes, window: window.window };
 
-            return { next: nextRepeat(every, now, zone), every, rest: rest(1 + interval.used) };
+            return { next: nextRepeat(every, now, zone), every, rest: rest(1 + interval.used + (window?.used ?? 0)) };
         }
 
         const days = dayList(lower[1] ?? "");
@@ -272,6 +381,10 @@ export function parseWhen(text: string, now: number, zone: string): When & { res
 
         if (at === undefined) {
             throw new Error(WHEN_HELP);
+        }
+
+        if (lower[days === undefined ? 2 : 3] === "between" && /^\d/.test(lower[days === undefined ? 3 : 4] ?? "")) {
+            throw new Error("Only a repeat every so many minutes has a window: every 30m between 9:00 and 17:00.");
         }
 
         const every: Repeat = days === undefined || days === "every" ? { at } : { at, days };
@@ -345,37 +458,42 @@ export function parseWhen(text: string, now: number, zone: string): When & { res
     return { next: nextClockTime(now, at, undefined, zone), rest: rest(1) };
 }
 
-/** A repeat in words, as the schedule list shows it: "every 2 hours", "weekdays at 08:00". */
-export function describeRepeat(repeat: Repeat): string {
-    if ("minutes" in repeat) {
-        const { minutes } = repeat;
-
-        if (minutes % 1440 === 0) {
-            return minutes === 1440 ? "every day" : `every ${minutes / 1440} days`;
-        }
-
-        if (minutes % 60 === 0) {
-            return minutes === 60 ? "every hour" : `every ${minutes / 60} hours`;
-        }
-
-        return `every ${minutes} minutes`;
-    }
-
-    const days = repeat.days;
-
-    if (days === undefined) {
-        return `every day at ${repeat.at}`;
-    }
-
+/** Days of the week in words: "weekdays", "weekends", "mon, thu". */
+function daysText(days: readonly number[]): string {
     if (days.join() === WEEKDAYS.join()) {
-        return `weekdays at ${repeat.at}`;
+        return "weekdays";
     }
 
     if (days.join() === "0,6") {
-        return `weekends at ${repeat.at}`;
+        return "weekends";
     }
 
-    return `${days.map((day) => DAY_NAMES[day]).join(", ")} at ${repeat.at}`;
+    return days.map((day) => DAY_NAMES[day]).join(", ");
+}
+
+function intervalText(minutes: number): string {
+    if (minutes % 1440 === 0) {
+        return minutes === 1440 ? "every day" : `every ${minutes / 1440} days`;
+    }
+
+    if (minutes % 60 === 0) {
+        return minutes === 60 ? "every hour" : `every ${minutes / 60} hours`;
+    }
+
+    return `every ${minutes} minutes`;
+}
+
+/** A repeat in words, as the schedule list shows it: "every 2 hours", "weekdays at 08:00", "every 30 minutes, 08:00 to 22:00 on weekdays". */
+export function describeRepeat(repeat: Repeat): string {
+    if ("minutes" in repeat) {
+        const window = repeat.window;
+
+        return window === undefined
+            ? intervalText(repeat.minutes)
+            : `${intervalText(repeat.minutes)}, ${window.from} to ${window.to}${window.days === undefined ? "" : ` on ${daysText(window.days)}`}`;
+    }
+
+    return repeat.days === undefined ? `every day at ${repeat.at}` : `${daysText(repeat.days)} at ${repeat.at}`;
 }
 
 /** A moment as people read it in `zone`: "Mon 07:00" within the week ahead, "Oct 12 07:00" after that. */

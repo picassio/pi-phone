@@ -807,6 +807,14 @@ so Pi changes them through the settings tools; "the last session" is the one the
   The same messages go with the session's next capture: the idle look's after it is active again, or the menu's. A
   new attempt is a new request id (the failed one's would answer with the failure). The idle look captures one session
   at a time, waiting for each run (`settled`): they share the capture session, reset for each.
+  A new capture session (PP-586; the old one had grown to 0.17 GB): Wiki settings' Capture session row names it and has
+  New capture session, which asks once more in place, then `POST /api/x/para/capture-session` (owner) runs
+  `ParaCapture.renew`. Refused (409) while a capture is under way (`#capturing`, `#settling`, a `sending` watermark, the
+  session busy); captures meanwhile wait (`#renewing`). One commit takes `wikiCapture` off the old session (still
+  archived, titled "Wiki capture until <date>") and clears `ParaCaptureDoc.conversation`; the new one is made at once
+  when there is a capture model, else by the next capture; then `SessionRemoval.remove` takes the old one out as Storage
+  does (PP-573), with the same checks: a fork of it or Pi at work keeps it archived, and the answer says why
+  (`stays`, in the person's language). Watermarks, `last` and `failed` stay, so nothing is captured twice.
   Wiki settings (a sheet from the Wiki page and the launcher) are the only way people change pi-para's config: the app
   writes `config.jsonc` with pi-para's own `saveParaConfig`, keeping what it does not show. They hold the capture model
   (picked with the app's model picker, PP-409: `pocket.pickModel`, every account's models with their plan figures, an
@@ -3274,8 +3282,27 @@ so Pi changes them through the settings tools; "the last session" is the one the
   is skipped (`#skip`: `Schedule.skipped`, `skippedAt`, the next time; `runs` stays so the next check finds the same
   message), and the chat says it in one line from "Schedules", which counts while nothing else is said
   (`sayWhatWasSkipped`). The Schedules sheet, the Running now board and the schedule tool's list show the count. A
-  one-time schedule never skips. pi-phone has no edit or pause of a schedule, so 81ca1479's hand-off is not needed.
-  `test/schedules-queue.test.ts`, `test/schedules-ui.test.ts`.
+  one-time schedule never skips. A pause or resume hands the schedule to a new task that keeps the request id of the
+  last message (`input.last`, 81ca1479). `test/schedules-queue.test.ts`, `test/schedules-ui.test.ts`.
+- **Pause, windows, compact first** (PP-574, from pi-pocket #303, #324, #342). `Schedules.pause(id, paused, by)`
+  (`POST /api/c/<id>/schedules/<sid>/pause` `{ paused }`, and the `schedule` tool's pause/resume with `by: "pi"`)
+  sets `Schedule.paused`, gives the schedule a new task (`#handOff`) and aborts the old one,
+  which finds it no longer its own (`ownedBy`) and ends; a paused task sleeps 30 days and looks again. Resumed, a
+  repeat goes on from its next time still to come; a one-time one whose time passed goes out at once. The message is
+  admitted in the commit that reads the schedule again, so a pause or cancel comes wholly before or after it. A repeat
+  every so many minutes can have a window (`every 30m between 8:00 and 22:00 on weekdays`, `Repeat.window`): runs
+  start at the window's start, a window whose `to` is at or before `from` ends the next day, and a run due late past
+  the window's end (the server was down) waits for the next (`outsideWindow`, checked again in the sending commit).
+  `compactBefore` (a repeat only): before each sending after the first, when the session is idle and no other schedule
+  of it compacts, the conversation's `keepRecentTokens` (and its model's override) becomes the estimate of the last
+  sending and all after it, `conversation.compact()` runs, the summary is placed, the settings come back
+  (`ScheduleState.restore`, also in the abort), and the message goes out. The Schedules sheet has a Pause/Resume icon
+  per row and a "compacts first" box under quick add; Running now shows a paused one with no times.
+  Pi resumes its own pause at once; a person's (the owner's call) only after an approval card (`tool: "schedule"`,
+  naming the schedule, who paused it and when) with `ApprovalRequest.allowedBy` = that person: `cannotAllow` lets them
+  or the owner allow it, before the other rules, and anyone who can steer deny it; the cards show Allow only to them
+  (`mayAllow` in `store.js`). Allowed, it resumes only if the same pause still holds; else the tool says it changed.
+  `test/schedules-pause.test.ts`, `test/schedules-compact.test.ts`.
 - **Archiving with repeating schedules** (PP-338, pi-pocket #215): archiving cancels no schedule. `updateSession`
   answers `{ repeating }` (the session's schedules with `every`, when it archived it), `POST /api/sessions/<id>` passes
   it on, `setArchived` adds a notice per session that opens its Schedules, and `SessionControl.update` gives it to

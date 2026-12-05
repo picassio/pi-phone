@@ -431,6 +431,13 @@ export async function conversationRoutes(
         return json(response, 200, await app.commands.schedule(id, user, await readJson(request)));
     }
 
+    // Pause or resume one (PP-574): `{ paused: true | false }`.
+    if (third === "schedules" && fourth !== undefined && parts[4] === "pause" && method === "POST") {
+        const body = await readJson<{ paused?: unknown }>(request);
+
+        return json(response, 200, await app.commands.pauseSchedule(id, user, fourth, body.paused));
+    }
+
     if (
         third === "schedules" &&
         fourth !== undefined &&

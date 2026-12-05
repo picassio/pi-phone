@@ -228,6 +228,24 @@
     margin-top: 8px;
 }
 
+/* Starting a new capture session, asked once more in place (PP-586). */
+.wiki-renew {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 8px;
+}
+
+.wiki-renew p {
+    margin: 0;
+}
+
+.wiki-renew .row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
 .wiki-switch {
     display: flex;
     align-items: center;

@@ -2113,7 +2113,7 @@ export class Commands {
     async schedule(
         id: ConversationId,
         user: User,
-        request: { when?: unknown; zone?: unknown },
+        request: { when?: unknown; zone?: unknown; compactBefore?: unknown },
     ): Promise<Schedule> {
         const app = this.#app;
 
@@ -2125,11 +2125,17 @@ export class Commands {
             throw new HttpError(400, `Unknown time zone ${zone}`);
         }
 
+        // Compact before each sending (PP-574): only true or false.
+        if (request.compactBefore !== undefined && typeof request.compactBefore !== "boolean") {
+            throw new HttpError(400, "compactBefore must be true or false");
+        }
+
         app.spend.check(user, id);
         const schedule = await app.schedules.add(id, {
             when: optionalText(request.when, "when") ?? "",
             by: user,
             ...(zone === undefined ? {} : { zone }),
+            ...(request.compactBefore === true ? { compactBefore: true } : {}),
         });
         const when =
             schedule.every === undefined
@@ -2137,6 +2143,33 @@ export class Commands {
                 : describeRepeat(schedule.every);
 
         await app.collab.activity(id, user, `scheduled “${snippet(schedule.text, 60)}” ${when}`);
+
+        return schedule;
+    }
+
+    /**
+     * Pause a scheduled message, or resume it (PP-574, from pi-pocket 0.29's #303, vitalNohj): paused, it sends nothing
+     * until someone resumes it. Says so in the chat only when this call changed it.
+     */
+    async pauseSchedule(id: ConversationId, user: User, scheduleId: string, paused: unknown): Promise<Schedule> {
+        const app = this.#app;
+
+        app.requireSee(user, id);
+        await app.requireDriver(id, user);
+
+        if (typeof paused !== "boolean") {
+            throw new HttpError(400, "paused must be true or false");
+        }
+
+        if (!paused) {
+            app.spend.check(user, id);
+        }
+
+        const { schedule, changed } = await app.schedules.pause(id, scheduleId, paused, user);
+
+        if (changed) {
+            await app.collab.activity(id, user, `${paused ? "paused" : "resumed"} the scheduled “${snippet(schedule.text, 60)}”`);
+        }
 
         return schedule;
     }

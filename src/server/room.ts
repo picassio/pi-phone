@@ -134,6 +134,7 @@ export type PeekSummary = {
         subject: string;
         reason: string;
         requestedBy?: string;
+        allowedBy?: string;
     }[];
 };
 
@@ -725,7 +726,7 @@ export class Room {
             plan: this.plan,
             schedules: Object.values(this.schedules)
                 .sort((a, b) => a.next - b.next)
-                .map(({ id, text, next, every, by, runs, skipped, skippedAt }) => ({
+                .map(({ id, text, next, every, by, runs, skipped, skippedAt, paused, compactBefore }) => ({
                     id,
                     text,
                     next,
@@ -734,6 +735,9 @@ export class Room {
                     runs,
                     // Times skipped while its last message waited (PP-571).
                     ...(skipped === undefined ? {} : { skipped, skippedAt }),
+                    // Paused, and by whom (`pi` for Pi's tool); compacts before each sending (PP-574).
+                    ...(paused === undefined ? {} : { paused: paused.at, pausedBy: paused.by }),
+                    ...(compactBefore === true ? { compactBefore: true } : {}),
                 })),
             goal:
                 this.goal === undefined
@@ -1019,6 +1023,7 @@ export class Room {
                     ...(request.requestedBy === undefined
                         ? {}
                         : { requestedBy: request.requestedBy }),
+                    ...(request.allowedBy === undefined ? {} : { allowedBy: request.allowedBy }),
                 })),
         };
     }

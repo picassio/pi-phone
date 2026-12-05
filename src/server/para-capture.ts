@@ -9,15 +9,17 @@
  * comes once the session has been active again (or from its menu), so a failing capture is not sent again without end.
  *
  * The capture session is a session of its own, archived so the list stays the owner's: they can open it, see what was
- * captured and why, and talk to it. Its spend is the owner's. It runs on pi-para's `models.capture`, or the app's default
+ * captured and why, and talk to it. It grows with every capture: Wiki settings' New capture session (`renew`, PP-586)
+ * starts a fresh one and removes the old one for good, as Storage removes an archived session. Its spend is the owner's. It runs on pi-para's `models.capture`, or the app's default
  * model when that is "auto"; with neither, nothing is captured and the Wiki page says why.
  */
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { Message } from "@earendil-works/pi-ai";
 import { AgentDoc, type ConversationId, defineDoc, type SubmissionId } from "@earendil-works/pi-durable";
 import type { PocketApp } from "./app.ts";
-import { SessionsDoc, rebased } from "./docs.ts";
-import { describe } from "./errors.ts";
+import { type SessionMeta, SessionsDoc, rebased } from "./docs.ts";
+import { describe, HttpError } from "./errors.ts";
+import type { RemovalOutcome, StayReason } from "./session-remove.ts";
 import { generateSummary, serializeSessionForWiki } from "pi-para/summarize";
 
 const context = BACKGROUND_CONTEXT;
@@ -58,6 +60,10 @@ export class ParaCapture {
     #looking = false;
     /** The captures under way, by session: each settles when its run ends. */
     readonly #settling = new Map<string, Promise<void>>();
+    /** Captures between their first look and their submission: a renewal waits for none, it refuses. */
+    #capturing = 0;
+    /** While a new capture session takes the old one's place: captures wait for the next look. */
+    #renewing = false;
 
     constructor(app: PocketApp) {
         this.#app = app;
@@ -153,12 +159,27 @@ export class ParaCapture {
      * why nothing went (nothing new, no model).
      */
     async capture(id: ConversationId): Promise<{ sent: boolean; conversation?: number; why?: string }> {
-        const app = this.#app;
-        const meta = app.sessionMeta(id);
+        const meta = this.#app.sessionMeta(id);
 
         if (meta === undefined || meta.wikiCapture === true) {
             return { sent: false, why: "only sessions are captured" };
         }
+
+        if (this.#renewing) {
+            return { sent: false, why: "a new capture session is being made; try again in a moment" };
+        }
+
+        this.#capturing += 1;
+
+        try {
+            return await this.#capture(id, meta);
+        } finally {
+            this.#capturing -= 1;
+        }
+    }
+
+    async #capture(id: ConversationId, meta: SessionMeta): Promise<{ sent: boolean; conversation?: number; why?: string }> {
+        const app = this.#app;
 
         const model = await this.model();
 
@@ -318,6 +339,80 @@ export class ParaCapture {
         }, context);
 
         return id;
+    }
+
+    /**
+     * Start a fresh Wiki capture session (PP-586): its own session grows with every capture (0.17 GB on the owner's
+     * phone, 2026-12-05). The old one stops being the capture session, is named so, and is removed for good as Menu ›
+     * Storage removes an archived session (`session-remove.ts`, PP-573): what keeps a session (a fork, Pi at work) keeps
+     * it archived, and the answer says why. The wiki and each session's watermark stay, so nothing is captured twice. The
+     * new one is made now when there is a capture model, else with the next capture. Refused while a capture is under
+     * way. The owner's (the route checks).
+     */
+    async renew(by: string): Promise<{ conversation: number | null; old: number | null; removed: boolean; why?: string; stays?: StayReason; forkTitles?: string[] }> {
+        const app = this.#app;
+        const user = app.config.userById(by);
+
+        if (user === undefined || user.role !== "owner") {
+            throw new HttpError(403, "Only the owner starts a new Wiki capture session.");
+        }
+
+        const state = await this.#state();
+        const old = state.conversation;
+
+        if (
+            this.#renewing ||
+            this.#capturing > 0 ||
+            this.#settling.size > 0 ||
+            Object.values(state.sessions).some((each) => each.sending !== undefined) ||
+            (old !== undefined && app.isBusy(old as unknown as ConversationId))
+        ) {
+            throw new HttpError(409, "A capture is under way. Try again when it is done.");
+        }
+
+        this.#renewing = true;
+
+        try {
+            await app.harness.commit(async (tx) => {
+                const capture = await tx.doc(ParaCaptureDoc);
+                const meta = old === undefined ? undefined : (await tx.doc(SessionsDoc)).items[String(old)];
+
+                if (capture.conversation !== old) {
+                    throw new HttpError(409, "The capture session changed meanwhile. Try again.");
+                }
+
+                delete capture.conversation;
+
+                if (meta !== undefined) {
+                    delete meta.wikiCapture;
+                    meta.archived = true;
+                    meta.title = `Wiki capture until ${new Date().toISOString().slice(0, 10)}`;
+                }
+            }, context);
+
+            const model = await this.model();
+            const conversation = model.ok ? Number(await this.#conversation(model.model)) : null;
+            let removed = false;
+            let why: string | undefined;
+            let kept: Pick<RemovalOutcome, "stays" | "forkTitles"> = {};
+
+            if (old !== undefined && app.sessionMeta(old as unknown as ConversationId) !== undefined) {
+                const [outcome] = await app.sessionRemoval.remove(user, [old]);
+
+                removed = outcome?.done === true;
+                why = removed ? undefined : (outcome?.why ?? "it could not be removed");
+                // Why it stays, as a reason the app says in the person's language (as Storage does).
+                kept = { ...(outcome?.stays === undefined ? {} : { stays: outcome.stays }), ...(outcome?.forkTitles === undefined ? {} : { forkTitles: outcome.forkTitles }) };
+            }
+
+            app.log(
+                `Wiki capture: a new capture session${conversation === null ? " comes with the next capture" : ` #${conversation}`}; the old one${old === undefined ? ": none" : ` #${old} ${removed ? "removed for good" : `stays archived: ${why}`}`}.`,
+            );
+
+            return { conversation, old: old ?? null, removed, ...(why === undefined ? {} : { why }), ...kept };
+        } finally {
+            this.#renewing = false;
+        }
     }
 
     async #state() {

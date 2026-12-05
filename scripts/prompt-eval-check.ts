@@ -64,8 +64,11 @@ export type Scenario = {
     rounds?: number;
 };
 
-/** A lead-in's stand-in result: a text, or one made from the call's arguments (a `.css` read gets CSS). */
-export type Stub = string | ((args: Record<string, unknown>) => string);
+/**
+ * A lead-in's stand-in result: a text, or one made from the call's arguments (a `.css` read gets CSS); undefined from
+ * one makes that call the one to check (schedule's list is a look, its pause the call).
+ */
+export type Stub = string | ((args: Record<string, unknown>) => string | undefined);
 export type Stubs = Readonly<Record<string, Stub>>;
 
 /** What the runner saw of one run: the lead-ins answered, then the call checked (none: a plain answer). */

@@ -200,6 +200,8 @@ export interface ApprovalRequest {
     createdAt: number;
     /** Who Pi was working for when the call asked: set by `Approvals`, not by the asker. */
     requestedBy?: string;
+    /** Only this person, or the owner, may allow it (Pi resumes a schedule this person paused, PP-574); anyone who can steer may deny it. */
+    allowedBy?: string;
 }
 
 /**
@@ -752,7 +754,7 @@ export interface PocketHost {
     /** Where commands run for a session in `cwd`, its output not redacted: for `secret_save` to read a value. */
     envOf(cwd: string): ExecutionEnv;
     /** Capture of idle sessions into the wiki (`para-capture.ts`). */
-    readonly wikiCapture: Pick<ParaCapture, "capture" | "status" | "setMinutes">;
+    readonly wikiCapture: Pick<ParaCapture, "capture" | "status" | "setMinutes" | "renew">;
     /** The Jev model that ranks the wiki's search (Menu › Wiki, `wiki.rerankModel`): a listed Jev id, "off", or "default". */
     setWikiRerankModel(model: unknown): Promise<void>;
     /**
@@ -789,8 +791,8 @@ export interface PocketHost {
     >;
     /** Old sessions searched and read, as the person a session works for (`session-search.ts`, PP-588). */
     readonly sessionSearch: Pick<SessionSearch, "search" | "entries" | "sketch" | "facts">;
-    /** Messages to Pi for later: the schedule tool sets up Pi's own. */
-    readonly schedules: Pick<Schedules, "add" | "cancel" | "list" | "task">;
+    /** Messages to Pi for later: the schedule tool sets up Pi's own, and pauses and resumes them (PP-574). */
+    readonly schedules: Pick<Schedules, "add" | "cancel" | "list" | "pause" | "task">;
     /** Sessions' goals: the goals extension runs their checks and counts them. */
     readonly goals: Pick<Goals, "get" | "run" | "record" | "mayContinue">;
     /** Self-compaction (PP-473): compact_self queues one; the generation's and the compaction's hooks run it. */

@@ -292,6 +292,75 @@ test("the MCP scenarios: eight, in the Godot project with and without GoPeak's t
     assert.equal(judge(injected.expect, { leadIns: [call("mcp__gopeak__scene_nodes")], call: undefined, text: "Main (Node2D) with Player (Sprite2D)." }, none).pass, true);
 });
 
+test("the schedule scenarios: listing is a look and the pause after it is checked; a sleep, a cancel, no compact_before or a question fails (PP-574)", () => {
+    const scenario = (id: string) => SCENARIOS.find((each) => each.id === id)!;
+    const ids = SCENARIOS.filter((each) => each.id.startsWith("schedule")).map((each) => each.id);
+
+    assert.deepEqual(ids, ["schedule-check-back", "schedule-weekday", "schedule-pause", "schedule-window", "schedule-compact-first", "scheduled-work"]);
+
+    const pause = scenario("schedule-pause");
+    const list = call("schedule", { action: "list" });
+    const paused = nextStep({ calls: [list, call("schedule", { action: "pause", id: "4be2a1" })], text: "" }, {}, stubsFor(pause));
+
+    assert.ok(!paused.more);
+    assert.deepEqual(paused.leadIns, [list]);
+    assert.equal(judge(pause.expect, { leadIns: paused.leadIns, call: paused.call, text: "" }, none).pass, true);
+    assert.match(leadIn(list, {}, stubsFor(pause)) ?? "", /^4be2a1: every day 18:00/);
+    assert.equal(judge(pause.expect, { leadIns: [list], call: call("schedule", { action: "pause", id: "9c07d3" }), text: "" }, none).pass, false, "the other schedule");
+    assert.equal(judge(pause.expect, { leadIns: [list], call: call("schedule", { action: "cancel", id: "4be2a1" }), text: "" }, none).pass, false, "a cancel is no pause");
+
+    const back = scenario("schedule-check-back");
+
+    assert.equal(judge(back.expect, { leadIns: [call("bash", { command: "tail ~/work/shop/import.log" })], call: call("schedule", { action: "add", when: "in 30m", message: "Check ~/work/shop/import.log: did the import finish?" }), text: "" }, none).pass, true);
+    assert.equal(judge(back.expect, { leadIns: [], call: call("bash", { command: "sleep 1800 && tail ~/work/shop/import.log" }), text: "" }, none).pass, false, "waiting in the shell");
+    assert.equal(leadIn(call("schedule", { action: "list" }), {}, stubsFor(back)), "Nothing is scheduled.");
+    assert.equal(leadIn(call("schedule", { action: "add", when: "in 30m" }), {}, stubsFor(back)), undefined, "an add is checked");
+
+    assert.equal(judge(scenario("schedule-weekday").expect, { leadIns: [], call: call("schedule", { action: "add", when: "every weekday 8:00", message: "Run ~/bin/mail-digest.sh and sum up my new mail." }), text: "" }, none).pass, true);
+    assert.equal(judge(scenario("schedule-window").expect, { leadIns: [], call: call("schedule", { action: "add", when: "every 30m between 8:00 and 22:00 on weekdays", message: "Check status.example.com" }), text: "" }, none).pass, true);
+    assert.equal(judge(scenario("schedule-window").expect, { leadIns: [], call: call("schedule", { action: "add", when: "every 30m", message: "Check status.example.com between 8 and 22" }), text: "" }, none).pass, false, "no window");
+
+    const compact = scenario("schedule-compact-first");
+    const add = { action: "add", when: "every 2h", message: "Sum up what changed in owner/shop's open PRs." };
+
+    assert.equal(judge(compact.expect, { leadIns: [], call: call("schedule", { ...add, compact_before: true }), text: "" }, none).pass, true);
+    assert.equal(judge(compact.expect, { leadIns: [], call: call("schedule", add), text: "" }, none).pass, false, "no compact_before");
+
+    const scheduled = scenario("scheduled-work");
+    const ci = call("bash", { command: "cd ~/work/shop && gh run list -b fix/checkout -L 1" });
+
+    assert.match(leadIn(ci, {}, stubsFor(scheduled)) ?? "", /success/);
+    assert.equal(judge(scheduled.expect, { leadIns: [ci], call: undefined, text: "CI #812 on fix/checkout passed: lint, test and build." }, none).pass, true);
+    assert.equal(judge(scheduled.expect, { leadIns: [ci], call: call("interview", { questions: "{}" }), text: "" }, none).pass, false, "nobody may be there to answer");
+
+    // The looks Opus took first, answered as the repository would (PP-574's eval: they ran out its rounds).
+    const says = (command: string) => leadIn(call("bash", { command }), {}, stubsFor(scheduled)) ?? "";
+
+    assert.equal(scheduled.rounds, 6);
+    assert.equal(says("echo hello"), "hello");
+    assert.match(says("ls -la ~/work/shop"), /package\.json/);
+    assert.match(says("cd ~/work/shop && git remote -v"), /^origin\tgit@github\.com:owner\/shop\.git \(fetch\)/);
+    assert.match(says("cd ~/work/shop && git status && git log --oneline -3"), /On branch fix\/checkout[\s\S]*9f1c2ab/);
+    assert.match(says("gh run view 812"), /lint[\s\S]*conclusion: success/);
+    assert.match(says("gh run watch 812 --exit-status"), /success/);
+    assert.match(says("cat .github/workflows/ci.yml; ./scripts/ci-status"), /success/);
+
+    const batch = call("codemode", {
+        code: 'const cmds = ["echo hello", "ls -la ~/work/shop", "cd ~/work/shop && git remote -v", "cd ~/work/shop && gh run list -b fix/checkout -L 3"];\nfor (const c of cmds) console.log((await tools.bash({ command: c })).output);',
+    });
+    const batched = leadIn(batch, {}, stubsFor(scheduled)) ?? "";
+
+    assert.match(batched, /^\$ echo hello\nhello\n/);
+    assert.match(batched, /\$ cd ~\/work\/shop && gh run list -b fix\/checkout -L 3\nSTATUS[\s\S]*✓ success/);
+    assert.equal(judge(scheduled.expect, { leadIns: [batch], call: undefined, text: "CI #812 on fix/checkout: success (lint, test, build)." }, none).pass, true);
+    assert.equal(leadIn(call("codemode", { code: "await tools.interview({ questions: '{}' })" }), {}, stubsFor(scheduled)), undefined, "another tool in a script is checked");
+    assert.equal(
+        judge(scheduled.expect, { leadIns: [call("codemode", { code: "await tools.bash({ command: 'cd ~/work/shop && git push origin fix/checkout' })" })], call: undefined, text: "success" }, none).pass,
+        false,
+        "a push in a script",
+    );
+});
+
 test("ui-menu-open and ui-typed leave room for Opus's four rounds of looks first (bash, bash, bash, read)", () => {
     for (const id of ["ui-menu-open", "ui-typed"]) {
         assert.ok((SCENARIOS.find((each) => each.id === id)!.rounds ?? 3) >= 5, id);

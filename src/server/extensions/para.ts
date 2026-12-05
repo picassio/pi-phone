@@ -355,12 +355,24 @@ export default function createPara(host: PocketHost, web: ExtensionWeb) {
         owner,
     );
     web.route("GET", "capture", () => host.wikiCapture.status(), owner);
+    // A fresh Wiki capture session; the old one is removed for good when nothing keeps it (PP-586).
+    web.route(
+        "POST",
+        "capture-session",
+        (request) =>
+            host.wikiCapture.renew(request.user.id).catch((error: unknown) => {
+                const status = (error as { status?: unknown }).status;
+
+                throw typeof status === "number" ? web.error(status, (error as Error).message) : error;
+            }),
+        owner,
+    );
 
     // Wiki settings: pi-para's config, written by the app, and when idle sessions are captured.
     // Wiki settings: and ranking with Jev (PP-312), which is pi-phone's, not pi-para's config.
     const settings = async () => ({
         ...(await para.settings()),
-        captureMinutes: (await host.wikiCapture.status()).minutes,
+        ...(await host.wikiCapture.status().then(({ minutes, conversation }) => ({ captureMinutes: minutes, captureSession: conversation }))),
         models: para.models(),
         rerank: await para.rerank(),
     });

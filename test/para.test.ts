@@ -8,6 +8,8 @@ import { after, before, test } from "node:test";
 import type { FauxResponseStep } from "@earendil-works/pi-ai";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import { projectEntry } from "../src/server/projection.ts";
+import { DeletedDoc } from "../src/server/docs.ts";
+import { ParaCaptureDoc } from "../src/server/para-capture.ts";
 
 let told = "";
 /** How many system messages of the last request carry the wiki section: one, unless it was sent again. */
@@ -316,6 +318,68 @@ test("a capture whose run fails moves nothing: the owner is told why, and the me
     assert.equal((await app.paraCapture.status()).last?.session, Number(id));
     assert.deepEqual(await app.paraCapture.capture(id), { sent: false, why: "nothing new since the last capture" });
     app.ownerNotice = ownerNotice;
+});
+
+test("a new Wiki capture session (PP-586): the old one is removed for good, captures go on in the new one, and what keeps a session keeps it", async () => {
+    const me = owner(app);
+    const { id } = await app.commands.createSession(me, { cwd: work });
+
+    await app.setDefaultModel(me, { provider: "faux", modelId: "faux-1" });
+    await app.commands.configure(id, me, { model: { provider: "faux", modelId: "faux-1" }, thinkingLevel: "off" });
+    await turn(id, "the staging host is stg-02");
+    assert.equal((await app.paraCapture.capture(id)).sent, true);
+    await app.paraCapture.settled();
+    await app.harness.waitForIdle(context);
+    const old = (await app.paraCapture.status()).conversation!;
+
+    // Only the owner, and never while a capture is under way.
+    const guest = app.config.addUser("Mia", "guest").user;
+
+    await assert.rejects(app.paraCapture.renew(guest.id), { status: 403 });
+    // Gone again: with two people, messages carry who wrote them, which later tests here do not expect.
+    app.config.removeUser(guest.id);
+    await app.harness.commit(async (tx) => {
+        (await tx.doc(ParaCaptureDoc)).sessions["999999"] = { entry: 0, at: 0, sending: { entry: 1, submission: 1 } };
+    }, context);
+    await assert.rejects(app.paraCapture.renew(me.id), { status: 409 });
+    await app.harness.commit(async (tx) => {
+        delete (await tx.doc(ParaCaptureDoc)).sessions["999999"];
+    }, context);
+
+    const renewed = await app.paraCapture.renew(me.id);
+
+    assert.equal(renewed.old, old);
+    assert.equal(renewed.removed, true, renewed.why ?? "");
+    assert.notEqual(renewed.conversation, old);
+    assert.equal(app.sessionMeta(old as never), undefined, "the old one is out of the app");
+    assert.ok((await app.harness.snapshot(DeletedDoc, context))?.items[String(old)] !== undefined, "and its rows wait for the next cleanup");
+    const fresh = app.sessionMeta(renewed.conversation as never)!;
+
+    assert.equal(fresh.wikiCapture, true);
+    assert.equal(fresh.archived, true);
+    assert.equal((await app.paraCapture.status()).conversation, renewed.conversation);
+    // The watermark stays: nothing is captured twice; what is new goes to the new session.
+    assert.deepEqual(await app.paraCapture.capture(id), { sent: false, why: "nothing new since the last capture" });
+    await turn(id, "the staging host moved to stg-03");
+    assert.equal((await app.paraCapture.capture(id)).conversation, renewed.conversation);
+    await app.paraCapture.settled();
+    await app.harness.waitForIdle(context);
+
+    // A fork of the capture session reads its history: it keeps the old one, archived, no longer the capture session.
+    const fork = (await app.commands.forkBefore(renewed.conversation as never, me, 1)).id;
+    const again = await app.paraCapture.renew(me.id);
+
+    assert.equal(again.removed, false);
+    assert.match(again.why ?? "", /forked from it/);
+    const kept = app.sessionMeta(renewed.conversation as never)!;
+
+    assert.equal(kept.wikiCapture, undefined);
+    assert.equal(kept.archived, true);
+    assert.match(kept.title ?? "", /^Wiki capture until \d{4}-\d{2}-\d{2}$/);
+    assert.equal((await app.paraCapture.status()).conversation, again.conversation);
+    // Now it is an archived session like any other: Storage can remove it once its fork goes.
+    assert.equal((await app.sessionRemoval.plan(me, [Number(renewed.conversation)], { sizes: false }))[0]?.stays, "fork");
+    assert.ok(app.sessionMeta(fork) !== undefined);
 });
 
 test("open questions: the prompt lists them and names the session, a write that may answer one says so, and a capture sees them all", async () => {

@@ -144,12 +144,17 @@ function Scheduled({ schedules, now, steer, go }) {
         <div class="sheet-list rb-schedules">
             ${schedules.map(
                 (schedule) => html`<div class="schedule rb-schedule" key=${schedule.id} data-part="running-schedule" data-schedule=${schedule.id}>
-                    <${Icon} name="clock" size=${16} />
+                    <${Icon} name=${schedule.paused ? "pause" : "clock"} size=${16} />
                     <div class="grow">
                         <button class="link rb-schedule-text" onClick=${() => go(schedule.session)}>${schedule.text}</button>
                         <div class="muted small">
-                            <span class="mono" data-part="running-countdown">${t("in {time}", { time: span(schedule.next - now) })}</span>
-                            · ${formatWhen(schedule.next - serverClockOffset())}${schedule.repeat ? ` · ${schedule.repeat}` : ""} · ${schedule.sessionTitle} · ${setBy(schedule)}
+                            ${
+                                // Paused (PP-574): no time until someone resumes it.
+                                schedule.paused
+                                    ? html`<span data-part="running-paused">${t("Paused")}</span>`
+                                    : html`<span class="mono" data-part="running-countdown">${t("in {time}", { time: span(schedule.next - now) })}</span>
+                                          · ${formatWhen(schedule.next - serverClockOffset())}`
+                            }${schedule.repeat ? ` · ${schedule.repeat}` : ""} · ${schedule.sessionTitle} · ${setBy(schedule)}
                         </div>
                         ${
                             // Times skipped while its last message waited in the queue (PP-571).

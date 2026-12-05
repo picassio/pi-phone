@@ -277,6 +277,10 @@ No Termux, no laptop, no cloud VM.
 - **Schedules and goals.** Pi messages itself later or on repeat (`schedule`), and a session can keep working toward a
   goal it checks. Archiving a session cancels none of its schedules: a notice says how many repeating ones keep
   running there and opens them (Pi's `session_archive` says so too), and its Schedules mark each "Session archived".
+  A repeat can run only inside a time window (`every 30m between 8:00 and 22:00 on weekdays`), and can compact the
+  session before each sending, keeping its last run (a box under the Schedules sheet's add, or the tool's
+  `compact_before`). The sheet's pause icon pauses one and resumes it; Pi's tool pauses and resumes too; to resume
+  a pause of yours it asks first, on a card only you or the owner can allow (who paused it, and when).
 - **Running now.** The rail's pulse opens everything at work across sessions: each session's model, spend, the call it
   waits on and the message it works on (a tap shows it whole), each task with how long it has been at work, and Stop;
   then every scheduled message on a timeline (the next 24 hours or 8 days, a lane per session, a mark each time one goes
@@ -697,7 +701,9 @@ No Termux, no laptop, no cloud VM.
 - **A PARA wiki** ([pi-para](https://github.com/picassio/pi-para)): Pi consults and writes it as it works, with qmd's
   search, tracks its open questions until they are answered, and captures idle sessions into it. A capture that fails
   (its model at a limit, say) is told to you with the model's error, and the Wiki page shows it with a way to Wiki
-  settings; nothing counts as captured, so the same messages go with the session's next capture. With OpenRouter signed
+  settings; nothing counts as captured, so the same messages go with the session's next capture. The capture session
+  grows with every capture: Menu › Wiki › New capture session starts a fresh one and removes the old one for good, as
+  Storage removes an archived session (a fork of it keeps it archived, and you are told why). With OpenRouter signed
   in, **Jev ranks the search** (Menu › Wiki › Rank with Jev): it reads each page the search found (by keyword, by
   meaning, and pages holding the message's words, Vietnamese syllables too) and keeps those that help with your message
   or Pi's `wiki_query`, best first; about 0.5 s and $0.0001 a search, counted in Spend. Off, the search keeps its own
