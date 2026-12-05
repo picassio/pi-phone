@@ -879,5 +879,7 @@
     "Only sessions have a system prompt of their own": "Chỉ session mới có prompt hệ thống riêng",
     "Give the system prompt's text, or none to clear it.": "Hãy nhập nội dung prompt hệ thống, hoặc none để xóa nó.",
     "Pi is working: the waiting messages go after this run.": "Pi đang làm việc: các tin đang chờ sẽ được gửi sau lượt chạy này.",
-    "No message waits to be sent.": "Không có tin nhắn nào đang chờ gửi."
+    "No message waits to be sent.": "Không có tin nhắn nào đang chờ gửi.",
+    "commandQuietMinutes must be one of {1}": "commandQuietMinutes phải là một trong {1}",
+    "Give the minutes ({1}) or off.": "Hãy cho số phút ({1}) hoặc off."
 }

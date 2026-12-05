@@ -40,6 +40,7 @@ import { tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { MAX_AVATAR } from "./avatars.ts";
 import { HOOKS } from "./hooks.ts";
+import { DEFAULT_QUIET_MINUTES, QUIET_CHOICES } from "./deadline.ts";
 import { expandHome } from "./paths.ts";
 
 const CONTEXT_TITLES: Record<ContextPart, string> = {
@@ -1732,6 +1733,26 @@ export function appSettings(app: PocketApp): { settings: Setting[]; actions: App
             },
         },
         // ─── Machines and keys ───
+        // A command that prints nothing for so long is stopped (PP-569, `deadline.ts`).
+        {
+            id: "machines.commandQuiet",
+            area: "machines",
+            title: "Stop a command that prints nothing for",
+            help: `Minutes a command of Pi's (bash, here or on a machine) may print nothing before it is stopped with the processes it started, as timed out: ${QUIET_CHOICES.filter((each) => each > 0).join(", ")} (default ${DEFAULT_QUIET_MINUTES}), or off. A call that gives its own timeout keeps it. Menu › Machines.`,
+            owner: true,
+            read: () => (app.config.commandQuietMinutes === 0 ? "off" : `${app.config.commandQuietMinutes} minutes`),
+            choices: () => ["off", ...QUIET_CHOICES.filter((each) => each > 0).map(String)],
+            apply: (user, value) => {
+                const word = value.trim().toLowerCase();
+                const minutes = NONE.test(word) || word === "never" ? 0 : /^(\d+)\s*(m|min|minutes?)?$/.exec(word)?.[1];
+
+                if (minutes === undefined) {
+                    throw new HttpError(400, `Give the minutes (${QUIET_CHOICES.filter((each) => each > 0).join(", ")}) or off.`);
+                }
+
+                return app.setCommandQuietMinutes(user, Number(minutes));
+            },
+        },
         {
             id: "machines.name",
             area: "machines",

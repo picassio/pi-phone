@@ -2012,6 +2012,7 @@ export function createApi(options: HttpOptions, auth: Auth) {
                 limitWaitHours?: unknown;
                 subagentRetireDays?: unknown;
                 limitNotice?: unknown;
+                commandQuietMinutes?: unknown;
                 assistant?: unknown;
                 voice?: unknown;
                 designSystem?: unknown;
@@ -2035,6 +2036,7 @@ export function createApi(options: HttpOptions, auth: Auth) {
                     body.limitWaitHours,
                     body.subagentRetireDays,
                     body.limitNotice,
+                    body.commandQuietMinutes,
                     body.assistant,
                     body.voice,
                     body.designSystem,
@@ -2115,6 +2117,11 @@ export function createApi(options: HttpOptions, auth: Auth) {
 
             if (body.limitNotice !== undefined) {
                 await app.setLimitNotice(user, body.limitNotice);
+            }
+
+            // How long a command may print nothing before it is stopped (PP-569).
+            if (body.commandQuietMinutes !== undefined) {
+                await app.setCommandQuietMinutes(user, body.commandQuietMinutes);
             }
 
             // What the phone's assistant sheet does (PP-146): `{ assistant: { send: "auto" } }`, the settings to change.

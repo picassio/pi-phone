@@ -7,6 +7,7 @@ import { type AssistantSettings, readAssistant, storedAssistant } from "./assist
 import type { PermissionMode, PopupMode } from "./browser/pi-browser.ts";
 import type { CacheRetentionChoice } from "./cache-retention.ts";
 import { type CodemodeMode, type ContextPart, type ContextPolicy, DEFAULT_CONTEXT_POLICY } from "./context-policy.ts";
+import { DEFAULT_QUIET_MINUTES } from "./deadline.ts";
 import { type HookId, hookInfo } from "./hooks.ts";
 import { type SubagentDefaults, type SubagentPart, withPart } from "./subagent-defaults.ts";
 import { DEFAULT_RETIRE_DAYS, RETIRE_DAYS } from "./subagent-retire.ts";
@@ -219,6 +220,8 @@ interface PocketConfig {
     limitWaitHours?: number;
     /** False: no phone notice when a run begins to wait 10 minutes or more for a limit. Absent: on. */
     limitNotice?: boolean;
+    /** Minutes a command may print nothing before it is stopped (`deadline.ts`, PP-569); 0: never. Absent: 15. */
+    commandQuietMinutes?: number;
     /**
      * The progress board on the phone (`progress.ts`, PP-283): only what differs from its defaults (the notification on,
      * the floating bubble off, the bubble hidden when nothing runs).
@@ -629,6 +632,23 @@ export class ConfigStore {
             delete this.#config.limitWaitHours;
         } else {
             this.#config.limitWaitHours = Math.min(Math.max(hours, 0), 24);
+        }
+
+        this.save();
+    }
+
+    /** Minutes a command may print nothing before it is stopped (`deadline.ts`); 0: never. */
+    get commandQuietMinutes(): number {
+        const minutes = this.#config.commandQuietMinutes;
+
+        return typeof minutes === "number" && Number.isFinite(minutes) && minutes >= 0 ? minutes : DEFAULT_QUIET_MINUTES;
+    }
+
+    set commandQuietMinutes(minutes: number) {
+        if (minutes === DEFAULT_QUIET_MINUTES) {
+            delete this.#config.commandQuietMinutes;
+        } else {
+            this.#config.commandQuietMinutes = minutes;
         }
 
         this.save();

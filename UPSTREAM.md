@@ -247,3 +247,9 @@ is skipped on purpose.
   so 5da1c7e1 (a handoff that sent nothing) and 7db54865 (a held message withdrawn while Send runs) have nothing to
   fix here: Send is one `continue` submission, and × is the queue's own withdraw. Not taken: PiP's Stop, which
   withdraws upstream (pi-phone has no PiP).
+- A command quiet too long is stopped (PP-569, F6, from pi-pocket 0.30: #329 10961c67, 8845510a, d38f782f, fd3271a6
+  by Tanner Middleton): `deadline.ts` (`withQuietLimit`, `quietMessage`, the monotonic clock) and its test, as
+  upstream's. Differs: pi-phone has no Background tasks extension, so the limit is a setting of its own
+  (`commandQuietMinutes`, Menu › Machines, `machines.commandQuiet`; choices 0, 5, 15, 30, 60, 120), not the
+  extension's (d38f782f's "kept while the extension is off" has nothing to do here), and no background task's limit;
+  the message names `timeout` only, as pi-phone has no background tool.

@@ -9599,7 +9599,8 @@ pre.diff .del {
 }
 
 /* The owner's choice of how long a run waits for a provider's limit, and the notice of a long wait (PP-135). */
-.limit-wait {
+.limit-wait,
+.command-quiet {
     display: flex;
     flex-direction: column;
     gap: 4px;
@@ -9608,11 +9609,19 @@ pre.diff .del {
     border-bottom: 1px solid var(--hair);
 }
 
-.limit-wait p {
+/* Machines: how long a command may print nothing (PP-569), under the machines, set apart by a line above. */
+.command-quiet {
+    margin: 16px 0 0;
+    padding: 12px 0 0;
+    border-bottom: none;
+    border-top: 1px solid var(--hair);
+}
+
+:is(.limit-wait, .command-quiet) p {
     margin: 0;
 }
 
-.limit-wait .segmented {
+:is(.limit-wait, .command-quiet) .segmented {
     flex-wrap: wrap;
     align-self: flex-start;
 }

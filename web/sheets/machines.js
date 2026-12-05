@@ -9,6 +9,31 @@ import { CrdConnectForm } from "../crd-connect.js";
 
 const address = (machine) => `${machine.user}@${machine.host}${machine.port === undefined ? "" : `:${machine.port}`}`;
 
+/** How long a command may print nothing before it is stopped (PP-569, setting machines.commandQuiet); 0: never. */
+const QUIET = [0, 5, 15, 30, 60, 120];
+
+/** The owner's quiet limit of Pi's commands, here and on every machine. */
+function CommandQuiet() {
+    const minutes = store.state.server?.commandQuietMinutes;
+
+    // A server without the limit sends none; only the owner sets it.
+    if (typeof minutes !== "number" || store.state.me?.role !== "owner") {
+        return null;
+    }
+
+    return html`<div class="command-quiet" data-part="command-quiet">
+        <div class="small">${t("Stop a command that prints nothing for")}</div>
+        <p class="muted small">${t("A command of Pi's that prints nothing for this long, on this phone or a machine, is stopped with the processes it started, and Pi gets what it printed. A command that sets its own timeout keeps it.")}</p>
+        <div class="segmented" role="group" aria-label=${t("Stop a command that prints nothing for")}>
+            ${QUIET.map(
+                (value) => html`<button class=${minutes === value ? "on" : ""} aria-pressed=${minutes === value} onClick=${() => attempt(() => api("settings", { commandQuietMinutes: value }))}>
+                    ${value === 0 ? t("Never") : t("{n} min", { n: value })}
+                </button>`,
+            )}
+        </div>
+    </div>`;
+}
+
 /** The form for a new machine, or for editing one: name, address, key. */
 function MachineForm({ machine, keys, onDone }) {
     const [name, setName] = useState(machine?.name ?? "");
@@ -851,5 +876,6 @@ export function MachinesSheet() {
                       </button>
                   </div>`
         }
+        <${CommandQuiet} />
     <//>`;
 }

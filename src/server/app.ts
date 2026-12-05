@@ -81,6 +81,7 @@ import { inBatchOrder } from "./batch-order.ts";
 import { Collab, REACTIONS } from "./collab.ts";
 import { Commands } from "./commands.ts";
 import { compactionSettings } from "./compaction.ts";
+import { QUIET_CHOICES, withQuietLimit } from "./deadline.ts";
 import { readAvatar, removeAvatar, saveAvatar } from "./avatars.ts";
 import { APP_ROOT, APPEARANCE_DEFAULTS, type AppearanceOptions, ConfigStore, type ModelChoice, type User, type WelcomeState } from "./config.ts";
 import { upgradedModel, upgradedSpec } from "./model-upgrade.ts";
@@ -2431,7 +2432,27 @@ export class PocketApp {
      * streams, and what extensions add to each command's environment (`host.commandEnv`).
      */
     #wrapped(id: ConversationId, cwd: string): ExecutionEnv {
-        return this.commandEnvs.wrap(this.secrets.guard(this.places.env(cwd), Number(id)), Number(id), cwd);
+        // A command quiet for the owner's limit is stopped, as timed out (`deadline.ts`, PP-569).
+        return withQuietLimit(
+            this.commandEnvs.wrap(this.secrets.guard(this.places.env(cwd), Number(id)), Number(id), cwd),
+            () => this.config.commandQuietMinutes * 60_000,
+        );
+    }
+
+    /** The owner sets how long a command may print nothing before it is stopped (PP-569): minutes, 0 for never. */
+    async setCommandQuietMinutes(user: User, minutes: unknown): Promise<void> {
+        if (user.role !== "owner") {
+            throw new HttpError(403, "Only the owner can do that");
+        }
+
+        if (typeof minutes !== "number" || !(QUIET_CHOICES as readonly number[]).includes(minutes)) {
+            throw new HttpError(400, `commandQuietMinutes must be one of ${QUIET_CHOICES.join(", ")}`);
+        }
+
+        if (minutes !== this.config.commandQuietMinutes) {
+            this.config.commandQuietMinutes = minutes;
+            await this.#refreshClients();
+        }
     }
 
     // ─── Clients ────────────────────────────────────────────────────────────
@@ -5058,6 +5079,8 @@ export class PocketApp {
                 limitWaitHours: this.config.limitWaitHours,
                 // Whether the phone hears of a wait of 10 minutes or more.
                 limitNotice: this.config.limitNotice,
+                // Minutes a command may print nothing before it is stopped; 0: never (`deadline.ts`, PP-569).
+                commandQuietMinutes: this.config.commandQuietMinutes,
                 // What the phone's assistant sheet does (PP-146): the owner's, as only the owner uses the sheet.
                 ...(user.role === "owner" ? { assistant: this.config.assistant } : {}),
                 // Voice with the owner's ChatGPT sign-in (PP-185): its settings and what the last model check found.

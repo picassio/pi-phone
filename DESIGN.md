@@ -3102,6 +3102,14 @@ so Pi changes them through the settings tools; "the last session" is the one the
   `POST /api/c/<id>/send-held`: a `continue` submission, which places them), and each row keeps Edit and Withdraw.
   Stop still discards reports; `session_stop` (no `hold`) withdraws everything, as its words say, kept items too.
   Upstream takes the messages out (a handoff task, `HeldDoc`) and sends copies; pi-phone keeps them in place.
+- **A command quiet too long is stopped** (PP-569, from pi-pocket #329; `deadline.ts`). `withQuietLimit` wraps the env
+  of every session's commands (`PocketApp.#wrapped`: Pi's tools here and on machines, goal checks): a call with no
+  `timeout` of its own that prints nothing for `ConfigStore.commandQuietMinutes` (default 15, 0 never; quiet time on
+  `performance.now()`, so a clock step or a phone waking from sleep counts none) is cancelled, which ends its process
+  group, and its result is an `ExecutionError` saying so after what it printed, with a hint to pass `timeout`. The
+  owner sets it in Menu › Machines (`CommandQuiet`, `POST /api/settings {commandQuietMinutes}`) or as
+  `machines.commandQuiet`. Upstream ties it to its Background tasks extension; pi-phone has none, so it is a setting
+  of its own. `test/command-quiet.test.ts`, `test/command-quiet-ui.test.ts`.
 - **A shown file read again; a subagent's model** (PP-340, pi-pocket #187 and #185): each `openFile` request and each
   pick in the Files tile carries a new `n`, which `FileView` gets as `refresh` and reads the file again on, keeping the
   text on screen until the new text arrives (another path shows the loader). A subagent's top bar line has a model tag
