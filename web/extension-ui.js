@@ -15,7 +15,7 @@ import {
 } from "preact/hooks";
 import { useBack } from "./back.js";
 import { describersChanged, setCallDescriber } from "./calls.js";
-import { currentLanguage, t, tn, tx } from "./i18n.js";
+import { agoText, currentLanguage, formatDuration, t, tn, tx } from "./i18n.js";
 import { leaveSafeMode, onSafeModeEnd, safeMode } from "./safe-mode.js";
 import {
     api,
@@ -1103,6 +1103,13 @@ function pocketFor(record) {
         tn,
         tx,
         language: currentLanguage,
+        /**
+         * The app's words for times (PP-579, pi-pocket 0.32's `formatAgo` and `formatDuration`), in the person's language:
+         * `formatAgo(at)` how long ago a time was ("just now", "5m ago", "2h ago", then the date), `formatDuration(ms)` a
+         * span as work's length shows ("45s", "3m 05s", "1h 12m"). Uncounted: they draw.
+         */
+        formatAgo: (at) => agoText(Number(at)),
+        formatDuration: (ms) => formatDuration(Number(ms)),
         /** Who uses this tab. */
         me: () => {
             tick(record);

@@ -200,6 +200,21 @@ export function agoText(ms) {
     return seconds < 86400 * 30 ? t("{ago} ago", { ago: timeAgo(ms) }) : timeAgo(ms);
 }
 
+/** A span of time, short, as work's length shows: "45s", "3m 05s", "1h 12m"; below 0 is "0s". */
+export function formatDuration(ms) {
+    const seconds = Math.max(0, Math.round(ms / 1000));
+
+    if (seconds < 60) {
+        return t("{n}s", { n: seconds });
+    }
+
+    if (seconds < 3600) {
+        return t("{m}m {s}s", { m: Math.floor(seconds / 60), s: String(seconds % 60).padStart(2, "0") });
+    }
+
+    return t("{h}h {m}m", { h: Math.floor(seconds / 3600), m: String(Math.floor(seconds / 60) % 60).padStart(2, "0") });
+}
+
 // ─── The start: the language this page is in, and its catalog, before anything draws ───
 
 if (globalThis.document !== undefined) {
