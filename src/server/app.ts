@@ -1779,6 +1779,19 @@ export class PocketApp {
             notice: (level, message, conversationId) => this.notice(level, message, conversationId),
             heldBack: (conversationId) => this.spend.heldBack(conversationId),
             onLimitsChanged: (listener) => this.spend.onLimitsChanged(listener),
+            // The subagents' stall watch (PP-570): a wait for a limit is no stall, and a stuck call stops alone.
+            limitWaiting: (conversationId) => this.limits.waiting(Number(conversationId)) !== undefined,
+            stopToolCall: async (conversationId, callId) => {
+                const slot = (await this.harness.snapshot(LiveDoc, conversationId, context))?.tools?.find((tool) => tool.callId === callId && tool.status === "running");
+
+                if (slot?.taskId === undefined) {
+                    return false;
+                }
+
+                await this.harness.abortTask(slot.taskId, context);
+
+                return true;
+            },
             schedules: this.schedules,
             sessions: this.sessionControl,
             para: this.para,

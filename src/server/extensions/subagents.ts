@@ -28,6 +28,7 @@ import {
     type Extension,
     InboxDoc,
     LiveDoc,
+    type LiveState,
     type ModelRef,
     section,
     type SubmissionId,
@@ -36,7 +37,8 @@ import {
     type ToolExecutionApi,
     type Tx,
 } from "@earendil-works/pi-durable";
-import { type ColdCompacted, type PendingReport, REPORT_PREFIX, SelfCompactDoc, SubagentsDoc } from "../docs.ts";
+import { type ColdCompacted, type PendingReport, REPORT_PREFIX, SelfCompactDoc, STOPPED, type SubagentRecord, SubagentsDoc } from "../docs.ts";
+import { clock, progressOf, STALL, waitingOn } from "../stall-facts.ts";
 import { describe } from "../errors.ts";
 import type { PocketHost } from "../host.ts";
 import type { ResolvedSubagentDefaults } from "../subagent-defaults.ts";
@@ -1054,9 +1056,261 @@ function compactedText(name: string, compacted: ColdCompacted, plan: ColdPlan): 
     return `Compacted ${name} first: ${thousands(compacted.before)} → ${thousands(compacted.after)} tokens; its cache had gone cold (${idle}); about ${saved} saved over ~${requests} request${requests === 1 ? "" : "s"}.`;
 }
 
+/** When a transcript's newest message came: output a running call streams does not count. */
+async function lastActivity(tx: Tx, conversationId: ConversationId): Promise<number | undefined> {
+    const page = await tx.scanEntries({ conversationId, order: "descending" }, 20);
+
+    for (const entry of page.items) {
+        const times = (entry.model ?? []).map((message) => message.timestamp).filter((time) => typeof time === "number" && Number.isFinite(time));
+
+        if (times.length > 0) {
+            return Math.max(...times);
+        }
+    }
+
+    return undefined;
+}
+
+/**
+ * What a subagent at work does, for status (PP-570, from pi-pocket #320 by Julian Rath): a call that waits for a
+ * person, a provider's limit, the calls it runs, a retry of its model request, and how long since anything new came
+ * to its transcript; stalled past `STALL.softMs` of that, unless it waits for a person or a limit.
+ */
+function activityLine(live: LiveState, asking: readonly string[], limited: boolean, lastAt: number | undefined, now: number): string {
+    const parts: string[] = [];
+    const running = (live.tools ?? []).filter((tool) => tool.status === "running").map((tool) => tool.name);
+
+    if (asking.length > 0) {
+        parts.push(`waiting for a person to allow ${asking.join(", ")}`);
+    }
+
+    if (limited) {
+        parts.push("waiting for its provider's limit");
+    }
+
+    if (running.length > 0) {
+        parts.push(`running ${running.join(", ")}`);
+    }
+
+    if (live.generation?.retry !== undefined) {
+        parts.push(`retrying its model request (${live.generation.retry.error.slice(0, 120)})`);
+    }
+
+    if (lastAt !== undefined) {
+        const quiet = now - lastAt;
+        const stalled = asking.length === 0 && !limited && quiet >= STALL.softMs;
+
+        parts.push(`last activity ${span(quiet)} ago${stalled ? `: stalled, nothing new for ${span(STALL.softMs)} or more` : ""}`);
+    }
+
+    return parts.map((part) => ` · ${part}`).join("");
+}
+
+type StallAction = { kind: "tool"; conversationId: ConversationId; callId: string } | { kind: "run"; conversationId: ConversationId; taskId: number };
+
+/** `seen`: each subagent's progress, as last seen, and since when it is so. */
+type StallState =
+    | { phase: "look"; seen?: Record<string, { print: string; at: number }> }
+    | { phase: "act"; seen: Record<string, { print: string; at: number }>; actions: StallAction[]; alerts: string[] };
+
+/**
+ * The stall watch of a parent's subagents at work (PP-570, from pi-pocket #329 by Tanner Middleton): it looks once a
+ * minute (`STALL.lookMs`), with no model call. One with no progress (no new message, call, result or output) past
+ * `STALL.softMs` is reported to the parent, once a quiet spell, with what it waits on and since when; those of one look
+ * go as one message. Past `STALL.hardMs` its stuck call is stopped (or its run, when no call runs), the parent is told,
+ * and the session gets a notice; `STALL.maxStops` times at most for one message, then a person decides. A wait for a
+ * person's approval or a provider's limit is no quiet time. It ends when none is at work; the next message to a
+ * subagent starts it again. Different from PP-511/513/515, which deal with idle subagents.
+ */
+function stallWatchFor(Courier: CourierTask, host: PocketHost) {
+    return defineTask<null, StallState, null>({
+        name: "pocket.subagent-stall-watch",
+        version: 1,
+        initial: () => ({ phase: "look" }),
+        phases: {
+            look: async (watch, runtime, context) => {
+                const parent = runtime.conversationId;
+                const { softMs: soft, hardMs: hard, maxStops } = STALL;
+                const at = runtime.now();
+                const doc = await runtime.snapshot(SubagentsDoc, parent, context);
+                const before = watch.state.checkpoint.seen ?? {};
+                const busy: { name: string; record: SubagentRecord; live: LiveState }[] = [];
+
+                for (const [name, record] of Object.entries(doc?.agents ?? {})) {
+                    const live = await runtime.snapshot(LiveDoc, record.conversationId, context);
+
+                    if (live?.run !== undefined) {
+                        busy.push({ name, record, live });
+                    }
+                }
+
+                const seen: Record<string, { print: string; at: number }> = {};
+
+                for (const { name, record, live } of busy) {
+                    // A wait for a person, or for a provider's limit, is no quiet time: it starts again when the wait ends.
+                    const waits = host.approvals.forConversation(record.conversationId).length > 0 || host.limitWaiting?.(record.conversationId) === true;
+                    const print = waits ? `waits ${at}` : progressOf(live);
+                    const prev = Object.hasOwn(before, name) ? before[name] : undefined;
+
+                    seen[name] = { print, at: prev?.print === print ? prev.at : at };
+                }
+
+                const actions: StallAction[] = [];
+                const alerts: string[] = [];
+
+                await runtime.commit(async (tx) => {
+                    // Reads first: a commit reads the tables only before it writes one.
+                    const recent = new Map<string, number | undefined>();
+
+                    for (const { name, record } of busy) {
+                        recent.set(name, await lastActivity(tx, record.conversationId));
+                    }
+
+                    const state = await tx.doc(SubagentsDoc, parent);
+                    // A message on its way to a subagent not at work yet keeps the watch: the newest reporters.
+                    let waiting = false;
+
+                    for (const reporter of Object.values(state.reporters).slice(-20)) {
+                        waiting ||= await working(tx, reporter);
+                    }
+
+                    const queuedBatchId = await queuedBatch(tx, parent, state.sending?.request);
+                    const courierIdle = !(await working(tx, state.courier));
+                    const reports: PendingReport[] = [];
+
+                    for (const { name, record: was, live } of busy) {
+                        const record = state.agents[name];
+
+                        if (record === undefined || record.conversationId !== was.conversationId) {
+                            continue;
+                        }
+
+                        const since = Math.max(recent.get(name) ?? 0, seen[name]!.at);
+                        const quiet = at - since;
+
+                        if (record.stall?.since !== since) {
+                            record.stall = { since };
+                        }
+
+                        if (seen[name]!.print.startsWith("waits ")) {
+                            continue;
+                        }
+
+                        const stall = record.stall!;
+                        const on = waitingOn(live);
+
+                        if (quiet >= soft && stall.told !== true) {
+                            stall.told = true;
+                            reports.push({
+                                name,
+                                text: `${REPORT_PREFIX}${name} stalled: no progress for ${span(quiet)}, waiting on ${on.what} since ${clock(since)}.${hard > 0 ? ` pi-phone stops that ${on.callId === undefined ? "run" : "call"} at ${span(hard)} with no progress.` : ""} Its report still comes by itself]`,
+                            });
+                        }
+
+                        if (hard <= 0 || quiet < hard || stall.stopped === true) {
+                            continue;
+                        }
+
+                        stall.stopped = true;
+                        const asked = record.askedAt ?? 0;
+                        const count = record.stops?.askedAt === asked ? record.stops.count : 0;
+
+                        if (count >= maxStops) {
+                            reports.push({
+                                name,
+                                text: `${REPORT_PREFIX}${name} stalled again: no progress for ${span(quiet)}, waiting on ${on.what} since ${clock(since)}. pi-phone stopped its work ${maxStops} times already and stops it no more: stop it, or ask the user what to do]`,
+                            });
+                            alerts.push(`Subagent ${name} made no progress for ${span(quiet)}, waiting on ${on.what}. It was stopped ${maxStops} times already, so it is left for you to decide.`);
+                            continue;
+                        }
+
+                        record.stops = { askedAt: asked, count: count + 1 };
+                        const which = `stop ${count + 1} of ${maxStops}`;
+
+                        if (on.callId !== undefined && typeof host.stopToolCall === "function") {
+                            actions.push({ kind: "tool", conversationId: record.conversationId, callId: on.callId });
+                            reports.push({
+                                name,
+                                text: `${REPORT_PREFIX}${name}: pi-phone stopped ${on.what}, which made no progress for ${span(quiet)} (${which}). The subagent goes on with that call's result; its report comes by itself]`,
+                            });
+                        } else {
+                            actions.push({ kind: "run", conversationId: record.conversationId, taskId: Number(live.run!.taskId) });
+                            reports.push({
+                                name,
+                                text: `${REPORT_PREFIX}${name} stopped by pi-phone: no progress for ${span(quiet)}, waiting on ${on.what} (${which}). Send it the work again, or ask the user]`,
+                            });
+                        }
+
+                        alerts.push(`pi-phone stopped ${on.what} of subagent ${name}: no progress for ${span(quiet)} (${which}).`);
+                    }
+
+                    if (reports.length > 0) {
+                        // As a subagent's report goes (`reporterFor`'s `report`), with the reads done above: a batch still in
+                        // the parent's queue is taken back and goes again with these, and a courier starts when none works.
+                        const taken = queuedBatchId === undefined ? [] : (state.sending?.reports ?? []);
+
+                        if (queuedBatchId !== undefined) {
+                            await unqueue(tx, parent, queuedBatchId);
+                            delete state.sending;
+                        }
+
+                        state.outbox = [...taken, ...(state.outbox ?? []), ...reports];
+
+                        if (courierIdle) {
+                            state.courier = await tx.createTask(Courier, null, BACKGROUND);
+                        }
+                    }
+
+                    if (busy.length === 0 && !waiting) {
+                        delete state.stallWatch;
+
+                        return { status: "terminal", outcome: { status: "completed", result: null } };
+                    }
+
+                    if (actions.length > 0 || alerts.length > 0) {
+                        return { status: "running", checkpoint: { phase: "act", seen, actions, alerts } };
+                    }
+
+                    return { status: "sleeping", until: at + STALL.lookMs, checkpoint: { phase: "look", seen } };
+                }, context);
+            },
+            // What a look decided, done once its marks are stored: a restart here does it again, which stops nothing twice.
+            act: async (watch, runtime, context) => {
+                const checkpoint = watch.state.checkpoint as Extract<StallState, { phase: "act" }>;
+
+                for (const action of checkpoint.actions) {
+                    if (action.kind === "tool") {
+                        await host.stopToolCall?.(action.conversationId, action.callId).catch(() => false);
+                        continue;
+                    }
+
+                    const live = await runtime.snapshot(LiveDoc, action.conversationId, context);
+
+                    if (Number(live?.run?.taskId) === action.taskId) {
+                        await (await runtime.conversation(action.conversationId, context))?.abort(context);
+                    }
+                }
+
+                for (const alert of checkpoint.alerts) {
+                    host.notice("warning", alert, runtime.conversationId);
+                }
+
+                await runtime.commit(() => ({ status: "sleeping", until: runtime.now() + STALL.lookMs, checkpoint: { phase: "look", seen: checkpoint.seen } }), context);
+            },
+        },
+        abort: (_watch, runtime, context) =>
+            runtime.commit(async (tx) => {
+                delete (await tx.doc(SubagentsDoc, runtime.conversationId)).stallWatch;
+
+                return { status: "terminal", outcome: { status: "aborted" } };
+            }, context),
+    });
+}
+
 export default function createSubagents(host: PocketHost) {
     const Courier = courierFor(host);
     const Reporter = reporterFor(Courier, host);
+    const StallWatch = stallWatchFor(Courier, host);
     const parameters = obj({
         action: union([
             literal("spawn"),
@@ -1152,8 +1406,16 @@ export default function createSubagents(host: PocketHost) {
 
                     // Compacting itself after its work (PP-513): work sent now goes once that is done.
                     const doing = found.finishing !== undefined ? "compacting after its work" : figures.busy ? "working" : "idle";
+                    // At work: what it does and how long since anything new (PP-570); not: how its last work ended.
+                    const live = figures.busy ? await api.snapshot(LiveDoc, found.conversationId, context) : undefined;
+                    const activity =
+                        live?.run !== undefined
+                            ? activityLine(live, host.approvals.forConversation(found.conversationId).map((each) => each.tool), host.limitWaiting?.(found.conversationId) === true, await api.commit((tx) => lastActivity(tx, found.conversationId), context), Date.now())
+                            : found.failed === true
+                              ? ` · last work ${found.error === STOPPED ? "stopped" : `failed: ${found.error ?? "unknown"}`}`
+                              : "";
 
-                    lines.push(`${each}: ${doing}${figuresLine(figures, Date.now())}`);
+                    lines.push(`${each}: ${doing}${figuresLine(figures, Date.now())}${activity}`);
                 }
 
                 if (older > 0) {
@@ -1328,6 +1590,8 @@ export default function createSubagents(host: PocketHost) {
 
             const result = await api.commit(async (tx) => {
                 const state = await tx.doc(SubagentsDoc, api.conversationId);
+                // Reads first: whether the stall watch (PP-570) is at work already.
+                const watched = await working(tx, state.stallWatch);
 
                 if (action === "spawn") {
                     if (Object.hasOwn(state.agents, name)) {
@@ -1377,6 +1641,11 @@ export default function createSubagents(host: PocketHost) {
 
                 state.reporters[api.taskId] = await tx.createTask(Reporter, input, BACKGROUND);
                 reporter = Number(state.reporters[api.taskId]);
+
+                // Work for a subagent: the stall watch looks at it while it works (PP-570).
+                if (!watched) {
+                    state.stallWatch = await tx.createTask(StallWatch, null, BACKGROUND);
+                }
 
                 if (action === "send") {
                     // Compacting itself after its last work (PP-513): the message waits for that, then goes.
@@ -1586,7 +1855,7 @@ export default function createSubagents(host: PocketHost) {
 
     const SubagentTools: Extension = defineExtension({
         name: "pocket-subagents",
-        tasks: [Anchor, Reporter, Courier],
+        tasks: [Anchor, Reporter, Courier, StallWatch],
         tools: [subagent, models, review],
         // Fixed: the settings and the allowed models change without sending it again (the models tool reads them).
         sections: [section("subagents", () => GUIDE)],

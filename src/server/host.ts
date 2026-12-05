@@ -700,6 +700,13 @@ export interface PocketHost {
     heldBack(conversationId: ConversationId): string | undefined;
     /** Call `listener` whenever the owner changes a spend limit; returns how to stop. */
     onLimitsChanged(listener: () => void): () => void;
+    /** Whether a conversation's model request waits for a provider's limit now (`limit-gate.ts`): no stall (PP-570). */
+    limitWaiting?(conversationId: ConversationId): boolean;
+    /**
+     * Stop one running tool call of a conversation's current round, by its call id, as a stop of that call alone: the
+     * run goes on with its result (the stall watch, PP-570). Whether there was one to stop.
+     */
+    stopToolCall?(conversationId: ConversationId, callId: string): Promise<boolean>;
     /** The PARA wiki (`para.ts`): pi-para's, opened on the para module's first load. */
     readonly para: Para;
     /** The owner's secrets (`secrets.ts`): what Pi may use where, and values for commands, never for the model. */

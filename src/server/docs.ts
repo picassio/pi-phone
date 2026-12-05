@@ -229,6 +229,13 @@ export type SubagentRecord = {
      * summary turn, then the compaction. Work sent meanwhile waits for it to end, then goes.
      */
     finishing?: { reporter: number; at: number };
+    /**
+     * The stall watch's marks (PP-570, `stall-facts.ts`): since when it made no progress, and whether its parent was told
+     * of this quiet spell, and its call stopped for it. A spell with progress after it starts over.
+     */
+    stall?: { since: number; told?: true; stopped?: true };
+    /** How often the watch stopped its work for the message sent at `askedAt`: `STALL.maxStops` at most, then a person decides. */
+    stops?: { askedAt: number; count: number };
 };
 
 /** What became of compacting a subagent before work (PP-511): done, nothing to compact, or failed. */
@@ -271,6 +278,8 @@ export const SubagentsDoc = defineDoc<{
     outbox?: PendingReport[];
     /** The task sending them, while there is one. */
     courier?: TaskId;
+    /** The stall watch (PP-570), while subagents are at work. */
+    stallWatch?: TaskId;
     /**
      * The batch taken from the outbox, kept until it has left the parent's queue, with the request id it goes with: a
      * courier that stops before then leaves it to the next, which sends it again under that id, so it goes once.

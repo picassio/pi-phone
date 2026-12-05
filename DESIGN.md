@@ -2030,6 +2030,21 @@ so Pi changes them through the settings tools; "the last session" is the one the
       prompt cache still warm, …" line and Spend's group, with `warmSaving`: the next run on the context kept against
       the summary turn's real cost and the next run on what is left, at warm prices. `requestsPerRun` leaves summary
       turns out of the runs it averages.
+  - **A subagent stuck at work** (PP-570, from pi-pocket #329, #320; `stall-facts.ts`, the `pocket.subagent-stall-watch`
+    task in `extensions/subagents.ts`). Apart from PP-511/513/515, which deal with idle subagents. Work sent to a
+    subagent starts the parent's stall watch (`SubagentsDoc.stallWatch`, background) unless it runs; it looks once a
+    minute (`STALL.lookMs`), no model call: a subagent at work whose progress (`progressOf`: its run, the answer as it
+    streams, its calls and their output) and transcript (newest message's time) have not changed is quiet; a wait for a
+    person's approval or a provider's limit (`host.limitWaiting`) is not. Past 30 minutes (`STALL.softMs`) the parent
+    gets one report through the courier, `[subagent X stalled: no progress for …, waiting on its bash call since
+    HH:MM UTC …]` (`SubagentRecord.stall`, once a quiet spell); past 60 (`hardMs`) the stuck call alone is stopped
+    (`host.stopToolCall`: `abortTask` of its tool task, so the subagent goes on with that result), or the run when no
+    call runs, and the parent and the session (a notice) are told; `STALL.maxStops` (2) times for one message
+    (`SubagentRecord.stops`), then a person decides. The look commits its marks before it acts (`act` phase), so a
+    restart stops nothing twice. It ends when no subagent works or waits for work. `status` of one at work adds what it
+    runs, a card it waits on, a limit or retry, and "last activity N ago" (stalled past 30 minutes); of an idle one that
+    failed or was stopped, how its last work ended. Fixed times, no setting; the quiet limit of commands (PP-569) stops
+    a silent bash at 15 minutes before this. `test/subagent-stalls.test.ts`.
   - **Idle subagents retire** (PP-515, story PP-472; the owner, 2026-11-14: "Dọn đi"; `subagent-retire.ts`). A session
     kept every subagent it spawned (#993: 106, most idle for days), and `subagent status` and the subagents bar listed
     them all. `SubagentsDoc.retired` (oldest first: name, conversation, `retiredAt`, `idleSince`, what it was asked)
