@@ -374,6 +374,9 @@ export function pushRoute(path, { replace = false } = {}) {
         return;
     }
 
+    // The route it opens over: history follows in order, so that route's entry is the one under the new entry (PP-572).
+    const under = shown;
+
     homeRequest++;
     heading(path === HOME ? "back" : "forward");
     moved();
@@ -383,10 +386,12 @@ export function pushRoute(path, { replace = false } = {}) {
             await traverse(-depth());
         }
 
-        const here = history.state?.pocket?.back;
+        const here = history.state?.pocket;
         const back =
-            path === HOME ? 0 : replace ? here : typeof here === "number" ? here + 1 : undefined;
-        const state = { pocket: { layers: 0, back } };
+            path === HOME ? 0 : replace ? here?.back : typeof here?.back === "number" ? here.back + 1 : undefined;
+        // In this route's place, it is over what this route was over.
+        const from = replace ? here?.from : under;
+        const state = { pocket: { layers: 0, back, ...(from === undefined ? {} : { from }) } };
 
         shownBack = back;
 
@@ -398,6 +403,24 @@ export function pushRoute(path, { replace = false } = {}) {
     });
     // Layers still open (a panel that stays) get their entries again, above the new route.
     settle();
+}
+
+/**
+ * Go up to `path` (a subagent's parent session, PP-572, from pi-pocket #302 by nohj): when this route was opened over
+ * it, back to its entry, as a swipe back goes, so no entry of this route stays above it for back to open again. False
+ * when it was not (reached another way: the list, a notification) or a layer is open: then the caller takes this
+ * route's place.
+ */
+export function upTo(path) {
+    if (layers.length > 0 || routeOf(location.pathname) !== shown || history.state?.pocket?.from !== path) {
+        return false;
+    }
+
+    homeRequest++;
+    heading("back");
+    queue(() => traverse(-(depth() + 1), { follow: true }));
+
+    return true;
 }
 
 /**

@@ -22,6 +22,7 @@ import {
     collab,
     drafts,
     navigate,
+    navigateUp,
     notify,
     openSheet,
     store,
@@ -68,7 +69,7 @@ function ParentSessionButton() {
         class="parent-session"
         aria-label=${t("Back to main session: {title}", { title: parent.title })}
         title=${t("Return to {title}", { title: parent.title })}
-        onClick=${() => navigate(parent.id)}
+        onClick=${() => navigateUp(parent.id)}
     >
         <${Icon} name="back" size=${16} />
         <span>${t("Back to main session")}</span>

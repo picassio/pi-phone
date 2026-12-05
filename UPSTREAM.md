@@ -273,3 +273,6 @@ is skipped on purpose.
   9983ea0f by Tanner Middleton): `#queued`, `#skip`, `sayWhatWasSkipped`, `sendingRequest` and the test, as upstream's;
   shown in the Schedules sheet, the Running now board and the tool's list. Not needed: 81ca1479 (pi-phone has no edit
   or pause of a schedule, so no task hand-off).
+- Back to main session goes up (PP-572, F9, from pi-pocket 0.28.1: #302 13a69ee2 by nohj, @vitalNohj): the route's
+  `from`, `navigateUp` and the test, as upstream's. Differs: pi-phone's back.js has no `popRoute`, so going back is
+  `upTo` (a traversal of `depth() + 1` that the app follows), and with a layer open the parent takes the route's place.

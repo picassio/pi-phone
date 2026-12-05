@@ -1,6 +1,6 @@
 // App state, the server connection, and API calls. Components read `store.state` and re-render on `store.subscribe`.
 import { BASE, routeOf } from "./base.js";
-import { onRoute, pushRoute } from "./back.js";
+import { onRoute, pushRoute, upTo } from "./back.js";
 import { sessionForest } from "./session-tree.js";
 import { liveMessage } from "./live.js";
 import { chooseLanguage, t, tServer } from "./i18n.js";
@@ -1344,6 +1344,23 @@ export function signInAnswered(flowId, promptId) {
 export function closeSignIn(flowId) {
     endedSignIns.add(flowId);
     store.set((state) => (state.auth?.flowId === flowId ? { auth: null } : {}));
+}
+
+/**
+ * Go up to the session this one belongs to (a subagent's parent, PP-572): opened over it, back to its entry, as a swipe
+ * back goes; reached another way, in this route's place. Either way no entry of this route stays above the parent's, so
+ * back from the parent does not open the subagent again.
+ */
+export function navigateUp(conversationId) {
+    if (!upTo(`/s/${conversationId}`)) {
+        navigate(conversationId, { replace: true });
+
+        return;
+    }
+
+    if (store.state.board || store.state.page) {
+        store.set({ board: false, boardAgents: null, page: null });
+    }
 }
 
 /**

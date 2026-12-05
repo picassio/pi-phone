@@ -3134,6 +3134,12 @@ so Pi changes them through the settings tools; "the last session" is the one the
   owner sets it in Menu › Machines (`CommandQuiet`, `POST /api/settings {commandQuietMinutes}`) or as
   `machines.commandQuiet`. Upstream ties it to its Background tasks extension; pi-phone has none, so it is a setting
   of its own. `test/command-quiet.test.ts`, `test/command-quiet-ui.test.ts`.
+- **Back to main session goes up** (PP-572, from pi-pocket #302). Each route entry `back.js` writes keeps the route it
+  was opened over (`history.state.pocket.from`; a replace keeps the one it replaces'). The composer's button calls
+  `navigateUp` (`store.js`): when the subagent was opened over its parent, `upTo` goes back to the parent's entry (a
+  traversal that the app follows, as a swipe back); otherwise (from the list, a notification, or with a layer open) the
+  parent takes the subagent's place. Back from the parent then never opens the subagent again. Back itself is
+  unchanged. `test/subagents-ui.test.ts`.
 - **A shown file read again; a subagent's model** (PP-340, pi-pocket #187 and #185): each `openFile` request and each
   pick in the Files tile carries a new `n`, which `FileView` gets as `refresh` and reads the file again on, keeping the
   text on screen until the new text arrives (another path shows the loader). A subagent's top bar line has a model tag
