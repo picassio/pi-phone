@@ -34,7 +34,7 @@ import {
     type TranscriptContext,
 } from "@earendil-works/pi-ai";
 import { isContextOverflow } from "@earendil-works/pi-ai/utils/overflow";
-import { type Classified, classify, factsOf, longWindow, type ResponseFacts, responseFacts, type Scope, type Source } from "./limits.ts";
+import { type Classified, classify, factsOf, GATEWAY_PROVIDERS, longWindow, type ResponseFacts, responseFacts, type Scope, type Source } from "./limits.ts";
 import type { UsageWindow } from "./usage-limits.ts";
 
 /** The adapters that send their requests through `options.fetch`, so the status and headers of a failure can be seen. */
@@ -161,6 +161,8 @@ type Waiter = {
     tries: number;
     /** The gate this request is in the set of. */
     at?: Gate | undefined;
+    /** Its own backoff after its conversation's own failures (`#retryRequest`): apart from every shared gate's. */
+    own?: { since: number; tries: number };
 };
 
 type Gate = {
@@ -635,6 +637,7 @@ export class LimitGate {
                 // The attempt failed before any content, and the failure is not an abort.
                 let verdict = classify({
                     provider: model.provider,
+                    modelId: model.id,
                     message: attempt.message.errorMessage ?? "",
                     facts: attempt.facts,
                     now: this.#now(),
@@ -660,6 +663,22 @@ export class LimitGate {
                     continue;
                 }
 
+                // This conversation's own failure (PP-568, pi-pocket #347): it waits in this stream alone, with its own
+                // time and tries, and closes no shared gate. A gate it held as canary lets the next waiter try.
+                if (verdict.type === "request") {
+                    this.#leave(waiter);
+
+                    const refusal = await this.#retryRequest(model, waiter);
+
+                    if (refusal !== undefined) {
+                        this.#flush(attempt, out, refusal);
+
+                        return;
+                    }
+
+                    continue;
+                }
+
                 const gated = this.#limited(model, verdict, waiter, canary);
 
                 this.#leave(waiter);
@@ -680,7 +699,7 @@ export class LimitGate {
      * A limit with no time, read again with the account's usage bars: a full window with a known reset makes it the
      * account's limit until then (a window of days is not waited for). Undefined: the bars tell nothing more.
      */
-    async #fromUsage(provider: string, verdict: Classified): Promise<LimitVerdict | undefined> {
+    async #fromUsage(provider: string, verdict: Exclude<Classified, { type: "request" }>): Promise<LimitVerdict | undefined> {
         if (this.#deps.usage === undefined) {
             return undefined;
         }
@@ -1190,6 +1209,33 @@ export class LimitGate {
         }
     }
 
+    /**
+     * Back off this request alone, after its conversation's own failure: 15 s, 30 s, 1, 2, 5, then 10 minutes, for
+     * 30 minutes (or the owner's hours, if less) and `maxTries` at most. What it fails with when it gives up, or
+     * undefined to try again. The next try still meets any shared gate that closed meanwhile.
+     */
+    async #retryRequest(model: Model<Api>, waiter: Waiter): Promise<string | undefined> {
+        const tuning = this.#tuning;
+        const now = this.#now();
+        const own = (waiter.own ??= { since: now, tries: 0 });
+        const deadline = own.since + Math.min(tuning.maxBackoffMs, this.#deps.hours() * 3_600_000);
+        const reason = `${NAMES[model.provider.split("~")[0]!] ?? model.provider} could not continue this conversation`;
+
+        own.tries++;
+
+        if (own.tries > tuning.maxTries || now >= deadline) {
+            return `${reason}. Not waiting: it did not clear ${own.tries > tuning.maxTries ? `after ${tuning.maxTries} tries` : `in ${span(now - own.since)}`}.`;
+        }
+
+        const step = Math.min(own.tries - 1, tuning.backoffMs.length - 1);
+        const delay = Math.max(tuning.backoffMs[step]! * (0.8 + this.#random() * 0.4), tuning.minWaitMs);
+
+        this.#deps.log(`Limit: ${model.provider}/${model.id} could not continue one conversation; it tries again alone (try ${own.tries})`);
+        await this.#nap(Math.min(now + delay, deadline) - now, waiter);
+
+        return undefined;
+    }
+
     /** Sleep `ms`, until poked, or until the run is stopped. */
     #nap(ms: number, waiter: Waiter): Promise<void> {
         return new Promise((resolve) => {
@@ -1344,7 +1390,7 @@ export class LimitGate {
         }));
 
         try {
-            writeFileSync(`${file}.tmp`, JSON.stringify({ version: 1, gates }), { mode: 0o600 });
+            writeFileSync(`${file}.tmp`, JSON.stringify({ version: 2, gates }), { mode: 0o600 });
             renameSync(`${file}.tmp`, file);
         } catch (error) {
             this.#deps.log(`Provider limits not saved: ${String(error)}`);
@@ -1370,7 +1416,7 @@ export class LimitGate {
         try {
             const saved = JSON.parse(text) as { version?: unknown; gates?: unknown };
 
-            if (saved.version !== 1 || !Array.isArray(saved.gates)) {
+            if ((saved.version !== 1 && saved.version !== 2) || !Array.isArray(saved.gates)) {
                 return;
             }
 
@@ -1378,8 +1424,12 @@ export class LimitGate {
 
             for (const each of saved.gates.slice(0, 200) as Record<string, unknown>[]) {
                 const gate = this.#restored(each, now);
+                // Before PP-568 a Claude Fable limit, or a gateway's, was kept as the whole account's: one canary finds
+                // out again, so an update during such a limit frees the account's other models (pi-pocket 3709b4fa).
+                const base = gate?.provider.split("~")[0] ?? "";
+                const old = saved.version === 1 && gate?.scope === "account" && (base === "anthropic" || GATEWAY_PROVIDERS.has(base));
 
-                if (gate !== undefined) {
+                if (gate !== undefined && !old) {
                     this.#gates.set(gate.key, gate);
                 }
             }

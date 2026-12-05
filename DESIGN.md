@@ -2671,6 +2671,15 @@ so Pi changes them through the settings tools; "the last session" is the one the
   in the server's zone (the phone's own for the app's notification) and, for a web push, in the zone the browser told
   when it turned notifications on (`PushSubscriptionRecord.zone`). The team server never waits: `/internal/llm/stream` adds the provider's status and limit headers to an error line
   (`facts`), and the pi-phone marks the failed message with them (`withFacts`) for its gate.
+  **Whose a failure is** (PP-568, from pi-pocket #347, #370, #405): a 5xx (not 529) whose text names this
+  conversation's own failure (`conversationFailure`: a code such as `previous_response_not_found`, an
+  `invalid_request_error` on `previous_response_id`, or those words; never an overload) is `{ type: "request" }`: its
+  stream backs off alone (`#retryRequest`, `Waiter.own`: the same steps, 30 minutes and `maxTries`), no gate closes,
+  and a gate it held as canary frees the next waiter. A Claude Fable claim, or a Fable 429 that names no shared window
+  (`five_hour`, `seven_day`), is the model's; a usage limit through a gateway (`openrouter`, `vercel-ai-gateway`,
+  `cloudflare-ai-gateway`) or a `vendor/model` id is the model's. `provider-limits.json` is version 2: a version 1
+  account gate of Claude or a gateway is dropped once on load. Unlike upstream, the private wait is not shown as a
+  limit (the session shows as working) and the hint comes from the error text only, not a copy of the 5xx body.
 - **Windows pages open in Pi's browser** (PP-249: MSAL's sign-in popup on Teams web did nothing, the WebView had no
   multiple windows). A window becomes a tab in front, with `window.opener` kept, and every answer starts with what
   happened: "The page opened a window: <url>; it is tab N now (in front)", "The page tried to open a window: <url>

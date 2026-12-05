@@ -253,3 +253,11 @@ is skipped on purpose.
   (`commandQuietMinutes`, Menu › Machines, `machines.commandQuiet`; choices 0, 5, 15, 30, 60, 120), not the
   extension's (d38f782f's "kept while the extension is off" has nothing to do here), and no background task's limit;
   the message names `timeout` only, as pi-phone has no background tool.
+- Whose a provider failure is (PP-568, F3–F5, from pi-pocket 0.29–0.31): #347 8da38fdd and 1c55ab50 by nohj
+  (@vitalNohj): a 5xx that is the conversation's own waits in its own request (`conversationFailure`, as upstream's
+  `serverErrorHint` "request", and its tests' shapes); #370 ea549298 and fa2265f9 by @meydjer, 3709b4fa and
+  1584cf20 by Tanner Middleton: a Fable limit is the model's, and an old account gate is dropped once on update;
+  #405 4e4035c3 by Cong Hu: gateway and `vendor/model` usage limits are the model's (also for an old gateway gate,
+  pi-phone's addition). Differs: no copy of a small 5xx body is read (the error text carries it here), the private
+  wait is a backoff in the stream (`Waiter.own`), not a private gate with its own view, so the peek shows no reason
+  for it (1c55ab50's part), and pi-phone's fixed wordings for restart and server errors are not taken.
