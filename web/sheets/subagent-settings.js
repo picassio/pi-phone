@@ -210,6 +210,37 @@ function RetireAfter() {
     </div>`;
 }
 
+/** The stall watch's choices in minutes (PP-583, settings subagents.stallNotice and subagents.stallStop); 0: never. */
+const STALL_MINUTES = { notice: [0, 10, 15, 30, 60, 120], stop: [0, 30, 60, 120, 240] };
+
+/** A subagent at work with no progress: when its session's Pi hears it is stuck, and when its call is stopped. The owner's. */
+function StallTimes() {
+    const times = store.state.server.subagentStall;
+
+    // A server without the setting sends none.
+    if (times === undefined) {
+        return null;
+    }
+
+    const row = (part, label) => html`<div class="pp-row" data-part=${`subagent-stall-${part}`}>
+        <span>${label}</span>
+        <div class="pp-choice">
+            <${Choice}
+                label=${label}
+                value=${String(times[part])}
+                options=${STALL_MINUTES[part].map((each) => ({ value: String(each), label: each === 0 ? t("Never") : each >= 60 ? t("{n} h", { n: each / 60 }) : t("{n} min", { n: each }) }))}
+                onChange=${(value) => attempt(() => api("settings", { subagentStall: { part, minutes: Number(value) } }))}
+            />
+        </div>
+    </div>`;
+
+    return html`<div class="field" data-part="subagent-stall">
+        ${row("notice", t("Tell Pi a subagent is stuck after"))}
+        ${row("stop", t("Stop a stuck subagent's call after"))}
+        <p class="muted small">${t("A subagent at work that makes no progress for this long: Pi hears it once, then pi-phone stops the call it is stuck in, twice at most for one message.")}</p>
+    </div>`;
+}
+
 /** Menu › Subagents (every session), or a session's own (`own`). */
 export function SubagentSettingsSheet({ own }) {
     const { view } = store.state;
@@ -238,6 +269,7 @@ export function SubagentSettingsSheet({ own }) {
         </div>
         ${!forOne && store.state.me?.role === "owner" && html`<${Allowed} />`}
         ${!forOne && store.state.me?.role === "owner" && html`<${RetireAfter} />`}
+        ${!forOne && store.state.me?.role === "owner" && html`<${StallTimes} />`}
         <p class="muted small">${t("A level above a model's highest becomes its highest. A model you name that is not in the list comes as a card first.")}</p>
     <//>`;
 }

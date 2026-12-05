@@ -11,6 +11,7 @@ import { DEFAULT_QUIET_MINUTES } from "./deadline.ts";
 import { type HookId, hookInfo } from "./hooks.ts";
 import { type SubagentDefaults, type SubagentPart, withPart } from "./subagent-defaults.ts";
 import { DEFAULT_RETIRE_DAYS, RETIRE_DAYS } from "./subagent-retire.ts";
+import { DEFAULT_STALL, stallChoices, type StallPart } from "./stall-facts.ts";
 
 /**
  * The progress board on the phone (PP-283): the notification's rows, the floating bubble, hiding it when idle, and the
@@ -207,6 +208,8 @@ interface PocketConfig {
     subagentDefaults?: SubagentDefaults;
     /** Days a subagent stays idle before it is retired (`subagent-retire.ts`, PP-515); 0: never. Absent: 3. */
     subagentRetireDays?: number;
+    /** The stall watch's times in minutes (`stall-facts.ts`, PP-583): only those that differ from the defaults; 0: off. */
+    subagentStall?: Partial<Record<StallPart, number>>;
     /**
      * How many messages and new sessions one session may send other sessions in an hour (`session-control.ts`); null:
      * no limit. Absent: `DEFAULT_SEND_LIMIT`. A session's own (`SessionMeta.sendLimit`) comes first.
@@ -577,6 +580,36 @@ export class ConfigStore {
             delete this.#config.subagentRetireDays;
         } else {
             this.#config.subagentRetireDays = days;
+        }
+
+        this.save();
+    }
+
+    /** The stall watch's times in minutes (PP-583): when a stuck subagent's parent hears of it, and when its call is stopped; 0: never. */
+    get subagentStall(): Record<StallPart, number> {
+        const saved = this.#config.subagentStall;
+        const read = (part: StallPart) => {
+            const minutes = saved?.[part];
+
+            return typeof minutes === "number" && stallChoices(part).includes(minutes) ? minutes : DEFAULT_STALL[part];
+        };
+
+        return { notice: read("notice"), stop: read("stop") };
+    }
+
+    setSubagentStall(part: StallPart, minutes: number): void {
+        const saved = { ...this.#config.subagentStall };
+
+        if (minutes === DEFAULT_STALL[part]) {
+            delete saved[part];
+        } else {
+            saved[part] = minutes;
+        }
+
+        if (Object.keys(saved).length === 0) {
+            delete this.#config.subagentStall;
+        } else {
+            this.#config.subagentStall = saved;
         }
 
         this.save();

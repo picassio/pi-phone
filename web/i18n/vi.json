@@ -4055,5 +4055,11 @@
     "Stop a command that prints nothing for": "Dừng lệnh không in gì trong",
     "Skipped {n} time: its last message still waited.": "Đã bỏ qua {n} lần: tin trước của nó vẫn còn chờ.",
     "Skipped {n} times: its last message still waited.": "Đã bỏ qua {n} lần: tin trước của nó vẫn còn chờ.",
-    "A command of Pi's that prints nothing for this long, on this phone or a machine, is stopped with the processes it started, and Pi gets what it printed. A command that sets its own timeout keeps it.": "Lệnh của Pi không in gì trong khoảng thời gian này, trên điện thoại hay trên máy, sẽ bị dừng cùng các tiến trình nó đã chạy, và Pi nhận phần đã in. Lệnh tự đặt timeout thì giữ timeout của nó."
+    "A command of Pi's that prints nothing for this long, on this phone or a machine, is stopped with the processes it started, and Pi gets what it printed. A command that sets its own timeout keeps it.": "Lệnh của Pi không in gì trong khoảng thời gian này, trên điện thoại hay trên máy, sẽ bị dừng cùng các tiến trình nó đã chạy, và Pi nhận phần đã in. Lệnh tự đặt timeout thì giữ timeout của nó.",
+    "Tell Pi a subagent is stuck after": "Báo Pi subagent bị kẹt sau",
+    "Stop a stuck subagent's call after": "Dừng lệnh gọi bị kẹt của subagent sau",
+    "A subagent at work that makes no progress for this long: Pi hears it once, then pi-phone stops the call it is stuck in, twice at most for one message.": "Subagent đang làm mà không tiến triển trong khoảng thời gian này: Pi được báo một lần, rồi pi-phone dừng lệnh gọi nó đang kẹt, tối đa hai lần cho một tin nhắn.",
+    "Retrying after {provider}'s server error": "Đang thử lại sau lỗi máy chủ của {provider}",
+    "Retrying after {provider}'s server error · next try {time}": "Đang thử lại sau lỗi máy chủ của {provider} · lần thử tới {time}",
+    "retrying after a server error": "đang thử lại sau lỗi máy chủ"
 }

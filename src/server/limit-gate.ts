@@ -161,9 +161,15 @@ type Waiter = {
     tries: number;
     /** The gate this request is in the set of. */
     at?: Gate | undefined;
-    /** Its own backoff after its conversation's own failures (`#retryRequest`): apart from every shared gate's. */
-    own?: { since: number; tries: number };
+    /**
+     * Its own backoff after its conversation's own failures (`#retryRequest`): apart from every shared gate's. `until`:
+     * when it tries again, while it waits.
+     */
+    own?: { since: number; tries: number; until?: number };
 };
+
+/** A conversation whose request waits to try again after its own server error (PP-583), as its tabs show it. */
+export type OwnRetry = { conversationId: number; provider: string; modelId: string; since: number; until: number; tries: number };
 
 type Gate = {
     key: string;
@@ -326,6 +332,8 @@ export class LimitGate {
     readonly #deps: GateDeps;
     readonly #tuning: LimitTuning;
     readonly #gates = new Map<string, Gate>();
+    /** Requests that wait in their own retry now (`#retryRequest`, PP-583), at no gate. */
+    readonly #retrying = new Set<Waiter>();
     readonly #now: () => number;
     readonly #random: () => number;
 
@@ -394,6 +402,26 @@ export class LimitGate {
         return out;
     }
 
+    /** Every conversation whose request waits to try again after its own failure (PP-583): when, and how many tries. */
+    retries(): OwnRetry[] {
+        const out: OwnRetry[] = [];
+
+        for (const waiter of this.#retrying) {
+            const { conversationId, own } = waiter;
+
+            if (conversationId !== undefined && own?.until !== undefined && !out.some((each) => each.conversationId === conversationId)) {
+                out.push({ conversationId, provider: waiter.provider, modelId: waiter.modelId, since: own.since, until: own.until, tries: own.tries });
+            }
+        }
+
+        return out;
+    }
+
+    /** A conversation's own retry, if its request waits in one now. */
+    retrying(conversationId: number): OwnRetry | undefined {
+        return this.retries().find((each) => each.conversationId === conversationId);
+    }
+
     /** Whether a request for this model would meet a closed gate now: an account offered on a card must not. */
     closed(provider: string, modelId: string): boolean {
         return this.#gates.has(this.#accountKey(provider)) || this.#gates.has(this.#modelKey(provider, modelId));
@@ -401,6 +429,15 @@ export class LimitGate {
 
     /** Send the canary of the gate this conversation waits at now, rather than at its time. False: it is in no wait. */
     retryNow(conversationId: number): boolean {
+        // Its own retry after its own failure (PP-583) is no one else's: it goes now.
+        const own = [...this.#retrying].find((waiter) => waiter.conversationId === conversationId && waiter.poke !== undefined);
+
+        if (own !== undefined) {
+            own.poke!();
+
+            return true;
+        }
+
         const found = this.#find(conversationId);
 
         if (found === undefined) {
@@ -1231,7 +1268,27 @@ export class LimitGate {
         const delay = Math.max(tuning.backoffMs[step]! * (0.8 + this.#random() * 0.4), tuning.minWaitMs);
 
         this.#deps.log(`Limit: ${model.provider}/${model.id} could not continue one conversation; it tries again alone (try ${own.tries})`);
-        await this.#nap(Math.min(now + delay, deadline) - now, waiter);
+
+        // Its tabs show the wait (PP-583): the conversation, found once, and when it tries again.
+        if (waiter.conversationId === undefined && waiter.sessionId !== undefined) {
+            const found = await Promise.resolve(this.#deps.conversationOf(waiter.sessionId)).catch(() => undefined);
+
+            if (found !== undefined) {
+                waiter.conversationId = found;
+            }
+        }
+
+        own.until = Math.min(now + delay, deadline);
+        this.#retrying.add(waiter);
+        this.#deps.changed();
+
+        try {
+            await this.#nap(own.until - this.#now(), waiter);
+        } finally {
+            delete own.until;
+            this.#retrying.delete(waiter);
+            this.#deps.changed();
+        }
 
         return undefined;
     }

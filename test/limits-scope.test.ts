@@ -76,6 +76,35 @@ test("one session's conversation failure waits alone: another session on the sam
     assert.equal((await failing).stopReason, "stop");
 });
 
+test("a conversation in its own retry says so, with when it tries again; Retry now sends it at once (PP-583)", async () => {
+    let changes = 0;
+    const g = new LimitGate({ hours: () => 6, epoch: () => 0, conversationOf: () => 7, changed: () => changes++, log: () => {}, tuning: { ...TUNING, backoffMs: [60_000] } });
+    let broken = 1;
+    const rt = fake(() => (broken-- > 0 ? GONE : undefined));
+
+    g.install(rt.models);
+
+    const started = Date.now();
+    const result = rt.models.streamSimple(model("gpt-5", "openai-codex"), {} as never, { sessionId: "a" }).result();
+
+    for (let i = 0; i < 100 && g.retrying(7) === undefined; i++) {
+        await sleep(5);
+    }
+
+    const own = g.retrying(7);
+
+    assert.ok(own !== undefined, "its own retry shows");
+    assert.deepEqual({ provider: own.provider, modelId: own.modelId, tries: own.tries }, { provider: "openai-codex", modelId: "gpt-5", tries: 1 });
+    assert.ok(own.until - Date.now() > 30_000, "it tries again in about a minute");
+    assert.equal(g.waitFor(7), undefined, "no limit's wait");
+    assert.ok(changes > 0, "its tabs were told");
+    assert.equal(g.retryNow(7), true);
+    assert.equal((await result).stopReason, "stop");
+    assert.ok(Date.now() - started < 5_000, "it went at once");
+    assert.equal(g.retrying(7), undefined);
+    assert.deepEqual(g.retries(), []);
+});
+
 test("a conversation failure that does not clear gives up after its own tries, with fixed words", async () => {
     const g = gate();
     const rt = fake(() => GONE);

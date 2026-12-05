@@ -4075,5 +4075,11 @@
     "Stop a command that prints nothing for": "命令无输出多久后停止",
     "Skipped {n} time: its last message still waited.": "已跳过 {n} 次：上一条消息仍在等待。",
     "Skipped {n} times: its last message still waited.": "已跳过 {n} 次：上一条消息仍在等待。",
-    "A command of Pi's that prints nothing for this long, on this phone or a machine, is stopped with the processes it started, and Pi gets what it printed. A command that sets its own timeout keeps it.": "Pi 的命令在本机或远程机器上这么久没有任何输出时，会连同它启动的进程一起被停止，Pi 会收到已输出的内容。自己设了 timeout 的命令保留其 timeout。"
+    "A command of Pi's that prints nothing for this long, on this phone or a machine, is stopped with the processes it started, and Pi gets what it printed. A command that sets its own timeout keeps it.": "Pi 的命令在本机或远程机器上这么久没有任何输出时，会连同它启动的进程一起被停止，Pi 会收到已输出的内容。自己设了 timeout 的命令保留其 timeout。",
+    "Tell Pi a subagent is stuck after": "子代理卡住多久后告知 Pi",
+    "Stop a stuck subagent's call after": "子代理卡住的调用多久后停止",
+    "A subagent at work that makes no progress for this long: Pi hears it once, then pi-phone stops the call it is stuck in, twice at most for one message.": "工作中的子代理这么久没有任何进展时：Pi 会收到一次通知，之后 pi-phone 停止它卡住的调用，每条消息最多两次。",
+    "Retrying after {provider}'s server error": "{provider} 服务器出错，正在重试",
+    "Retrying after {provider}'s server error · next try {time}": "{provider} 服务器出错，正在重试 · 下次尝试 {time}",
+    "retrying after a server error": "服务器出错，正在重试"
 }

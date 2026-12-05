@@ -126,6 +126,10 @@ export function doingText(line: PeekLine | undefined, t: Translate): string {
         return t("waiting for its provider's limit");
     }
 
+    if (line.kind === "retry") {
+        return t("retrying after a server error");
+    }
+
     if (line.kind !== "tool" || line.status !== "running") {
         return t("thinking");
     }

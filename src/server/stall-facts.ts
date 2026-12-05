@@ -5,9 +5,21 @@
  */
 import type { LiveState } from "@earendil-works/pi-durable";
 
-/** How often the watch looks, and its limits: a subagent with no progress past `softMs` is reported to its parent, once;
- * past `hardMs` its stuck call (or run) is stopped, `maxStops` times at most for one message. Tests make them quick. */
-export const STALL = { lookMs: 60_000, softMs: 30 * 60_000, hardMs: 60 * 60_000, maxStops: 2 };
+/** How often the watch looks, and how many times at most it stops the work of one message. Tests make it quick. */
+export const STALL = { lookMs: 60_000, maxStops: 2 };
+
+/**
+ * The owner's times (PP-583, settings `subagents.stallNotice` and `subagents.stallStop`, Menu › Subagents), in minutes:
+ * a subagent with no progress for `notice` is reported to its parent, once; for `stop`, its stuck call (or run) is
+ * stopped. 0 turns either off.
+ */
+export const STALL_NOTICE_MINUTES = [0, 10, 15, 30, 60, 120] as const;
+export const STALL_STOP_MINUTES = [0, 30, 60, 120, 240] as const;
+export const DEFAULT_STALL = { notice: 30, stop: 60 } as const;
+export type StallPart = keyof typeof DEFAULT_STALL;
+
+/** The choices of one of the times. */
+export const stallChoices = (part: StallPart): readonly number[] => (part === "notice" ? STALL_NOTICE_MINUTES : STALL_STOP_MINUTES);
 
 /** What changes while a conversation makes progress: its run, its answer as it streams, its calls and their output. */
 export function progressOf(live: LiveState): string {

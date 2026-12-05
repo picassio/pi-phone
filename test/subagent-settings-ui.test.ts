@@ -125,8 +125,19 @@ test("Menu › Subagents: every session's model and thinking, and models added s
     assert.equal(await inPage<number>(`return JSON.stringify(document.querySelectorAll(".sheet select").length)`), 0);
     assert.deepEqual(
         await inPage<string[]>(`return JSON.stringify([...document.querySelectorAll(".pp-row .choice-text > span:first-child")].map((each) => each.textContent.trim()))`),
-        ["The session's own", "The session's own", "3 days"],
+        ["The session's own", "The session's own", "3 days", "30 min", "1 h"],
     );
+
+    // The stall watch's times (PP-583): 30 minutes and an hour by default; the owner picks others, or never.
+    await choose("subagent-stall-notice", "15 min");
+    await until(() => app.config.subagentStall.notice === 15, "told after 15 minutes");
+    await choose("subagent-stall-stop", "Never");
+    await until(() => app.config.subagentStall.stop === 0, "never stopped");
+    await see(`return JSON.stringify(document.querySelector('[data-part="subagent-stall-stop"] .choice-text > span').textContent.trim() === "Never")`, "the sheet shows Never");
+    await choose("subagent-stall-stop", "2 h");
+    await until(() => app.config.subagentStall.stop === 120, "stopped after 2 hours");
+    assert.deepEqual(await outside(), []);
+    await shot("subagents-stall-390");
 
     // How long a subagent stays idle before it is retired (PP-515): 3 days by default, never on a choice.
     await choose("subagent-retire", "Never");

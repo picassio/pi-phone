@@ -702,6 +702,8 @@ export interface PocketHost {
     onLimitsChanged(listener: () => void): () => void;
     /** Whether a conversation's model request waits for a provider's limit now (`limit-gate.ts`): no stall (PP-570). */
     limitWaiting?(conversationId: ConversationId): boolean;
+    /** The stall watch's times (PP-583, the owner's settings): no progress for `softMs` tells the parent, `hardMs` stops; 0: off. */
+    stallTimes?(): { softMs: number; hardMs: number };
     /**
      * Stop one running tool call of a conversation's current round, by its call id, as a stop of that call alone: the
      * run goes on with its result (the stall watch, PP-570). Whether there was one to stop.

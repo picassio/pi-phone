@@ -811,12 +811,19 @@ export class Room {
         // The wait for a provider's limit is not in the run's documents: it comes from the app's limit gate.
         const wait = this.#app.limits.waitFor(Number(this.id));
         const limit = wait === undefined ? undefined : projectLimit(wait, this.#app.models.getProvider(wait.provider)?.name ?? wait.provider);
-        const key = limit === undefined ? "" : JSON.stringify(limit);
+        // Nor is its own retry after its own server error (PP-583).
+        const own = limit === undefined ? this.#app.limits.retrying(Number(this.id)) : undefined;
+        const retrying = own === undefined ? undefined : { provider: own.provider, providerName: this.#app.models.getProvider(own.provider)?.name ?? own.provider, until: own.until, tries: own.tries };
+        const key = limit === undefined && retrying === undefined ? "" : JSON.stringify([limit, retrying]);
 
         if (this.#live === undefined || this.#live.from !== live || this.#live.limit !== key) {
             const projected = projectLive(live);
 
-            this.#live = { from: live, limit: key, projected: limit === undefined ? projected : { ...projected, limit } };
+            this.#live = {
+                from: live,
+                limit: key,
+                projected: limit !== undefined ? { ...projected, limit } : retrying !== undefined ? { ...projected, retrying } : projected,
+            };
         }
 
         return this.#live.projected;

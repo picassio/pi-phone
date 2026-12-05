@@ -2035,16 +2035,19 @@ so Pi changes them through the settings tools; "the last session" is the one the
     subagent starts the parent's stall watch (`SubagentsDoc.stallWatch`, background) unless it runs; it looks once a
     minute (`STALL.lookMs`), no model call: a subagent at work whose progress (`progressOf`: its run, the answer as it
     streams, its calls and their output) and transcript (newest message's time) have not changed is quiet; a wait for a
-    person's approval or a provider's limit (`host.limitWaiting`) is not. Past 30 minutes (`STALL.softMs`) the parent
-    gets one report through the courier, `[subagent X stalled: no progress for …, waiting on its bash call since
-    HH:MM UTC …]` (`SubagentRecord.stall`, once a quiet spell); past 60 (`hardMs`) the stuck call alone is stopped
+    person's approval or a provider's limit (`host.limitWaiting`) is not. Past the notice time (30 minutes by default)
+    the parent gets one report through the courier, `[subagent X stalled: no progress for …, waiting on its bash call
+    since HH:MM UTC …]` (`SubagentRecord.stall`, once a quiet spell); past the stop time (60) the stuck call alone is stopped
     (`host.stopToolCall`: `abortTask` of its tool task, so the subagent goes on with that result), or the run when no
     call runs, and the parent and the session (a notice) are told; `STALL.maxStops` (2) times for one message
     (`SubagentRecord.stops`), then a person decides. The look commits its marks before it acts (`act` phase), so a
     restart stops nothing twice. It ends when no subagent works or waits for work. `status` of one at work adds what it
-    runs, a card it waits on, a limit or retry, and "last activity N ago" (stalled past 30 minutes); of an idle one that
-    failed or was stopped, how its last work ended. Fixed times, no setting; the quiet limit of commands (PP-569) stops
-    a silent bash at 15 minutes before this. `test/subagent-stalls.test.ts`.
+    runs, a card it waits on, a limit or retry, and "last activity N ago" (stalled past the notice time); of an idle one
+    that failed or was stopped, how its last work ended. The two times are the owner's (PP-583): settings
+    `subagents.stallNotice` (0, 10, 15, 30, 60, 120 minutes) and `subagents.stallStop` (0, 30, 60, 120, 240), Menu ›
+    Subagents, `config.subagentStall` (only what differs from 30 and 60; 0: off), read at each look through
+    `host.stallTimes`. The quiet limit of commands (PP-569) stops a silent bash at 15 minutes before this.
+    `test/subagent-stalls.test.ts`.
   - **Idle subagents retire** (PP-515, story PP-472; the owner, 2026-11-14: "Dọn đi"; `subagent-retire.ts`). A session
     kept every subagent it spawned (#993: 106, most idle for days), and `subagent status` and the subagents bar listed
     them all. `SubagentsDoc.retired` (oldest first: name, conversation, `retiredAt`, `idleSince`, what it was asked)
@@ -2693,8 +2696,12 @@ so Pi changes them through the settings tools; "the last session" is the one the
   and a gate it held as canary frees the next waiter. A Claude Fable claim, or a Fable 429 that names no shared window
   (`five_hour`, `seven_day`), is the model's; a usage limit through a gateway (`openrouter`, `vercel-ai-gateway`,
   `cloudflare-ai-gateway`) or a `vendor/model` id is the model's. `provider-limits.json` is version 2: a version 1
-  account gate of Claude or a gateway is dropped once on load. Unlike upstream, the private wait is not shown as a
-  limit (the session shows as working) and the hint comes from the error text only, not a copy of the 5xx body.
+  account gate of Claude or a gateway is dropped once on load. The hint comes from the error text only, not a copy of
+  the 5xx body. The private wait shows (PP-583), in its own words rather than as a limit: `LimitGate.retries()` lists
+  the requests napping in `#retryRequest` (`Waiter.own.until`), the room adds `ClientLive.retrying` when no limit's
+  wait is there, and the live line says "Retrying after X's server error · next try in …" with Retry now (it pokes
+  that nap) and Stop; the peek tile's last line is `{ kind: "retry" }`. The session list shows no limited square for
+  it. `test/limits-scope.test.ts`, `test/limit-wait-ui.test.ts` (390 and 1280 px).
 - **Windows pages open in Pi's browser** (PP-249: MSAL's sign-in popup on Teams web did nothing, the WebView had no
   multiple windows). A window becomes a tab in front, with `window.opener` kept, and every answer starts with what
   happened: "The page opened a window: <url>; it is tab N now (in front)", "The page tried to open a window: <url>

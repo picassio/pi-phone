@@ -129,6 +129,7 @@ import { type CacheRetentionChoice, checkCacheRetention, installCacheRetention }
 import { SelfCompact } from "./self-compact.ts";
 import { ColdSubagents } from "./cold-subagent.ts";
 import { RETIRE_DAYS, SubagentRetirement } from "./subagent-retire.ts";
+import { stallChoices, type StallPart } from "./stall-facts.ts";
 import { withAssistant } from "./assistant.ts";
 import { type CallPlan, type CallStart, chatgptAccount, type VoiceEndpoints, type VoiceMode, VOICES, VoiceService, isVoiceMode, voiceInstructions, withVoice, wordsHint } from "./voice.ts";
 import { GitHubLogin } from "./github-login.ts";
@@ -752,6 +753,8 @@ export class PocketApp {
     readonly #compacting = new Set<ConversationId>();
     /** Conversations that were in a wait for a limit, or are now: their views and the session list show the change. */
     #limitWaiting = new Set<number>();
+    /** The conversations in their own retry after their own failure, at the last change (PP-583). */
+    #ownRetrying = new Set<number>();
     /** The account card of each waiting conversation (`limitOffer`), by the wait it was made for. */
     readonly #limitOffers = new Map<number, { key: string; offer?: LimitOffer }>();
     /** When each busy session's run began: the list says how long it has been working. */
@@ -1781,6 +1784,12 @@ export class PocketApp {
             onLimitsChanged: (listener) => this.spend.onLimitsChanged(listener),
             // The subagents' stall watch (PP-570): a wait for a limit is no stall, and a stuck call stops alone.
             limitWaiting: (conversationId) => this.limits.waiting(Number(conversationId)) !== undefined,
+            // The owner's times (PP-583), read at each look.
+            stallTimes: () => {
+                const { notice, stop } = this.config.subagentStall;
+
+                return { softMs: notice * 60_000, hardMs: stop * 60_000 };
+            },
             stopToolCall: async (conversationId, callId) => {
                 const slot = (await this.harness.snapshot(LiveDoc, conversationId, context))?.tools?.find((tool) => tool.callId === callId && tool.status === "running");
 
@@ -2626,9 +2635,12 @@ export class PocketApp {
     #limitsChanged(): void {
         const waits = this.limits.waits();
         const now = new Set(waits.map((wait) => wait.conversationId));
-        const changed = new Set([...this.#limitWaiting, ...now]);
+        // A conversation's own retry after its own failure shows on its live line and peek too (PP-583).
+        const retrying = new Set(this.limits.retries().map((retry) => retry.conversationId));
+        const changed = new Set([...this.#limitWaiting, ...now, ...this.#ownRetrying, ...retrying]);
 
         this.#limitWaiting = now;
+        this.#ownRetrying = retrying;
 
         for (const id of this.#limitOffers.keys()) {
             if (!now.has(id)) {
@@ -4013,6 +4025,33 @@ export class PocketApp {
     }
 
     /**
+     * The owner sets one of the stall watch's times (PP-583): `notice`, the minutes with no progress before a subagent's
+     * parent hears it is stuck; `stop`, before its stuck call is stopped. 0: never. The watch reads them at each look.
+     */
+    async setSubagentStall(user: User, part: unknown, minutes: unknown): Promise<void> {
+        if (user.role !== "owner") {
+            throw new HttpError(403, "Only the owner can do that");
+        }
+
+        if (part !== "notice" && part !== "stop") {
+            throw new HttpError(400, "subagentStall.part must be notice or stop");
+        }
+
+        const choices = stallChoices(part as StallPart);
+
+        if (typeof minutes !== "number" || !choices.includes(minutes)) {
+            throw new HttpError(400, `subagentStall.minutes must be one of ${choices.join(", ")} (0: never).`);
+        }
+
+        if (minutes === this.config.subagentStall[part as StallPart]) {
+            return;
+        }
+
+        this.config.setSubagentStall(part as StallPart, minutes);
+        await this.#refreshClients();
+    }
+
+    /**
      * Every subagent, by the session it works in (its parent's, or the session its parent's chain started from), as the
      * subagents board shows it: the subagents bar's view, with the session and the call it waits on, if any.
      */
@@ -5086,6 +5125,8 @@ export class PocketApp {
                 subagentDefaults: this.config.subagentDefaults,
                 // Days a subagent stays idle before it is retired, 0: never (PP-515).
                 subagentRetireDays: this.config.subagentRetireDays,
+                // The stall watch's minutes, 0: off (PP-583): when a stuck subagent's parent hears of it, and when its call stops.
+                subagentStall: this.config.subagentStall,
                 // Minutes idle before a session is captured into the wiki, or null (`para-capture.ts`).
                 wikiCaptureMinutes: this.config.wikiCaptureMinutes,
                 // The most hours a run waits for a provider's limit to clear; 0: it does not wait (`limit-gate.ts`).

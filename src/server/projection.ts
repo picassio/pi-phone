@@ -114,6 +114,9 @@ export type ClientLimit = {
     probing: boolean;
 };
 
+/** A run whose request waits to try again after its own server error (PP-583): whose, when (the server's clock), which try. */
+export type ClientRetry = { provider: string; providerName: string; until: number; tries: number };
+
 /**
  * The account card (PP-135): the waiting conversation's account hit a plan window's limit, and another account of the
  * same provider has room by its usage bars. Shown in its session, a subagent's too; Wait or Move answers it.
@@ -138,6 +141,8 @@ export type LimitOffer = {
 export type ClientLive = {
     busy: boolean;
     limit?: ClientLimit;
+    /** Its request waits to try again after its own server error (`limit-gate.ts` `#retryRequest`, PP-583). */
+    retrying?: ClientRetry;
     generation?: {
         attempt: number;
         message?: { blocks: ClientBlock[] };
@@ -818,7 +823,9 @@ export type PeekLine =
     | { kind: "error"; text: string }
     | { kind: "event"; text: string }
     /** Waiting for a provider's limit: the tile says whose, and when the next try is. */
-    | { kind: "limit"; text: string; provider: string; until: number };
+    | { kind: "limit"; text: string; provider: string; until: number }
+    /** Waiting to try again after its own server error (PP-583): whose, and when. */
+    | { kind: "retry"; text: string; provider: string; until: number };
 
 /** How many lines a peek tile gets, and how long each text may run. */
 export const PEEK_LINES = 8;
@@ -949,6 +956,8 @@ export function peekLines(
 
     if (live.limit !== undefined) {
         lines.push({ kind: "limit", text: `Waiting for ${live.limit.providerName}'s limit`, provider: live.limit.providerName, until: live.limit.until });
+    } else if (live.retrying !== undefined) {
+        lines.push({ kind: "retry", text: `Retrying after ${live.retrying.providerName}'s server error`, provider: live.retrying.providerName, until: live.retrying.until });
     }
 
     return lines.slice(-count);

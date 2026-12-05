@@ -2011,6 +2011,7 @@ export function createApi(options: HttpOptions, auth: Auth) {
                 progressBoard?: unknown;
                 limitWaitHours?: unknown;
                 subagentRetireDays?: unknown;
+                subagentStall?: { part?: unknown; minutes?: unknown };
                 limitNotice?: unknown;
                 commandQuietMinutes?: unknown;
                 assistant?: unknown;
@@ -2035,6 +2036,7 @@ export function createApi(options: HttpOptions, auth: Auth) {
                     body.progressBoard,
                     body.limitWaitHours,
                     body.subagentRetireDays,
+                    body.subagentStall,
                     body.limitNotice,
                     body.commandQuietMinutes,
                     body.assistant,
@@ -2108,6 +2110,11 @@ export function createApi(options: HttpOptions, auth: Auth) {
             // Days a subagent stays idle before it is retired, 0: never (PP-515).
             if (body.subagentRetireDays !== undefined) {
                 await app.setSubagentRetireDays(user, body.subagentRetireDays);
+            }
+
+            // The stall watch's times (PP-583): `{ subagentStall: { part: "notice" | "stop", minutes } }`.
+            if (body.subagentStall !== undefined) {
+                await app.setSubagentStall(user, body.subagentStall?.part, body.subagentStall?.minutes);
             }
 
             // How long a run waits for a provider's limit to clear, and whether the phone hears of a long wait (PP-135).

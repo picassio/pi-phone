@@ -404,3 +404,55 @@ test("the top bar's usage meter opens as a pop-up: a tap outside or Escape close
     assert.ok(widths.words >= widths.bar * 0.75, JSON.stringify(widths));
     await shot("usage-warning-390");
 });
+
+// PP-583: a session's own server error (its conversation could not go on, `limit-gate.ts` `#retryRequest`) waits in its
+// own retry. Its live line and its peek tile say so, with when it tries again, as a limit's wait does; no account card.
+test("a session retrying after its own server error says so on its live line and its peek tile, at 1280 and 390 px", real, async () => {
+    let down = true;
+
+    behave = () => (down ? { status: 500, type: "api_error", message: "Conversation not found" } : { text: "Answered after the retry." });
+    app.config.lastModel ??= { provider: "anthropic", modelId: MODEL_ID, thinkingLevel: "off" };
+    const { id } = await app.commands.createSession(owner(app), { cwd: work });
+
+    // The default account's 5-hour gate, closed by the tests before, would hold the request first: gone, as on a sign-in.
+    app.limits.reset("anthropic");
+    await app.commands.configure(id, owner(app), { model: { provider: "anthropic", modelId: MODEL_ID }, thinkingLevel: "off" });
+    await app.commands.submit(id, owner(app), { text: "continue the migration", requestId: crypto.randomUUID() });
+    await until(() => app.limits.retrying(Number(id)) !== undefined, "its own retry").catch((error: Error) => {
+        throw new Error(`${error.message}; the gates: ${JSON.stringify(app.limits.gates().map((gate) => gate.key))}`);
+    });
+    assert.equal(app.limits.waitFor(Number(id)), undefined, "no limit's wait");
+    const { id: other } = await app.commands.createSession(owner(app), { cwd: work });
+    const line = /Retrying after Anthropic's server error.*next try in \S+.*Retry now.*Stop/s;
+    const tile = (where: string) => text(`${where} [data-peek="${id}"] .peek-line[data-kind="retry"] .peek-text`);
+
+    await page.setViewport(VIEWPORTS.desktop);
+    await page.navigate(`${base}/s/${id}`);
+    await until(async () => line.test(await text(".live-line")), "the live line");
+    assert.equal(await inPage<boolean>(`return JSON.stringify(document.querySelector(".live-line").classList.contains("limited"))`), true);
+    assert.equal(await text(".limit-card"), "", "no account card");
+    await shot("retry-own-1280");
+    await page.evaluate(`(await import("/theme.js")).setPrefs({ peeks: true }); return "null";`);
+    await page.navigate(`${base}/s/${other}`);
+    await until(async () => /^Retrying after Anthropic's server error · next try .+/.test((await tile(".peeks")).trim()), "the peek tile");
+    await shot("retry-own-peek-1280");
+
+    await page.setViewport(VIEWPORTS.mobile);
+    await page.navigate(`${base}/s/${id}`);
+    await until(async () => line.test(await text(".live-line")), "the phone's live line");
+    assert.equal(await fits([".live-line", ".live-retry", ".live-line .stop"]), true, "inside the column, no sideways scroll");
+    await shot("retry-own-390");
+    await page.navigate(`${base}/s/${other}`);
+    await until(async () => /^Retrying after Anthropic's server error · next try .+/.test((await tile(".peek-strip")).trim()), "the phone's peek tile");
+    assert.equal(await fits([]), true, "no sideways scroll");
+    await shot("retry-own-peek-390");
+    await page.evaluate(`(await import("/theme.js")).setPrefs({ peeks: false }); return "null";`);
+
+    // The server answers again; Retry now sends the request at once, and the session answers.
+    down = false;
+    await page.navigate(`${base}/s/${id}`);
+    await until(async () => line.test(await text(".live-line")), "the live line again");
+    await page.click({ selector: ".live-retry" });
+    await until(() => !app.isBusy(id), "the answer after Retry now", 10_000);
+    assert.equal(app.limits.retrying(Number(id)), undefined);
+});

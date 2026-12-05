@@ -3781,8 +3781,9 @@ function LiveLine({ live, approvals, start, entries, conversationId, summarizing
     const working = (live.tools ?? []).some((slot) => slot.status !== "done");
     const waiting = approvals.length > 0;
     const seconds = retry ? Math.ceil((fromServer(retry.at) - Date.now()) / 1000) : 0;
-    // Its request waits for the provider's limit to clear (PP-135): the line says whose, and when it tries again.
-    const limit = waiting ? undefined : live.limit;
+    // Its request waits for the provider's limit to clear (PP-135): the line says whose, and when it tries again. Its own
+    // retry after its own server error (PP-583) shows the same way, in its own words.
+    const limit = waiting ? undefined : (live.limit ?? (live.retrying && { ...live.retrying, own: true, probing: false }));
     let state;
 
     if (waiting) {
@@ -3797,7 +3798,7 @@ function LiveLine({ live, approvals, start, entries, conversationId, summarizing
               ? t("Waiting for an answer")
               : t("Waiting for approval");
     } else if (limit) {
-        state = limitWords(limit);
+        state = limit.own ? t("Retrying after {provider}'s server error", { provider: limit.providerName }) : limitWords(limit);
     } else if (retry) {
         state = t("Retrying");
     } else if ((live.compactions ?? []).length > 0 || summarizing) {

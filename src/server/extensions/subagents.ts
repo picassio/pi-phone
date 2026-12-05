@@ -38,7 +38,7 @@ import {
     type Tx,
 } from "@earendil-works/pi-durable";
 import { type ColdCompacted, type PendingReport, REPORT_PREFIX, SelfCompactDoc, STOPPED, type SubagentRecord, SubagentsDoc } from "../docs.ts";
-import { clock, progressOf, STALL, waitingOn } from "../stall-facts.ts";
+import { clock, DEFAULT_STALL, progressOf, STALL, waitingOn } from "../stall-facts.ts";
 import { describe } from "../errors.ts";
 import type { PocketHost } from "../host.ts";
 import type { ResolvedSubagentDefaults } from "../subagent-defaults.ts";
@@ -1074,9 +1074,10 @@ async function lastActivity(tx: Tx, conversationId: ConversationId): Promise<num
 /**
  * What a subagent at work does, for status (PP-570, from pi-pocket #320 by Julian Rath): a call that waits for a
  * person, a provider's limit, the calls it runs, a retry of its model request, and how long since anything new came
- * to its transcript; stalled past `STALL.softMs` of that, unless it waits for a person or a limit.
+ * to its transcript; stalled past the owner's notice time (`soft`, PP-583; 0: never) of that, unless it waits for a
+ * person or a limit.
  */
-function activityLine(live: LiveState, asking: readonly string[], limited: boolean, lastAt: number | undefined, now: number): string {
+function activityLine(live: LiveState, asking: readonly string[], limited: boolean, lastAt: number | undefined, now: number, soft: number): string {
     const parts: string[] = [];
     const running = (live.tools ?? []).filter((tool) => tool.status === "running").map((tool) => tool.name);
 
@@ -1098,13 +1099,16 @@ function activityLine(live: LiveState, asking: readonly string[], limited: boole
 
     if (lastAt !== undefined) {
         const quiet = now - lastAt;
-        const stalled = asking.length === 0 && !limited && quiet >= STALL.softMs;
+        const stalled = soft > 0 && asking.length === 0 && !limited && quiet >= soft;
 
-        parts.push(`last activity ${span(quiet)} ago${stalled ? `: stalled, nothing new for ${span(STALL.softMs)} or more` : ""}`);
+        parts.push(`last activity ${span(quiet)} ago${stalled ? `: stalled, nothing new for ${span(soft)} or more` : ""}`);
     }
 
     return parts.map((part) => ` · ${part}`).join("");
 }
+
+/** The owner's stall times (PP-583), or the defaults on a host without them. */
+const stallTimes = (host: PocketHost) => host.stallTimes?.() ?? { softMs: DEFAULT_STALL.notice * 60_000, hardMs: DEFAULT_STALL.stop * 60_000 };
 
 type StallAction = { kind: "tool"; conversationId: ConversationId; callId: string } | { kind: "run"; conversationId: ConversationId; taskId: number };
 
@@ -1116,9 +1120,11 @@ type StallState =
 /**
  * The stall watch of a parent's subagents at work (PP-570, from pi-pocket #329 by Tanner Middleton): it looks once a
  * minute (`STALL.lookMs`), with no model call. One with no progress (no new message, call, result or output) past
- * `STALL.softMs` is reported to the parent, once a quiet spell, with what it waits on and since when; those of one look
- * go as one message. Past `STALL.hardMs` its stuck call is stopped (or its run, when no call runs), the parent is told,
- * and the session gets a notice; `STALL.maxStops` times at most for one message, then a person decides. A wait for a
+ * the owner's notice time (`host.stallTimes`, 30 minutes by default, PP-583) is reported to the parent, once a quiet
+ * spell, with what it waits on and since when; those of one look go as one message. Past the stop time (60 minutes by
+ * default) its stuck call is stopped (or its run, when no call runs), the parent is told,
+ * and the session gets a notice; `STALL.maxStops` times at most for one message, then a person decides. Either time 0
+ * is off. A wait for a
  * person's approval or a provider's limit is no quiet time. It ends when none is at work; the next message to a
  * subagent starts it again. Different from PP-511/513/515, which deal with idle subagents.
  */
@@ -1130,7 +1136,8 @@ function stallWatchFor(Courier: CourierTask, host: PocketHost) {
         phases: {
             look: async (watch, runtime, context) => {
                 const parent = runtime.conversationId;
-                const { softMs: soft, hardMs: hard, maxStops } = STALL;
+                const { softMs: soft, hardMs: hard } = stallTimes(host);
+                const { maxStops } = STALL;
                 const at = runtime.now();
                 const doc = await runtime.snapshot(SubagentsDoc, parent, context);
                 const before = watch.state.checkpoint.seen ?? {};
@@ -1199,7 +1206,7 @@ function stallWatchFor(Courier: CourierTask, host: PocketHost) {
                         const stall = record.stall!;
                         const on = waitingOn(live);
 
-                        if (quiet >= soft && stall.told !== true) {
+                        if (soft > 0 && quiet >= soft && stall.told !== true) {
                             stall.told = true;
                             reports.push({
                                 name,
@@ -1410,7 +1417,7 @@ export default function createSubagents(host: PocketHost) {
                     const live = figures.busy ? await api.snapshot(LiveDoc, found.conversationId, context) : undefined;
                     const activity =
                         live?.run !== undefined
-                            ? activityLine(live, host.approvals.forConversation(found.conversationId).map((each) => each.tool), host.limitWaiting?.(found.conversationId) === true, await api.commit((tx) => lastActivity(tx, found.conversationId), context), Date.now())
+                            ? activityLine(live, host.approvals.forConversation(found.conversationId).map((each) => each.tool), host.limitWaiting?.(found.conversationId) === true, await api.commit((tx) => lastActivity(tx, found.conversationId), context), Date.now(), stallTimes(host).softMs)
                             : found.failed === true
                               ? ` · last work ${found.error === STOPPED ? "stopped" : `failed: ${found.error ?? "unknown"}`}`
                               : "";

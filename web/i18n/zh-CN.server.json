@@ -882,5 +882,7 @@
     "Pi is working: the waiting messages go after this run.": "Pi 正在工作：等待中的消息会在本次运行后发送。",
     "No message waits to be sent.": "没有等待发送的消息。",
     "commandQuietMinutes must be one of {1}": "commandQuietMinutes 必须是 {1} 之一",
-    "Give the minutes ({1}) or off.": "请给出分钟数（{1}）或 off。"
+    "Give the minutes ({1}) or off.": "请给出分钟数（{1}）或 off。",
+    "subagentStall.part must be notice or stop": "subagentStall.part 必须是 notice 或 stop",
+    "subagentStall.minutes must be one of {1} (0: never).": "subagentStall.minutes 必须是以下之一：{1}（0：从不）。"
 }

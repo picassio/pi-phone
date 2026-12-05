@@ -35,6 +35,7 @@ import { TEST_SITES_MAX } from "./test-sites.ts";
 import { CODEMODE_MODES, CONTEXT_PARTS, type ContextPart, contextModes, resolveContextPolicy } from "./context-policy.ts";
 import { THINKING_LEVELS } from "./models.ts";
 import { DEFAULT_RETIRE_DAYS, RETIRE_DAYS } from "./subagent-retire.ts";
+import { DEFAULT_STALL, stallChoices } from "./stall-facts.ts";
 import { copyFileSync, existsSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
@@ -411,6 +412,33 @@ export function appSettings(app: PocketApp): { settings: Setting[]; actions: App
                 return app.setSubagentRetireDays(user, Number(days[1]));
             },
         },
+        // The stall watch's times (PP-583, `stall-facts.ts`): a subagent at work with no progress.
+        ...(
+            [
+                ["notice", "subagents.stallNotice", "Tell Pi a subagent is stuck after", "Minutes a subagent at work may make no progress before its session's Pi hears it is stuck, once"],
+                ["stop", "subagents.stallStop", "Stop a stuck subagent's call after", "Minutes with no progress before pi-phone stops a subagent's stuck call (or run), twice at most for one message"],
+            ] as const
+        ).map(
+            ([part, id, title, what]): Setting => ({
+                id,
+                area: "models",
+                title,
+                help: `${what}: ${stallChoices(part).filter((each) => each > 0).join(", ")} (default ${DEFAULT_STALL[part]}), or off. Menu › Subagents.`,
+                owner: true,
+                read: () => (app.config.subagentStall[part] === 0 ? "off" : `${app.config.subagentStall[part]} minutes`),
+                choices: () => ["off", ...stallChoices(part).filter((each) => each > 0).map(String)],
+                apply: (user, value) => {
+                    const word = value.trim().toLowerCase();
+                    const minutes = NONE.test(word) || word === "never" ? "0" : /^(\d+)\s*(m|min|minutes?)?$/.exec(word)?.[1];
+
+                    if (minutes === undefined) {
+                        throw new HttpError(400, `Give the minutes (${stallChoices(part).filter((each) => each > 0).join(", ")}) or off.`);
+                    }
+
+                    return app.setSubagentStall(user, part, Number(minutes));
+                },
+            }),
+        ),
         {
             id: "providers.limitWait",
             area: "providers",

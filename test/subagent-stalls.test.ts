@@ -117,6 +117,44 @@ test("past the soft limit the parent hears once what the subagent waits on; past
     assert.deepEqual((await agent(id, "stuck-a")).stops?.count, 1);
 });
 
+test("the owner sets the times (PP-583): the watch follows them, and off stops nothing", async () => {
+    const { appSettings } = await import("../src/server/settings-registry.ts");
+    const setting = (id: string) => appSettings(app).settings.find((each) => each.id === id)!;
+
+    assert.equal(await setting("subagents.stallNotice").read(undefined), "30 minutes");
+    assert.equal(await setting("subagents.stallStop").read(undefined), "60 minutes");
+    assert.deepEqual(setting("subagents.stallStop").choices?.(), ["off", "30", "60", "120", "240"]);
+    await assert.rejects(Promise.resolve(setting("subagents.stallNotice").apply(owner(app), "7", undefined)), /must be one of 0, 10, 15, 30, 60, 120/);
+    await setting("subagents.stallNotice").apply(owner(app), "10", undefined);
+    await setting("subagents.stallStop").apply(owner(app), "off", undefined);
+    assert.deepEqual(app.config.subagentStall, { notice: 10, stop: 0 });
+
+    try {
+        const id = await newSession(app);
+
+        await say(id, "spawn stuck-b");
+        await until(async () => (await call(id, "stuck-b")) !== undefined, "its stuck call");
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        // 11 minutes: past the owner's 10, short of the old 30. The message names no stop, as stop is off.
+        offset += 11 * 60_000;
+        await until(async () => (await heard(id)).some((each) => each.includes("[subagent stuck-b stalled: no progress for")), "the parent to hear at 10 minutes", 15_000);
+        const told = (await heard(id)).find((each) => each.includes("stuck-b stalled"))!;
+
+        assert.match(told, /waiting on its bash call since \d\d:\d\d UTC\. Its report still comes by itself\]/);
+        // Two hours more: with stop off, its call goes on and nothing is stopped.
+        offset += 120 * 60_000;
+        await new Promise((resolve) => setTimeout(resolve, 800));
+        assert.equal((await agent(id, "stuck-b")).stops, undefined);
+        assert.ok((await call(id, "stuck-b")) !== undefined, "its call still runs");
+        await app.commands.abort((await agent(id, "stuck-b")).conversationId, owner(app));
+    } finally {
+        await setting("subagents.stallNotice").apply(owner(app), "30", undefined);
+        await setting("subagents.stallStop").apply(owner(app), "60", undefined);
+    }
+
+    assert.deepEqual(app.config.subagentStall, { notice: 30, stop: 60 });
+});
+
 test("a call that waits for a person to allow it is no stall", async () => {
     const id = await newSession(app);
 

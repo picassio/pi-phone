@@ -881,5 +881,7 @@
     "Pi is working: the waiting messages go after this run.": "Pi đang làm việc: các tin đang chờ sẽ được gửi sau lượt chạy này.",
     "No message waits to be sent.": "Không có tin nhắn nào đang chờ gửi.",
     "commandQuietMinutes must be one of {1}": "commandQuietMinutes phải là một trong {1}",
-    "Give the minutes ({1}) or off.": "Hãy cho số phút ({1}) hoặc off."
+    "Give the minutes ({1}) or off.": "Hãy cho số phút ({1}) hoặc off.",
+    "subagentStall.part must be notice or stop": "subagentStall.part phải là notice hoặc stop",
+    "subagentStall.minutes must be one of {1} (0: never).": "subagentStall.minutes phải là một trong {1} (0: không bao giờ)."
 }

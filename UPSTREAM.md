@@ -259,13 +259,15 @@ is skipped on purpose.
   1584cf20 by Tanner Middleton: a Fable limit is the model's, and an old account gate is dropped once on update;
   #405 4e4035c3 by Cong Hu: gateway and `vendor/model` usage limits are the model's (also for an old gateway gate,
   pi-phone's addition). Differs: no copy of a small 5xx body is read (the error text carries it here), the private
-  wait is a backoff in the stream (`Waiter.own`), not a private gate with its own view, so the peek shows no reason
-  for it (1c55ab50's part), and pi-phone's fixed wordings for restart and server errors are not taken.
+  wait is a backoff in the stream (`Waiter.own`), not a private gate with its own view; since PP-583 its live line
+  and peek say it retries after a server error, and when (upstream shows it as a limit, 1c55ab50's part), and
+  pi-phone's fixed wordings for restart and server errors are not taken.
 - A subagent stuck at work (PP-570, F7, from pi-pocket 0.30: #329 e3aa23d1, eb847968, 0b86ac49, 1d788305, 9e815432
   by Tanner Middleton; #320 e683fb7c by Julian Rath, @julian-r): the stall watch task, `stall-facts.ts`
   (`progressOf`, `waitingOn`, `clock`), its messages and limits (30 min, 60 min, 2 stops), and status's activity part.
   Differs: pi-phone's status keeps its own short list (PP-515) and figures (PP-511) and adds the activity after them;
-  the limits are fixed (no Extensions setting: pi-phone's built-in modules have none), the owner hears through a
+  the two times are the owner's settings since PP-583 (`subagents.stallNotice`, `subagents.stallStop`, as upstream's
+  extension settings; maxStops stays 2), the owner hears through a
   session notice, not pocket's owner alert push; no classifier (0.31's 7c7a9b50), by time only, as the digest chose.
   Not taken: 512abf78 (Agent Teams' linked sessions: pi-phone has none), d8cfe2bd (queued messages in status),
   9e815432's cards in the warning color, and a person's Stop said as no failure (e3aa23d1's part).

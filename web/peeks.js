@@ -473,6 +473,11 @@ function PeekLine({ line }) {
                 <span class="peek-mark">⧗</span>
                 <span class="peek-text">${t("Waiting for {provider}'s limit · next try {time}", { provider: line.provider, time: formatWhen(fromServer(line.until)) })}</span>
             </div>`;
+        case "retry":
+            return html`<div class="peek-line limit" data-kind="retry">
+                <span class="peek-mark">↻</span>
+                <span class="peek-text">${t("Retrying after {provider}'s server error · next try {time}", { provider: line.provider, time: formatWhen(fromServer(line.until)) })}</span>
+            </div>`;
         default:
             return html`<div class="peek-line faint">
                 <span class="peek-mark"></span>
