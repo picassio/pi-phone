@@ -219,7 +219,7 @@ is skipped on purpose.
   and push. Stricter for that: a match's random part needs letters and digits, a shape inside a longer word is not
   one, a PEM header counts only with a body (and the whole key is hidden, to its END or its last base64 line).
   pi-phone adds Claude's sign-in tokens (`oat`, `ort`), OpenAI's admin and legacy keys, OpenRouter, Google OAuth,
-  Telegram bots, signed JWTs, the stream's hold-back (`secretTail`), and a `!` command holding one refused. Not
+  Telegram bots, signed JWTs, the stream's hold-back (`secretTail`), and a `!` command holding one run as typed but stored and shown hidden. Not
   taken: upstream's NFKC and zero-width pass (it finds a key; a match in the cleaned text has no place to hide in
   the original), nor a card to save a found key in Secrets (upstream has none). Test: `test/secret-scan.test.ts`.
 - Push bound to its device (PP-564, from pi-pocket 0.31): the push part of 3c74dadb and ea1e2444 (Tanner Middleton):

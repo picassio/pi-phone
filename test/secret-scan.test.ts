@@ -6,7 +6,7 @@
 import { type App, cleanUp, context, lastText, modelTexts, newSession, openApp, owner, root, scriptedModel, until, work } from "./helpers.ts";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import type { FauxResponseStep } from "@earendil-works/pi-ai";
@@ -301,9 +301,46 @@ test("a key in Pi's last words is hidden in what the phone and push are told", a
     assert.ok(!done.includes(github));
 });
 
-test("a ! command that holds a key found by its shape is refused, so it is not stored as typed", async () => {
-    const id = await newSession(app);
+test("a ! command that holds a key found by its shape runs with it; its entry, output, Running now and Pi show [hidden <kind>], and nothing stores it", async () => {
+    // A key of its own: other tests here leave theirs in the app's data (Pi's own words are not rewritten).
+    const key = k("gh", "p_", noise("bang command", 36));
+    const folder = mkdtempSync(join(root, "bang-"));
+    const id = await newSession(app, folder);
+    const shells = async () => (await app.transcripts.history(id, Number.MAX_SAFE_INTEGER)).filter((entry) => entry.kind === "shell");
 
-    await assert.rejects(app.shell.start(id, owner(app), { command: `gh auth login --with-token <<< ${github}` }), /looks like a key \(github-token\)/);
+    // A running one: what Running now (and so the progress notification) shows.
+    const { taskId } = await app.shell.start(id, owner(app), { command: `printf '%s' ${key} > key.txt; echo "got $(cat key.txt)"; sleep 30` });
+
+    await until(() => app.shell.printed(taskId) !== undefined, "the command's first output");
+    assert.equal(await app.shell.describe(taskId as never), `printf '%s' [hidden github-token] > key.txt; echo "got $(cat key.txt)"; sleep 30`);
+    assert.equal(app.shell.printed(taskId), "got [hidden github-token]\n");
+    await app.shell.stop(id, owner(app), taskId);
+    await until(async () => (await shells()).length === 1, "the stopped command's entry");
+
+    // It ran with the key itself.
+    assert.equal(readFileSync(join(folder, "key.txt"), "utf8"), key);
+
+    await app.shell.start(id, owner(app), { command: `test "$(cat key.txt)" = ${key} && echo same: ${key}` });
+    await until(async () => (await shells()).length === 2, "the second command's entry");
+    const [stopped, done] = await shells();
+
+    assert.equal(stopped?.kind === "shell" && stopped.output, "got [hidden github-token]\n");
+    assert.equal(done?.kind === "shell" && done.command, "test \"$(cat key.txt)\" = [hidden github-token] && echo same: [hidden github-token]");
+    assert.equal(done?.kind === "shell" && done.output, "same: [hidden github-token]\n");
+    assert.equal(done?.kind === "shell" && done.code, 0);
+
+    const seen = (await modelTexts(app, id)).join("\n");
+
+    assert.match(seen, /Ran `test .* = \[hidden github-token\] && echo same: \[hidden github-token\]`/);
+    assert.ok(!seen.includes(key), "Pi never gets the key");
+    assert.ok(!JSON.stringify(await app.transcripts.history(id, Number.MAX_SAFE_INTEGER)).includes(key));
+
+    // Nothing the app keeps on disk holds it: the task's input is the hidden command.
+    const stored = (dir: string): string[] =>
+        readdirSync(dir, { withFileTypes: true }).flatMap((each) => (each.isDirectory() ? stored(join(dir, each.name)) : each.isFile() ? [join(dir, each.name)] : []));
+    const files = stored(join(root, "data"));
+
+    assert.ok(files.some((file) => readFileSync(file).includes("[hidden github-token] > key.txt; echo")), "the task is stored there");
+    assert.deepEqual(files.filter((file) => readFileSync(file).includes(key)), []);
     await assert.doesNotReject(app.shell.start(id, owner(app), { command: "echo https://api.github.com/repos" }));
 });

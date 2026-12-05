@@ -961,7 +961,9 @@ so Pi changes them through the settings tools; "the last session" is the one the
   the tool's result is hidden again at `afterTool`, which now runs with no values saved too. It reaches people's
   messages, every tool's result, bash's stream, what the phone and push are told (`PhoneEvents` redacts each event's
   words and its sentences' values with `Secrets.redact`), and the progress notification's few words (`progress.ts`
-  hides before it cuts). A `!` command holding one is refused, as one holding a hidden value is. Pi's own words are not
+  hides before it cuts). A `!` command holding one runs with it, and is stored and shown as `[hidden <kind>]` (its entry,
+  Running now, what Pi gets): the command as typed stays only in memory until it runs (`Shell.#typed`), and a restart
+  before then fails it without running. One holding a hidden value is still refused. Pi's own words are not
   rewritten in the transcript (Pi Durable has no hook before an answer is committed). **The app's own secrets** (PP-563, pi-pocket #308 by @0xSamman; `core-secrets.ts`): the owner token
   (`config.json`), the push private key (`web-push.json`) and every string under a key or token field of Pi's
   `auth.json` go to `HiddenValues` with no session, so every session and subagent shows `[owner token]`,

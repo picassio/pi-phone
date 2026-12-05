@@ -522,7 +522,6 @@
     "Say which command to run, such as !git status.": "Nêu lệnh cần chạy, ví dụ !git status.",
     "Commands are limited to {1} characters.": "Lệnh tối đa {1} ký tự.",
     "This command holds a hidden value, which would be stored and shown. Use the variable that carries it instead, such as $NAME.": "Lệnh này chứa một giá trị ẩn, giá trị đó sẽ bị lưu và hiện ra. Hãy dùng biến chứa nó thay thế, ví dụ $NAME.",
-    "This command holds what looks like a key ({1}), which would be stored and shown. Save it in Settings › Secrets and use its name instead, such as $NAME.": "Lệnh này chứa thứ trông như một khóa ({1}), nó sẽ bị lưu và hiện ra. Hãy lưu nó trong Cài đặt › Bí mật rồi dùng tên của nó, ví dụ $NAME.",
     "No such command here.": "Không có lệnh này ở đây.",
     "This session has no model yet: pick one first.": "Phiên này chưa có mô hình: hãy chọn một mô hình trước.",
     "The model did not answer: {1}": "Mô hình không trả lời: {1}",
