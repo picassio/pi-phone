@@ -754,7 +754,7 @@ export interface PocketHost {
     /** Where commands run for a session in `cwd`, its output not redacted: for `secret_save` to read a value. */
     envOf(cwd: string): ExecutionEnv;
     /** Capture of idle sessions into the wiki (`para-capture.ts`). */
-    readonly wikiCapture: Pick<ParaCapture, "capture" | "status" | "setMinutes">;
+    readonly wikiCapture: Pick<ParaCapture, "capture" | "status" | "setMinutes" | "renew">;
     /** The Jev model that ranks the wiki's search (Menu › Wiki, `wiki.rerankModel`): a listed Jev id, "off", or "default". */
     setWikiRerankModel(model: unknown): Promise<void>;
     /**

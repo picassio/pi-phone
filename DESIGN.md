@@ -807,6 +807,14 @@ so Pi changes them through the settings tools; "the last session" is the one the
   The same messages go with the session's next capture: the idle look's after it is active again, or the menu's. A
   new attempt is a new request id (the failed one's would answer with the failure). The idle look captures one session
   at a time, waiting for each run (`settled`): they share the capture session, reset for each.
+  A new capture session (PP-586; the old one had grown to 0.17 GB): Wiki settings' Capture session row names it and has
+  New capture session, which asks once more in place, then `POST /api/x/para/capture-session` (owner) runs
+  `ParaCapture.renew`. Refused (409) while a capture is under way (`#capturing`, `#settling`, a `sending` watermark, the
+  session busy); captures meanwhile wait (`#renewing`). One commit takes `wikiCapture` off the old session (still
+  archived, titled "Wiki capture until <date>") and clears `ParaCaptureDoc.conversation`; the new one is made at once
+  when there is a capture model, else by the next capture; then `SessionRemoval.remove` takes the old one out as Storage
+  does (PP-573), with the same checks: a fork of it or Pi at work keeps it archived, and the answer says why
+  (`stays`, in the person's language). Watermarks, `last` and `failed` stay, so nothing is captured twice.
   Wiki settings (a sheet from the Wiki page and the launcher) are the only way people change pi-para's config: the app
   writes `config.jsonc` with pi-para's own `saveParaConfig`, keeping what it does not show. They hold the capture model
   (picked with the app's model picker, PP-409: `pocket.pickModel`, every account's models with their plan figures, an

@@ -448,6 +448,8 @@ export default function wiki(pocket) {
         const [busy, setBusy] = useState(false);
         const [tokens, setTokens] = useState("");
         const [minutes, setMinutes] = useState("");
+        // A fresh capture session (PP-586): asked once more in place before the old one goes.
+        const [renewing, setRenewing] = useState(false);
 
         const loaded = (next) => {
             setSettings(next);
@@ -468,6 +470,38 @@ export default function wiki(pocket) {
             try {
                 loaded(await pocket.api("settings", patch));
                 pocket.notify("info", t("Saved."));
+            } catch (error) {
+                setProblem(error.message);
+            } finally {
+                setBusy(false);
+            }
+        };
+
+        const renew = async () => {
+            setBusy(true);
+            setProblem(null);
+
+            try {
+                const result = await pocket.api("capture-session", {});
+                const titles = (result.forkTitles ?? []).map((title) => `“${title}”`).join(", ");
+                // Why the old one stays, in the words Storage uses (web/sheets/storage.js), else as the server says it.
+                const why =
+                    result.stays === "fork"
+                        ? tn((result.forkTitles ?? []).length, "{titles} was forked from it and reads its history. Remove that session first, or with it.", "{titles} were forked from it and read its history. Remove those sessions first, or with it.", { titles })
+                        : result.stays === "busy"
+                          ? t("Pi is working in it. Stop it first.")
+                          : result.why;
+
+                setRenewing(false);
+                loaded(await pocket.api("settings"));
+                pocket.notify(
+                    result.removed || result.old === null ? "info" : "warning",
+                    result.old === null
+                        ? t("A new Wiki capture session.")
+                        : result.removed
+                          ? t("A new Wiki capture session. The old one was removed for good.")
+                          : t("A new Wiki capture session. The old one stays archived: {why}", { why }),
+                );
             } catch (error) {
                 setProblem(error.message);
             } finally {
@@ -533,6 +567,32 @@ export default function wiki(pocket) {
                     <div class="provider-actions">
                         <button class="button small" disabled=${busy} onClick=${() => save({ captureMinutes: minutes.trim() === "" ? null : Number(minutes) })}>${t("Save")}</button>
                     </div>
+                </div>
+                <div class="provider" data-part="wiki-capture-session">
+                    <div>
+                        <div>${t("Capture session")}</div>
+                        <div class="muted small">
+                            ${settings.captureSession === null ? t("None yet: the next capture makes it.") : html`<a href=${`s/${settings.captureSession}`}>${t("Session #{id}", { id: settings.captureSession })}</a> · `}
+                            ${settings.captureSession !== null && t("It grows with every capture. A new one starts empty; what the old one wrote stays in the wiki.")}
+                        </div>
+                        ${
+                            renewing &&
+                            html`<div class="wiki-renew" data-part="wiki-capture-renew">
+                                <p class="small">${t("Start a new capture session? The current one is removed for good, as Storage removes an archived session; a fork of it or Pi at work there keeps it archived.")}</p>
+                                <div class="row">
+                                    <button class="button small danger" disabled=${busy} onClick=${renew}>${t("Start new, remove the old")}</button>
+                                    <button class="button small ghost" disabled=${busy} onClick=${() => setRenewing(false)}>${t("Keep it")}</button>
+                                </div>
+                            </div>`
+                        }
+                    </div>
+                    ${
+                        !renewing &&
+                        settings.captureSession !== null &&
+                        html`<div class="provider-actions">
+                            <button class="button small" data-part="wiki-capture-new" disabled=${busy} onClick=${() => setRenewing(true)}>${t("New capture session")}</button>
+                        </div>`
+                    }
                 </div>
                 <div class="provider">
                     <div>

@@ -687,7 +687,8 @@ dự án thật.</sub>
   kiếm của qmd, theo dõi các câu hỏi mở cho đến khi được trả lời, và ghi nhận các phiên rảnh vào đó. Một lần ghi
   nhận thất bại (ví dụ mô hình của nó hết hạn mức) được báo cho bạn kèm lỗi của mô hình, và trang Wiki hiện nó cùng
   nút tới Cài đặt wiki; không có gì được tính là đã ghi nhận, nên lần ghi nhận tiếp theo của phiên gửi lại đúng các tin
-  nhắn đó. Khi đã
+  nhắn đó. Phiên ghi nhận lớn dần sau mỗi lần ghi nhận: Menu › Wiki › Phiên ghi nhận mới tạo phiên mới và gỡ hẳn phiên
+  cũ, như mục Dung lượng gỡ một phiên đã lưu trữ (nếu có phiên fork từ nó thì nó được giữ trong lưu trữ, và bạn được báo lý do). Khi đã
   đăng nhập OpenRouter, **Jev xếp hạng kết quả tìm** (Menu › Wiki › Xếp hạng bằng Jev): nó đọc từng trang tìm được
   (theo từ khóa, theo nghĩa, và các trang có các từ của tin nhắn, kể cả âm tiết tiếng Việt) và giữ những trang giúp ích
   cho tin nhắn của bạn hoặc `wiki_query` của Pi, tốt nhất trước; khoảng 0,5 giây và $0.0001 mỗi lần tìm, tính vào Chi
