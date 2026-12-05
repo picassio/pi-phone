@@ -2248,6 +2248,7 @@
     "exit {code}": "thoát {code}",
     "Voice chat: Pi reads it with your next message.": "Trò chuyện giọng nói: Pi đọc kèm tin nhắn tiếp theo của bạn.",
     "Pi was told.": "Đã báo cho Pi.",
+    "Note for Pi from {source}": "Ghi chú cho Pi từ {source}",
     "running": "đang chạy",
     "Current thought": "Suy nghĩ hiện tại",
     "Latest thought": "Suy nghĩ gần nhất",

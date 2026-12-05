@@ -143,6 +143,7 @@
     "Pick a model for this conversation first.": "Hãy chọn mô hình cho cuộc trò chuyện này trước.",
     "{1} does not include {2}/{3}: pick one of its models for this session.": "{1} không gồm {2}/{3}: hãy chọn một mô hình của nó cho phiên này.",
     "Could not attach {1}: {2}": "Không đính kèm được {1}: {2}",
+    "Turn note from {1}: {2}": "Ghi chú lượt từ {1}: {2}",
     "at must be the time of the failure seen": "at phải là thời điểm của lần thất bại đã thấy",
     "Not a subagent": "Không phải subagent",
     "Could not send {1}: {2}": "Không gửi được {1}: {2}",

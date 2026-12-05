@@ -12,6 +12,14 @@ export const FILE_BLOCK = '<file name="';
 export const WIKI_BLOCK = '<wiki-pages paths="';
 /** The entry kind of a note about what a person did (`Commands.note`). */
 export const NOTE_ENTRY = "pocket.note";
+/**
+ * The entry kind of a turn note (`host.annotateTurns`, `turn-notes.ts`, PP-579): text an extension added for the model
+ * right after a person's message. It is not the person's words.
+ */
+export const TURN_NOTE_ENTRY = "pocket.turn-note";
+
+/** What a turn note holds: the name its extension gave, and the text the model reads. */
+export type TurnNoteData = { source: string; text: string };
 
 /**
  * How a message spoken in a voice call starts (`voice-bridge.ts`, PP-185): Pi knows speech-to-text may have misheard,

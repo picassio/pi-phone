@@ -1573,6 +1573,8 @@ const ROW_KINDS = new Set([
     "shell",
     "command",
     "note",
+    // An extension's note for Pi after a person's message (PP-579).
+    "turnNote",
     // What was said in a voice call and did not go to Pi as a message (PP-188).
     "voice",
     "fromPi",

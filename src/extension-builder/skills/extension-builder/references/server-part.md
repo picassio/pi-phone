@@ -101,6 +101,13 @@ without a tool description saying it. A section about one of its tools looks for
   shows as `[label]`. Returns how to stop: pass it to `web.onDispose`.
 - `host.commandEnv((run) => ({ NAME: "value" }) | undefined)`: adds variables to the commands sessions run (`run`:
   `{ conversationId, command, cwd }`). Returns how to stop: pass it to `web.onDispose`.
+- `host.annotateTurns(name, (turn) => text | undefined)`: a note for Pi right after a person's message, stored as an
+  entry of its own (the transcript shows "Note for Pi from <name>") and read by the model as `Note from extension
+  <name>:` and the text, on that turn and later ones. `turn` is `{ conversationId, by, via?, text, at,
+  previousActivityAt?, signal }`. Only a message placed at once (Pi idle there, nothing queued) gets notes, never a
+  queued one or an Interrupt. All annotators have 2 s together; a late one, a throw or over 4,000 characters adds
+  nothing. A note is made once, never again, so keep it short and say it for the model (a time gap, the person's
+  local hour). `name` is 1 to 60 of letters, digits, `. _ : -`. Returns how to stop: pass it to `web.onDispose`.
 - `host.notice(level, message, conversationId?)`: a notice to the log and the open tabs.
 - `host.requesterOf(conversationId)`: the id of the person Pi works for there now; `host.roleOf(personId)`: their role
   (`owner`, `guest` or `viewer`), or undefined for an id that is no person here. A route gets its caller as

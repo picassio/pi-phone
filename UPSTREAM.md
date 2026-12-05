@@ -332,4 +332,9 @@ is skipped on purpose.
   `host.pendingApprovals` (0.30: #351 by nohj, @vitalNohj, merge 447130fe): `pending-approvals.ts` and
   `Approvals.observe`, as upstream's. Differs: pi-phone's cards are tools' own (no guard, so no `created-at` memo),
   and an `ask` or `interview` form is a question, any other form a tool. Test: `test/pending-approvals.test.ts`,
-  shorter than upstream's.
+  shorter than upstream's. `host.annotateTurns` (0.30: #366 34ebebb6 and #368 f544c68d by Tanner Middleton):
+  `turn-notes.ts`, `pocket.turn-note` entries, the transcript's row, as upstream's. Differs: notes go through
+  pi-phone's `Commands.submit` (no admission leases, so no `checkAdmission`); a retry is found by its request id
+  before the annotators are asked; notes are redacted as a message is (`secrets.redact`, secrets and `host.hide`'s
+  values). Tests: `test/turn-notes.test.ts` (upstream's, with the time-gap example as a drop-in) and
+  `test/turn-notes-ui.test.ts`.

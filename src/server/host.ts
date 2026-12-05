@@ -47,6 +47,7 @@ import type { ExtensionInfo } from "./reload.ts";
 import type { McpServerForm } from "./mcp/admin.ts";
 import type { SystemPromptForm } from "./system-prompt.ts";
 import type { ApprovalTransition, PendingApprovalsApi } from "./pending-approvals.ts";
+import type { TurnAnnotator } from "./turn-notes.ts";
 
 export type { CommandEnvProvider, CommandRun, HiddenValue } from "./hidden.ts";
 
@@ -719,6 +720,16 @@ export interface PocketHost {
      * @experimental As in pi-pocket 0.22: it can change in a minor release.
      */
     commandEnv(provider: CommandEnvProvider): () => void;
+    /**
+     * Add a note for the model right after a person's message, as an entry of its own (PP-579, pi-pocket 0.30's
+     * `annotateTurns`): `annotate` gets the turn and returns the note's text, or undefined for none. Only a message placed
+     * at once (Pi idle there, nothing queued) gets notes; all annotators have 2 s together, and a note is at most 4,000
+     * characters. `name` (1 to 60 letters, digits, `.`, `_`, `:`, `-`) shows with each note. Returns how to stop; pass
+     * that to `web.onDispose`.
+     *
+     * @experimental As in pi-pocket 0.30.
+     */
+    annotateTurns(name: string, annotate: TurnAnnotator): () => void;
     /** Report something odd to the log and the connected clients: with `conversationId`, to that session's tabs only. */
     notice(
         level: "info" | "warning" | "error",

@@ -3190,6 +3190,16 @@ function NoteEntry({ entry }) {
     </div>`;
 }
 
+/** An extension's note for Pi after a person's message (`host.annotateTurns`, PP-579): never the person's words. */
+function TurnNoteEntry({ entry }) {
+    const [open, setOpen] = useState(false);
+
+    return html`<div class="note-line turn-note" id=${`entry-${entry.id}`}>
+        <span>${t("Note for Pi from {source}", { source: entry.source })}</span>
+        <button class=${`turn-note-text${open ? " open" : ""}`} aria-expanded=${open} onClick=${() => setOpen(!open)}>${entry.text}</button>
+    </div>`;
+}
+
 /** How long a `!` command's row may wait for its entry: past the server's limit for a command, something went wrong. */
 const PENDING_MS = 11 * 60_000;
 
@@ -3264,6 +3274,10 @@ function EntryView({ entry }) {
 
     if (entry.kind === "note") {
         return html`<${NoteEntry} entry=${entry} />`;
+    }
+
+    if (entry.kind === "turnNote") {
+        return html`<${TurnNoteEntry} entry=${entry} />`;
     }
 
     if (entry.kind === "voice") {
