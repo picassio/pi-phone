@@ -73,6 +73,11 @@ without a tool description saying it. A section about one of its tools looks for
   `PATCH`, `DELETE`; a part `:id` matches one part, in `request.params.id`). The handler gets `{ method, params,
   query, body, user, signal }` (`body` is the JSON object sent) and returns a value sent as JSON. `throw
   web.error(400, "words")` answers with that status and words; any other throw is a 500.
+- A handler may return a Web `Response` instead (a file, audio, a long answer): `new Response(stream, { headers: {
+  "content-type": "audio/mpeg" } })` streams as it comes. Only `content-type` (octets without it),
+  `content-disposition`, `cache-control` (`no-store` without it) and `x-*` headers go through; a 3xx is refused as a
+  500; the browser going away cancels the body (`request.signal` aborts). The browser part reads it with `fetch`
+  and the `X-Pocket: 1` header (`pocket.api` reads JSON only).
 - `web.client(entry, { access? })`: the browser part, a `.js` beside the module or a folder with `index.js`.
 - `access`: `"owner"` (the default), `"steer"` (people who can drive a session) or `"view"`. Keep the default unless
   others must use it.

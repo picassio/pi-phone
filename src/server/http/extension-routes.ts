@@ -82,6 +82,12 @@ export async function extensionRoute(
         return failed(response, error, part.file, user);
     }
 
+    if (result instanceof Response) {
+        await sendResponse(response, result, stopped.signal, part.file, user);
+
+        return;
+    }
+
     let text: string | undefined;
 
     try {
@@ -96,6 +102,101 @@ export async function extensionRoute(
     }
 
     send(response, 200, text ?? "{}", "application/json");
+}
+
+function drained(response: ServerResponse, signal: AbortSignal): Promise<void> {
+    if (signal.aborted || response.destroyed) {
+        return Promise.resolve();
+    }
+
+    return new Promise<void>((resolve) => {
+        const finish = () => {
+            response.off("drain", finish);
+            response.off("close", finish);
+            signal.removeEventListener("abort", finish);
+            resolve();
+        };
+
+        response.once("drain", finish);
+        response.once("close", finish);
+        signal.addEventListener("abort", finish, { once: true });
+    });
+}
+
+/** The headers of a module's `Response` that go to the browser: what it is and how to keep it, never cookies or a redirect. */
+const STREAM_HEADERS = new Set(["content-type", "content-disposition", "cache-control"]);
+
+/**
+ * A Web `Response` a module's route answered (PP-579, pi-pocket 0.32's c33f8fad and 2a465121 by Tanner Middleton): its
+ * status and body streamed as they come, for a file or a long answer. Only `content-type`, `content-disposition`,
+ * `cache-control` and `x-*` headers go through (`nosniff` always set); a 3xx is refused as a failure; the browser going
+ * away cancels the body.
+ */
+async function sendResponse(response: ServerResponse, answer: Response, signal: AbortSignal, file: string, user: User): Promise<void> {
+    if (signal.aborted || response.destroyed) {
+        await answer.body?.cancel().catch(() => {});
+
+        return;
+    }
+
+    if (answer.status >= 300 && answer.status < 400) {
+        await answer.body?.cancel().catch(() => {});
+
+        return failed(response, new Error(`a route cannot answer with a redirect (${answer.status})`), file, user);
+    }
+
+    const headers: Record<string, string> = { "cache-control": "no-store" };
+
+    answer.headers.forEach((value, key) => {
+        const name = key.toLowerCase();
+
+        if (STREAM_HEADERS.has(name) || (name.startsWith("x-") && name !== "x-content-type-options")) {
+            headers[name] = value;
+        }
+    });
+    headers["content-type"] ??= "application/octet-stream";
+    headers["x-content-type-options"] = "nosniff";
+    response.writeHead(answer.status >= 200 && answer.status <= 599 ? answer.status : 200, headers);
+    response.flushHeaders();
+
+    if (answer.body === null) {
+        response.end();
+
+        return;
+    }
+
+    const reader = answer.body.getReader();
+    const cancel = () => void reader.cancel().catch(() => {});
+
+    signal.addEventListener("abort", cancel, { once: true });
+
+    try {
+        for (;;) {
+            const { done, value } = await reader.read();
+
+            if (done || signal.aborted || response.destroyed) {
+                break;
+            }
+
+            if (value.byteLength > 0 && !response.write(value)) {
+                await drained(response, signal);
+            }
+        }
+
+        if (signal.aborted || response.destroyed) {
+            await reader.cancel().catch(() => {});
+        } else {
+            response.end();
+        }
+    } catch (error) {
+        if (!signal.aborted && !response.destroyed) {
+            console.error(`Extension ${file} stream failed:`, error);
+            response.destroy();
+        }
+    } finally {
+        signal.removeEventListener("abort", cancel);
+        reader.releaseLock();
+    }
 }
 
 /**

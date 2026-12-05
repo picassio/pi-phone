@@ -326,4 +326,6 @@ is skipped on purpose.
   f5d3b4de): a subagent spawned with a tool list gets the parent's marked tools, of the extensions a subagent keeps.
   Differs: pi-phone's spawn keeps its `extensions: { remove }` (cd737ebd's inherited list is for upstream's fixed
   lists of remote sessions) and gives no `modelTools` (its deferred tools load through `tool_search`). Test:
-  `test/subagent-tools.test.ts`, adapted.
+  `test/subagent-tools.test.ts`, adapted. A route's Web `Response`, streamed (0.32: c33f8fad and 2a465121 by Tanner
+  Middleton): the safe headers only, no 3xx, cancelled when the browser goes; as upstream's, in
+  `http/extension-routes.ts`. Test: `test/extension-stream.test.ts`, from upstream's `extension-web` case.

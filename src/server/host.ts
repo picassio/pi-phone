@@ -835,8 +835,10 @@ export interface WebRequest {
 }
 
 /**
- * What a route answers: a value sent as JSON (undefined sends `{}`). An error made with `web.error` answers with its
- * status and words; any other throw is a 500, whose words only the owner sees.
+ * What a route answers: a value sent as JSON (undefined sends `{}`), or a Web `Response`, streamed for a file or a long
+ * answer (PP-579, pi-pocket 0.32): only its `content-type`, `content-disposition`, `cache-control` and `x-*` headers go
+ * through, and a 3xx is refused. An error made with `web.error` answers with its status and words; any other throw is
+ * a 500, whose words only the owner sees.
  */
 export type WebHandler = (request: WebRequest) => unknown;
 
