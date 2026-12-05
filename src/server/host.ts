@@ -46,6 +46,7 @@ import type { BrowserReport, PlacesReport } from "./extension-web.ts";
 import type { ExtensionInfo } from "./reload.ts";
 import type { McpServerForm } from "./mcp/admin.ts";
 import type { SystemPromptForm } from "./system-prompt.ts";
+import type { ApprovalTransition, PendingApprovalsApi } from "./pending-approvals.ts";
 
 export type { CommandEnvProvider, CommandRun, HiddenValue } from "./hidden.ts";
 
@@ -291,6 +292,7 @@ export class Approvals {
         { request: ApprovalRequest; resolve: (answer: ApprovalAnswer) => void }
     >();
     readonly #listeners = new Set<(conversationId: ConversationId) => void>();
+    readonly #observers = new Set<(change: ApprovalTransition) => void>();
     readonly #requesterOf: (conversationId: ConversationId) => string | undefined;
 
     /** `requesterOf`: who Pi works for in a conversation right now. */
@@ -308,6 +310,7 @@ export class Approvals {
 
         if (existing !== undefined) {
             existing.resolve({ allow: false, by: "superseded" });
+            this.#changed({ event: "resolved", request: existing.request, outcome: "superseded" });
         }
 
         const answered = new Promise<ApprovalAnswer>((resolve) => {
@@ -315,11 +318,13 @@ export class Approvals {
         });
 
         this.#emit(request.conversationId);
+        this.#changed({ event: "created", request });
 
         return awaitWithContext(answered, context).finally(() => {
             if (this.#pending.get(request.id)?.request === request) {
                 this.#pending.delete(request.id);
                 this.#emit(request.conversationId);
+                this.#changed({ event: "resolved", request, outcome: "cancelled" });
             }
         });
     }
@@ -334,6 +339,7 @@ export class Approvals {
         this.#pending.delete(id);
         pending.resolve(answer);
         this.#emit(pending.request.conversationId);
+        this.#changed({ event: "resolved", request: pending.request, outcome: answer.allow ? "allowed" : "denied" });
 
         return true;
     }
@@ -352,6 +358,23 @@ export class Approvals {
         this.#listeners.add(listener);
 
         return () => this.#listeners.delete(listener);
+    }
+
+    /** Each card as it comes and goes, with its whole request: for `pendingApprovals` (PP-579), which redacts it. */
+    observe(listener: (change: ApprovalTransition) => void): () => void {
+        this.#observers.add(listener);
+
+        return () => this.#observers.delete(listener);
+    }
+
+    #changed(change: ApprovalTransition): void {
+        for (const observer of this.#observers) {
+            try {
+                observer(change);
+            } catch {
+                // An observer never stops a card.
+            }
+        }
     }
 
     #emit(conversationId: ConversationId): void {
@@ -413,6 +436,14 @@ export interface SessionsApi {
 
 export interface PocketHost {
     readonly approvals: Approvals;
+    /**
+     * What waits for a person, read-only (PP-579, pi-pocket 0.30's #351): `list(source)` the cards waiting now that the
+     * person Pi works for in `source` and everyone who sees it may see, `on(source, "created" | "resolved", fn)` as they
+     * come and go. The kind of action only, never its arguments, reasons, fields or answers.
+     *
+     * @experimental As in pi-pocket 0.30.
+     */
+    readonly pendingApprovals: PendingApprovalsApi;
     readonly agentDir: string;
     readonly dataDir: string;
     /** Pi's configured extra skill paths, from its settings. */

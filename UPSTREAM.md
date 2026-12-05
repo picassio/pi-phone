@@ -329,3 +329,7 @@ is skipped on purpose.
   `test/subagent-tools.test.ts`, adapted. A route's Web `Response`, streamed (0.32: c33f8fad and 2a465121 by Tanner
   Middleton): the safe headers only, no 3xx, cancelled when the browser goes; as upstream's, in
   `http/extension-routes.ts`. Test: `test/extension-stream.test.ts`, from upstream's `extension-web` case.
+  `host.pendingApprovals` (0.30: #351 by nohj, @vitalNohj, merge 447130fe): `pending-approvals.ts` and
+  `Approvals.observe`, as upstream's. Differs: pi-phone's cards are tools' own (no guard, so no `created-at` memo),
+  and an `ask` or `interview` form is a question, any other form a tool. Test: `test/pending-approvals.test.ts`,
+  shorter than upstream's.

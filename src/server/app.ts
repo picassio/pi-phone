@@ -205,6 +205,7 @@ import { checkDraft, type Interview, InterviewsDoc } from "./interviews.ts";
 import type { JsonValue } from "@earendil-works/chord/json";
 import { ANSWER_KEY, MAX_ANSWER_STATE_BYTES, MAX_ANSWER_STATES, OpenUiStateDoc } from "./openui.ts";
 import { type ApprovalRequest, Approvals, type PocketHost, type WebAccess } from "./host.ts";
+import { pendingApprovalsFor } from "./pending-approvals.ts";
 import { teammateMayUseMachines } from "./extensions/sharing.ts";
 import { waitForLock } from "./lock.ts";
 import { SAFETY_COPY_DAYS, safetyCopyBeforeUpgrade, UPGRADE_PI, UPGRADED_SCHEMA, upgradeDatabase, upgradePending } from "./storage-upgrade.ts";
@@ -1572,6 +1573,15 @@ export class PocketApp {
         );
         const host: PocketHost = {
             approvals: this.approvals,
+            pendingApprovals: pendingApprovalsFor({
+                approvals: this.approvals,
+                config: this.config,
+                requesterOf: (id) => this.attribution.requesterOf(id),
+                sessionMeta: (id) => this.sessionMeta(id),
+                rootOf: (id) => this.rootOf(id),
+                canSee: (user, id) => this.canSee(user, id),
+                log: (line) => this.log(line),
+            }),
             agentDir: getAgentDir(),
             dataDir: this.dataDir,
             skillPaths: () => {

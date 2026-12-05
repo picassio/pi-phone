@@ -112,6 +112,13 @@ without a tool description saying it. A section about one of its tools looks for
   spend limit, a folder that is not there, a model that cannot be used, a blank message or one with no model to take
   it. The same `key` again (use `${api.taskId}:${api.callId}` in a tool) returns the first session, for the first
   call's person, and sends the message once.
+- `host.pendingApprovals.list(source)` and `.on(source, "created" | "resolved", fn)`: the approval cards and
+  questions that wait now, read-only, for a badge or a notice. `source` is a session (usually `api.conversationId`);
+  only cards the person Pi works for there and everyone who sees it may see. Each is `{ id, conversationId, session,
+  createdAt, tool: "bash" | "write" | "edit" | "ask" | "tool", summary, state }`, a resolved one with `outcome`
+  (`allowed`, `denied`, `cancelled`, `superseded`): never its words, arguments or answer. Events are live, not kept:
+  listen first, then list, and match by `id`. `on` answers how to stop: pass it to `web.onDispose`. Nothing here
+  answers a card.
 - `host.browser` is pi-pocket's and pi-phone does not have it: a drop-in that needs it is refused.
 
 ## Why a drop-in is refused or fails
