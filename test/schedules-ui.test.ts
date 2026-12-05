@@ -122,6 +122,115 @@ for (const [size, viewport] of [["390", VIEWPORTS.mobile], ["1280", VIEWPORTS.de
     });
 }
 
+for (const [size, viewport] of [["390", VIEWPORTS.mobile], ["1280", VIEWPORTS.desktop]] as const) {
+    test(`at ${size} px, the Schedules sheet pauses and resumes a schedule, and sets up a repeat that compacts first (PP-574)`, real, async () => {
+        const id = await newSession(app);
+        const repeat = await app.commands.schedule(id, owner(app), { when: "every 30m between 8:00 and 22:00 on weekdays check the deploy", zone: "UTC" });
+        const row = () =>
+            inPage<{ meta: string; button: string; icon: boolean }>(`
+                const row = [...document.querySelectorAll('[data-part="schedule"]')].find((each) => each.textContent.includes("check the deploy"));
+                return JSON.stringify({ meta: row?.querySelector(".muted.small")?.textContent.replace(/\\s+/g, " ").trim() ?? "", button: row?.querySelector('[data-part="schedule-pause"]')?.getAttribute("title") ?? "", icon: row?.classList.contains("paused") ?? false });
+            `);
+        const paused = async () => (await app.harness.snapshot(ScheduleDoc, id, context))?.items[repeat.id]?.paused;
+
+        await page.setViewport(viewport);
+        await page.navigate(`${base}/s/${Number(id)}`);
+        await until(
+            async () => await inPage<boolean>(`
+                const { store, openSheet } = await import("/store.js");
+                if (store.state.sessions.length === 0) return JSON.stringify(false);
+                openSheet({ type: "schedules" });
+                return JSON.stringify(document.querySelector('[data-part="schedule-pause"]') !== null);
+            `),
+            "the sheet",
+            20_000,
+        );
+        assert.match((await row()).meta, /every 30 minutes, 08:00 to 22:00 on weekdays · next/);
+        assert.equal((await row()).button, "Pause");
+
+        await inPage(`document.querySelector('[data-part="schedule-pause"]').click(); return "null";`);
+        await until(async () => (await paused()) !== undefined, "the schedule paused");
+        await until(async () => (await row()).button === "Resume", "Resume in its row", 20_000);
+        assert.match((await row()).meta, /^Paused by you · every 30 minutes, 08:00 to 22:00 on weekdays · set by you$/);
+        assert.equal((await row()).icon, true);
+        await shot(`schedules-paused-${size}`);
+
+        await inPage(`document.querySelector('[data-part="schedule-pause"]').click(); return "null";`);
+        await until(async () => (await paused()) === undefined, "the schedule resumed");
+        await until(async () => (await row()).button === "Pause", "Pause in its row again", 20_000);
+
+        // The box under quick add: a repeat set up with it compacts first, and its row says so.
+        await inPage(`
+            const box = document.querySelector('[data-part="schedule-compact-before"] input');
+            box.click();
+            const input = document.querySelector(".sheet .row input");
+            input.value = "every 2h tidy the notes";
+            input.dispatchEvent(new Event("input", { bubbles: true }));
+            return "null";
+        `);
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        await inPage(`[...document.querySelectorAll(".sheet .row button")].find((each) => each.textContent.trim() === "Add").click(); return "null";`);
+        await until(async () => Object.values((await app.harness.snapshot(ScheduleDoc, id, context))?.items ?? {}).some((each) => each.text === "tidy the notes" && each.compactBefore === true), "the repeat that compacts first");
+        await until(async () => await inPage<boolean>(`return JSON.stringify([...document.querySelectorAll('[data-part="schedule"]')].some((each) => each.textContent.includes("tidy the notes") && each.textContent.includes("compacts first")))`), "its row", 20_000);
+        await shot(`schedules-compact-${size}`);
+        await app.commands.cancelSchedule(id, owner(app), repeat.id);
+    });
+}
+
+for (const [size, viewport] of [["390", VIEWPORTS.mobile], ["1280", VIEWPORTS.desktop]] as const) {
+    test(`at ${size} px, the card for Pi's resume of a person's pause has Allow only for that person and the owner (PP-574)`, real, async () => {
+        const alex = app.config.addUser("Alex", "guest");
+        const bea = app.config.addUser("Bea", "guest");
+
+        try {
+            const id = await newSession(app);
+            // As the schedule tool asks (test/schedules-pause.test.ts runs the tool itself).
+            const asked = app.approvals.request(
+                {
+                    id: `schedule-ui-${size}`,
+                    conversationId: id,
+                    taskId: 1 as never,
+                    tool: "schedule",
+                    subject: "Resume “check the deploy” (every 10 minutes), paused by Alex, Dec 5 14:00",
+                    reason: "Pi asks to resume a schedule Alex paused: they or the owner allow it.",
+                    allowedBy: alex.user.id,
+                    createdAt: Date.now(),
+                },
+                context,
+            );
+            const card = () =>
+                inPage<{ allow: boolean; deny: boolean; only: string }>(`
+                    const card = document.querySelector('[data-part="approval"]');
+                    const buttons = [...(card?.querySelectorAll("button") ?? [])].map((each) => each.textContent.trim());
+                    return JSON.stringify({ allow: buttons.includes("Allow"), deny: buttons.includes("Deny"), only: card?.querySelector('[data-part="approval-only"]')?.textContent.replace(/\\s+/g, " ").trim() ?? "" });
+                `);
+            // A browser signed in as someone asks before it switches accounts: the switch page's form, as a person sends it.
+            const as = async (token: string) => {
+                await page.navigate(`${base}/login?token=${encodeURIComponent(token)}`);
+                await page.evaluate(`if (document.querySelector('form[action="/login"]') !== null) await fetch("/login", { method: "POST", body: new URLSearchParams({ token: ${JSON.stringify(token)}, next: "/" }), redirect: "manual" }); return "null";`);
+                await page.navigate(`${base}/s/${Number(id)}`);
+                await until(async () => (await card()).deny, "the card", 20_000);
+            };
+
+            await page.setViewport(viewport);
+            await as(bea.token);
+            assert.deepEqual(await card(), { allow: false, deny: true, only: "Only Alex or the owner can allow this. You can deny it." });
+            await shot(`schedule-resume-card-${size}`);
+            await as(app.config.ownerToken);
+            assert.deepEqual(await card(), { allow: true, deny: true, only: "" });
+            await as(alex.token);
+            assert.deepEqual(await card(), { allow: true, deny: true, only: "" });
+            await inPage(`[...document.querySelectorAll('[data-part="approval"] button')].find((each) => each.textContent.trim() === "Allow").click(); return "null";`);
+            assert.deepEqual(await asked, { allow: true, by: "Alex" });
+        } finally {
+            await page.navigate(`${base}/login?token=${encodeURIComponent(app.config.ownerToken)}`);
+            await page.evaluate(`if (document.querySelector('form[action="/login"]') !== null) await fetch("/login", { method: "POST", body: new URLSearchParams({ token: ${JSON.stringify(app.config.ownerToken)}, next: "/" }), redirect: "manual" }); return "null";`);
+            app.config.removeUser(alex.user.id);
+            app.config.removeUser(bea.user.id);
+        }
+    });
+}
+
 test("a session not archived has no mark", real, async () => {
     const id = await newSession(app);
 

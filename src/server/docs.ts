@@ -554,6 +554,12 @@ export type Schedule = {
     /** Times a repeat skipped because its last message still waited in the queue (PP-571), and the newest. */
     skipped?: number;
     skippedAt?: number;
+    /** Paused (PP-574): it sends nothing until resumed. When, and by whom (`pi` for Pi's tool). */
+    paused?: { at: number; by: string };
+    /** Summarize everything before the message it sent last, before each sending (PP-574, `schedules.ts`). */
+    compactBefore?: true;
+    /** While this schedule compacts: another schedule of the session does not compact meanwhile. */
+    compacting?: true;
 };
 
 /** Messages that go to Pi later, or on repeat. A fork starts without them: they belong to who set them up. */

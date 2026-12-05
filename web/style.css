@@ -11193,6 +11193,16 @@ textarea.notes {
     color: var(--accent);
 }
 
+/* Paused (PP-574): it waits for Resume, so it reads quieter than those still coming. */
+.schedule.paused > .icon {
+    background: var(--card-2);
+    color: var(--muted);
+}
+
+.schedule.paused > .grow > div:first-child {
+    color: var(--muted);
+}
+
 /* Memory: a lesson Pi keeps, who saved it and where, and what can be done with it. */
 .lesson {
     display: flex;

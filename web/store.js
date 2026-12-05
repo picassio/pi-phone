@@ -360,6 +360,8 @@ let ordered = { sessions: null, pinned: null, order: [] };
 export const collab = () => (store.state.server?.collab ?? 0) >= 2;
 /** Viewers read and chat; they never steer Pi. */
 export const canSteer = () => store.state.me?.role !== "viewer";
+/** Whether this person may allow a call one person must allow (`allowedBy`: Pi resumes a schedule they paused, PP-574): they or the owner. */
+export const mayAllow = (approval, me) => approval.allowedBy === undefined || approval.allowedBy === me?.id || me?.role === "owner";
 
 /**
  * Whether this person may turn take turns on or off here, as the server decides: anyone who steers while it is off; the
@@ -1534,12 +1536,16 @@ export const actions = {
         api(query === "" ? "pi-sessions" : `pi-sessions?q=${encodeURIComponent(query)}`),
     piSession: (path) => api(`pi-sessions/preview?path=${encodeURIComponent(path)}`),
     /** `when` says when, then what Pi gets: `in 2h check the deploy`. Clock times are this device's. */
-    schedule: (when) =>
+    schedule: (when, compactBefore = false) =>
         api(`c/${current()}/schedules`, {
             when,
             zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+            // A repeat compacts the session before each sending (PP-574).
+            ...(compactBefore ? { compactBefore: true } : {}),
         }),
     cancelSchedule: (id) => api(`c/${current()}/schedules/${encodeURIComponent(id)}/cancel`, {}),
+    /** Pause a scheduled message, or resume it (PP-574). */
+    pauseSchedule: (id, paused) => api(`c/${current()}/schedules/${encodeURIComponent(id)}/pause`, { paused }),
     setGoal: (command) => api(`c/${current()}/goal`, { command }),
     clearGoal: () => api(`c/${current()}/goal`, { clear: true }),
     removeWorktree: (force) => api(`c/${current()}/worktree`, { remove: true, force }),

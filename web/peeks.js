@@ -18,6 +18,7 @@ import {
     api,
     attempt,
     canSteer,
+    mayAllow,
     navigate,
     notify,
     store,
@@ -520,7 +521,7 @@ export function PeekApproval({ approval, me, rule, whole }) {
         attempt(() => actions.approve(approval.id, allow)).finally(() => setBusy(false));
     };
 
-    const ownCall = rule === "others" && me?.role !== "owner" && approval.requestedBy === me?.id;
+    const ownCall = approval.allowedBy === undefined ? rule === "others" && me?.role !== "owner" && approval.requestedBy === me?.id : !mayAllow(approval, me);
 
     return html`<span class="peek-actions">
         <button class="button small" disabled=${busy} onClick=${() => answer(false)}>${t("Deny")}</button>

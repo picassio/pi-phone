@@ -266,7 +266,11 @@ dự án thật.</sub>
 - **Lịch hẹn và mục tiêu.** Pi tự nhắn cho mình sau đó hoặc lặp lại (`schedule`), và một phiên có thể tiếp tục làm việc
   hướng tới một mục tiêu mà nó tự kiểm tra. Lưu trữ một phiên không hủy lịch hẹn nào của nó: một thông báo cho biết bao nhiêu
   lịch lặp lại vẫn chạy ở đó và mở chúng ra (`session_archive` của Pi cũng nói vậy), và Lịch hẹn của phiên đánh dấu từng cái
-  “Phiên đã lưu trữ”.
+  “Phiên đã lưu trữ”. Lịch lặp có thể chỉ chạy trong một khung giờ (`every 30m between 8:00 and 22:00 on weekdays`), và có
+  thể nén phiên trước mỗi lần gửi, giữ lại lần chạy gần nhất (ô đánh dấu dưới ô thêm của Lịch hẹn, hoặc `compact_before` của
+  tool). Biểu tượng tạm dừng trong Lịch hẹn tạm dừng và cho chạy tiếp một lịch; tool của Pi cũng tạm dừng và cho chạy tiếp
+  được; muốn cho chạy tiếp lịch do bạn tạm dừng thì nó hỏi trước, trên một thẻ chỉ bạn hoặc chủ sở hữu được
+  cho phép (ghi rõ ai đã tạm dừng, lúc nào).
 - **Đang chạy.** Biểu tượng nhịp tim trên thanh bên mở mọi việc đang làm ở các phiên: mô hình, chi phí, lệnh đang chờ và tin
   nhắn phiên đang xử lý (chạm để xem đủ), mỗi tác vụ với thời gian đã chạy, và Dừng; rồi mọi tin nhắn đã lên lịch trên một
   dòng thời gian (24 giờ hoặc 8 ngày tới, mỗi phiên một làn, mỗi lần gửi một dấu), kèm đếm ngược, lặp lại, người đặt, Hủy,

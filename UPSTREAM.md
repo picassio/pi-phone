@@ -273,8 +273,23 @@ is skipped on purpose.
   9e815432's cards in the warning color, and a person's Stop said as no failure (e3aa23d1's part).
 - A repeat does not pile up (PP-571, F8, from pi-pocket 0.29: the schedules part of a58fde47 by John Ross, @jnyross;
   9983ea0f by Tanner Middleton): `#queued`, `#skip`, `sayWhatWasSkipped`, `sendingRequest` and the test, as upstream's;
-  shown in the Schedules sheet, the Running now board and the tool's list. Not needed: 81ca1479 (pi-phone has no edit
-  or pause of a schedule, so no task hand-off).
+  shown in the Schedules sheet, the Running now board and the tool's list. 81ca1479's task hand-off came with PP-574's
+  pause.
+- Schedules pause, run in a time window, and compact first (PP-574, T4, from pi-pocket 0.29–0.30: #303 2cca5517 and
+  7546264c by nohj, @vitalNohj; 81ca1479; #324 64b30ca8, 5b1478d1, f23f6240 by Tanner Middleton; #342 0352a97d by
+  @zahradil, with a0f2e896 and 65e1a5b6; 3ba2feaa's send in the commit that reads the schedule). Taken as upstream's:
+  `Schedules.pause` with `#handOff` (a new task keeps the request id of the message the old one sent last),
+  `ownedBy`/`own`, the paused task's long recheck sleep, cancel in one commit; windows in `when.ts` (`windowOn`,
+  `nextInWindow`, `outsideWindow`, `every 30m between 9:00 and 17:00 on weekdays`); `#startCompaction` and `#compact`
+  (the conversation's `keepRecentTokens` set to the last run's estimate, restored after, and by the abort), with
+  their tests (`test/schedules-pause.test.ts`, `test/schedules-compact.test.ts`, the hand-off in
+  `test/schedules-queue.test.ts`, the sheet in `test/schedules-ui.test.ts`). Differs: Pi's `schedule` tool also
+  pauses and resumes (the owner asked), recorded as `paused.by: "pi"`, and resumes a person's pause only after that person or
+  the owner allows it on an approval card (`allowedBy`; upstream lets only people pause); the Schedules sheet keeps its quick add and gains a Pause/Resume icon per row and a
+  "compacts first" box, not upstream's editor; the Running now board shows a paused one without times. Not taken: the
+  editor and `updateSchedule` (#303's edit, `checkRepeat`, `checkMoment`), the owner's schedule limits settings,
+  PiP's hold. Only a repeat may compact first (pi-phone refuses it for one that goes out once).
+  The tool's prompt text was made shorter to keep the prompt budget.
 - The requester's rights and a fork's uploads (PP-577, S4 and S5, from pi-pocket 0.31: the attribution, approval,
   ask and file parts of 3c74dadb by Tanner Middleton, "Revalidate session access and bind deliveries and files to
   their recorded scope"). Taken: work for someone whose access ends stops with it (`#cancelRevoked`, as upstream's

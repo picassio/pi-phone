@@ -406,6 +406,8 @@ type SessionAsk = {
     subject: string;
     reason: string;
     requestedBy?: string;
+    /** Only this person or the owner may allow it (PP-574). */
+    allowedBy?: string;
     /** A card with more to answer than allow or deny (a secret, an interview, a machine): answered on its card. */
     form?: true;
     /** When it asked (the server's clock). */
@@ -5398,6 +5400,7 @@ export class PocketApp {
                 subject: request.subject.slice(0, ASK_SUBJECT),
                 reason: request.reason.slice(0, ASK_REASON),
                 ...(request.requestedBy === undefined ? {} : { requestedBy: request.requestedBy }),
+                ...(request.allowedBy === undefined ? {} : { allowedBy: request.allowedBy }),
                 ...(request.form === undefined ? {} : { form: true as const }),
                 at: request.createdAt,
                 count: (kept?.count ?? 0) + 1,
@@ -5781,6 +5784,17 @@ export class PocketApp {
             const answerer = request.requestedBy ?? this.config.users.find((each) => each.role === "owner")?.id;
 
             return answerer === user.id ? undefined : "Only the person Pi works for here can answer this.";
+        }
+
+        // A call one person must allow (Pi resumes their pause, PP-574): theirs or the owner's, before the rules below.
+        if (request.allowedBy !== undefined) {
+            if (user.id === request.allowedBy || user.role === "owner") {
+                return undefined;
+            }
+
+            const name = this.config.userById(request.allowedBy)?.name;
+
+            return name === undefined ? "Only the owner can allow this." : `Only ${name} or the owner can allow this.`;
         }
 
         // Removing sessions for good is the owner's (PP-573), whoever else may allow calls.

@@ -3238,8 +3238,27 @@ so Pi changes them through the settings tools; "the last session" is the one the
   is skipped (`#skip`: `Schedule.skipped`, `skippedAt`, the next time; `runs` stays so the next check finds the same
   message), and the chat says it in one line from "Schedules", which counts while nothing else is said
   (`sayWhatWasSkipped`). The Schedules sheet, the Running now board and the schedule tool's list show the count. A
-  one-time schedule never skips. pi-phone has no edit or pause of a schedule, so 81ca1479's hand-off is not needed.
-  `test/schedules-queue.test.ts`, `test/schedules-ui.test.ts`.
+  one-time schedule never skips. A pause or resume hands the schedule to a new task that keeps the request id of the
+  last message (`input.last`, 81ca1479). `test/schedules-queue.test.ts`, `test/schedules-ui.test.ts`.
+- **Pause, windows, compact first** (PP-574, from pi-pocket #303, #324, #342). `Schedules.pause(id, paused, by)`
+  (`POST /api/c/<id>/schedules/<sid>/pause` `{ paused }`, and the `schedule` tool's pause/resume with `by: "pi"`)
+  sets `Schedule.paused`, gives the schedule a new task (`#handOff`) and aborts the old one,
+  which finds it no longer its own (`ownedBy`) and ends; a paused task sleeps 30 days and looks again. Resumed, a
+  repeat goes on from its next time still to come; a one-time one whose time passed goes out at once. The message is
+  admitted in the commit that reads the schedule again, so a pause or cancel comes wholly before or after it. A repeat
+  every so many minutes can have a window (`every 30m between 8:00 and 22:00 on weekdays`, `Repeat.window`): runs
+  start at the window's start, a window whose `to` is at or before `from` ends the next day, and a run due late past
+  the window's end (the server was down) waits for the next (`outsideWindow`, checked again in the sending commit).
+  `compactBefore` (a repeat only): before each sending after the first, when the session is idle and no other schedule
+  of it compacts, the conversation's `keepRecentTokens` (and its model's override) becomes the estimate of the last
+  sending and all after it, `conversation.compact()` runs, the summary is placed, the settings come back
+  (`ScheduleState.restore`, also in the abort), and the message goes out. The Schedules sheet has a Pause/Resume icon
+  per row and a "compacts first" box under quick add; Running now shows a paused one with no times.
+  Pi resumes its own pause at once; a person's (the owner's call) only after an approval card (`tool: "schedule"`,
+  naming the schedule, who paused it and when) with `ApprovalRequest.allowedBy` = that person: `cannotAllow` lets them
+  or the owner allow it, before the other rules, and anyone who can steer deny it; the cards show Allow only to them
+  (`mayAllow` in `store.js`). Allowed, it resumes only if the same pause still holds; else the tool says it changed.
+  `test/schedules-pause.test.ts`, `test/schedules-compact.test.ts`.
 - **Archiving with repeating schedules** (PP-338, pi-pocket #215): archiving cancels no schedule. `updateSession`
   answers `{ repeating }` (the session's schedules with `every`, when it archived it), `POST /api/sessions/<id>` passes
   it on, `setArchived` adds a notice per session that opens its Schedules, and `SessionControl.update` gives it to

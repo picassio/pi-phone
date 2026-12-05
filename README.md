@@ -277,6 +277,10 @@ No Termux, no laptop, no cloud VM.
 - **Schedules and goals.** Pi messages itself later or on repeat (`schedule`), and a session can keep working toward a
   goal it checks. Archiving a session cancels none of its schedules: a notice says how many repeating ones keep
   running there and opens them (Pi's `session_archive` says so too), and its Schedules mark each "Session archived".
+  A repeat can run only inside a time window (`every 30m between 8:00 and 22:00 on weekdays`), and can compact the
+  session before each sending, keeping its last run (a box under the Schedules sheet's add, or the tool's
+  `compact_before`). The sheet's pause icon pauses one and resumes it; Pi's tool pauses and resumes too; to resume
+  a pause of yours it asks first, on a card only you or the owner can allow (who paused it, and when).
 - **Running now.** The rail's pulse opens everything at work across sessions: each session's model, spend, the call it
   waits on and the message it works on (a tap shows it whole), each task with how long it has been at work, and Stop;
   then every scheduled message on a timeline (the next 24 hours or 8 days, a lane per session, a mark each time one goes

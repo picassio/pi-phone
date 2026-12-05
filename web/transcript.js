@@ -20,6 +20,7 @@ import {
     collab,
     discuss,
     isRow,
+    mayAllow,
     navigate,
     notify,
     openSheet,
@@ -2675,7 +2676,7 @@ function RunModelCard({ approval }) {
 }
 
 function ApprovalCard({ approval }) {
-    const { me, server } = store.state;
+    const { me, server, users } = store.state;
     const [busy, setBusy] = useState(false);
 
     if (approval.form?.type === "risky") {
@@ -2761,9 +2762,12 @@ function ApprovalCard({ approval }) {
 
     // With approvals that need someone else, a guest cannot allow a call their own message led to (the server checks too).
     const ownCall =
+        approval.allowedBy === undefined &&
         server?.approvalRule === "others" &&
         me?.role !== "owner" &&
         approval.requestedBy === me?.id;
+    // A call one person must allow (Pi resumes a schedule they paused, PP-574): theirs or the owner's; others may deny it.
+    const notMine = !mayAllow(approval, me);
 
     return html`<div class="approval" data-part="approval">
         <div class="approval-head">
@@ -2782,6 +2786,11 @@ function ApprovalCard({ approval }) {
                       html`<div class="muted small">
                           ${t("Someone else has to allow this: it came from your message. You can deny it.")}
                       </div>`
+                  }${
+                      notMine &&
+                      html`<div class="muted small" data-part="approval-only">
+                          ${tx("Only {name} or the owner can allow this. You can deny it.", { name: users?.find?.((each) => each.id === approval.allowedBy)?.name ?? t("someone no longer here") })}
+                      </div>`
                   }
                 <div class="approval-actions">
                     <button class="button deny" disabled=${busy} onClick=${() => answer(false)}>
@@ -2789,6 +2798,7 @@ function ApprovalCard({ approval }) {
                     </button>
                     ${
                         !ownCall &&
+                        !notMine &&
                         html`<button
                             class="button primary"
                             disabled=${busy}
@@ -3595,7 +3605,9 @@ function canAnswer(approvals) {
             // An ask (`host.ask`) is for the person Pi works for, or the owner when nobody is known.
             approval.form?.type === "ask"
                 ? (approval.requestedBy ?? owner) === me?.id
-                : !(server?.approvalRule === "others" && me?.role !== "owner" && approval.requestedBy === me?.id),
+                : approval.allowedBy !== undefined
+                  ? mayAllow(approval, me)
+                  : !(server?.approvalRule === "others" && me?.role !== "owner" && approval.requestedBy === me?.id),
         )
     );
 }

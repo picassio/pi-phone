@@ -6,18 +6,30 @@
  * spend limit is reached; otherwise it is cancelled, with a line in the chat saying why. A repeat whose last message
  * still waits in the session's queue sends no other (PP-571, from pi-pocket 0.29, John Ross and Tanner Middleton): that
  * time is skipped, counted on the schedule, and said in the chat, so messages do not pile up behind a session that cannot
- * answer. The schedules extension
- * (`extensions/schedules.ts`) installs the task and gives Pi a tool to schedule its own follow-ups; while it is off,
- * nothing goes out.
+ * answer.
+ *
+ * PP-574 (from pi-pocket 0.29–0.30: #303 by vitalNohj, #324 by Tanner Middleton, #342 by zahradil): a schedule can be
+ * paused and resumed (a new task takes it over, so a sending under way when it was paused is the last); a repeat every
+ * so many minutes can run only inside a time window (`when.ts`); and a repeat can compact the session before each
+ * sending, keeping its last run and what came since. The schedules extension (`extensions/schedules.ts`) installs the
+ * task and gives Pi a tool to schedule its own follow-ups; while it is off, nothing goes out.
  */
 import { randomUUID } from "node:crypto";
 import type { Context } from "@earendil-works/chord/context";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import { estimateMessageTokens } from "@earendil-works/pi-ai/utils/estimate";
 import {
+    AgentDoc,
+    type CompactionResult,
+    type CompactionSettings,
     type ConversationId,
+    configure,
     defineTask,
+    LiveDoc,
     type Task,
+    type TaskId,
     type TaskRuntime,
+    type Tx,
 } from "@earendil-works/pi-durable";
 import type { PocketApp } from "./app.ts";
 import { addActivity } from "./collab.ts";
@@ -26,7 +38,7 @@ import { describe, HttpError } from "./errors.ts";
 import { FROM_PREFIX } from "./entry-format.ts";
 import { snippet } from "./projection.ts";
 import { ownRequest, requestFor } from "./requests.ts";
-import { nextRepeat, parseWhen } from "./when.ts";
+import { nextRepeat, outsideWindow, parseWhen } from "./when.ts";
 
 const context = BACKGROUND_CONTEXT;
 
@@ -37,20 +49,34 @@ export const SCHEDULES_EXTENSION = "pocket-schedules";
 const MAX_SCHEDULES = 50;
 const MAX_TEXT = 4000;
 
-type ScheduleInput = { scheduleId: string };
-type ScheduleState = { phase: "wait" } | { phase: "send" };
+/**
+ * `last`: given by a pause that handed the schedule to this task, the request id of the message it sent last (while it
+ * has sent `runs` in all), so the check for a message that still waits finds that one too.
+ */
+type ScheduleInput = { scheduleId: string; last?: { runs: number; request: string } };
+/** `restore`: the conversation's own compaction settings from before, null for none. */
+type ScheduleState =
+    | { phase: "wait" }
+    | { phase: "send"; compacted?: true }
+    | { phase: "compact"; restore: CompactionSettings | null; compaction?: TaskId<CompactionResult> };
 type Runtime = TaskRuntime<ScheduleInput, ScheduleState, null, object>;
 
-/** The schedule as stored now; undefined once it was cancelled. */
-async function stored(
-    runtime: Runtime,
-    scheduleId: string,
-    context: Context,
-): Promise<Schedule | undefined> {
-    return (await runtime.snapshot(ScheduleDoc, runtime.conversationId, context))?.items[
-        scheduleId
-    ];
+/** The schedule as stored now; undefined once it was cancelled, or handed to another task by a pause or a resume. */
+async function stored(runtime: Runtime, scheduleId: string, context: Context): Promise<Schedule | undefined> {
+    const schedule = (await runtime.snapshot(ScheduleDoc, runtime.conversationId, context))?.items[scheduleId];
+
+    return ownedBy(schedule, runtime) ? schedule : undefined;
 }
+
+/** Whether `runtime`'s task is the one that sends `schedule` now: a pause or a resume hands it to a new task. */
+const ownedBy = (schedule: Schedule | undefined, runtime: Runtime): schedule is Schedule =>
+    schedule !== undefined && String(schedule.taskId) === String(runtime.taskId);
+
+/** A schedule by the id someone gave: only one of its own, never an object's built-in (`__proto__`, `constructor`). */
+const own = (items: Record<string, Schedule>, id: string): Schedule | undefined => (Object.hasOwn(items, id) ? items[id] : undefined);
+
+/** How long a paused schedule's task sleeps before it looks again: it keeps a live task, so the board still finds it. */
+const PAUSED_RECHECK_MS = 30 * 24 * 60 * 60_000;
 
 const finished = { status: "terminal", outcome: { status: "completed", result: null } } as const;
 
@@ -66,6 +92,15 @@ function sendingRequest(schedule: Schedule, run: number): string {
         : schedule.requestedBy !== undefined
           ? requestFor(schedule.requestedBy, `schedule-${sending}`)
           : `schedule:${sending}`;
+}
+
+/** The request id of the message a schedule sent last, from the task that sends it now; undefined before the first. */
+function lastSending(schedule: Schedule, input: ScheduleInput | undefined): string | undefined {
+    if (input?.last !== undefined && input.last.runs === schedule.runs) {
+        return input.last.request;
+    }
+
+    return schedule.runs > 0 ? sendingRequest(schedule, schedule.runs - 1) : undefined;
 }
 
 /** Who the chat names for a skipped time: no person did it. */
@@ -103,6 +138,8 @@ export type ScheduleRequest = {
     requestedBy?: string;
     /** The same key sets up the same schedule once: a tool call replayed after a restart finds the one it made. */
     key?: string;
+    /** Before each sending, summarize everything before its last message (only a repeat has one). */
+    compactBefore?: boolean;
 };
 
 export class Schedules {
@@ -124,17 +161,34 @@ export class Schedules {
                         return runtime.commit(() => finished, context);
                     }
 
+                    // Paused: it waits for a resume, which hands it to a new task; this one only looks again now and then.
+                    if (schedule.paused !== undefined) {
+                        return runtime.sleepUntil(runtime.now() + PAUSED_RECHECK_MS, { phase: "wait" }, context);
+                    }
+
                     // A durable sleep (Pi Durable 1.4): the task holds nothing until then, and a restart keeps the time.
                     return runtime.sleepUntil(schedule.next, { phase: "send" }, context);
                 },
                 send: (task, runtime, context) =>
-                    this.#send(task.input.scheduleId, runtime, context),
+                    this.#send(task.input, runtime, context, task.state.checkpoint.phase === "send" && task.state.checkpoint.compacted === true),
+                compact: (task, runtime, context) =>
+                    this.#compact(task.input.scheduleId, task.state.checkpoint as Extract<ScheduleState, { phase: "compact" }>, runtime, context),
             },
             abort: (task, runtime, context) =>
                 runtime.commit(async (tx) => {
-                    delete (await tx.doc(ScheduleDoc, runtime.conversationId)).items[
-                        task.input.scheduleId
-                    ];
+                    const doc = await tx.doc(ScheduleDoc, runtime.conversationId);
+                    const checkpoint = (task.state as { checkpoint?: ScheduleState }).checkpoint;
+
+                    // Stopped while it compacted: the conversation gets its own settings back.
+                    if (checkpoint?.phase === "compact") {
+                        await configure(tx, runtime.conversationId, { compaction: checkpoint.restore });
+                        delete doc.items[task.input.scheduleId]?.compacting;
+                    }
+
+                    // Replaced by a pause or a resume: the schedule is the new task's, and stays.
+                    if (ownedBy(doc.items[task.input.scheduleId], runtime)) {
+                        delete doc.items[task.input.scheduleId];
+                    }
 
                     return { status: "terminal", outcome: { status: "aborted" } };
                 }, context),
@@ -142,7 +196,8 @@ export class Schedules {
     }
 
     /** Send a schedule's message, unless it may not go out anymore; then wait for the next time, or finish. */
-    async #send(id: string, runtime: Runtime, context: Context): Promise<void> {
+    async #send(input: ScheduleInput, runtime: Runtime, context: Context, compacted = false): Promise<void> {
+        const id = input.scheduleId;
         const conversationId = runtime.conversationId;
         const schedule = await stored(runtime, id, context);
         const conversation = await runtime.conversation(conversationId, context);
@@ -151,51 +206,80 @@ export class Schedules {
             return runtime.commit(() => finished, context);
         }
 
+        // Due in its window but late past its end (the server was down): it waits for the window's next run.
+        if (schedule.every !== undefined && outsideWindow(schedule.every, runtime.now(), schedule.zone)) {
+            return runtime.commit(async (tx) => {
+                const item = (await tx.doc(ScheduleDoc, conversationId)).items[id];
+
+                if (!ownedBy(item, runtime)) {
+                    return finished;
+                }
+
+                if (item.paused === undefined && item.every !== undefined) {
+                    item.next = nextRepeat(item.every, runtime.now(), item.zone);
+                }
+
+                return { status: "running", checkpoint: { phase: "wait" } } as const;
+            }, context);
+        }
+
         const requestId = sendingRequest(schedule, schedule.runs);
         const stopped = this.#stopped(conversationId, schedule);
+        const last = lastSending(schedule, input);
         // A repeat's last message, not yet taken into a run: the session has not answered it, so another would only wait
         // too. Run again after a crash, this phase may find its own message sent already: that one counts as sent.
         const waiting =
             stopped === undefined &&
             schedule.every !== undefined &&
-            schedule.runs > 0 &&
-            (await this.#queued(runtime, sendingRequest(schedule, schedule.runs - 1), context)) &&
+            last !== undefined &&
+            (await this.#queued(runtime, last, context)) &&
             !(await this.#queued(runtime, requestId, context, true));
 
         if (waiting) {
             return this.#skip(id, runtime, context);
         }
 
-        if (stopped === undefined) {
-            await conversation.submit(
-                { type: "input", content: schedule.content, whenBusy: "followUp", requestId },
-                context,
-            );
+        if (!compacted && schedule.compactBefore === true && stopped === undefined && last !== undefined && (await this.#startCompaction(id, last, runtime, context))) {
+            return;
         }
 
+        // Sent in the commit that reads the schedule again, so a pause or cancel either comes first, and nothing goes out,
+        // or after, and the message went out as it was. The request id makes a run again after a crash send once.
         await runtime.commit(async (tx) => {
             const doc = await tx.doc(ScheduleDoc, conversationId);
             const item = doc.items[id];
 
-            if (item === undefined) {
+            if (!ownedBy(item, runtime)) {
                 return finished;
             }
 
+            if (item.paused !== undefined) {
+                return { status: "running", checkpoint: { phase: "wait" } };
+            }
+
+            const refusal = this.#stopped(conversationId, item);
+
             // Run again after a crash, this phase may find a limit that the message it sent already crossed: the message
             // went out all the same, and the schedule goes on to its next time, where it is checked again.
-            if (
-                stopped !== undefined &&
-                (await tx.submissionByRequest(conversationId, requestId)) === undefined
-            ) {
+            if (refusal !== undefined && (await tx.submissionByRequest(conversationId, requestId)) === undefined) {
                 delete doc.items[id];
-                addActivity(
-                    await tx.doc(ChatDoc, conversationId),
-                    stopped.who,
-                    `scheduled “${snippet(item.text, 60)}”, which was cancelled: ${stopped.why}.`,
-                    runtime.now(),
-                );
+                addActivity(await tx.doc(ChatDoc, conversationId), refusal.who, `scheduled “${snippet(item.text, 60)}”, which was cancelled: ${refusal.why}.`, runtime.now());
 
                 return finished;
+            }
+
+            if (refusal === undefined) {
+                // A queue lookup or a commit's wait can pass the window's end after the first check.
+                if (item.every !== undefined && outsideWindow(item.every, runtime.now(), item.zone)) {
+                    item.next = nextRepeat(item.every, runtime.now(), item.zone);
+
+                    return { status: "running", checkpoint: { phase: "wait" } };
+                }
+
+                // Admitted once: a run again after a crash finds the request id taken, and the admission is a no-op then.
+                if ((await tx.submissionByRequest(conversationId, requestId)) === undefined) {
+                    await conversation.admit(tx, { type: "input", content: item.content, whenBusy: "followUp", requestId });
+                }
             }
 
             if (item.every === undefined) {
@@ -208,6 +292,136 @@ export class Schedules {
             item.next = nextRepeat(item.every, runtime.now(), item.zone);
 
             return { status: "running", checkpoint: { phase: "wait" } };
+        }, context);
+    }
+
+    /**
+     * Start compacting before a sending: Pi Durable keeps the newest `keepRecentTokens`, so until the compaction is done
+     * that setting is the estimate of the last message and all after it, for its model too (a model's setting beats a
+     * conversation's). False when the session is busy or compacting (the cut would move meanwhile), when nothing comes
+     * before, or when another schedule of the session compacts now: it sends without compacting then.
+     */
+    async #startCompaction(id: string, last: string, runtime: Runtime, context: Context): Promise<boolean> {
+        const app = this.#app;
+        const conversationId = runtime.conversationId;
+        const live = await runtime.snapshot(LiveDoc, conversationId, context);
+
+        // A run resumed after a restart is in the live document before the app counts it busy.
+        if (app.isBusy(conversationId) || live?.run !== undefined || (live?.compactions?.length ?? 0) > 0) {
+            app.log(`Schedule ${id} in session ${String(conversationId)} sends without compacting first: the session is busy.`);
+
+            return false;
+        }
+
+        const record = await app.harness.commit((tx) => tx.submissionByRequest(conversationId, last), context);
+        const view = await runtime.context(conversationId, context);
+        const from = view.entries.findIndex((entry) => entry.id === record?.entry);
+        const ref = (await runtime.agent(context)).model;
+
+        // Not in the context anymore, or nothing before it to compact.
+        if (from <= (view.head === undefined ? 0 : 1) || ref === undefined) {
+            return false;
+        }
+
+        let keep = 0;
+
+        for (const messages of view.contributions.slice(from)) {
+            for (const message of messages) {
+                keep += estimateMessageTokens(message);
+            }
+        }
+
+        if (keep === 0) {
+            return false;
+        }
+
+        const model = `${ref.provider}/${ref.modelId}`;
+        let moved = false;
+
+        await runtime.commit(async (tx) => {
+            const items = (await tx.doc(ScheduleDoc, conversationId)).items;
+            const item = items[id];
+
+            if (!ownedBy(item, runtime)) {
+                return finished;
+            }
+
+            moved = true;
+
+            // Another schedule of this session compacts now: the settings are not the conversation's own, so this one
+            // sends without compacting, as for a busy session.
+            if (this.#stopped(conversationId, item) !== undefined || Object.values(items).some((each) => each.compacting === true)) {
+                return { status: "running", checkpoint: { phase: "send", compacted: true } };
+            }
+
+            item.compacting = true;
+            const own = (await tx.doc(AgentDoc, conversationId)).compaction;
+            const restore = own === undefined ? null : (JSON.parse(JSON.stringify(own)) as CompactionSettings);
+
+            await configure(tx, conversationId, {
+                compaction: {
+                    ...restore,
+                    keepRecentTokens: keep,
+                    modelOverrides: { ...restore?.modelOverrides, [model]: { ...restore?.modelOverrides?.[model], keepRecentTokens: keep } },
+                },
+            });
+
+            return { status: "running", checkpoint: { phase: "compact", restore } };
+        }, context);
+
+        return moved;
+    }
+
+    /**
+     * Compact, wait for the summary to be placed, give the conversation its own settings back, and send. A compaction
+     * that fails or finds nothing to compact sends all the same. A restart before its task is in the checkpoint starts
+     * another: it finds nothing to compact once the first is placed, or is stale.
+     */
+    async #compact(id: string, state: Extract<ScheduleState, { phase: "compact" }>, runtime: Runtime, context: Context): Promise<void> {
+        const app = this.#app;
+        const conversationId = runtime.conversationId;
+
+        if (state.compaction === undefined) {
+            let compaction: TaskId<CompactionResult> | undefined;
+
+            try {
+                const conversation = await app.conversation(conversationId);
+                const item = await stored(runtime, id, context);
+
+                if (item !== undefined && this.#stopped(conversationId, item) === undefined) {
+                    compaction = await conversation.compact(undefined, context);
+                }
+            } catch (error) {
+                app.log(`A schedule in session ${String(conversationId)} did not compact before sending: ${describe(error)}`);
+            }
+
+            if (compaction !== undefined) {
+                return runtime.commit(() => ({ status: "running", checkpoint: { ...state, compaction } }), context);
+            }
+        } else {
+            try {
+                const { outcome } = (await runtime.waitForTask(state.compaction, context)).state;
+                const submissionId = outcome.status === "completed" ? outcome.result.submissionId : undefined;
+
+                // The summary goes in once the conversation is idle: the message goes after it.
+                if (submissionId !== undefined) {
+                    await (await app.harness.submission(submissionId, context))?.wait(context);
+                }
+            } catch (error) {
+                // Ended by a stop or a restart: the next run of this phase, or the abort, restores the settings.
+                if (runtime.signal.aborted) {
+                    throw error;
+                }
+
+                app.log(`A schedule in session ${String(conversationId)} did not wait for its compaction: ${describe(error)}`);
+            }
+        }
+
+        return runtime.commit(async (tx) => {
+            await configure(tx, conversationId, { compaction: state.restore });
+            delete (await tx.doc(ScheduleDoc, conversationId)).items[id]?.compacting;
+
+            return { status: "running", checkpoint: { phase: "send", compacted: true } };
         }, context);
     }
 
@@ -231,7 +445,7 @@ export class Schedules {
             const doc = await tx.doc(ScheduleDoc, conversationId);
             const item = doc.items[id];
 
-            if (item === undefined || item.every === undefined) {
+            if (!ownedBy(item, runtime) || item.every === undefined) {
                 return finished;
             }
 
@@ -338,6 +552,11 @@ export class Schedules {
             throw new HttpError(413, `Scheduled messages are limited to ${MAX_TEXT} characters.`);
         }
 
+        // Only a repeat has a run before its next: one that goes out once has nothing to compact.
+        if (request.compactBefore === true && parsed.every === undefined) {
+            throw new HttpError(400, "Only a repeat can compact before each sending.");
+        }
+
         const by = request.by;
         const content =
             by === undefined
@@ -388,6 +607,7 @@ export class Schedules {
                 runs: 0,
                 taskId,
                 ...(request.key === undefined ? {} : { key: request.key }),
+                ...(request.compactBefore === true ? { compactBefore: true as const } : {}),
             };
 
             doc.items[id] = schedule;
@@ -396,22 +616,100 @@ export class Schedules {
         }, context);
     }
 
+    /**
+     * A new task for a schedule a pause or a resume changes: it keeps the request id of the message the old one sent last,
+     * so a message that still waits is found.
+     */
+    async #handOff(tx: Tx, conversationId: ConversationId, item: Schedule): Promise<Schedule["taskId"]> {
+        const old = (await tx.task(item.taskId))?.input as ScheduleInput | undefined;
+        const request = lastSending(item, old);
+
+        return tx.createTask(
+            this.task,
+            { scheduleId: item.id, ...(request === undefined ? {} : { last: { runs: item.runs, request } }) },
+            { ownership: { kind: "conversation" }, background: true, conversationId },
+        );
+    }
+
+    /**
+     * Pause a schedule, or resume it. Paused, it sends nothing and keeps its place. Resumed, a repeat goes on from its
+     * next time still to come; one that goes out once and whose time passed while paused goes out now. Either way a new
+     * task takes it over, so a sending under way when it was paused is the last. `by` is a person's id, or `pi` for Pi's
+     * tool. Returns it, and whether this call changed it: decided in the commit, so of two at once only the one that
+     * changed it says so. Throws a 404 for no such schedule.
+     */
+    async pause(
+        conversationId: ConversationId,
+        scheduleId: string,
+        paused: boolean,
+        by: { id: string },
+    ): Promise<{ schedule: Schedule; changed: boolean }> {
+        const app = this.#app;
+
+        if (!this.running) {
+            throw new HttpError(409, "Schedules are turned off in Extensions.");
+        }
+
+        let replaced: Schedule["taskId"] | undefined;
+        const schedule = await app.harness.commit(async (tx) => {
+            const doc = await tx.doc(ScheduleDoc, conversationId);
+            const item = own(doc.items, scheduleId);
+
+            if (item === undefined) {
+                throw new HttpError(404, "No such scheduled message");
+            }
+
+            if ((item.paused !== undefined) === paused) {
+                return JSON.parse(JSON.stringify(item)) as Schedule;
+            }
+
+            replaced = item.taskId;
+            item.taskId = await this.#handOff(tx, conversationId, item);
+
+            if (paused) {
+                item.paused = { at: app.now(), by: by.id };
+            } else {
+                delete item.paused;
+
+                if (item.every !== undefined && item.next <= app.now()) {
+                    item.next = nextRepeat(item.every, app.now(), item.zone);
+                }
+            }
+
+            return JSON.parse(JSON.stringify(item)) as Schedule;
+        }, context);
+
+        // The old task finds the schedule no longer its own and ends.
+        if (replaced !== undefined) {
+            await app.harness.abortTask(replaced, context).catch(() => undefined);
+        }
+
+        return { schedule, changed: replaced !== undefined };
+    }
+
     /** Stop a schedule: it sends nothing more. Returns it; undefined when there is no such schedule. */
     async cancel(
         conversationId: ConversationId,
         scheduleId: string,
     ): Promise<Schedule | undefined> {
-        const schedule = (await this.list(conversationId)).find((item) => item.id === scheduleId);
+        // Removed and read in one commit, so a pause that hands it to a new task in between cannot leave that task behind:
+        // the task stopped is the one it had when it was removed. The task, finding it gone, sends nothing more.
+        const schedule = await this.#app.harness.commit(async (tx) => {
+            const doc = await tx.doc(ScheduleDoc, conversationId);
+            const item = own(doc.items, scheduleId);
 
-        if (schedule === undefined) {
-            return undefined;
-        }
+            if (item === undefined) {
+                return undefined;
+            }
 
-        // The task's abort removes the schedule; one already gone (or never run) is removed here.
-        await this.#app.harness.abortTask(schedule.taskId, context).catch(() => undefined);
-        await this.#app.harness.commit(async (tx) => {
-            delete (await tx.doc(ScheduleDoc, conversationId)).items[scheduleId];
+            delete doc.items[scheduleId];
+
+            return JSON.parse(JSON.stringify(item)) as Schedule;
         }, context);
+
+        if (schedule !== undefined) {
+            await this.#app.harness.abortTask(schedule.taskId, context).catch(() => undefined);
+        }
 
         return schedule;
     }
