@@ -173,12 +173,48 @@ const MAX_SHARED = 8;
  * ending in `-` or `_`. Alone it says nothing of the key, so a part that is only that is not hidden.
  */
 const PUBLIC_PREFIX = /^(?:[a-z]{2,10}[0-9]{0,3}[-_]){1,4}/;
+/** A header's word before a token (`Bearer `, `Basic `): ordinary text shares it, and what follows it too, often. */
+const SCHEME_WORD = /^(?:Bearer|Basic|Token|token|Bot) +/;
+/** A URL's scheme and authority (userinfo, host, port), up to its path, query or fragment. */
+const URL_START = /^[A-Za-z][A-Za-z0-9+.-]{1,15}:\/\/([^/?#\s]*)/;
+/** A path segment that is a word (`/api`, `/v2`, `/services`, `/incidents`), with a segment after it: no key looks so. */
+const WORD_SEGMENT = /\/[a-z]+(?:-[a-z]+)*[0-9]{0,2}(?=\/)/y;
+/** How far into the part past a URL's or a header word's public start a part of the value must reach (PP-589). */
+const MIN_REACH = 8;
 
-/** How many characters `value` starts with that every key of its kind starts with: at most 20, with 8 or more after. */
-function publicPrefix(value: string): number {
-    const length = PUBLIC_PREFIX.exec(value)?.[0].length ?? 0;
+/**
+ * Where the part of `value` that is secret starts, and how far into it a part must reach to be hidden on its own
+ * (PP-589): text shares a URL's scheme, host and port, and the words its path starts with, and a header word, and what
+ * follows those is not random from its first character, so a part must reach `MIN_REACH` characters past them. A key's
+ * provider prefix (`sk-ant-oat01-`) is followed by random characters, so one past it is enough.
+ */
+function publicPart(value: string): { length: number; reach: number } {
+    const url = URL_START.exec(value);
 
-    return length <= 20 && value.length - length >= 8 ? length : 0;
+    if (url !== null) {
+        // A userinfo (`user:password@`) is secret: only the scheme before it is public.
+        if (url[1]!.includes("@")) {
+            return { length: value.indexOf("//") + 2, reach: MIN_REACH };
+        }
+
+        let length = url[0].length;
+
+        WORD_SEGMENT.lastIndex = length;
+
+        while (WORD_SEGMENT.exec(value) !== null) {
+            length = WORD_SEGMENT.lastIndex;
+        }
+
+        // The slash before a secret segment is public too.
+        return { length: value[length] === "/" ? length + 1 : length, reach: MIN_REACH };
+    }
+
+    // A header word, and the key's provider prefix after it (`Bearer sk-ant-oat01-`).
+    const word = SCHEME_WORD.exec(value)?.[0].length ?? 0;
+    const prefix = PUBLIC_PREFIX.exec(value.slice(word))?.[0].length ?? 0;
+    const length = word + (prefix <= 20 && value.length - word - prefix >= 8 ? prefix : 0);
+
+    return { length, reach: word > 0 ? MIN_REACH : 1 };
 }
 
 const isBreak = (code: number) => code === 10 || code === 13;
@@ -212,7 +248,7 @@ function hashOf(text: string, at: number): number {
 type Region = { start: number; end: number; replacement: string; open: boolean };
 
 /**
- * Finds parts of hidden values in a text (PP-582): each `MIN_FRAGMENT` characters of each value, past its public prefix,
+ * Finds parts of hidden values in a text (PP-582): each `MIN_FRAGMENT` characters of each value, past its public part,
  * by where they start in it. A part found grows as far as the text goes on as the value does, across a line break (a
  * value `fold` split) too, so the whole of what shows of it is one region.
  */
@@ -230,11 +266,11 @@ class Fragments {
         const step = Math.max(1, Math.ceil(total / MAX_GRAMS));
 
         this.#values.forEach(({ text }, index) => {
-            const prefix = publicPrefix(text);
+            const { length: prefix, reach } = publicPart(text);
 
             for (let at = 0; at + MIN_FRAGMENT <= text.length; at += step) {
-                // A part that is only the public prefix is not one.
-                if (at + MIN_FRAGMENT <= prefix) {
+                // A part that is only the public part, or reaches less than `reach` past it, is not one.
+                if (at + MIN_FRAGMENT < prefix + reach) {
                     continue;
                 }
 

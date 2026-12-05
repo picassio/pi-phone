@@ -1,6 +1,7 @@
 // A cut-off part of a hidden value is hidden too (PP-582, a follow-up to PP-563): `head -c` that stops inside a token,
 // `cut -c`, a token `fold` splits across lines, and a stream that ends inside one. Any part of 12 characters or more is
-// hidden, unless it is only a well-known prefix (`sk-ant-oat01-`). And the key-store guard refuses a folder spelled with
+// hidden, unless it is only a well-known prefix (`sk-ant-oat01-`), or for a URL or a header word (`Bearer `) reaches
+// fewer than 8 characters past its public part (PP-589). And the key-store guard refuses a folder spelled with
 // a variable, as best it can: the hiding is what holds when a command spells a path some other way.
 import { type App, cleanUp, context, lastText, modelTexts, newSession, openApp, owner, root, scriptedModel } from "./helpers.ts";
 import assert from "node:assert/strict";
@@ -88,6 +89,50 @@ test("a part of a token in what tools give back, and a middle part, is hidden; i
     assert.equal(hidden.replace(`tail ${access.slice(-12)}`, 1), "tail [auth anthropic]");
     assert.equal(hidden.replace(`${PREFIX} and sk-ant-oat01-something-else-entirely`, 1), `${PREFIX} and sk-ant-oat01-something-else-entirely`);
     assert.equal(hidden.replace(`short ${access.slice(30, 41)}`, 1), `short ${access.slice(30, 41)}`, "11 characters are not matched alone");
+});
+
+// PP-589: a secret that is a URL shares its scheme, host and port, and the words its path starts with, with ordinary
+// text (a gh error's api.github.com URL); a header word (`Bearer `) and a userinfo's user too. A part is hidden only
+// when it reaches 8 characters past those.
+const webhookToken = noise("PP-589 webhook").slice(0, 40);
+const webhook = `https://api.squadcast.com/v2/incidents/api/${webhookToken}`;
+const database = `postgres://user:${noise("PP-589 database").slice(0, 24)}@db.internal:5432/app`;
+const bearer = `Bearer sk-ant-oat01-${noise("PP-589 bearer").slice(0, 40)}`;
+
+function urlSecrets(): HiddenValues {
+    const hidden = new HiddenValues();
+
+    hidden.add({ value: webhook, label: "secret SQUADCAST_TA_AZMON_WEBHOOK" });
+    hidden.add({ value: database, label: "secret DATABASE_URL" });
+    hidden.add({ value: bearer, label: "secret AUTH_HEADER" });
+
+    return hidden;
+}
+
+test("a URL secret's scheme, host and path words stay in ordinary text; its token's cut-off parts are hidden (PP-589)", () => {
+    const hidden = urlSecrets();
+    const ghError = 'error connecting to api.github.com\nGet "https://api.github.com/repos/acme/app/actions/runs/1": dial tcp: i/o timeout';
+
+    assert.equal(hidden.replace(ghError, 1), ghError);
+    assert.equal(hidden.replace("see https://api.squadcast.com/v2/incidents/api/ for the docs", 1), "see https://api.squadcast.com/v2/incidents/api/ for the docs");
+    assert.equal(hidden.replace(`curl ${webhook.slice(0, -1)}`, 1), "curl [secret SQUADCAST_TA_AZMON_WEBHOOK]");
+    // A cut-off start: the public part and 8 characters of the token; its end; a middle of the token.
+    const publicLength = webhook.length - webhookToken.length;
+
+    assert.equal(hidden.replace(`head ${webhook.slice(0, publicLength + 8)}\n`, 1), "head [secret SQUADCAST_TA_AZMON_WEBHOOK]\n");
+    assert.equal(hidden.replace(`tail ${webhookToken.slice(-12)}`, 1), "tail [secret SQUADCAST_TA_AZMON_WEBHOOK]");
+    assert.equal(hidden.replace(`mid ${webhookToken.slice(10, 22)} end`, 1), "mid [secret SQUADCAST_TA_AZMON_WEBHOOK] end");
+    // Fewer than 8 characters of the token after its public part is not a part of it.
+    assert.equal(hidden.replace(`${webhook.slice(0, publicLength + 5)}zzzz`, 1), `${webhook.slice(0, publicLength + 5)}zzzz`);
+});
+
+test("postgres:// with the same user, and a Bearer header with the same key prefix, stay; their secret parts are hidden (PP-589)", () => {
+    const hidden = urlSecrets();
+
+    assert.equal(hidden.replace("psql postgres://user@localhost:5432/test", 1), "psql postgres://user@localhost:5432/test");
+    assert.equal(hidden.replace("Authorization: Bearer sk-ant-oat01-<your token>", 1), "Authorization: Bearer sk-ant-oat01-<your token>");
+    assert.equal(hidden.replace(`dsn ${database.slice(0, 30)}`, 1), "dsn [secret DATABASE_URL]");
+    assert.equal(hidden.replace(`h ${bearer.slice(0, 30)}`, 1), "h [secret AUTH_HEADER]");
 });
 
 /** Output as a command streams it, in `pieces`, through the session's guard: what goes out. */

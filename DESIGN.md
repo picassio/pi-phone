@@ -941,7 +941,10 @@ so Pi changes them through the settings tools; "the last session" is the one the
   hides any part of a value of 12 characters or more (`MIN_FRAGMENT`) left after the whole values: a start or end a
   command cut off (`head -c`, `cut -c`), a middle, and a value `fold` split across lines (a part found grows across a
   line break while the value goes on). A part that is only a key's public prefix (`sk-ant-oat01-`, `github_pat_`:
-  lowercase words ending in `-` or `_`, at most 20 characters) is not hidden. `Fragments` indexes each value's
+  lowercase words ending in `-` or `_`, at most 20 characters) is not hidden. For a value that is a URL (PP-589), the
+  scheme, host and port and the word segments its path starts with (`/v2/incidents/api/`) are public, as is the scheme
+  alone before a userinfo, and a header word (`Bearer `); a part must reach 8 characters (`MIN_REACH`) past them, so a
+  gh error's `https://api.github.com` stays whole beside a webhook secret on `https://api.…` (`publicPart`). `Fragments` indexes each value's
   12-character parts by a rolling hash, built once per list of replacements (HiddenValues and Secrets keep the same list
   while nothing changes); about 30 to 50 ms for 1 MB of output on the phone. A stream holds back a part that reaches
   the end of what came, until the next chunk or the end. Parts under 12 characters stay as they are. **The app's own secrets** (PP-563, pi-pocket #308 by @0xSamman; `core-secrets.ts`): the owner token
