@@ -6,9 +6,11 @@ import { t } from "../i18n.js";
 import { api, attempt } from "../store.js";
 import { html, Loader } from "../ui.js";
 
-/** Bytes as people read them: MB under a gigabyte, GB from there. */
+/** Bytes as the Storage sheet writes them (1024-based, as `formatBytes`): MB under a gigabyte, GB from there. */
 export function sizeOf(bytes) {
-    return bytes >= 1e9 ? `${(bytes / 1e9).toFixed(2)} GB` : `${Math.max(bytes > 0 ? 0.1 : 0, bytes / 1e6).toFixed(1)} MB`;
+    const mb = bytes / 1024 ** 2;
+
+    return bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(2)} GB` : mb >= 10 || mb === 0 ? `${Math.round(mb)} MB` : `${Math.max(0.1, mb).toFixed(1)} MB`;
 }
 
 const waiting = (use) => use.outbox.reduce((sum, each) => sum + each.bytes, 0);
@@ -66,6 +68,17 @@ export function StorageUseHint() {
     return html`<span data-part="storage-use-hint">${parts.join(" · ")}</span>`;
 }
 
+/** A machine's waiting pictures, and why they wait when its last push failed. */
+function problemNote(each, problem) {
+    if (!problem) {
+        return t("{n} pictures", { n: each.files });
+    }
+
+    return problem.error === "not connected"
+        ? t("{n} pictures; the machine is not connected", { n: each.files })
+        : t("{n} pictures; {error}", { n: each.files, error: problem.error });
+}
+
 function Row({ label, value, note, part }) {
     return html`<div class="provider" data-part=${part}>
         <div>
@@ -96,7 +109,6 @@ export function StorageUseList() {
         ${
             use &&
             html`<div class="sheet-list" data-part="storage-use">
-                    <${Row} part="storage-database" label=${t("Database")} value=${sizeOf(use.database)} note=${t("Sessions, their messages and documents")} />
                     <${Row} part="storage-media" label=${t("Pictures on this phone")} value=${sizeOf(use.media.bytes)} note=${t("{n} files, of sessions on this phone", { n: use.media.files })} />
                     <${Row}
                         part="storage-cache"
@@ -115,9 +127,7 @@ export function StorageUseList() {
                                     part="storage-outbox-machine"
                                     label=${each.name}
                                     value=${sizeOf(each.bytes)}
-                                    note=${use.push.problems[each.machine]
-                                        ? t("{n} pictures; {error}", { n: each.files, error: use.push.problems[each.machine].error })
-                                        : t("{n} pictures", { n: each.files })}
+                                    note=${problemNote(each, use.push.problems[each.machine])}
                                 />`,
                             )}
                         </div>

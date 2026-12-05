@@ -4161,7 +4161,7 @@
     "copies {size}": "副本 {size}",
     "to machines {n}%": "发往设备 {n}%",
     "What pi-phone keeps on this phone. Pictures of sessions on a machine are kept on that machine; the phone keeps a small cache of the ones seen lately.": "pi-phone 在这部手机上保存的内容。在其他设备上运行的会话，其图片保存在那台设备上；手机只保留最近看过的图片的小缓存。",
-    "Sessions, their messages and documents": "会话及其消息和文档",
+    "{n} pictures; the machine is not connected": "{n} 张图片；该设备未连接",
     "Pictures on this phone": "这部手机上的图片",
     "{n} files, of sessions on this phone": "{n} 个文件，来自这部手机上的会话",
     "Cache of machines' pictures": "设备图片的缓存",

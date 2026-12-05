@@ -4141,7 +4141,7 @@
     "copies {size}": "bản sao {size}",
     "to machines {n}%": "sang máy {n}%",
     "What pi-phone keeps on this phone. Pictures of sessions on a machine are kept on that machine; the phone keeps a small cache of the ones seen lately.": "Những gì pi-phone giữ trên điện thoại này. Ảnh của phiên chạy trên máy khác được giữ trên máy đó; điện thoại chỉ giữ một bộ nhớ đệm nhỏ cho ảnh vừa xem.",
-    "Sessions, their messages and documents": "Các phiên, tin nhắn và tài liệu của chúng",
+    "{n} pictures; the machine is not connected": "{n} ảnh; máy không kết nối",
     "Pictures on this phone": "Ảnh trên điện thoại này",
     "{n} files, of sessions on this phone": "{n} file, của các phiên trên điện thoại này",
     "Cache of machines' pictures": "Bộ nhớ đệm ảnh của các máy",

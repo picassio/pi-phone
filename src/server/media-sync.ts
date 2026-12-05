@@ -216,7 +216,8 @@ export class MachineMedia implements MediaRemote {
                 const reached = at === undefined ? { ok: false as const, error: "it is not set up" } : await this.#places.reach(id, REACH_MS);
 
                 if (at === undefined || !reached.ok) {
-                    this.#progress.problems[id] = { at: Date.now(), error: `not connected: ${reached.ok ? "" : reached.error}` };
+                    // Said short in Storage; what ssh said is the Machines sheet's.
+                    this.#progress.problems[id] = { at: Date.now(), error: "not connected" };
                     continue;
                 }
 
