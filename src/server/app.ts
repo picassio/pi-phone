@@ -552,7 +552,7 @@ export class PocketApp {
     /** The newest `#cancelRevoked` (an access change's): for tests to wait on. */
     revoking: Promise<void> = Promise.resolve();
     /** What the app's background service notifies the owner of (`phone-events.ts`). */
-    readonly phoneEvents = new PhoneEvents();
+    readonly phoneEvents = new PhoneEvents((text, session) => this.secrets.redact(text, session));
     /** What Pi does in every session, for the phone's notification and floating board (`progress.ts`, PP-283). */
     readonly progress = new Progress({
         busy: () => this.busyConversations(),

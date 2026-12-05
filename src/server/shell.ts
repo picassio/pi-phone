@@ -22,6 +22,7 @@ import { ShellRequestsDoc } from "./docs.ts";
 import { SHELL_ENTRY, type ShellData } from "./entry-format.ts";
 import { HttpError } from "./errors.ts";
 import { ownRequest } from "./requests.ts";
+import { findSecrets } from "./secret-scan.ts";
 
 const TASK = "pocket.shell";
 /** How long a command may run. */
@@ -259,6 +260,16 @@ export class Shell {
             throw new HttpError(
                 400,
                 "This command holds a hidden value, which would be stored and shown. Use the variable that carries it instead, such as $NAME.",
+            );
+        }
+
+        // So does a key found by its shape (PP-578): it goes into Secrets, and the command names it.
+        const shaped = findSecrets(command)[0];
+
+        if (shaped !== undefined) {
+            throw new HttpError(
+                400,
+                `This command holds what looks like a key (${shaped.kind}), which would be stored and shown. Save it in Settings › Secrets and use its name instead, such as $NAME.`,
             );
         }
 

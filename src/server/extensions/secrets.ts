@@ -566,7 +566,8 @@ export default function createSecrets(host: PocketHost) {
                 afterTool: (_call, result, api): ToolExecutionResult | undefined => {
                     host.coreSecrets?.sync();
 
-                    return secrets.longest(api.conversationId) === 0 ? undefined : redactToolResult(result, (text) => secrets.redact(text, api.conversationId));
+                    // Keys found by their shape too, with no values to replace (PP-578).
+                    return redactToolResult(result, (text) => secrets.redact(text, api.conversationId));
                 },
             }),
         ],

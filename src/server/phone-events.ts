@@ -82,6 +82,34 @@ export class PhoneEvents {
     readonly #quiet = new Set<(session: number) => boolean>();
     /** Who hears what the phone is told, after the quiet rules: push notifications for the web UI (PP-127). */
     readonly #posted = new Set<(event: PhoneEvent) => void>();
+    /**
+     * What hides secrets in what the phone is told and pushed (PP-578): the owner's, the values hidden in the session, and
+     * keys found by their shape, in Pi's last words and a card's command alike.
+     */
+    readonly #redact: (text: string, session?: number) => string;
+
+    constructor(redact: (text: string, session?: number) => string = (text) => text) {
+        this.#redact = redact;
+    }
+
+    /** `event` with its words, and the words put into its sentences, redacted. */
+    #redacted(event: Omit<PhoneEvent, "seq" | "at">): Omit<PhoneEvent, "seq" | "at"> {
+        const session = event.session > 0 ? event.session : undefined;
+        const hide = (text: string) => this.#redact(text, session);
+        const sentence = (said: Said | undefined): Said | undefined =>
+            said?.vars === undefined
+                ? said
+                : { ...said, vars: Object.fromEntries(Object.entries(said.vars).map(([name, value]) => [name, typeof value === "string" ? hide(value) : value])) };
+        const title = sentence(event.say?.title);
+        const text = sentence(event.say?.text);
+
+        return {
+            ...event,
+            title: hide(event.title),
+            text: hide(event.text),
+            ...(event.say === undefined ? {} : { say: { ...(title === undefined ? {} : { title }), ...(text === undefined ? {} : { text }) } }),
+        };
+    }
 
     /** Hear each event the phone is told (not the quiet ones), as it is; returns how to stop. */
     onPosted(listener: (event: PhoneEvent) => void): () => void {
@@ -104,7 +132,9 @@ export class PhoneEvents {
         return () => this.#quiet.delete(test);
     }
 
-    add(event: Omit<PhoneEvent, "seq" | "at">): void {
+    add(told: Omit<PhoneEvent, "seq" | "at">): void {
+        const event = this.#redacted(told);
+
         for (const listener of this.#listeners) {
             try {
                 listener(event);

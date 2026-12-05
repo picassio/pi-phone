@@ -11,6 +11,7 @@ import type { ConversationId } from "@earendil-works/pi-durable";
 import type { ApprovalRequest } from "./host.ts";
 import type { Translate } from "./i18n.ts";
 import type { PeekLine } from "./projection.ts";
+import { hideSecrets } from "./secret-scan.ts";
 
 /** How often a waiting poll reads the board again. */
 export const TICK_MS = 1_500;
@@ -102,8 +103,9 @@ function what(args: Record<string, string | number | boolean>): string {
     return "";
 }
 
+/** A few words of `text`, with keys found by their shape hidden first, so none shows cut short (PP-578). */
 const short = (text: string, max = 70) => {
-    const flat = text.replace(/\s+/g, " ").trim();
+    const flat = hideSecrets(text).replace(/\s+/g, " ").trim();
 
     return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
 };

@@ -210,6 +210,18 @@ is skipped on purpose.
   upstream's shell reader (5f2a0e22, e9ad4635, 1a1036fc: globs, links, a folder searched), nor its `.env` rule (a
   project's `.env` is the owner's to show Pi), nor settings marked secret (92bdb11a: pi-phone has no module settings
   of that kind).
+- Keys found by their shape (PP-578, T11, from pi-pocket 0.32: `src/server/secret-scan.ts`, f97a4816 and d7c28656 by
+  Tanner Middleton). Taken: the rules (GitHub, Anthropic, OpenAI, Stripe live, Slack, AWS, Google, SendGrid, npm,
+  PyPI, GitLab, Hugging Face, Discord, DigitalOcean, Linear, PEM private keys) and the placeholder checks (example
+  words, masks, AWS's example key, one character over and over). Differs: upstream holds a relay's outbound reply
+  when one matches (`findLikelySecret` gives a kind); pi-phone hides each match where it is (`findSecrets`,
+  `hideSecrets`), in `Secrets.redact` and the stream, so people's messages, tool results, bash's output, phone events
+  and push. Stricter for that: a match's random part needs letters and digits, a shape inside a longer word is not
+  one, a PEM header counts only with a body (and the whole key is hidden, to its END or its last base64 line).
+  pi-phone adds Claude's sign-in tokens (`oat`, `ort`), OpenAI's admin and legacy keys, OpenRouter, Google OAuth,
+  Telegram bots, signed JWTs, the stream's hold-back (`secretTail`), and a `!` command holding one refused. Not
+  taken: upstream's NFKC and zero-width pass (it finds a key; a match in the cleaned text has no place to hide in
+  the original), nor a card to save a found key in Secrets (upstream has none). Test: `test/secret-scan.test.ts`.
 - Push bound to its device (PP-564, from pi-pocket 0.31): the push part of 3c74dadb and ea1e2444 (Tanner Middleton):
   each subscription belongs to the sign-in that made it, a sign-out ends it, each push names its device, and the
   service worker's `currentDevice` check before it shows one. Differs: pi-phone binds to its own signed-in devices

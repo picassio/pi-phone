@@ -17,6 +17,7 @@
 import type { Context } from "@earendil-works/chord/context";
 import type { ConversationId } from "@earendil-works/pi-durable";
 import type { ExecutionEnv, ShellExecOptions, ShellOutputInfo } from "@earendil-works/pi-durable/env";
+import { hideSecrets, secretTail } from "./secret-scan.ts";
 
 /** The shortest value an extension hides: shorter ones would turn up by chance in ordinary output. */
 export const MIN_HIDDEN = 4;
@@ -561,7 +562,8 @@ export function redactStream(
 ): { onOutput: NonNullable<ShellExecOptions["onOutput"]>; flush: () => void } {
     const starts = new Starts(replacements.map((each) => each.text));
     const fragments = fragmentsOf(replacements);
-    const replace = (text: string) => replaceAll(text, replacements);
+    // Keys found by their shape too (PP-578), once the values are replaced.
+    const replace = (text: string) => hideSecrets(replaceAll(text, replacements));
     const pending = new Map<string, { text: string; context: Context; info: ShellOutputInfo }>();
 
     const emit = (text: string, context: Context, info: ShellOutputInfo) => {
@@ -593,7 +595,8 @@ export function redactStream(
 
             const before = pending.get(info.stream)?.text ?? "";
             const joined = replaceWhole(before + text, replacements);
-            let cut = safeCut(joined, starts);
+            // An end that could still be a key found by its shape waits too (PP-578).
+            let cut = Math.min(replacements.length === 0 ? joined.length : safeCut(joined, starts), secretTail(joined));
             const regions = fragments.regions(joined);
             const shown: Region[] = [];
 
@@ -612,7 +615,7 @@ export function redactStream(
             }
 
             pending.set(info.stream, { text: joined.slice(cut), context, info });
-            emit(applyRegions(joined.slice(0, cut), shown), context, info);
+            emit(hideSecrets(applyRegions(joined.slice(0, cut), shown)), context, info);
         },
         flush: () => {
             flushOne("stdout");

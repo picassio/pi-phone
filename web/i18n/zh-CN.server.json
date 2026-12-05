@@ -587,6 +587,7 @@
     "assistant.from is true or false.": "assistant.from 只能是 true 或 false。",
     "Pick the session the assistant opens (assistant.session).": "请选择助手打开的会话（assistant.session）。",
     "This command holds a hidden value, which would be stored and shown. Use the variable that carries it instead, such as $NAME.": "这条命令含有一个被隐藏的值，它会被保存并显示出来。请改用承载它的变量，例如 $NAME。",
+    "This command holds what looks like a key ({1}), which would be stored and shown. Save it in Settings › Secrets and use its name instead, such as $NAME.": "这条命令含有看起来像密钥的内容（{1}），它会被保存并显示出来。请把它保存到“设置 › 密钥”，再用它的名称，例如 $NAME。",
     "This is a question: fill in its card, then send it.": "这是一个问题：请填写卡片后再发送。",
     "Fill in the fields.": "请填写各个字段。",
     "{1} is too long.": "{1} 太长了。",
