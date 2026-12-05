@@ -1,13 +1,14 @@
 // A cut-off part of a hidden value is hidden too (PP-582, a follow-up to PP-563): `head -c` that stops inside a token,
 // `cut -c`, a token `fold` splits across lines, and a stream that ends inside one. Any part of 12 characters or more is
 // hidden, unless it is only a well-known prefix (`sk-ant-oat01-`), or for a URL or a header word (`Bearer `) reaches
-// fewer than 8 characters past its public part (PP-589). And the key-store guard refuses a folder spelled with
+// fewer than 8 characters past its public part (PP-589). A value with structure, a service account's JSON or a PEM key,
+// is secret only in its secret values (PP-590). And the key-store guard refuses a folder spelled with
 // a variable, as best it can: the hiding is what holds when a command spells a path some other way.
 import { type App, cleanUp, context, lastText, modelTexts, newSession, openApp, owner, root, scriptedModel } from "./helpers.ts";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { createHash, generateKeyPairSync } from "node:crypto";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import type { FauxResponseStep } from "@earendil-works/pi-ai";
@@ -133,6 +134,174 @@ test("postgres:// with the same user, and a Bearer header with the same key pref
     assert.equal(hidden.replace("Authorization: Bearer sk-ant-oat01-<your token>", 1), "Authorization: Bearer sk-ant-oat01-<your token>");
     assert.equal(hidden.replace(`dsn ${database.slice(0, 30)}`, 1), "dsn [secret DATABASE_URL]");
     assert.equal(hidden.replace(`h ${bearer.slice(0, 30)}`, 1), "h [secret AUTH_HEADER]");
+});
+
+// PP-590: a secret with structure, a service account's JSON or a PEM key, shares most of itself with ordinary text: its
+// field names, `"type": "service_account"`, its URLs and email, the armor lines, and the DER start every key of its
+// kind has. Only its secret values count, and a part must reach 8 characters into one. The keys are made as the test
+// runs, and the armor is joined at run time: this file holds none.
+const armor = (edge: "BEGIN" | "END", kind: string) => `-----${edge} ${kind}-----`;
+const rsaKey = () => generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ type: "pkcs8", format: "pem" }) as string;
+const pkcs8 = rsaKey();
+/** A PEM key's body lines. */
+const bodyLines = (pem: string) => pem.trim().split("\n").slice(1, -1);
+/** How much of a 2048-bit RSA key's PKCS#8 body every such key starts with: 37 bytes of DER, 48 base64 characters. */
+const SHARED = 48;
+const account = `${JSON.stringify(
+    {
+        type: "service_account",
+        project_id: "zh-gchat-demo",
+        private_key_id: createHash("sha1").update("PP-590 key id").digest("hex"),
+        private_key: pkcs8,
+        client_email: "bot@zh-gchat-demo.iam.gserviceaccount.com",
+        client_id: "10".concat(String(BigInt(`0x${createHash("sha1").update("PP-590 client").digest("hex").slice(0, 15)}`)).padStart(19, "0")),
+        auth_uri: "https://accounts.google.com/o/oauth2/auth",
+        token_uri: "https://oauth2.googleapis.com/token",
+        auth_provider_x509_cert_url: "https://www.googleapis.com/oauth2/v1/certs",
+        client_x509_cert_url: "https://www.googleapis.com/robot/v1/metadata/x509/bot%40zh-gchat-demo.iam.gserviceaccount.com",
+        universe_domain: "googleapis.com",
+    },
+    null,
+    2,
+)}\n`;
+const fields = JSON.parse(account) as Record<string, string>;
+
+function structuredSecrets(): HiddenValues {
+    const hidden = new HiddenValues();
+
+    hidden.add({ value: account, label: "secret SA_KEY" });
+
+    return hidden;
+}
+
+test("a service account's JSON as a secret: its names, type, email, URLs, armor and DER start stay in ordinary text (PP-590)", () => {
+    const hidden = structuredSecrets();
+    const other = rsaKey();
+    const ordinary = [
+        '{"type": "service_account", "project_id": "other"}',
+        `{\n  "type": "service_account",\n  "project_id": "zh-gchat-demo",\n  "private_key_id": "`,
+        // PP-590's own title, as the board showed it garbled.
+        `A secret that is JSON or a PEM key hides ordinary text: "service_account", "project_id": and "${armor("BEGIN", "PRIVATE KEY").slice(0, 12)}" become [secret …]`,
+        `if (pem.startsWith("${armor("BEGIN", "PRIVATE KEY")}")) { /* service_account */ }`,
+        `gcloud iam service-accounts list: ${fields.client_email} enabled`,
+        `POST ${fields.token_uri} 200, then GET ${fields.client_x509_cert_url}`,
+        // Another key's public half, and another private key: the same armor and DER start, other bits.
+        generateKeyPairSync("rsa", { modulusLength: 2048 }).publicKey.export({ type: "spki", format: "pem" }) as string,
+        other,
+        JSON.stringify({ private_key: other }),
+        `${bodyLines(pkcs8)[0]!.slice(0, SHARED)} is how every such key starts`,
+    ];
+
+    for (const text of ordinary) {
+        assert.equal(hidden.replace(text, 1), text, text.slice(0, 60));
+    }
+});
+
+test("a service account's JSON as a secret: its key's body cut off, a middle part, its key id and client id are hidden (PP-590)", () => {
+    const hidden = structuredSecrets();
+    const lines = bodyLines(pkcs8);
+    const noLine = (shown: string) => {
+        lines.forEach((line, at) => assert.equal(leaked(shown, line, at === 0 ? SHARED : 0, 12), undefined, shown));
+    };
+
+    // head -c of the file, stopping 200 characters into the key: its body lines as JSON writes them, `\n` between.
+    const escaped = JSON.stringify(pkcs8).slice(1, -1);
+    const headC = hidden.replace(account.slice(0, account.indexOf(escaped) + escaped.indexOf(lines[0]!) + 200), 1);
+
+    noLine(headC);
+    assert.match(headC, /"private_key": "-----BEGIN PRIVATE KEY-----\\n\[secret SA_KEY\]$/);
+
+    // jq -r .private_key | head -c 600: the armor line stays, each body line is hidden.
+    const jq = hidden.replace(pkcs8.slice(0, 600), 1);
+
+    noLine(jq);
+    assert.ok(jq.startsWith(`${armor("BEGIN", "PRIVATE KEY")}\n[secret SA_KEY]\n[secret SA_KEY]\n`), jq.slice(0, 80));
+
+    // A middle part of 12; the key id and the client id alone.
+    assert.equal(hidden.replace(`x ${lines[5]!.slice(20, 32)} y`, 1), "x [secret SA_KEY] y");
+    assert.equal(hidden.replace(`id ${fields.private_key_id}`, 1), "id [secret SA_KEY]");
+    assert.equal(hidden.replace(`client ${fields.client_id}\n`, 1), "client [secret SA_KEY]\n");
+
+    // A part must reach 8 characters past the start every such key shares.
+    assert.equal(hidden.replace(`k ${lines[0]!.slice(0, SHARED + 7)}`, 1), `k ${lines[0]!.slice(0, SHARED + 7)}`);
+    assert.equal(hidden.replace(`k ${lines[0]!.slice(0, SHARED + 8)}`, 1), "k [secret SA_KEY]");
+});
+
+test("a PEM key as a secret (EC, Ed25519, OpenSSH): its armor and the start its kind shares stay; its body is hidden (PP-590)", (t) => {
+    const keys: [string, () => string][] = [
+        ["EC PRIVATE KEY", () => generateKeyPairSync("ec", { namedCurve: "prime256v1" }).privateKey.export({ type: "sec1", format: "pem" }) as string],
+        ["PRIVATE KEY", () => generateKeyPairSync("ed25519").privateKey.export({ type: "pkcs8", format: "pem" }) as string],
+    ];
+
+    try {
+        execFileSync("ssh-keygen", ["-V"], { stdio: "ignore" });
+        keys.push([
+            "OPENSSH PRIVATE KEY",
+            () => {
+                const file = join(mkdtempSync(join(root, "openssh-")), "id");
+
+                execFileSync("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-f", file], { stdio: "ignore" });
+
+                return readFileSync(file, "utf8");
+            },
+        ]);
+    } catch {
+        t.diagnostic("no ssh-keygen: OpenSSH keys not tried");
+    }
+
+    for (const [kind, make] of keys) {
+        const key = make();
+        const other = make();
+        const hidden = new HiddenValues();
+
+        hidden.add({ value: key, label: "secret DEPLOY_KEY" });
+
+        for (const text of [other, `${armor("BEGIN", kind)}\n...\n${armor("END", kind)}`, `grep -l "${armor("BEGIN", kind)}" ~/.ssh/*`]) {
+            assert.equal(hidden.replace(text, 1), text, `${kind}: ${text.slice(0, 40)}`);
+        }
+
+        // Cut off a character before its END (an Ed25519 key is one line, its first 20 characters what every one has).
+        const last = bodyLines(key).at(-1)!;
+        const cut = hidden.replace(key.slice(0, key.indexOf(last) + last.length - 1), 1);
+
+        assert.ok(cut.startsWith(`${armor("BEGIN", kind)}\n`), `${kind}: ${cut.slice(0, 40)}`);
+        assert.ok(cut.endsWith("[secret DEPLOY_KEY]"), `${kind}: ${cut.slice(-40)}`);
+        assert.equal(leaked(cut, last.slice(-25, -1), 0, 12), undefined, kind);
+    }
+});
+
+test("an owner's saved service account: Secrets.redact and bash's stream leave ordinary text and hide the key (PP-590)", async () => {
+    const secrets = new Secrets(mkdtempSync(join(root, "fragments-sa-")));
+    const title = `"service_account", "project_id": and "${armor("BEGIN", "PRIVATE KEY").slice(0, 12)}"`;
+
+    // A saved secret is one line: the JSON as one line, its key's line breaks written `\n`.
+    const oneLine = JSON.stringify(fields);
+
+    secrets.set("SA_KEY", { value: oneLine });
+    assert.equal(secrets.redact(title), title);
+    assert.equal(secrets.redact(`cat key.json\n${oneLine}\n`), "cat key.json\n[secret SA_KEY]\n");
+    // head -c that stops in the key's id: what comes before it shows.
+    const id = oneLine.indexOf(fields.private_key_id!);
+
+    assert.equal(secrets.redact(`head\n${oneLine.slice(0, id + 20)}`), `head\n${oneLine.slice(0, id)}[secret SA_KEY]`);
+
+    // Its base64 and URL-encoded forms are hidden as its value is: another account's JSON in them stays, a cut-off part
+    // of the key is hidden.
+    const otherAccount = JSON.stringify({ type: "service_account", project_id: "zh-gchat-demo", private_key_id: "0".repeat(40) });
+    const base64 = Buffer.from(oneLine).toString("base64");
+
+    for (const text of [Buffer.from(otherAccount).toString("base64"), encodeURIComponent(otherAccount)]) {
+        assert.equal(secrets.redact(text), text);
+    }
+
+    // The key's id, then its body: what is between shows.
+    assert.match(secrets.redact(`data: ${base64.slice(0, 1200)}`), /^data: eyJ0eXBlIjoi[A-Za-z0-9+/]+\[secret SA_KEY\][A-Za-z0-9+/]{40,}\[secret SA_KEY\]$/);
+    assert.match(secrets.redact(`q=${encodeURIComponent(oneLine).slice(0, 900)}`), /^q=%7B%22type%22%3A%22service_account%22.*\[secret SA_KEY\]$/);
+
+    const lines = bodyLines(pkcs8);
+    const { seen } = await streamed(secrets, [`${title}\n${armor("BEGIN", "PRIVATE KEY")}\n${lines[0]}\n${lines[1]!.slice(0, 30)}`, `${lines[1]!.slice(30)}\n`]);
+
+    assert.equal(seen, `${title}\n${armor("BEGIN", "PRIVATE KEY")}\n[secret SA_KEY]\n[secret SA_KEY]\n`);
 });
 
 /** Output as a command streams it, in `pieces`, through the session's guard: what goes out. */

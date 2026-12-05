@@ -217,6 +217,391 @@ function publicPart(value: string): { length: number; reach: number } {
     return { length, reach: word > 0 ? MIN_REACH : 1 };
 }
 
+/**
+ * A part of a value that is secret, and how far into it a part of the value must reach to be hidden on its own; and the
+ * part of the value a part found there may grow to (`zone`: a JSON string, a key's body), so what is around it shows.
+ */
+type Span = { start: number; end: number; reach: number; zone: Zone };
+type Zone = { start: number; end: number };
+
+/**
+ * The parts of `value` that are secret (PP-590). A value with structure shares most of itself with ordinary text: a
+ * service account's JSON its field names, its `"type": "service_account"` and its URLs, a PEM key its armor lines and
+ * the DER start every key of its kind has. There only the secret values are (`jsonSpans`, `pemSpans`), and a part must
+ * reach `MIN_REACH` characters into one. Any other value is secret past its public start (`publicPart`).
+ */
+function secretSpans(value: string): Span[] {
+    const structured = structuredSpans(value) ?? encodedSpans(value);
+
+    if (structured !== undefined) {
+        return structured;
+    }
+
+    const { length, reach } = publicPart(value);
+
+    return [{ start: length, end: value.length, reach, zone: { start: 0, end: value.length } }];
+}
+
+function structuredSpans(value: string): Span[] | undefined {
+    return jsonSpans(value) ?? pemSpans(value, 0, value.length);
+}
+
+/**
+ * The secret parts of a value's base64 or URL-encoded form (`Secrets` hides those too) whose value has structure: its
+ * value's, where they are in the form. Base64 holds 3 bytes in 4 characters: a character that holds a bit of a secret
+ * byte is secret.
+ */
+function encodedSpans(form: string): Span[] | undefined {
+    let decoded: string | undefined;
+    /** Where a byte of the value is in the form, as where its first character starts, and where its last one ends. */
+    let from: (byte: number) => number;
+    let to: (byte: number) => number;
+
+    if (/%[0-9A-Fa-f]{2}/.test(form)) {
+        try {
+            decoded = decodeURIComponent(form);
+        } catch {
+            return undefined;
+        }
+
+        // encodeURIComponent writes each byte as one character or as %XX.
+        const places: number[] = [];
+
+        for (let at = 0; at < form.length; at += form[at] === "%" ? 3 : 1) {
+            places.push(at);
+        }
+
+        places.push(form.length);
+        from = (byte) => places[byte]!;
+        to = (byte) => places[byte]!;
+    } else if (form.length >= MIN_FRAGMENT && /^[A-Za-z0-9+/_-]+={0,2}$/.test(form)) {
+        decoded = Buffer.from(form, /[-_]/.test(form) ? "base64url" : "base64").toString("utf8");
+
+        const length = form.replace(/=+$/, "").length;
+
+        from = (byte) => Math.min(Math.floor(byte / 3) * 4, length);
+        to = (byte) => Math.min(Math.ceil(byte / 3) * 4, length);
+    } else {
+        return undefined;
+    }
+
+    const spans = decoded === form ? undefined : structuredSpans(decoded);
+
+    if (spans === undefined) {
+        return undefined;
+    }
+
+    // Where each character of the value starts, in UTF-8 bytes.
+    const bytes: number[] = [0];
+
+    for (const char of decoded) {
+        const size = Buffer.byteLength(char);
+
+        for (let each = 0; each < char.length; each++) {
+            bytes.push(bytes.at(-1)! + (each === char.length - 1 ? size : 0));
+        }
+    }
+
+    const zones = new Map<Zone, Zone>();
+    const zoneOf = (zone: Zone) => zones.get(zone) ?? zones.set(zone, { start: from(bytes[zone.start]!), end: to(bytes[zone.end]!) }).get(zone)!;
+
+    return spans.map(({ start, end, reach, zone }) => ({ start: from(bytes[start]!), end: to(bytes[end]!), reach, zone: zoneOf(zone) }));
+}
+
+/** A JSON field whose name says its value is secret (`private_key`, `private_key_id`, `client_secret`, `refresh_token`). */
+const SECRET_FIELD = /key|secret|token|passw|pwd|credential|signature|private|auth|cookie/i;
+/** One whose name says it is not, whatever else it says (`token_uri`, `auth_provider_x509_cert_url`, `client_email`). */
+const PUBLIC_FIELD = /(?:ur[il]|type|email|name|host|domain)$/i;
+/** An id that is a number or random (`client_id`), not a name (`project_id`). */
+const SECRET_ID = /^(?:[0-9]{12,}|[0-9a-f]{16,}|[A-Za-z0-9_-]{24,})$/i;
+/** A JSON string, and the colon after it when it is a field's name. */
+const JSON_STRING = /"((?:[^"\\]|\\.)*)"(\s*:)?/g;
+
+/**
+ * The secret parts of a value that is a JSON object or array: the string values of fields whose names say they are
+ * secret, or an id that looks random; when no name says so, every string value as long as a part. Names, punctuation,
+ * numbers and the other strings are not. A string that holds a PEM key is secret only in its key's body (`pemSpans`).
+ */
+function jsonSpans(value: string): Span[] | undefined {
+    const first = value.trimStart()[0];
+
+    if (first !== "{" && first !== "[") {
+        return undefined;
+    }
+
+    try {
+        JSON.parse(value);
+    } catch {
+        return undefined;
+    }
+
+    const strings: { start: number; end: number; name: string }[] = [];
+    let name = "";
+
+    // The JSON parsed, so each quote outside a string starts one: a scan from the start finds every string in turn.
+    for (const match of value.matchAll(JSON_STRING)) {
+        if (match[2] !== undefined) {
+            name = match[1]!;
+        } else {
+            strings.push({ start: match.index + 1, end: match.index + 1 + match[1]!.length, name });
+        }
+    }
+
+    const named = strings.filter(({ start, end, name }) => {
+        if (PUBLIC_FIELD.test(name)) {
+            return false;
+        }
+
+        return SECRET_FIELD.test(name) || (/id$/i.test(name) && SECRET_ID.test(value.slice(start, end)));
+    });
+    const chosen = named.length > 0 ? named : strings.filter(({ start, end }) => end - start >= MIN_FRAGMENT);
+    const spans: Span[] = [];
+
+    for (const { start, end } of chosen) {
+        const key = pemSpans(value, start, end);
+
+        if (key !== undefined) {
+            spans.push(...key);
+            continue;
+        }
+
+        spans.push({ start: start + publicPart(value.slice(start, end)).length, end, reach: MIN_REACH, zone: { start, end } });
+    }
+
+    return spans;
+}
+
+/** A PEM block's first line (`-----BEGIN PRIVATE KEY-----`, `-----BEGIN OPENSSH PRIVATE KEY-----`). */
+const PEM_BEGIN = /-----BEGIN ([A-Z0-9 ]{1,40})-----/g;
+const BASE64 = /[A-Za-z0-9+/=]/;
+
+/**
+ * The secret parts of the PEM blocks in `value` from `from` to `to`, or none when it holds no PEM block: the body of each
+ * private key past the DER (or OpenSSH) start that every key of its kind has (`keyStart`). The armor lines, and the
+ * blocks of public keys and certificates, are not secret. A body's line breaks may be written `\n`, in a JSON string.
+ */
+function pemSpans(value: string, from: number, to: number): Span[] | undefined {
+    const spans: Span[] = [];
+    let found = false;
+
+    PEM_BEGIN.lastIndex = from;
+
+    for (let match = PEM_BEGIN.exec(value); match !== null && match.index < to; match = PEM_BEGIN.exec(value)) {
+        found = true;
+
+        const kind = match[1]!;
+        const start = match.index + match[0].length;
+        const close = value.indexOf(`-----END ${kind}-----`, start);
+        const end = close === -1 || close > to ? to : close;
+
+        PEM_BEGIN.lastIndex = end;
+
+        if (!kind.includes("PRIVATE KEY")) {
+            continue;
+        }
+
+        // The body's base64 characters, where each is: line breaks, `\n` and spaces are not.
+        const places: number[] = [];
+        let base64 = "";
+
+        for (let at = start; at < end; at++) {
+            const char = value[at]!;
+
+            if (char === "\\") {
+                // `\n` is a line break; `\/` a slash.
+                at++;
+
+                if (value[at] === "/") {
+                    places.push(at);
+                    base64 += "/";
+                }
+            } else if (BASE64.test(char)) {
+                places.push(at);
+                base64 += char;
+            }
+        }
+
+        if (places.length === 0) {
+            continue;
+        }
+
+        const zone = { start: places[0]!, end: places.at(-1)! + 1 };
+
+        // A base64 character that holds a bit of a secret byte is secret: 4 characters are 3 bytes.
+        for (const [from, to] of keySecrets(Buffer.from(base64, "base64"))) {
+            const first = Math.floor(from / 3) * 4;
+            const last = Math.min(Math.ceil(to / 3) * 4, places.length);
+            const before = spans.at(-1);
+
+            if (first >= last) {
+                continue;
+            }
+
+            if (before !== undefined && before.zone === zone && before.end >= places[first]!) {
+                before.end = places[last - 1]! + 1;
+            } else {
+                spans.push({ start: places[first]!, end: places[last - 1]! + 1, reach: MIN_REACH, zone });
+            }
+        }
+    }
+
+    return found ? spans : undefined;
+}
+
+const OPENSSH_MAGIC = "openssh-key-v1\0";
+
+/** Byte ranges of a key, from where to where. */
+type Ranges = [number, number][];
+
+/**
+ * The secret bytes of a private key: its numbers and strings of 16 bytes or more, in DER (PKCS#8, PKCS#1, SEC1) or
+ * OpenSSH's format. Not its DER headers, versions and algorithm ids, which every key of its kind shares (PKCS#8 starts
+ * `MIIEvQIBADANBgkqhkiG9w0BAQEFAASC`, and `AgMBAAECggEA` and `AoGBA` come between its numbers), nor an OpenSSH key's
+ * cipher, KDF, key type, public key and comment. All of it when it is neither.
+ */
+function keySecrets(bytes: Uint8Array): Ranges {
+    const whole: Ranges = [[0, bytes.length]];
+
+    if (Buffer.from(bytes.subarray(0, OPENSSH_MAGIC.length)).toString("latin1") === OPENSSH_MAGIC) {
+        return opensshSecrets(bytes) ?? whole;
+    }
+
+    const ranges: Ranges = [];
+
+    return derSecrets(bytes, 0, bytes.length, ranges, 0) ? ranges : whole;
+}
+
+/** Adds the secret bytes of the DER elements from `from` to `to` to `ranges`: false when they are not DER. */
+function derSecrets(bytes: Uint8Array, from: number, to: number, ranges: Ranges, depth: number): boolean {
+    if (depth > 8) {
+        return false;
+    }
+
+    for (let at = from; at < to; ) {
+        const head = derHead(bytes, at);
+
+        if (head === undefined || head.content + head.length > to) {
+            return false;
+        }
+
+        const end = head.content + head.length;
+
+        if ((head.tag & 0x20) !== 0) {
+            // A SEQUENCE or another constructed type: its parts.
+            if (!derSecrets(bytes, head.content, end, ranges, depth + 1)) {
+                return false;
+            }
+        } else if (head.length >= 16) {
+            // A key's number or string; an OCTET STRING may wrap DER (PKCS#8's private key, Ed25519's).
+            const inner: Ranges = [];
+            const wraps = head.tag === 0x04 && (bytes[head.content] === 0x30 || bytes[head.content] === 0x04);
+
+            ranges.push(...(wraps && derSecrets(bytes, head.content, end, inner, depth + 1) ? inner : [[head.content, end] as [number, number]]));
+        }
+
+        at = end;
+    }
+
+    return true;
+}
+
+/** A DER element's tag, where its content starts, and its length; none when it does not fit in `bytes`. */
+function derHead(bytes: Uint8Array, at: number): { tag: number; content: number; length: number } | undefined {
+    if (at + 2 > bytes.length) {
+        return undefined;
+    }
+
+    const tag = bytes[at]!;
+    let length = bytes[at + 1]!;
+    let content = at + 2;
+
+    if ((length & 0x80) !== 0) {
+        const count = length & 0x7f;
+
+        if (count === 0 || count > 3 || content + count > bytes.length) {
+            return undefined;
+        }
+
+        length = 0;
+
+        for (let each = 0; each < count; each++) {
+            length = length * 256 + bytes[content++]!;
+        }
+    }
+
+    return content + length <= bytes.length ? { tag, content, length } : undefined;
+}
+
+/**
+ * The secret bytes of an OpenSSH private key (PROTOCOL.key): its check numbers, and in its private part each string of
+ * 16 bytes or more that is neither text (a comment) nor in its public keys (RSA's n; Ed25519's private string ends with
+ * its public key). None when it is cut short.
+ */
+function opensshSecrets(bytes: Uint8Array): Ranges | undefined {
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    let at = OPENSSH_MAGIC.length;
+    const string = (limit = bytes.length): [number, number] | undefined => {
+        if (at + 4 > limit || at + 4 + view.getUint32(at) > limit) {
+            return undefined;
+        }
+
+        const start = at + 4;
+
+        at = start + view.getUint32(at);
+
+        return [start, at];
+    };
+
+    // Cipher, KDF, its options.
+    if (string() === undefined || string() === undefined || string() === undefined || at + 4 > bytes.length) {
+        return undefined;
+    }
+
+    const count = view.getUint32(at);
+    const publics: Buffer[] = [];
+
+    at += 4;
+
+    for (let each = 0; each < count && each < 16; each++) {
+        const key = string();
+
+        if (key === undefined) {
+            return undefined;
+        }
+
+        publics.push(Buffer.from(bytes.subarray(...key)));
+    }
+
+    const part = string();
+
+    if (part === undefined) {
+        return undefined;
+    }
+
+    const ranges: Ranges = [[part[0], Math.min(part[0] + 8, part[1])]];
+    const inPublic = (from: number, to: number) => publics.some((key) => key.indexOf(bytes.subarray(from, to)) !== -1);
+
+    // Each key's type, numbers and comment, as strings, then padding (1, 2, 3, …), which reads as no string.
+    at = part[0] + 8;
+
+    for (let range = string(part[1]); range !== undefined; range = string(part[1])) {
+        const from = range[0];
+        let to = range[1];
+
+        if (to - from < 16 || inPublic(from, to) || bytes.subarray(from, to).every((byte) => byte >= 0x20 && byte < 0x7f)) {
+            continue;
+        }
+
+        if (to - from > 32 && inPublic(to - 32, to)) {
+            to -= 32;
+        }
+
+        ranges.push([from, to]);
+    }
+
+    return ranges;
+}
+
 const isBreak = (code: number) => code === 10 || code === 13;
 
 /** A rolling hash of MIN_FRAGMENT characters (`Fragments`), and how many of its bits the filter keeps. */
@@ -248,14 +633,16 @@ function hashOf(text: string, at: number): number {
 type Region = { start: number; end: number; replacement: string; open: boolean };
 
 /**
- * Finds parts of hidden values in a text (PP-582): each `MIN_FRAGMENT` characters of each value, past its public part,
- * by where they start in it. A part found grows as far as the text goes on as the value does, across a line break (a
- * value `fold` split) too, so the whole of what shows of it is one region.
+ * Finds parts of hidden values in a text (PP-582): each `MIN_FRAGMENT` characters of each value that reach into a
+ * secret part of it (`secretSpans`), by where they start in it. A part found grows as far as the text goes on as the
+ * value does, within its zone, across a line break (a value `fold` split) too, so the whole of what shows of it is one
+ * region.
  */
 class Fragments {
     readonly #values: Replacement[];
-    /** Each part: the values it is in, and where, as pairs. */
+    /** Each part: the values it is in, where, and the zone it may grow to (`#zones`), as triples. */
     readonly #grams = new Map<string, number[]>();
+    readonly #zones: Zone[] = [];
     /** The parts' rolling hashes, as bits: most places in a text are told at once, without taking out a string. */
     readonly #seen = new Uint8Array(HASH_BITS / 8);
 
@@ -266,24 +653,34 @@ class Fragments {
         const step = Math.max(1, Math.ceil(total / MAX_GRAMS));
 
         this.#values.forEach(({ text }, index) => {
-            const { length: prefix, reach } = publicPart(text);
+            const spans = secretSpans(text);
+            const zones = new Map<Zone, number>();
+
+            for (const { zone } of spans) {
+                if (!zones.has(zone)) {
+                    zones.set(zone, this.#zones.push(zone) - 1);
+                }
+            }
 
             for (let at = 0; at + MIN_FRAGMENT <= text.length; at += step) {
-                // A part that is only the public part, or reaches less than `reach` past it, is not one.
-                if (at + MIN_FRAGMENT < prefix + reach) {
+                // A part that is only public text, or reaches less than `reach` into a secret part, is not one.
+                const span = spans.find(({ start, end, reach }) => Math.min(at + MIN_FRAGMENT, end) - Math.max(at, start) >= reach);
+
+                if (span === undefined) {
                     continue;
                 }
 
                 const gram = text.slice(at, at + MIN_FRAGMENT);
                 const where = this.#grams.get(gram);
+                const zone = zones.get(span.zone)!;
 
                 if (where === undefined) {
-                    this.#grams.set(gram, [index, at]);
+                    this.#grams.set(gram, [index, at, zone]);
                     const bit = hashOf(gram, 0) >>> HASH_SHIFT;
 
                     this.#seen[bit >>> 3]! |= 1 << (bit & 7);
-                } else if (where.length < MAX_SHARED * 2) {
-                    where.push(index, at);
+                } else if (where.length < MAX_SHARED * 3) {
+                    where.push(index, at, zone);
                 }
             }
         });
@@ -326,11 +723,15 @@ class Fragments {
 
             let best: Region | undefined;
 
-            for (let each = 0; each < where.length; each += 2) {
+            for (let each = 0; each < where.length; each += 3) {
                 const { text: value, replacement } = this.#values[where[each]!]!;
                 const from = where[each + 1]!;
-                const start = backward(text, at, value, from, floor);
-                const { end, open } = forward(text, at + MIN_FRAGMENT, value, from + MIN_FRAGMENT);
+                const zone = this.#zones[where[each + 2]!]!;
+                // What of the part is past its zone (the quote before a JSON string) shows.
+                const lead = Math.max(0, zone.start - from);
+                const trail = Math.max(0, from + MIN_FRAGMENT - zone.end);
+                const start = backward(text, at + lead, value, from + lead, floor, zone.start);
+                const { end, open } = forward(text, at + MIN_FRAGMENT - trail, value, from + MIN_FRAGMENT - trail, zone.end);
 
                 if (best === undefined || end - start > best.end - best.start) {
                     best = { start, end, replacement, open };
@@ -372,13 +773,14 @@ function applyRegions(text: string, regions: readonly Region[]): string {
 
 /**
  * Where a part of `value` that goes on in `text` from `at` (the value from `from`) ends: past one line break (`\n`,
- * `\r\n`) where the value goes on after it. Open: the text ended first, so more of the value may come in a stream.
+ * `\r\n`) where the value goes on after it, and not past the value's `until`. Open: the text ended first, so more of the
+ * value may come in a stream.
  */
-function forward(text: string, at: number, value: string, from: number): { end: number; open: boolean } {
+function forward(text: string, at: number, value: string, from: number, until = value.length): { end: number; open: boolean } {
     let end = at;
     let next = from;
 
-    while (next < value.length) {
+    while (next < until) {
         if (end === text.length) {
             return { end, open: true };
         }
@@ -413,12 +815,15 @@ function forward(text: string, at: number, value: string, from: number): { end: 
     return { end, open: false };
 }
 
-/** Where a part of `value` that is in `text` at `at` (the value at `from`) starts, going back no further than `floor`. */
-function backward(text: string, at: number, value: string, from: number, floor: number): number {
+/**
+ * Where a part of `value` that is in `text` at `at` (the value at `from`) starts, going back no further than `floor` in
+ * the text, nor than `since` in the value.
+ */
+function backward(text: string, at: number, value: string, from: number, floor: number, since = 0): number {
     let start = at;
     let before = from;
 
-    while (before > 0 && start > floor) {
+    while (before > since && start > floor) {
         if (text.charCodeAt(start - 1) === value.charCodeAt(before - 1)) {
             start--;
             before--;
