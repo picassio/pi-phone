@@ -12,7 +12,7 @@ import {
     suggestCommands,
 } from "./commands.js";
 import { loadFiles, mentionAt, mentionText, suggestFiles } from "./files.js";
-import { withQuote } from "./quote-text.js";
+import { withQuotes } from "./quote-text.js";
 import { remember, searchHistory, sentHistory } from "./history.js";
 import {
     actions,
@@ -21,6 +21,7 @@ import {
     canSteer,
     collab,
     drafts,
+    dropReplyQuotes,
     navigate,
     navigateUp,
     notify,
@@ -829,7 +830,7 @@ export function Composer() {
         } else if (command.args || command.template) {
             update(`/${command.name} `);
             focusEnd();
-        } else if (store.state.replyQuote) {
+        } else if (store.state.replyQuotes.length > 0) {
             notify("info", t("A quote cannot go with a command. Remove the quote to run it."));
         } else {
             runCommand({ command, arg: "" }, `/${command.name}`);
@@ -877,7 +878,7 @@ export function Composer() {
     const canSend =
         !sending &&
         !uploading &&
-        (text.trim() !== "" || store.state.replyQuote || files.some((file) => file.state === "done"));
+        (text.trim() !== "" || store.state.replyQuotes.length > 0 || files.some((file) => file.state === "done"));
 
     /** What went out stays for ↑; its pastes are done with. */
     const sent = (full) => {
@@ -926,7 +927,9 @@ export function Composer() {
         }
 
         // A command runs or expands only when it starts the message: a quote in front would stop that.
-        if (store.state.replyQuote && (parsed || shell || template || text.trimStart().startsWith("/skill:"))) {
+        const quotes = store.state.replyQuotes;
+
+        if (quotes.length > 0 && (parsed || shell || template || text.trimStart().startsWith("/skill:"))) {
             return notify("info", t("A quote cannot go with a command. Remove the quote to run it."));
         }
 
@@ -965,7 +968,7 @@ export function Composer() {
             .map((file) => file.attachment);
         const ok = await attempt(() =>
             actions.submit(
-                withQuote(store.state.replyQuote, full),
+                withQuotes(quotes, full),
                 attachments,
                 busy ? sendMode : "followUp",
                 inlineFiles && mentionsFiles,
@@ -981,7 +984,8 @@ export function Composer() {
             }
 
             sent(full);
-            store.set({ replyQuote: null });
+            // Only the quotes that went: one quoted while it went waits for the next message.
+            dropReplyQuotes(conversationId, quotes);
             forget(files);
             setFiles([]);
 
@@ -1626,17 +1630,40 @@ export function Composer() {
                         </div>`
                     }
                     ${
-                        store.state.replyQuote &&
-                        html`<div class="quote-strip" data-part="quote-strip">
-                            <${Icon} name="reply" size=${16} />
-                            <span class="quote-strip-text">${store.state.replyQuote}</span>
+                        store.state.replyQuotes.length > 1 &&
+                        html`<div class="quote-strips-bar" data-part="quote-strips-bar">
+                            <span>${tn(store.state.replyQuotes.length, "{n} quote", "{n} quotes")}</span>
                             <button
-                                class="icon-button small"
-                                aria-label=${t("Remove the quote")}
-                                onClick=${() => store.set({ replyQuote: null })}
+                                class="link"
+                                data-part="quote-strips-clear"
+                                disabled=${sending}
+                                onClick=${() => dropReplyQuotes(conversationId)}
                             >
-                                <${Icon} name="close" size=${16} />
+                                ${t("Clear quotes")}
                             </button>
+                        </div>`
+                    }
+                    ${
+                        store.state.replyQuotes.length > 0 &&
+                        html`<div
+                            class=${`quote-strips ${store.state.replyQuotes.length > 1 ? "several" : ""}`}
+                            data-part="quote-strips"
+                        >
+                            ${store.state.replyQuotes.map(
+                                (quote) =>
+                                    html`<div class="quote-strip" data-part="quote-strip" key=${quote}>
+                                        <${Icon} name="reply" size=${16} />
+                                        <span class="quote-strip-text">${quote}</span>
+                                        <button
+                                            class="icon-button small"
+                                            aria-label=${t("Remove the quote")}
+                                            disabled=${sending}
+                                            onClick=${() => dropReplyQuotes(conversationId, [quote])}
+                                        >
+                                            <${Icon} name="close" size=${16} />
+                                        </button>
+                                    </div>`,
+                            )}
                         </div>`
                     }
                     <textarea

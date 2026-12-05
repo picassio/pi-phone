@@ -2,7 +2,8 @@
 // button; it puts them above the message box, and the message goes to Pi with the passage first as a quote and shows
 // with a quote block. On a phone (390 px, touch) the button docks at the conversation's edge, clear of the selection,
 // its handles, and the band above and below it where Android's selection toolbar goes in pi-phone's WebView. Appearance's
-// switch turns it off. With PHONE_SHOTS set to a folder, screenshots at 390 and 1280 px go there.
+// switch turns it off. Reply again stacks another quote (PP-576): each has its ×, a reload keeps them, and they go in
+// order, each a quote of its own. With PHONE_SHOTS set to a folder, screenshots at 390 and 1280 px go there.
 import { type App, cleanUp, cleanUpAll, lastText, newSession, openApp, owner, root, say, scriptedModel, until } from "./helpers.ts";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
@@ -17,6 +18,7 @@ import { findBrowser } from "./support/browser/discovery.ts";
 import type { BrowserPage } from "./support/browser/page.ts";
 import { type Viewport, VIEWPORTS } from "./support/browser/viewport.ts";
 import { createHandler } from "../src/server/http.ts";
+import { describeLayout, layoutCheck, parseLayout } from "../src/server/layout-check.ts";
 
 const chromium = findBrowser();
 const real = { skip: chromium === undefined ? "no Chromium-based browser on this machine" : false } as const;
@@ -217,6 +219,171 @@ test("Appearance's switch turns Reply off on every device of theirs, and back on
     await until(async () => await inPage<boolean>(`return JSON.stringify((await import("/store.js")).store.state.me.appearance.quoteReply === true)`), "on again here, set elsewhere");
     assert.ok((await select(4, "middle")).button, "the Reply button again");
 });
+
+/** The quotes waiting above the message box, in order. */
+async function strips(): Promise<string[]> {
+    return await inPage<string[]>(
+        `return JSON.stringify([...document.querySelectorAll('[data-part="quote-strip"] .quote-strip-text')].map((each) => each.textContent))`,
+    );
+}
+
+/** Select paragraph `n`, press Reply (a finger's tap on a touch screen), and wait for `count` quotes above the box. */
+async function reply(n: number, count: number, touch: boolean): Promise<void> {
+    const placed = await select(n, "middle");
+    const button = placed.button;
+
+    assert.ok(button, `the Reply button for paragraph ${n}`);
+
+    if (touch) {
+        await page.tap({ x: (button.left + button.right) / 2, y: (button.top + button.bottom) / 2 });
+    } else {
+        await page.click({ selector: '[data-part="quote-reply-button"]' });
+    }
+
+    await until(async () => (await strips()).length === count, `${count} quotes above the box`);
+}
+
+/** The user messages' quote blocks in the conversation, the newest message's. */
+async function sentQuotes(): Promise<string[]> {
+    return await inPage<string[]>(`
+        const quoted = [...document.querySelectorAll(".user-text")].filter((each) => each.querySelector('[data-part="reply-quote"]'));
+        const last = quoted[quoted.length - 1];
+
+        return JSON.stringify(last ? [...last.querySelectorAll('[data-part="reply-quote"]')].map((each) => each.textContent) : []);
+    `);
+}
+
+test("on a phone, Reply again stacks another quote: each has its ×, a reload keeps them, and they go in order (PP-576)", real, async () => {
+    await opened(VIEWPORTS.mobile);
+    await reply(2, 1, true);
+    assert.equal(await inPage<boolean>(`return JSON.stringify(document.querySelector('[data-part="quote-strips-bar"]') === null)`), true, "no count for one quote");
+    await reply(7, 2, true);
+    await reply(11, 3, true);
+    assert.deepEqual(await strips(), [PARAGRAPHS[1], PARAGRAPHS[6], PARAGRAPHS[10]], "in the order quoted");
+    assert.match(await inPage<string>(`return JSON.stringify(document.querySelector('[data-part="quote-strips-bar"]')?.textContent ?? "")`), /3 quotes/);
+
+    // The same passage again is quoted once.
+    const again = await select(2, "middle");
+
+    await page.tap({ x: (again.button!.left + again.button!.right) / 2, y: (again.button!.top + again.button!.bottom) / 2 });
+    await until(async () => await inPage<boolean>(`return JSON.stringify(document.querySelector('[data-part="quote-reply-button"]') === null)`), "the button goes");
+    assert.equal((await strips()).length, 3, "no second copy");
+
+    // A thumb's × on each: one line each, 8 px apart, so their 40 px touch areas do not overlap.
+    const layout = await inPage<{ rows: { top: number; bottom: number }[]; lines: number[]; overflow: number }>(`
+        const rows = [...document.querySelectorAll('[data-part="quote-strip"]')].map((each) => each.getBoundingClientRect());
+        const lines = [...document.querySelectorAll('[data-part="quote-strip"] .quote-strip-text')].map((each) => Math.round(each.getBoundingClientRect().height));
+        const stack = document.querySelector('[data-part="quote-strips"]');
+
+        return JSON.stringify({ rows: rows.map((rect) => ({ top: rect.top, bottom: rect.bottom })), lines, overflow: stack.scrollHeight - stack.clientHeight });
+    `);
+
+    assert.equal(layout.overflow, 0, "three quotes show whole, with no scroll");
+
+    for (const [index, row] of layout.rows.entries()) {
+        if (index > 0) {
+            assert.ok(row.top - layout.rows[index - 1]!.top >= 40, `strip ${index + 1} starts 40 px or more under the one before (${JSON.stringify(layout.rows)})`);
+        }
+    }
+
+    assert.ok(new Set(layout.lines).size === 1, `one line each (${JSON.stringify(layout.lines)})`);
+    await shot("quote-reply-several-390");
+
+    // × on the second takes that one away only.
+    const close = await inPage<Box>(`
+        const rect = document.querySelectorAll('[data-part="quote-strip"] button')[1].getBoundingClientRect();
+
+        return JSON.stringify({ top: rect.top, bottom: rect.bottom, left: rect.left, right: rect.right });
+    `);
+
+    await page.tap({ x: (close.left + close.right) / 2, y: (close.top + close.bottom) / 2 });
+    await until(async () => (await strips()).length === 2, "two quotes left");
+    assert.deepEqual(await strips(), [PARAGRAPHS[1], PARAGRAPHS[10]]);
+
+    // A reload keeps them, as it keeps the draft.
+    await opened(VIEWPORTS.mobile);
+    await until(async () => (await strips()).length === 2, "the quotes after a reload").catch(async (error: unknown) => {
+        throw new Error(`${String(error)}; ${await page.evaluate(`const { store } = await import("/store.js"); return JSON.stringify({ id: store.state.conversationId, quotes: store.state.replyQuotes, kept: Object.keys(localStorage).filter((key) => key.startsWith("pocket.quotes")).map((key) => [key, localStorage.getItem(key)]) })`)}`);
+    });
+    assert.deepEqual(await strips(), [PARAGRAPHS[1], PARAGRAPHS[10]]);
+    await page.type({ selector: '[data-part="composer"] textarea' }, "compare these two");
+    await shot("quote-reply-two-390");
+
+    const before = heard.length;
+
+    await page.click({ selector: '[data-part="send-button"]' });
+    await until(() => heard.length > before, "Pi gets the message");
+    assert.equal(heard[heard.length - 1], `> ${PARAGRAPHS[1]}\n\n> ${PARAGRAPHS[10]}\n\ncompare these two`, "each passage a quote of its own, in order, then the words");
+    await until(async () => (await sentQuotes()).length === 2, "two quote blocks in the conversation");
+    assert.deepEqual(await sentQuotes(), [PARAGRAPHS[1], PARAGRAPHS[10]]);
+    assert.deepEqual(await strips(), [], "the strips go once sent");
+    await until(async () => await inPage<boolean>(`return JSON.stringify([...document.querySelectorAll(".reply")].filter((each) => each.textContent.includes("Answered the quote.")).length >= 2)`), "Pi's answer");
+    await inPage(`document.querySelector(".scroller").scrollTop = 1e9; return "true"`);
+    await shot("quote-reply-several-sent-390");
+
+    await opened(VIEWPORTS.mobile);
+    assert.deepEqual(await strips(), [], "and stay gone after a reload");
+});
+
+test("with a mouse, quotes stack too, and Clear quotes takes them all away (PP-576)", real, async () => {
+    await opened(VIEWPORTS.desktop);
+    await reply(3, 1, false);
+    await reply(5, 2, false);
+    await shot("quote-reply-several-1280");
+    await page.click({ selector: '[data-part="quote-strips-clear"]' });
+    await until(async () => (await strips()).length === 0, "no quotes left");
+    assert.equal(await inPage<string | null>(`return JSON.stringify(localStorage.getItem("pocket.quotes.${Number(id)}"))`), null, "none kept");
+});
+
+/** The quotes' own findings in the layout check (a strip's words cut with an ellipsis are its one-line look). */
+const QUOTE_PARTS = /quote/i;
+
+for (const [size, viewport] of [
+    ["390", VIEWPORTS.mobile],
+    ["1280", VIEWPORTS.desktop],
+    ["1920", { width: 1920, height: 1080, scale: 1, mobile: false }],
+] as const) {
+    test(`at ${size} px: two quotes, and five that scroll, pass the layout check (PP-576)`, real, async () => {
+        await opened(viewport);
+
+        for (const count of [2, 5]) {
+            await inPage(`
+                const { dropReplyQuotes, quoteReply, store } = await import("/store.js");
+
+                dropReplyQuotes(store.state.conversationId);
+                ${JSON.stringify(PARAGRAPHS.slice(0, count))}.forEach(quoteReply);
+
+                return "true";
+            `);
+            await until(async () => (await strips()).length === count, `${count} quotes`);
+            await new Promise((resolve) => setTimeout(resolve, 600));
+
+            const report = parseLayout(JSON.parse(await page.evaluate(`return JSON.stringify(${layoutCheck(viewport.width)})`)), viewport.width);
+
+            assert.ok(report, "a layout report");
+
+            if (SHOTS !== undefined) {
+                mkdirSync(SHOTS, { recursive: true });
+                writeFileSync(join(SHOTS, `quote-layout-${count}-${size}.jpg`), Buffer.from((await page.screenshot()).data, "base64"));
+                writeFileSync(join(SHOTS, `quote-layout-${count}-${size}.txt`), `${describeLayout(report)}\nISSUES ${JSON.stringify(report.issues)}\nFOUND ${JSON.stringify(report.found)}\n`);
+            }
+
+            const ours = [...report.issues, ...report.found].filter(
+                (each) => QUOTE_PARTS.test(JSON.stringify(each)) && !(each.kind === "cut" && each.ellipsis),
+            );
+
+            assert.deepEqual(ours, [], `${count} quotes at ${size} px: ${describeLayout(report)}`);
+
+            const stack = await inPage<{ shown: number; full: number }>(
+                `const stack = document.querySelector('[data-part="quote-strips"]'); return JSON.stringify({ shown: stack.clientHeight, full: stack.scrollHeight })`,
+            );
+
+            assert.equal(stack.full > stack.shown, count > 3, `${count} quotes scroll only past three (${JSON.stringify(stack)})`);
+        }
+
+        await inPage(`const { dropReplyQuotes, store } = await import("/store.js"); dropReplyQuotes(store.state.conversationId); return "true"`);
+    });
+}
 
 test("with a mouse, Reply sits by the selection, above it", real, async () => {
     await opened(VIEWPORTS.desktop);

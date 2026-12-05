@@ -989,9 +989,11 @@ No Termux, no laptop, no cloud VM.
   [README.vi.md](README.vi.md).
 - **Reply to a passage.** Select words in one of Pi's replies, and a **Reply** button shows: by the selection with a
   mouse; on a phone, docked at the bottom or top edge of the conversation, clear of the selection, its handles, and
-  Android's selection toolbar. It puts the passage in a quote strip above the message box (× drops it); your next
-  message goes to Pi with the passage first as a Markdown quote (up to 1,500 characters), and shows with a quote block
-  above your words. On by default; Appearance › Conversation › Reply to a passage turns it off, on all your devices,
+  Android's selection toolbar. It puts the passage in a quote strip above the message box (× drops it); Reply again
+  stacks another strip, so one message can answer several passages (the same one twice is quoted once; with more
+  than one, **Clear quotes** drops them all; a reload keeps them, as it keeps the draft). Your next message goes to
+  Pi with each passage first as a Markdown quote of its own, in order (up to 1,500 characters each), and shows with a
+  quote block for each above your words. On by default; Appearance › Conversation › Reply to a passage turns it off, on all your devices,
   and Pi changes it on a card (`appearance.quoteReply`). From pi-pocket.
 - **Code in your messages.** What you write in backticks (`` `npm test` ``) shows as code in the conversation, and a
   ``` fence as a code block, colored when it names its language; the rest of your message stays as you typed it.

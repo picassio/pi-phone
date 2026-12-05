@@ -110,6 +110,14 @@ is skipped on purpose.
   the person (`User.appearance`, setting `appearance.quoteReply`), not per browser, so Pi can change it; on a touch
   screen the button docks at the conversation's edge, clear of Android's selection toolbar, not under the selection;
   sizes on the 4 px grid. Not taken: f36e6b5 (math quoted as TeX): pi-phone's math has no `data-tex`.
+- Several quotes in one message (PP-576): #306 by @vitalNohj (merge 741eb7ae: 5d3fe18, ee2c8ac), with Tanner
+  Middleton's follow-ups 54ab5bb and 82acdf3. Taken: its Separate look as pi-phone's only one (a strip per Reply over
+  the box, × on each, Clear quotes with more than one, kept over a reload with the draft, every passage quoted first in
+  order) and `withQuotes`. Differs: the same passage twice is quoted once; a send drops only the quotes that went;
+  the stack is one line a strip and scrolls past three (a phone's height); the conversation shows the leading quotes
+  (`splitQuotes`), not quotes anywhere in the words. Not taken: quotes as pieces in the textarea (`quote-box.js`,
+  `insertQuote`, `messageText`, the Fade, Tint and Ghost looks and Appearance's choice of look), and so 54ab5bb and
+  82acdf3, which fix those pieces.
 - A read's picture once (PP-341): #191 (merge c57e0d24: 975d9fc), with its UI test widened to 390 px and to a call
   that brings a new picture (`fetch_content`); pi-phone's screenshot tools (`screenshot`, `browser_screenshot`,
   `phone_screenshot`, `computer_screenshot`) bring new pictures, so they stay under the line.

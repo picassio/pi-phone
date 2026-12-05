@@ -144,7 +144,7 @@ for (const [size, viewport] of [["390", VIEWPORTS.mobile], ["1280", VIEWPORTS.de
         await page.setViewport(viewport);
         await page.navigate(`${base}/s/${id}`);
         await see(`return JSON.stringify([...document.querySelectorAll(".reply")].some((r) => r.textContent.includes("The build passes")))`, "the reply");
-        await page.evaluate(`(await import("/store.js")).store.set({ replyQuote: "The tests that touch the composer ran twice, both green." }); return "true";`);
+        await page.evaluate(`(await import("/store.js")).store.set({ replyQuotes: ["The tests that touch the composer ran twice, both green."] }); return "true";`);
         await see(`return JSON.stringify(document.querySelector('[data-part="quote-strip"]') !== null)`, "the strip");
         await typeInto('[data-part="composer"] textarea', "which ones?");
 

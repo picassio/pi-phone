@@ -1,5 +1,6 @@
-// A reply to a passage of Pi's answer (from pi-pocket, PP-345): the passage goes first as a Markdown quote, then what
-// the person wrote; the conversation shows such a message with the passage as a quote block.
+// A reply to passages of Pi's answers (from pi-pocket, PP-345; several at once, PP-576): each passage goes first as a
+// Markdown quote of its own, in order, then what the person wrote; the conversation shows such a message with each
+// passage as a quote block.
 
 /** The most of a passage that goes into a message. */
 export const QUOTE_MAX = 1500;
@@ -17,22 +18,46 @@ function quoteLines(passage) {
 
 /** The message to send: the quoted passage, a blank line, then the reply. */
 export function withQuote(passage, reply) {
-    return passage ? `${quoteLines(passage)}\n\n${reply}`.trimEnd() : reply;
+    return passage ? withQuotes([passage], reply) : reply;
 }
 
-/** A message that starts with quote lines, split into the passage and the rest; null when it starts with none. */
-export function splitQuote(text) {
-    const match = /^((?:>[^\n]*(?:\n|$))+)\n*([\s\S]*)$/.exec(text);
+/**
+ * The message to send with several passages (pi-pocket #306's Separate strips): each a quote of its own, in order, a
+ * blank line after each (two quotes on lines in a row would be one), then the reply.
+ */
+export function withQuotes(passages, reply) {
+    const quoted = passages.filter((passage) => passage && passage.trim() !== "");
 
-    if (!match) {
-        return null;
+    return quoted.length === 0 ? reply : [...quoted.map(quoteLines), reply].join("\n\n").trimEnd();
+}
+
+const LEADING_QUOTE = /^((?:>[^\n]*(?:\n|$))+)\n*/;
+
+/**
+ * A message that starts with quotes, split into their passages (each run of quote lines, in order; a blank line parts
+ * two) and the rest; null when it starts with none.
+ */
+export function splitQuotes(text) {
+    const passages = [];
+    let rest = text;
+
+    for (let match = LEADING_QUOTE.exec(rest); match; match = LEADING_QUOTE.exec(rest)) {
+        passages.push(
+            match[1]
+                .replace(/\n$/, "")
+                .split("\n")
+                .map((line) => line.replace(/^> ?/, ""))
+                .join("\n"),
+        );
+        rest = rest.slice(match[0].length);
     }
 
-    const passage = match[1]
-        .replace(/\n$/, "")
-        .split("\n")
-        .map((line) => line.replace(/^> ?/, ""))
-        .join("\n");
+    return passages.length === 0 ? null : { passages, rest };
+}
 
-    return { passage, rest: match[2] };
+/** A message that starts with quote lines: its first passage and the rest (other quotes too); null when it has none. */
+export function splitQuote(text) {
+    const match = LEADING_QUOTE.exec(text);
+
+    return match ? { passage: splitQuotes(match[1]).passages[0], rest: text.slice(match[0].length) } : null;
 }

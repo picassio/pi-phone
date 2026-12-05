@@ -167,8 +167,11 @@ export const store = {
         auth: null,
         /** A transcript message the next chat message discusses: `{ entryId, text }`. */
         chatQuote: null,
-        /** A passage of Pi's reply the next message to Pi quotes (PP-345). */
-        replyQuote: null,
+        /**
+         * The passages of Pi's replies the open session's next message quotes, in order (PP-345; several, PP-576): kept
+         * in this browser with the session's draft (`readReplyQuotes`), so a reload or coming back keeps them.
+         */
+        replyQuotes: readReplyQuotes(routeConversation()),
         /** Text to put into the message box to Pi: `{ text, n }`, picked up by the composer. */
         composerInsert: null,
         /** Pi's prompt templates for a conversation's folder: `{ conversationId, at, list }`. */
@@ -303,7 +306,7 @@ function peopleFor(id, reads = store.state.chatReads) {
         presence: [],
         notes: null,
         chatQuote: null,
-        replyQuote: null,
+        replyQuotes: readReplyQuotes(id),
         chatRead: id === null ? 0 : (reads[id] ?? 0),
     };
 }
@@ -1782,9 +1785,56 @@ export function insertIntoComposer(text, files = [], { inline = false } = {}) {
     }));
 }
 
-/** Quote a passage of Pi's reply: it waits above the message box, and the next message goes out with it (PP-345). */
+/**
+ * Where a session's quoted passages are kept in this browser (PP-576), as its draft is. Function declarations, these
+ * two: `peopleFor` calls them for the store's initial state, before these lines run.
+ */
+function replyQuotesKey(id) {
+    return `pocket.quotes.${id ?? "home"}`;
+}
+
+function readReplyQuotes(id) {
+    try {
+        const list = JSON.parse(localStorage.getItem(replyQuotesKey(id)) ?? "[]");
+
+        return Array.isArray(list) ? list.filter((each) => typeof each === "string" && each.trim() !== "") : [];
+    } catch {
+        return [];
+    }
+}
+
+/** Keep session `id`'s quotes, and show them when it is the open one. */
+function setReplyQuotes(id, list) {
+    if (list.length === 0) {
+        localStorage.removeItem(replyQuotesKey(id));
+    } else {
+        localStorage.setItem(replyQuotesKey(id), JSON.stringify(list));
+    }
+
+    if (id === store.state.conversationId) {
+        store.set({ replyQuotes: list });
+    }
+}
+
+/**
+ * Quote a passage of Pi's reply (PP-345): it waits above the message box, after the ones there (PP-576), and the next
+ * message goes out with them. The same passage twice is quoted once.
+ */
 export function quoteReply(text) {
-    store.set({ replyQuote: text });
+    const id = store.state.conversationId;
+    const list = readReplyQuotes(id);
+
+    if (!list.includes(text)) {
+        setReplyQuotes(id, [...list, text]);
+    }
+}
+
+/**
+ * Take passages away from session `id`'s quotes: `texts` (× on one, or the ones a message took as it went), or all of
+ * them. A passage quoted while a message went stays for the next one.
+ */
+export function dropReplyQuotes(id, texts) {
+    setReplyQuotes(id, texts === undefined ? [] : readReplyQuotes(id).filter((each) => !texts.includes(each)));
 }
 
 /** Open the chat to discuss a transcript message: the next chat message quotes it. */

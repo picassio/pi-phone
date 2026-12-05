@@ -22404,11 +22404,55 @@ button.welcome-row:hover {
     }
 }
 
-.quote-strip {
+/* The quotes over the message box, inset in it as the files are (PP-576). Several: a stack, one line each, 8 px apart,
+ * so the ×s' wider touch areas (`.icon-button.small::before`, 40 px) do not overlap; past three it scrolls, the
+ * fourth half in sight (4 px more at its foot: the last ×'s touch area hangs 3 px under its strip, and would make
+ * three scroll). Above it, how many and Clear quotes. */
+.quote-strips {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 0;
+    padding: 8px 8px 0;
+}
+
+.quote-strips.several {
+    max-height: 156px;
+    margin-bottom: -4px;
+    padding-bottom: 4px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+.quote-strips.several .quote-strip-text {
+    -webkit-line-clamp: 1;
+}
+
+.quote-strips-bar {
     display: flex;
     align-items: center;
+    justify-content: space-between;
     gap: 8px;
-    margin: 0 0 8px;
+    margin: 0;
+    padding: 8px 16px 0;
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 16px;
+}
+
+@media (pointer: coarse) {
+    .quote-strips-bar .link {
+        padding-block: 12px;
+        margin-block: -12px;
+    }
+}
+
+.quote-strip {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
     padding: 4px 4px 4px 8px;
     border: 1px solid var(--hair-2);
     border-radius: var(--r-row);

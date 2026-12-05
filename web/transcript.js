@@ -9,7 +9,7 @@ import { describeCall, describersRevision } from "./calls.js";
 import { DiffBlock } from "./diff.js";
 import { fromServer } from "./seen.js";
 import { LinkedSessions } from "./linked-sessions.js";
-import { splitQuote } from "./quote-text.js";
+import { splitQuotes } from "./quote-text.js";
 import { Highlighted } from "./rich.js";
 import {
     actions,
@@ -616,16 +616,21 @@ function LinkedMessage({ entry, from, title, text, fresh }) {
     </div>`;
 }
 
-/** A message that opens with a quoted passage of Pi's reply (PP-345): the passage in a quote block, then the words. */
+/**
+ * A message that opens with quoted passages of Pi's replies (PP-345; several, PP-576): each passage in a quote block of
+ * its own, in order, then the words.
+ */
 function QuotedText({ text }) {
-    const quote = splitQuote(text);
+    const quote = splitQuotes(text);
 
     if (!quote) {
         return html`<${CodedText} text=${text} />`;
     }
 
-    return html`<blockquote class="reply-quote" data-part="reply-quote">${quote.passage}</blockquote>
-        ${quote.rest && html`<${CodedText} text=${quote.rest} />`}`;
+    return html`${quote.passages.map(
+        (passage) => html`<blockquote class="reply-quote" data-part="reply-quote">${passage}</blockquote>`,
+    )}
+    ${quote.rest && html`<${CodedText} text=${quote.rest} />`}`;
 }
 
 function Collapsible({ text, limit = 600 }) {

@@ -982,9 +982,11 @@ dự án thật.</sub>
   này có cả bản tiếng Anh ([README.md](README.md)) và tiếng Trung ([README.zh-CN.md](README.zh-CN.md)).
 - **Trả lời một đoạn.** Chọn chữ trong một câu trả lời của Pi, nút **Trả lời** hiện ra: cạnh vùng chọn khi dùng chuột;
   trên điện thoại, ở mép dưới hoặc mép trên của cuộc trò chuyện, tránh vùng chọn, các tay nắm của nó và thanh công cụ
-  chọn chữ của Android. Nút đặt đoạn đó vào một dải trích dẫn phía trên ô nhập (× để bỏ); tin nhắn tiếp theo gửi cho Pi
-  với đoạn trích ở đầu dưới dạng trích dẫn Markdown (tối đa 1.500 ký tự), và hiện với một khối trích dẫn phía trên lời
-  của bạn. Bật sẵn; Giao diện › Cuộc trò chuyện › Trả lời một đoạn tắt nó trên mọi thiết bị của bạn, và Pi đổi nó qua
+  chọn chữ của Android. Nút đặt đoạn đó vào một dải trích dẫn phía trên ô nhập (× để bỏ); bấm Trả lời lần nữa thì thêm
+  một dải, nên một tin nhắn trả lời được nhiều đoạn (cùng một đoạn hai lần chỉ trích một lần; từ hai đoạn trở lên,
+  **Bỏ hết trích dẫn** bỏ tất cả; tải lại trang vẫn giữ chúng, như giữ bản nháp). Tin nhắn tiếp theo gửi cho Pi với mỗi
+  đoạn ở đầu thành một trích dẫn Markdown riêng, theo thứ tự (tối đa 1.500 ký tự mỗi đoạn), và hiện với một khối trích
+  dẫn cho mỗi đoạn phía trên lời của bạn. Bật sẵn; Giao diện › Cuộc trò chuyện › Trả lời một đoạn tắt nó trên mọi thiết bị của bạn, và Pi đổi nó qua
   một thẻ (`appearance.quoteReply`). Từ pi-pocket.
 - **Code trong tin nhắn của bạn.** Phần bạn viết trong dấu backtick (`` `npm test` ``) hiện dưới dạng code trong cuộc trò
   chuyện, và một khối ``` hiện thành khối code, có tô màu khi nó ghi tên ngôn ngữ; phần còn lại giữ nguyên như bạn gõ.

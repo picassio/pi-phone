@@ -3169,10 +3169,10 @@ so Pi changes them through the settings tools; "the last session" is the one the
   picture when the people list has a version. Removing a person removes their picture. On the team server each
   account is a person of its own here, with its own picture; nothing is copied between pi-phones.
 - **Reply to a passage** (PP-345, pi-pocket #204 and #209): `web/quote-reply.js` watches `selectionchange` and shows a
-  Reply button for a selection inside one `.reply` while the message box is there; `store.replyQuote` holds the
-  passage (per session), the composer shows it as a strip and sends `withQuote(passage, text)` (`quote-text.js`: `> `
-  lines, cut at 1,500 characters), refusing a command or a template with a quote; `UserEntry` shows a message that
-  starts with quote lines as `.reply-quote` (`splitQuote`). With a mouse the button sits above the selection (below
+  Reply button for a selection inside one `.reply` while the message box is there; `store.replyQuotes` holds the
+  passages (per session), the composer shows them as strips and sends `withQuotes(passages, text)` (`quote-text.js`:
+  `> ` lines, cut at 1,500 characters), refusing a command or a template with a quote; `UserEntry` shows a message
+  that starts with quote lines as `.reply-quote` (`splitQuotes`). With a mouse the button sits above the selection (below
   it at the top). On a touch screen pi-pocket put it under the selection, but in pi-phone's WebView Android's floating
   selection toolbar goes just above the selection, or just below it when there is no room above, and the handles hang
   under the line: the button docks at the bottom edge of the conversation, or the top, whichever is clear of the band
@@ -3180,6 +3180,16 @@ so Pi changes them through the settings tools; "the last session" is the one the
   the screen, where the toolbar sits over its middle), the one clear of the words and handles. Test:
   `test/quote-reply-ui.test.ts` (390 px touch and 1280 px). Not taken: pi-pocket's `rangeText` (math as TeX):
   pi-phone's math has no `data-tex`, so the selection's text is used.
+  Several passages (PP-576, pi-pocket #306's Separate look): `store.replyQuotes` is a list, kept in localStorage per
+  session (`pocket.quotes.<id>`, read with the session as its draft is, so a reload or coming back keeps it);
+  `quoteReply` adds a passage at the end (one already there is not added again), `dropReplyQuotes(id, texts?)` takes
+  some or all away. The composer stacks a strip each (× on each; with more than one a bar says how many, with Clear
+  quotes; one line each, 8 px apart so the ×s' 40 px touch areas do not overlap, scrolling past three), sends
+  `withQuotes(passages, text)` (each a quote of its own, a blank line between), and after the send drops only the
+  passages that went, so one quoted meanwhile stays. `UserEntry` shows each leading quote as its own `.reply-quote`
+  (`splitQuotes`). Not taken: pi-pocket's default look, quotes as pieces inside the textarea (`quote-box.js`, its
+  caret, Backspace, undo, history and dictation rules, and the Fade, Tint and Ghost looks): pi-phone keeps PP-345's
+  strip above the box, which needs none of that and keeps a quote out of the words a phone keyboard edits.
 - **A call's pictures** (PP-341, pi-pocket #191): `ToolStep` shows a `read`'s images only in its opened body, as the
   file is on screen elsewhere (often the person's own attachment); every other call's images (pi-phone's screenshot
   tools, `fetch_content`, a codemode `image()`) are new and show under its line, closed or open.
