@@ -980,7 +980,19 @@ so Pi changes them through the settings tools; "the last session" is the one the
   words and its sentences' values with `Secrets.redact`), and the progress notification's few words (`progress.ts`
   hides before it cuts). A `!` command holding one runs with it, and is stored and shown as `[hidden <kind>]` (its entry,
   Running now, what Pi gets): the command as typed stays only in memory until it runs (`Shell.#typed`), and a restart
-  before then fails it without running. One holding a hidden value is still refused. Pi's own words are not
+  before then fails it without running. One holding a hidden value is still refused. **A key pasted into a message**
+  (PP-591, `pasted-keys.ts`): the message goes to Pi at once, hidden, as before; the owner's own message (`via` none:
+  only the owner keeps secrets) keeps each key's value in memory, by its request id, as `Shell.#typed` does, never in a
+  document or an entry. When the message's submission is committed with its entry (`app.ts`'s commit listener), its
+  cards go under it; until then (a queued message) at the transcript's end. The room view's `pastedKeys` lists them to
+  the person who pasted them alone, without values; `POST /api/c/<id>/pasted-key` `{ key, action: save | dismiss,
+  name }` answers (`Commands.answerPastedKey`, owner only). Save refuses a name that is no variable's or is taken (the
+  card offers the kind's name, `GITHUB_TOKEN`, `_2` and on when taken), stores the value with `Secrets.set`, and writes a
+  note (`Commands.note`): Pi reads `[note] <name> saved the [hidden github-token] from their message in Secrets as
+  $NAME` with its next message. Dismiss forgets it; a restart forgets them all; past 20 held, the oldest goes. Not
+  approvals on purpose: an approval is a call Pi waits on (the session shows waiting, the phone hears "Pi asks"), and
+  Pi does not wait here. A private key is not offered (Secrets keeps one line). No tool: the value never reaches Pi,
+  and the decision is the person's on the card. Pi's own words are not
   rewritten in the transcript (Pi Durable has no hook before an answer is committed). **The app's own secrets** (PP-563, pi-pocket #308 by @0xSamman; `core-secrets.ts`): the owner token
   (`config.json`), the push private key (`web-push.json`) and every string under a key or token field of Pi's
   `auth.json` go to `HiddenValues` with no session, so every session and subagent shows `[owner token]`,

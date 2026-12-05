@@ -715,6 +715,8 @@ export class Room {
             ),
             // The account cards of this session's wait for a limit, and its subagents' (PP-135).
             limitOffers: this.#app.limitOffersFor(this.id),
+            // The cards of keys this person pasted into their messages here (PP-591): never a value.
+            pastedKeys: this.#app.pastedKeys.forPerson(Number(this.id), client.user.id),
             // Reports on their way that a spend limit holds back, and why: the subagents bar says so.
             subagentsHeld: this.#reporting.size > 0 ? (this.#held ?? null) : null,
             subagentsRetired: this.#retired,

@@ -254,6 +254,11 @@ export async function conversationRoutes(
         return json(response, 200, { ok: true });
     }
 
+    // A pasted key's card (PP-591): save it in Secrets under a name, or dismiss it.
+    if (third === "pasted-key" && method === "POST") {
+        return json(response, 200, await app.commands.answerPastedKey(id, user, await readJson<{ key?: unknown; action?: unknown; name?: unknown }>(request)));
+    }
+
     // This session's retired subagents, newest first (PP-515): the subagents bar's Retired list.
     if (third === "retired-subagents" && method === "GET") {
         return json(response, 200, { retired: app.retiredSubagents(user, id) });

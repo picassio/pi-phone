@@ -1563,6 +1563,16 @@ kbd {
     cursor: pointer;
 }
 
+/* A pasted key's card under the message (PP-591). */
+.user-row > .pasted-key-card {
+    margin-top: 8px;
+}
+
+/* The name field: on the 4 px grid, as tall as a thumb. */
+.pasted-key-card input {
+    height: 44px;
+}
+
 @media (hover: hover) {
     .user-row > .prompt.tappable:hover {
         background: var(--card-2);

@@ -651,7 +651,11 @@ No Termux, no laptop, no cloud VM.
 
 ### Secrets and the wiki
 - **Secrets.** API keys and tokens in Settings › Secrets, used by name (`$NPM_TOKEN`) and never shown: output that
-  contains one shows `[secret NAME]`. Pi asks for a missing one through a hidden field. To keep a value a command
+  contains one shows `[secret NAME]`. A provider's key no one saved shows `[hidden <kind>]` by its shape (`ghp_…`,
+  `sk-ant-…`, a JWT, a private key). One you paste into a message goes to Pi hidden at once, and a card under your
+  message offers to keep it: **Save** stores it in Secrets under the name on the card (`GITHUB_TOKEN`, or the next free
+  one) and tells Pi that name, never the value; **Dismiss**, or a restart of the app, loses it. The owner's messages
+  only, as secrets are the owner's. Pi asks for a missing one through a hidden field. To keep a value a command
   makes (`gh auth token`), Pi shows you the whole command on a card first (**Run and save**); it runs where the
   session's bash runs (the phone, or its machine) with the secrets it names, and a failed command shows only its
   error output, with secrets and token-like words hidden. Pi's browser gives Pi a page's text fenced as the page's, not instructions, and a sign-in you

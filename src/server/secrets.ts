@@ -23,13 +23,13 @@ import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { chmodSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { HiddenValues, longestFirst, redactStream, type Replacement, replaceAll } from "./hidden.ts";
-import { hideSecrets } from "./secret-scan.ts";
+import { findSecrets, hideSecrets } from "./secret-scan.ts";
 
 /** What a secret is called: an environment variable's name, upper case. */
 export const SECRET_NAME = /^[A-Z_][A-Z0-9_]{0,63}$/;
 /** Shorter values would be replaced wherever they happen to appear in output, so they are refused. */
 export const MIN_SECRET_LENGTH = 8;
-const MAX_SECRET_LENGTH = 16_384;
+export const MAX_SECRET_LENGTH = 16_384;
 const MAX_DESCRIPTION = 300;
 const FILE = "secrets.json";
 
@@ -335,6 +335,16 @@ export class Secrets {
      */
     redact(text: string, conversationId?: ConversationId | number): string {
         return hideSecrets(replaceAll(text, this.#replacements(conversationId)));
+    }
+
+    /**
+     * The keys `redact` would hide by their shape (PP-591), with their values: what is left of `text` once saved
+     * secrets and hidden values are replaced. For a person's own message only, whose keys may be saved as secrets.
+     */
+    keysIn(text: string, conversationId?: ConversationId | number): { kind: string; value: string }[] {
+        const left = replaceAll(text, this.#replacements(conversationId));
+
+        return findSecrets(left).map(({ start, end, kind }) => ({ kind, value: left.slice(start, end) }));
     }
 
     /** The longest text that is replaced: how much of a stream is held back so none is cut in two. */

@@ -111,6 +111,7 @@ const emptyView = () => ({
     // How many of its subagents were retired (PP-515): the subagents bar's Retired list.
     subagentsRetired: 0,
     limitOffers: [],
+    pastedKeys: [],
 });
 
 export const store = {
@@ -740,6 +741,8 @@ function mergeView(current, data) {
         branch: data.branch === undefined ? base.branch : data.branch,
         // The account cards of waits for a limit here, its subagents' too (PP-135).
         limitOffers: data.limitOffers ?? base.limitOffers,
+        // The cards of keys this person pasted into their messages here, to save in Secrets (PP-591).
+        pastedKeys: data.pastedKeys ?? base.pastedKeys,
     };
 }
 
@@ -1489,6 +1492,8 @@ export const actions = {
     retryLimit: (id = current()) => api(`c/${id}/limit/retry`, {}),
     /** Answer a limit's account card: keep waiting, or move the waiting request to the other account. */
     answerLimit: (conversationId, choice, to) => api(`c/${current()}/limit/answer`, { conversationId, choice, ...(to === undefined ? {} : { to }) }),
+    /** A pasted key's card (PP-591): `save` it in Secrets as `name`, or `dismiss` it. */
+    answerPastedKey: (key, action, name) => api(`c/${current()}/pasted-key`, { key, action, ...(name === undefined ? {} : { name }) }),
     chat: (text, quote) =>
         api(`c/${current()}/chat`, {
             text,

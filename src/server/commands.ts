@@ -73,6 +73,7 @@ import { snippet } from "./projection.ts";
 import { globalModelSettings, projectModelDefault } from "./project-model.ts";
 import { expandPromptTemplate, expandSkillCommand, unwrapSkill } from "./prompts.ts";
 import { expandReviewCommand } from "./review.ts";
+import { SECRET_NAME } from "./secrets.ts";
 import { expandCreatorCommand } from "./creator-commands.ts";
 import { BUILDER_EXTENSION } from "./extension-builder.ts";
 import { clientKey, ownRequest, requestFor, requestPerson } from "./requests.ts";
@@ -1072,18 +1073,36 @@ export class Commands {
         // The tools it is offered, as its `tools` says (PP-276): every tool, or the rarer ones when Pi loads them.
         await app.syncTools(id);
 
+        // A key the owner pasted, found by its shape (PP-591): the message goes hidden, and the value waits in memory for
+        // its card's Save or Dismiss. Held before the message is placed, so the placing finds it.
+        const pasted =
+            via === undefined && user.role === "owner"
+                ? app.pastedKeys.hold(Number(id), user.id, requestId, app.secrets.keysIn(request.text, id), (name) => app.secrets.has(name))
+                : 0;
+
         const draft = { type: "input" as const, content, whenBusy: request.mode === "steer" ? ("steer" as const) : ("followUp" as const), requestId };
         // Notes extensions add for Pi (`host.annotateTurns`, PP-579) go in the same commit, when the message is placed at
         // once; never on a PiP's conversation.
-        const noted =
-            interrupting || app.turnNotes.size === 0 || app.sessionMeta(app.rootOf(id))?.pip !== undefined
-                ? undefined
-                : await app.turnNotes.submit(conversation, draft, { by: user.id, ...(via === undefined ? {} : { via }), text, at: app.now() }, context);
-        const submission = interrupting
-            ? (await app.harness.submission(await this.#firstAhead(id, { type: "input", content, requestId }), context))!
-            : noted !== undefined
-              ? (await app.harness.submission(noted, context))!
-              : await conversation.submit(draft, context);
+        const admit = async () => {
+            const noted =
+                interrupting || app.turnNotes.size === 0 || app.sessionMeta(app.rootOf(id))?.pip !== undefined
+                    ? undefined
+                    : await app.turnNotes.submit(conversation, draft, { by: user.id, ...(via === undefined ? {} : { via }), text, at: app.now() }, context);
+
+            return interrupting
+                ? (await app.harness.submission(await this.#firstAhead(id, { type: "input", content, requestId }), context))!
+                : noted !== undefined
+                  ? (await app.harness.submission(noted, context))!
+                  : await conversation.submit(draft, context);
+        };
+        // A message that did not go leaves no card.
+        const submission = await admit().catch((error: unknown) => {
+            if (pasted > 0) {
+                app.pastedKeys.drop(Number(id), requestId);
+            }
+
+            throw error;
+        });
 
         app.collab.setTyping(id, user, null);
         // A spoken request's title is its words, not its voice mark.
@@ -1451,6 +1470,57 @@ export class Commands {
      * that account too. A subagent's move moves its session too (owner's decision of 2026-10-24): the session's own model
      * id under the other account, when the session is on an account of the same provider and that account has it.
      */
+    /**
+     * A pasted key's card (PP-591): save the key in Secrets under `name`, and tell Pi the name with a note, never the value;
+     * or dismiss it, and it is lost as before. The person who pasted it alone, the owner (secrets are theirs).
+     */
+    async answerPastedKey(id: ConversationId, user: User, body: { key?: unknown; action?: unknown; name?: unknown }): Promise<{ name?: string }> {
+        const app = this.#app;
+
+        app.requireSee(user, id);
+
+        if (user.role !== "owner") {
+            throw new HttpError(403, "Only the owner keeps secrets.");
+        }
+
+        if (body.action !== "save" && body.action !== "dismiss") {
+            throw new HttpError(400, "action is save or dismiss");
+        }
+
+        const key = typeof body.key === "string" ? app.pastedKeys.get(Number(id), user.id, body.key) : undefined;
+
+        if (key === undefined) {
+            throw new HttpError(409, "That key is gone: dismissed, saved, or forgotten when the app restarted.");
+        }
+
+        if (body.action === "dismiss") {
+            app.pastedKeys.forget(body.key as string);
+
+            return {};
+        }
+
+        const name = typeof body.name === "string" ? body.name.trim() : "";
+
+        if (!SECRET_NAME.test(name)) {
+            throw new HttpError(400, "A secret's name is an environment variable's: capital letters, digits, and _, not starting with a digit (NPM_TOKEN).");
+        }
+
+        if (app.secrets.has(name)) {
+            throw new HttpError(409, `There is a secret ${name} already: pick another name.`);
+        }
+
+        try {
+            app.secrets.set(name, { value: key.value, description: `Pasted into a message in session #${String(app.rootOf(id))} (${key.kind})` });
+        } catch (error) {
+            throw new HttpError(400, error instanceof Error ? error.message : String(error));
+        }
+
+        app.pastedKeys.forget(body.key as string);
+        await this.note(id, user, `saved the [hidden ${key.kind}] from their message in Secrets as $${name}`);
+
+        return { name };
+    }
+
     async answerLimit(id: ConversationId, user: User, body: { conversationId?: unknown; choice?: unknown; to?: unknown }): Promise<void> {
         const app = this.#app;
 

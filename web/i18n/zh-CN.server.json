@@ -907,5 +907,9 @@
     "This session is gone, or its person cannot reach it.": "此会话已不存在，或其用户无法访问。",
     "This source sends {1} messages an hour at most.": "此来源每小时最多发送 {1} 条消息。",
     "The session does not take messages now. Try again later.": "此会话现在不接收消息。请稍后再试。",
-    "Approval observations need a session where Pi works for someone.": "观察审批需要一个 Pi 正在为某人工作的会话。"
+    "Approval observations need a session where Pi works for someone.": "观察审批需要一个 Pi 正在为某人工作的会话。",
+    "action is save or dismiss": "action 为 save 或 dismiss",
+    "That key is gone: dismissed, saved, or forgotten when the app restarted.": "这个密钥已不在：已关闭、已保存，或在应用重启时丢弃。",
+    "A secret's name is an environment variable's: capital letters, digits, and _, not starting with a digit (NPM_TOKEN).": "密钥名称是环境变量名：大写字母、数字和 _，不以数字开头（NPM_TOKEN）。",
+    "There is a secret {1} already: pick another name.": "已有密钥 {1}：请换一个名称。"
 }

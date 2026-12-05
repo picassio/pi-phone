@@ -137,6 +137,7 @@ import { type CallPlan, type CallStart, chatgptAccount, type VoiceEndpoints, typ
 import { GitHubLogin } from "./github-login.ts";
 import { PiHandoff } from "./pi-handoff.ts";
 import { clockText, inLanguage, inZone, type PhoneEvent, PhoneEvents, type Said, said } from "./phone-events.ts";
+import { PastedKeys } from "./pasted-keys.ts";
 import { Progress } from "./progress.ts";
 import { localEngine } from "./media.ts";
 import { resolveLanguage, translator } from "./i18n.ts";
@@ -652,6 +653,8 @@ export class PocketApp {
     settings!: SettingsManager;
     loader!: ExtensionLoader;
     readonly commands = new Commands(this);
+    /** Keys the owner pasted into a message, in memory until their card is answered (`pasted-keys.ts`, PP-591). */
+    readonly pastedKeys = new PastedKeys((id) => this.refreshView(id as unknown as ConversationId));
     readonly extensionCommands = new ExtensionCommands(this);
     readonly collab = new Collab(this);
     readonly interviewHelpers = new InterviewHelpers(this);
@@ -2269,6 +2272,11 @@ export class PocketApp {
                 this.sessionSearch.entryCommitted(change.value.conversationId);
             } else if (change.type === "submission") {
                 this.attribution.submissionCommitted(change.value);
+
+                // A pasted key's card goes under its message once the message is in the transcript (PP-591).
+                if (change.value.type === "input" && change.value.entry !== undefined) {
+                    this.pastedKeys.placed(Number(change.value.conversationId), change.value.requestId, Number(change.value.entry));
+                }
 
                 // A run that failed because its provider's sign-in could not be renewed marks that provider; one that
                 // was answered shows its provider works, and a mark it had (signed in again in Pi's terminal app, say)

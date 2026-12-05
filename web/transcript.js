@@ -538,6 +538,82 @@ function UserEntry({ entry, view, users }) {
                 }
             </div>
         </div>
+        ${pastedKeysOf(view, entry.id).map((offer) => html`<${PastedKeyCard} key=${offer.id} offer=${offer} />`)}
+    </div>`;
+}
+
+const NO_PASTED_KEYS = [];
+
+/** The cards of keys pasted into a message (PP-591), by its entry; `undefined`: those whose message is not placed yet. */
+function pastedKeysOf(view, entryId) {
+    const all = view.pastedKeys ?? NO_PASTED_KEYS;
+
+    return all.length === 0 ? NO_PASTED_KEYS : all.filter((offer) => offer.entry === entryId);
+}
+
+/** What each kind of key the scan finds (`secret-scan.ts`) is called on its card. */
+const KEY_KINDS = {
+    "github-token": () => t("GitHub token"),
+    "anthropic-key": () => t("Anthropic key"),
+    "openai-key": () => t("OpenAI key"),
+    "openrouter-key": () => t("OpenRouter key"),
+    "stripe-live-key": () => t("Stripe live key"),
+    "slack-token": () => t("Slack token"),
+    "slack-webhook": () => t("Slack webhook"),
+    "aws-access-key": () => t("AWS access key"),
+    "google-api-key": () => t("Google API key"),
+    "google-oauth-token": () => t("Google OAuth token"),
+    "sendgrid-key": () => t("SendGrid key"),
+    "npm-token": () => t("npm token"),
+    "pypi-token": () => t("PyPI token"),
+    "gitlab-token": () => t("GitLab token"),
+    "huggingface-token": () => t("Hugging Face token"),
+    "discord-webhook": () => t("Discord webhook"),
+    "digitalocean-token": () => t("DigitalOcean token"),
+    "linear-key": () => t("Linear key"),
+    "telegram-bot-token": () => t("Telegram bot token"),
+    jwt: () => t("JSON Web Token"),
+};
+
+/**
+ * A key pasted into the person's own message (PP-591): the message went to Pi with it hidden, and the value waits on the
+ * server, in memory only, for Save (into Settings › Secrets under the name typed here; Pi is told the name) or Dismiss
+ * (it is lost, as when the app restarts). Only the person who pasted it sees the card.
+ */
+function PastedKeyCard({ offer }) {
+    const [name, setName] = useState(offer.name);
+    const [busy, setBusy] = useState(false);
+    const kind = KEY_KINDS[offer.kind]?.() ?? offer.kind;
+    const valid = /^[A-Z_][A-Z0-9_]{0,63}$/.test(name);
+    const answer = (action) => {
+        setBusy(true);
+        attempt(() => actions.answerPastedKey(offer.id, action, action === "save" ? name : undefined)).finally(() => setBusy(false));
+    };
+
+    return html`<div class="approval pasted-key-card" data-part="pasted-key-card" data-kind=${offer.kind}>
+        <div class="approval-head">
+            <span class="approval-shield" aria-hidden="true"><${Icon} name="key" size=${16} /></span>
+            <div class="approval-title">
+                <span class="approval-ask">${t("Save this {kind} in Secrets?", { kind })}</span>
+                <span class="approval-reason">${t("Pi got your message with the key hidden. Save keeps it for Pi to use by its name; Dismiss loses it.")}</span>
+            </div>
+        </div>
+        <input
+            type="text"
+            class="mono"
+            aria-label=${t("Secret name")}
+            autocomplete="off"
+            autocapitalize="characters"
+            spellcheck="false"
+            value=${name}
+            disabled=${busy}
+            onInput=${(event) => setName(event.currentTarget.value.toUpperCase().replace(/[^A-Z0-9_]/g, "_"))}
+            onKeyDown=${(event) => event.key === "Enter" && valid && !busy && answer("save")}
+        />
+        <div class="approval-actions">
+            <button class="button deny" disabled=${busy} onClick=${() => answer("dismiss")}>${t("Dismiss")}</button>
+            <button class="button primary" disabled=${busy || !valid} onClick=${() => answer("save")}>${t("Save")}</button>
+        </div>
     </div>`;
 }
 
@@ -3352,6 +3428,8 @@ function rowDeps(entry) {
 
     if (entry.kind === "user") {
         deps.push(view.authors?.[entry.id]);
+        // Its pasted keys' cards (PP-591).
+        deps.push(pastedKeysOf(view, entry.id).map((offer) => `${offer.id}:${offer.name}`).join());
 
         if (entry.text.startsWith("[subagent ")) {
             deps.push(agentsKey(view));
@@ -4418,6 +4496,7 @@ export function Transcript() {
                 </div>`,
             )}
             ${(view.limitOffers ?? []).map((offer) => html`<${LimitOfferCard} key=${`${offer.conversationId}-${offer.to}`} offer=${offer} />`)}
+            ${pastedKeysOf(view, undefined).map((offer) => html`<${PastedKeyCard} key=${offer.id} offer=${offer} />`)}
             <${PhoneControlLine} conversationId=${conversation.id} />
             ${failure && html`<div class="error-box run-failure" data-part="run-failure" role="alert">${t("Run failed: {why}", { why: failure })}</div>`}
             ${

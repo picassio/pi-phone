@@ -633,7 +633,11 @@ dự án thật.</sub>
 
 ### Bí mật và wiki
 - **Bí mật.** Khóa API và token trong Cài đặt › Bí mật, dùng theo tên (`$NPM_TOKEN`) và không bao giờ hiện ra: kết quả
-  có chứa một bí mật sẽ hiện `[secret NAME]`. Pi xin bí mật còn thiếu qua một ô nhập ẩn. Để giữ một giá trị do lệnh tạo
+  có chứa một bí mật sẽ hiện `[secret NAME]`. Khóa của một nhà cung cấp chưa ai lưu hiện thành `[hidden <kind>]` theo
+  hình dạng của nó (`ghp_…`, `sk-ant-…`, JWT, khóa riêng). Khóa bạn dán vào tin nhắn đến Pi ngay, đã ẩn, và một thẻ dưới
+  tin nhắn đề nghị giữ lại: **Lưu** cất nó vào Bí mật dưới tên trên thẻ (`GITHUB_TOKEN`, hoặc tên trống kế tiếp) và báo
+  Pi tên đó, không bao giờ báo giá trị; **Bỏ qua**, hoặc khi ứng dụng khởi động lại, thì khóa mất. Chỉ tin nhắn của chủ
+  sở hữu, vì bí mật là của chủ. Pi xin bí mật còn thiếu qua một ô nhập ẩn. Để giữ một giá trị do lệnh tạo
   ra (`gh auth token`), Pi cho bạn xem toàn bộ lệnh trên một thẻ trước (**Chạy và lưu**); lệnh chạy ở nơi bash của
   phiên chạy (điện thoại, hoặc máy của phiên) với các bí mật lệnh có ghi tên, và lệnh thất bại chỉ hiện phần báo lỗi,
   đã che bí mật và các chuỗi trông như token. Trình duyệt của Pi đưa cho Pi văn bản của trang trong hàng rào “của trang”, không phải

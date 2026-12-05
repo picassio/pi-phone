@@ -906,5 +906,9 @@
     "This session is gone, or its person cannot reach it.": "Phiên này không còn, hoặc người của nó không vào được.",
     "This source sends {1} messages an hour at most.": "Nguồn này gửi tối đa {1} tin nhắn mỗi giờ.",
     "The session does not take messages now. Try again later.": "Phiên này hiện không nhận tin nhắn. Hãy thử lại sau.",
-    "Approval observations need a session where Pi works for someone.": "Theo dõi phê duyệt cần một phiên mà Pi đang làm việc cho ai đó."
+    "Approval observations need a session where Pi works for someone.": "Theo dõi phê duyệt cần một phiên mà Pi đang làm việc cho ai đó.",
+    "action is save or dismiss": "action là save hoặc dismiss",
+    "That key is gone: dismissed, saved, or forgotten when the app restarted.": "Khóa này không còn: đã bỏ qua, đã lưu, hoặc đã mất khi ứng dụng khởi động lại.",
+    "A secret's name is an environment variable's: capital letters, digits, and _, not starting with a digit (NPM_TOKEN).": "Tên bí mật là tên biến môi trường: chữ hoa, chữ số và _, không bắt đầu bằng chữ số (NPM_TOKEN).",
+    "There is a secret {1} already: pick another name.": "Đã có bí mật {1}: hãy chọn tên khác."
 }
