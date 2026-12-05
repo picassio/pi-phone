@@ -35,8 +35,10 @@
 - The devbox is shared (32 cores, many sessions and other projects): a test run there stays small (the owner's rule,
   2026-12-04, after a full run of about 31 files at once took its load to about 400). Run `nice -n 10 node --test
   --test-concurrency=2` on the files that matter; `npm test` runs 4 files at once. Look at `uptime` first and wait while
-  the load is above 24. Run the full suite at most once per change, never twice to compare: rerun only the files that
-  failed.
+  the load is above 24. For the full suite, when the devbox is quiet (load under 10), run it with 8 to 12 files at once
+  (`nice -n 10 node --test --test-concurrency=8 --test-timeout=180000 --test-force-exit test/*.test.ts`, 12 when the load
+  is under 5; the owner's rule, 2026-12-05); otherwise `npm test`. Run the full suite at most once per change, never twice
+  to compare: rerun only the files that failed.
 - Every release has notes (the owner's rule): the release job writes them from the commits since the previous release
   (`scripts/release-notes.ts`). So write each commit's subject for people, with its kind and scope: `feat(machines): …`
   is listed as new, `fix(…): …` as a fix, anything else under other changes.
