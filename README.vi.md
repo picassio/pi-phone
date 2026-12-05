@@ -182,6 +182,11 @@ dự án thật.</sub>
   hình, Creator) và gọi phần còn lại từ script. Một bài kiểm tra giữ phần prompt của chính pi-phone trong phiên mới
   dưới 85.000 ký tự. Một hình Pi đọc (thường là hình bạn vừa gửi) chỉ hiện một lần, bên trong lệnh gọi `read` khi bạn mở
   nó; hình do một lệnh gọi tạo ra (ảnh chụp màn hình, hình của `fetch_content`) hiện dưới dòng của lệnh gọi đó.
+- **Ảnh nằm cạnh cơ sở dữ liệu.** Ảnh Pi xem và ảnh bạn gửi được giữ thành file, không nằm trong cơ sở dữ liệu của
+  app: phiên trên điện thoại này thì ở thư mục media của app, phiên trên một máy thì ở trên máy đó (chờ trên điện thoại
+  tới khi máy trả lời). Điện thoại giữ một bộ nhớ đệm nhỏ cho ảnh của các máy; khi một máy tắt, ảnh của nó nói rõ điều
+  đó trong lịch sử và với Pi. **Menu › Dung lượng** cho thấy cơ sở dữ liệu, các bản sao, ảnh, bộ nhớ đệm và phần
+  đang chờ đẩy sang từng máy (**Gửi ngay**).
 - **Máy chủ MCP.** Menu › **Máy chủ MCP**: thêm một máy chủ (một lệnh và nơi nó chạy, hoặc một URL; các thư mục nó
   phục vụ; env của nó), bật hoặc tắt, **Thử** nó trong một thư mục (số tool), kết nối lại hay dừng nó, hoặc **Nhập
   JSON** (một khối `mcpServers` của Claude, Cursor hay Pi). Hoặc nhờ Pi rồi duyệt thẻ của nó; thẻ hiện toàn bộ mục, nơi

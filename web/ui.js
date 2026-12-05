@@ -69,8 +69,15 @@ function imageSource(src, conversationId) {
 }
 
 /** A tappable image thumbnail that opens full screen, or a chip when the image cannot load. */
-export function Thumb({ src, alt = t("image") }) {
+export function Thumb({ src, alt = t("image"), machine }) {
     const [broken, setBroken] = useState(false);
+
+    // An image kept on a machine (PP-587) that did not load: that machine is not connected, or no longer has it.
+    if (broken && machine) {
+        const said = t("Image on {machine}, which is not connected", { machine });
+
+        return html`<span class="chip" data-part="image-away" title=${said}><${Icon} name="image" size=${16} /> ${said}</span>`;
+    }
 
     if (broken) {
         return html`<span class="chip" title=${t("This image could not be loaded")}><${Icon} name="image" size=${16} /> ${alt}</span>`;

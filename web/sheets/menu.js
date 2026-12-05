@@ -21,6 +21,7 @@ import { isRemotePlace, splitPlace } from "../place.js";
 import { openSubagent, ordered, stateOf, unresolved } from "../subagents.js";
 import { subagentSummary } from "./subagent-settings.js";
 import { imageModelTitle } from "./images.js";
+import { StorageUseHint } from "./storage-use.js";
 import { pushId, pushSupport } from "../push.js";
 import {
     actions,
@@ -647,8 +648,9 @@ export function MenuSheet({ places = true }) {
             ${me?.role === "owner" && !server?.gateway && item("MCP servers", () => openSheet({ type: "mcp-servers" }), "more tools for Pi, from programs and services")}
             ${extensionMenuItems().map((each) => item(each.label, each.run, each.hint))}
             ${
-                // The database's room, removing archived sessions for good, the cleanup at a start (PP-573).
-                me?.role === "owner" && allowed("settings.change") && item("Storage", () => openSheet({ type: "storage" }), "archived sessions, old images, cleanup")
+                // The database's room, removing archived sessions for good, the cleanup at a start (PP-573); its hint is the
+                // phone's room (PP-587): the database, the pictures, the cache, the copies, and their push to machines.
+                me?.role === "owner" && allowed("settings.change") && item("Storage", () => openSheet({ type: "storage" }), html`<${StorageUseHint} />`)
             }
             ${me?.role === "owner" && allowed("settings.change") && (server?.gateway ? item("Backup", () => openSheet({ type: "phone" }), "your sessions and settings, in one file") : item("This phone", () => openSheet({ type: "phone" }), "notifications, screen off, backup"))}
             ${

@@ -893,5 +893,6 @@
     "Only the owner can clean up the database.": "Chỉ chủ sở hữu mới dọn được cơ sở dữ liệu.",
     "slim is true or false.": "slim là true hoặc false.",
     "No cleanup is scheduled.": "Chưa hẹn lần dọn nào.",
-    "on is true or false.": "on là true hoặc false."
+    "on is true or false.": "on là true hoặc false.",
+    "Only the owner sees the phone's storage.": "Chỉ chủ sở hữu xem được dung lượng của điện thoại."
 }

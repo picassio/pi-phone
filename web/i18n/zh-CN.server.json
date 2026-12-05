@@ -894,5 +894,6 @@
     "Only the owner can clean up the database.": "只有所有者才能清理数据库。",
     "slim is true or false.": "slim 为 true 或 false。",
     "No cleanup is scheduled.": "没有已安排的清理。",
-    "on is true or false.": "on 为 true 或 false。"
+    "on is true or false.": "on 为 true 或 false。",
+    "Only the owner sees the phone's storage.": "只有所有者能查看手机的存储。"
 }

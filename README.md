@@ -181,6 +181,11 @@ No Termux, no laptop, no cloud VM.
   browser run, a screen, the Creator) and calls the rest from scripts. A test keeps pi-phone's own part of a new
   session's prompt under 85,000 characters. A picture Pi reads (often one you just sent) shows once, inside its `read`
   call when you open it; a picture a call makes (a screenshot, `fetch_content`'s image) shows under the call's line.
+- **Pictures beside the database.** Pictures Pi sees and the ones you send are kept as files, not inside the app's
+  database: a session on this phone's in the app's media folder, a session on a machine's on that machine (they wait on
+  the phone until it answers). The phone keeps a small cache of machines' pictures; when a machine is off, its pictures
+  say so in the transcript and to Pi. **Menu › Storage use** shows the database, its copies, the pictures, the cache and
+  what waits to go to each machine (**Send now**).
 - **MCP servers.** Menu › **MCP servers**: add one (a command and where it runs, or a URL; the folders it serves; its
   env), turn it on or off, **Test** it for a folder (its tools' count), reconnect or stop it, or **Import JSON** (an
   `mcpServers` block from Claude, Cursor or Pi). Or ask Pi and approve its card, which shows the whole entry, where it

@@ -2956,6 +2956,19 @@ export function createApi(options: HttpOptions, auth: Auth) {
             }
         }
 
+        // The phone's room, for Menu › Storage's line and top (PP-587): the database, its copies, the pictures, and their
+        // push to machines.
+        if (first === "media" && second === "usage" && method === "GET") {
+            return json(response, 200, app.storageUse(user));
+        }
+
+        if (first === "media" && second === "push" && method === "POST") {
+            app.storageUse(user);
+            void app.mediaSync.pushNow().catch(() => {});
+
+            return json(response, 200, app.storageUse(user));
+        }
+
         if (first === "restart" && method === "POST") {
             requireOwner(user);
 

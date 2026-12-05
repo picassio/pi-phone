@@ -161,13 +161,15 @@ function parseAttachments(block) {
         });
 }
 
-function EntryImages({ entryId, count, label }) {
+/** A message's images; `machines` names the machine each is kept on (PP-587), said when it cannot load. */
+function EntryImages({ entryId, count, label, machines }) {
     return html`<div class="thumbs">
         ${Array.from(
             { length: count },
             (_, index) => html`<${Thumb}
                 src=${entryImageUrl(entryId, index)}
                 alt=${`${label} ${index + 1}`}
+                machine=${machines?.[index] || undefined}
             />`,
         )}
     </div>`;
@@ -531,7 +533,7 @@ function UserEntry({ entry, view, users }) {
                 ${
                     entry.images > 0 &&
                     !attachments &&
-                    html`<${EntryImages} entryId=${entry.id} count=${entry.images} label=${t("Image")} />`
+                    html`<${EntryImages} entryId=${entry.id} count=${entry.images} label=${t("Image")} machines=${entry.imageMachines} />`
                 }
             </div>
         </div>
@@ -1079,7 +1081,7 @@ function ToolStep({
 
         if (imagesInside && result?.images > 0) {
             parts.push(
-                html`<${EntryImages} entryId=${result.id} count=${result.images} label=${`${call.name} image`} />`,
+                html`<${EntryImages} entryId=${result.id} count=${result.images} label=${`${call.name} image`} machines=${result.imageMachines} />`,
             );
         }
 
@@ -1294,6 +1296,7 @@ function ToolStep({
                         entryId=${result.id}
                         count=${result.images}
                         label=${`${call.name} image`}
+                        machines=${result.imageMachines}
                     />`
                 }
                 ${
