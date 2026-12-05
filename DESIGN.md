@@ -944,7 +944,16 @@ so Pi changes them through the settings tools; "the last session" is the one the
   lowercase words ending in `-` or `_`, at most 20 characters) is not hidden. For a value that is a URL (PP-589), the
   scheme, host and port and the word segments its path starts with (`/v2/incidents/api/`) are public, as is the scheme
   alone before a userinfo, and a header word (`Bearer `); a part must reach 8 characters (`MIN_REACH`) past them, so a
-  gh error's `https://api.github.com` stays whole beside a webhook secret on `https://api.…` (`publicPart`). `Fragments` indexes each value's
+  gh error's `https://api.github.com` stays whole beside a webhook secret on `https://api.…` (`publicPart`). A value
+  with structure (PP-590, `secretSpans`) is secret only in its secret values, and a part must reach 8 characters into
+  one: a JSON object's string values of fields named as secret (`private_key`, `private_key_id`, `*token*`, `*secret*`;
+  not `*_uri`, `*_url`, `type`, `*email`), or an `*id` that looks random (`client_id`, not `project_id`), or else every
+  string as long as a part; a PEM private key's numbers and strings of 16 bytes or more (DER walked: its headers,
+  versions and algorithm ids, such as PKCS#8's `MIIEvQIBADANBgkqhkiG9w0BAQEFAASC` and `AgMBAAECggEA` between RSA's
+  numbers, are public; in OpenSSH's format its check numbers and private strings, not its public key or comment). Field
+  names, punctuation, armor lines, public keys and certificates are public. The base64 and URL-encoded forms
+  `Secrets` hides take their value's parts. A part found grows only within its zone (the JSON string, the key's body),
+  so what is around it shows: `"private_key_id": "[secret SA_KEY]"`. `Fragments` indexes each value's
   12-character parts by a rolling hash, built once per list of replacements (HiddenValues and Secrets keep the same list
   while nothing changes); about 30 to 50 ms for 1 MB of output on the phone. A stream holds back a part that reaches
   the end of what came, until the next chunk or the end. Parts under 12 characters stay as they are. **Keys by their
