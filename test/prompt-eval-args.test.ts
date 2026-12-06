@@ -61,7 +61,7 @@ test("the default model is the owner's Opus on Anthropic; the account is always 
     const result = promptEval(["--dry-run"], { EVAL_ACCOUNT: "anthropic~work" });
 
     assert.equal(result.status, 0, result.stderr);
-    assert.match(result.stdout, /Model claude-opus-5-5 on Anthropic, account anthropic~work\./);
+    assert.match(result.stdout, /Model claude-opus-5-5 on Anthropic, account anthropic~work, output up to 128000 tokens a request \(the model's cap, as in the app\)\./);
     assert.doesNotMatch(result.stdout + result.stderr, /openrouter/i);
 
     const unnamed = promptEval(["--dry-run"]);
@@ -80,7 +80,8 @@ test("--dry-run prints the requests a run makes, and only that", () => {
     assert.equal(
         result.stdout.trim(),
         `Planned: ${core.length * 4} requests (${core.length} scenarios × 2 runs × 2 trees), at most ${most} with lead-ins; ` +
-            "a provider's passing error is tried again, at most 4 times a request. Model claude-opus-5-5 on Anthropic, account anthropic~home.",
+            "a provider's passing error is tried again, at most 4 times a request. Model claude-opus-5-5 on Anthropic, account anthropic~home, " +
+            "output up to 128000 tokens a request (the model's cap, as in the app).",
     );
 });
 

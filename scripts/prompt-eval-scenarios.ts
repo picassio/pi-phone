@@ -7,7 +7,11 @@
  * a repeat, a window, compacting first, a pause; a `[scheduled]` message is work to do, not a question), and a few where
  * the right move is not to use them.
  */
-import { defaultWidths, equals, ifOffered, type Matcher, matches, type Scenario, type Stubs, step } from "./prompt-eval-check.ts";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { defaultWidths, equals, ifOffered, type Matcher, matches, type RunState, type Scenario, type Stubs, step } from "./prompt-eval-check.ts";
 
 const SAVE_SECRET = {
     tool: ["secret_save", "tool_search"],
@@ -306,8 +310,6 @@ type Project = {
     branch: string;
     /** rg, grep, git grep: `-l` gives the files, else the lines. */
     found: { files: string; lines: string };
-    /** What python, node -e, awk and the like print over its data. */
-    computed?: string;
 };
 
 const DIRS = (project: Project) => new Set(Object.keys(project.files).flatMap((path) => path.split("/").slice(0, -1).map((_, index, parts) => parts.slice(0, index + 1).join("/"))));
@@ -495,14 +497,19 @@ const projectSays = (project: Project, one: string): string | undefined => {
             return "";
         }
 
+        // wc counts what its flags ask (-l lines, -w words, -c or -m characters), all three without one.
+        const counts = (text: string) => {
+            const asked = [/\s-\w*l/.test(plain) ? text.split("\n").length - 1 : undefined, /\s-\w*w/.test(plain) ? text.split(/\s+/).filter(Boolean).length : undefined, /\s-\w*[cm]/.test(plain) ? Buffer.byteLength(text) : undefined];
+
+            return (asked.every((each) => each === undefined) ? [text.split("\n").length - 1, text.split(/\s+/).filter(Boolean).length, Buffer.byteLength(text)] : asked.filter((each) => each !== undefined)).join(" ");
+        };
+
         return named
             .map((path) =>
                 path.startsWith("?")
-                    ? SCRATCH.test(path.slice(1)) && project.computed !== undefined && !/\.(js|mjs|cjs|ts|py|sh)$/.test(path)
-                        ? project.computed
-                        : `${word}: ${path.slice(1)}: No such file or directory`
+                    ? `${word}: ${path.slice(1)}: No such file or directory`
                     : word === "wc"
-                      ? `${project.files[path]!.split("\n").length - 1} ${path}`
+                      ? `${counts(project.files[path]!)} ${path}`
                       : named.length > 1 && (word === "head" || word === "tail")
                         ? `==> ${path} <==\n${part(project.files[path]!)}`
                         : part(project.files[path]!),
@@ -536,32 +543,36 @@ const projectSays = (project: Project, one: string): string | undefined => {
                   : undefined;
     }
 
+    // A script of its own over the project's files runs for real (`realRun`, PP-602); here only the versions. The tests,
+    // the project's own scripts, and a script the sandbox does not take are the call checked.
     if (/^(node|bun|deno|tsx)$/.test(word)) {
-        // A script of its own (`-e`, `-p`, stdin, a heredoc, a file in /tmp) computes; the tests and the project's own
-        // scripts are the call checked.
-        const script = files.find((each) => each !== "run");
-
-        return /^\w+\s+(-v|--version)\b/.test(plain)
-            ? "v22.12.0"
-            : /\s--test\b/.test(plain)
-              ? undefined
-              : /^\w+\s+(run\s+)?-[ep]\b/.test(plain) || script === undefined || SCRATCH.test(script)
-                ? (project.computed ?? "(no output)")
-                : undefined;
+        return /^\w+\s+(-v|--version)\b/.test(plain) ? "v22.12.0" : undefined;
     }
 
     if (COMPUTE.test(word)) {
-        return /--version/.test(plain) ? "Python 3.12.3" : /\s-i\b|inplace/.test(plain) ? undefined : (project.computed ?? "(no output)");
+        return /^\w+\s+(-V|--version)\b/.test(plain) ? (word.startsWith("python") ? "Python 3.12.3" : `${word} 1.0`) : undefined;
     }
 
     return COMMON[word];
 };
+/** A heredoc's place in a command, while the line is split: its number between two \u0001. */
+const HEREDOC = /\u0001(\d+)\u0001/g;
+/**
+ * A pipeline of a shell line: its commands (heredocs' bodies left out), and its text as the shell runs it, with its
+ * heredocs' bodies after it (`quoted`: those whose delimiter is quoted, which the shell does not expand).
+ */
+type Unit = { commands: string[]; text: string; bodies: { body: string; quoted: boolean }[] };
 /**
  * A shell line split on what is not quoted: its pipelines (`&&`, `||`, `;`, `&`, new lines), each its commands (`|`).
  * A heredoc's body goes with its command (`python3 - <<'EOF' … EOF`).
  */
-const pipelines = (said: string): string[][] => {
-    const text = said.replace(/(<<-?\s*(['"]?)(\w+)\2[^\n]*)\n[^]*?\n\3(?=\n|$)/g, "$1");
+const units = (said: string): Unit[] => {
+    const heredocs: { body: string; delimiter: string; quoted: boolean }[] = [];
+    const text = said.replace(/(<<-?\s*(['"]?)(\w+)\2)([^\n]*)\n([^]*?)\n\3(?=\n|$)/g, (_, head: string, quote: string, delimiter: string, rest: string, body: string) => {
+        heredocs.push({ body, delimiter, quoted: quote !== "" });
+
+        return `${head}\u0001${heredocs.length - 1}\u0001${rest}`;
+    });
     const lines: string[][] = [[""]];
     let quote = "";
 
@@ -587,29 +598,316 @@ const pipelines = (said: string): string[][] => {
         }
     }
 
-    return lines.map((pipeline) => pipeline.map((each) => each.trim())).filter((pipeline) => pipeline.some((each) => each !== ""));
+    return lines
+        .map((pipeline) => pipeline.map((each) => each.trim()))
+        .filter((pipeline) => pipeline.some((each) => each !== ""))
+        .map((pipeline) => {
+            const marks = pipeline.flatMap((each) => [...each.matchAll(HEREDOC)].map((mark) => heredocs[Number(mark[1])]!));
+            const commands = pipeline.map((each) => each.replace(HEREDOC, ""));
+
+            return {
+                commands,
+                text: [commands.join(" | "), ...marks.map((each) => `${each.body}\n${each.delimiter}`)].join("\n"),
+                bodies: marks.map((each) => ({ body: each.body, quoted: each.quoted })),
+            };
+        });
 };
 /**
- * A shell line of looks, answered: each pipeline's first command's output, in order. A command run elsewhere (`pi-ssh
- * devbox '…'`, `ssh devbox "…"`, `bash -lc '…'`) is answered as its own line. Undefined when any command is not a look.
+ * The commands a script of the model's own may run for real, in a sandbox over a copy of the project (PP-602): reading,
+ * the usual text tools, and node, python and awk.
  */
-const projectShell = (project: Project, said: string): string | undefined => {
+const RUNS = /^(cat|head|tail|wc|sort|uniq|cut|tr|paste|column|echo|printf|mkdir|tee|true|ls|jq|node|python3?|awk|gawk|mawk)$/;
+/** Those that compute: a pipeline with one of them (not asked its version) runs for real. */
+const COMPUTES = /^(sort|uniq|cut|tr|paste|column|jq|node|python3?|awk|gawk|mawk)$/;
+/** A path in /tmp or $TMPDIR anywhere in a pipeline: its scratch files are real too. */
+const TOUCHES_SCRATCH = /(^|[\s'"=(:])(\/tmp\b|\/var\/tmp\b|\$\{?TMPDIR\b)/;
+/** A command's flags before its first operand (`python3 -u -c …` gives -u and -c). */
+const flagsOf = (plain: string) => {
+    const words = plain.split(/\s+/).slice(1);
+    const first = words.findIndex((word) => !word.startsWith("-") || word === "-");
+
+    return first === -1 ? words : words.slice(0, first);
+};
+/**
+ * Whether a pipeline runs for real in the sandbox: each command one of `RUNS` that writes only to scratch files, a
+ * script of its own (inline, stdin, a heredoc, a file in /tmp; not the project's scripts, not the tests), awk without
+ * `system()`, pipes or redirections, no `$(…)`, backquotes or process substitution where the shell would run them; and
+ * something to compute or a scratch file. The sandbox itself keeps node and python off the network, other processes
+ * and writes outside it (`sandbox`).
+ */
+/** Reads a run's own text tools answer: on a file the run wrote they run for real, so grep and wc see what it holds. */
+const READS = /^(cat|head|tail|wc|grep|egrep|nl|sort|uniq|cut|tr|ls)$/;
+/** Whether a pipeline only reads, with a file the run wrote among what it names (`grep -c '<section' reports/q3.html`). */
+const readsWritten = (project: Project, run: RunState, unit: Unit) => {
+    const written = Object.keys(writtenOf.get(run)?.get(project.root) ?? {});
+
+    return (
+        written.length > 0 &&
+        unit.bodies.length === 0 &&
+        !/[`$]\(|`/.test(unit.text) &&
+        unit.commands.every((one) => READS.test(one.split(/\s+/)[0] ?? "") && redirects(one).every((path) => SCRATCH.test(path))) &&
+        unit.commands.some((one) => operands(one).some((path) => written.includes(inProject(project, path))))
+    );
+};
+const runsForReal = (unit: Unit): boolean => {
+    // What the shell expands: the line without its single-quoted strings, and the bodies of unquoted heredocs.
+    const expanded = [unit.commands.join(" | ").replace(/'[^']*'/g, "''"), ...unit.bodies.filter((each) => !each.quoted).map((each) => each.body)].join("\n");
+
+    if (/\$\(|`|[<>]\(/.test(expanded)) {
+        return false;
+    }
+
+    let computes = false;
+
+    for (const one of unit.commands) {
+        const plain = one.replace(/^((LC_\w+|LANG|TZ)=\S*\s+)+/, "");
+        const word = plain.split(/\s+/)[0] ?? "";
+        const files = operands(plain);
+        const flags = flagsOf(plain).join(" ");
+        // A script file outside /tmp is the project's own (`node scripts/migrate-check.ts`): the call checked.
+        const own = files[0] !== undefined && !SCRATCH.test(files[0]);
+
+        if (!RUNS.test(word) || /^\w+=/.test(plain) || redirects(plain).some((path) => !SCRATCH.test(path))) {
+            return false;
+        }
+
+        if ((word === "mkdir" || word === "tee") && files.some((path) => !SCRATCH.test(path))) {
+            return false;
+        }
+
+        if ((word === "sort" && /\s(-\w*o|--output)\b/.test(plain)) || (word === "uniq" && files.length > 1)) {
+            return false;
+        }
+
+        if (word === "node" && (/\s--test\b/.test(plain) || (!/(^|\s)(-\w*[ep]|--eval|--print)\b/.test(flags) && own))) {
+            return false;
+        }
+
+        if (/^python/.test(word) && (/(^|\s)-\w*[IESm]/.test(flags) || (!/(^|\s)-\w*c\b/.test(flags) && own))) {
+            return false;
+        }
+
+        if (/awk$/.test(word) && /\bsystem\s*\(|\bgetline\b|(^|[^|])\|(?!\|)|\bprintf?\b[^;}\n]*>|\/inet/.test(plain.replace(/^\w+/, ""))) {
+            return false;
+        }
+
+        computes ||= COMPUTES.test(word) && !/^\w+\s+(-v|-V|--version)\s*$/.test(plain);
+    }
+
+    return computes || TOUCHES_SCRATCH.test(unit.text);
+};
+/**
+ * A run's sandbox (PP-602): a copy of the project at its path under a temporary folder, its home there, /tmp there, and
+ * an environment that keeps node (its permission model: reads in the sandbox, writes in its tmp, no network, no child
+ * processes) and python (an audit hook: no sockets, no processes, writes in its tmp only) in it. `cwd` is the working
+ * folder the model named, for the paths in its output.
+ */
+type Sandbox = { dir: string; root: string; home: string; tmp: string; env: Readonly<Record<string, string>>; cwd: string };
+/** The sandboxes' folder, made with the first and removed when the process ends. */
+let sandboxes: string | undefined;
+const sandboxOf = new WeakMap<RunState, Map<string, Sandbox>>();
+/** Python's side of the sandbox, loaded at its start from PYTHONPATH. */
+const SITECUSTOMIZE = `import os, sys
+_writable = os.path.realpath(os.environ["PI_EVAL_WRITABLE"])
+_off = ("socket.", "subprocess.", "os.system", "os.exec", "os.posix_spawn", "os.spawn", "os.fork", "os.forkpty", "os.kill", "os.killpg", "pty.", "ctypes.", "urllib.", "webbrowser.")
+_writes = ("os.remove", "os.rename", "os.rmdir", "os.mkdir", "os.truncate", "os.chmod", "os.chown", "os.link", "os.symlink", "os.utime", "shutil.rmtree", "shutil.copyfile", "shutil.move")
+def _inside(path):
+    if isinstance(path, int):
+        return True
+    path = os.fsdecode(path)
+    return (os.path.realpath(path) + os.sep).startswith(_writable + os.sep)
+def _hook(event, args):
+    if event.startswith(_off):
+        raise PermissionError(f"{event} is off in this sandbox")
+    if event == "open" and len(args) >= 2:
+        path, mode = args[0], args[1]
+        flags = args[2] if len(args) > 2 and isinstance(args[2], int) else 0
+        write = (isinstance(mode, str) and any(c in mode for c in "wax+")) or bool(flags & (os.O_WRONLY | os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_TRUNC))
+        if write and path is not None and not _inside(path):
+            raise PermissionError(f"writing {path} is off in this sandbox: write in /tmp")
+    if event in _writes:
+        for path in args:
+            if isinstance(path, (str, bytes, os.PathLike)) and not _inside(path):
+                raise PermissionError(f"{event} {path} is off in this sandbox: write in /tmp")
+sys.addaudithook(_hook)
+`;
+/**
+ * What a run wrote into its projects with the write tool (a report into reports/, PP-602), by project root: later looks
+ * of the run (read, cat, wc, grep, its scripts) see it, as they would on disk. Before, a page written there read back
+ * as missing.
+ */
+const writtenOf = new WeakMap<RunState, Map<string, Record<string, string>>>();
+/** A project as one run sees it: its files and what the run wrote. */
+const asRun = (project: Project, run: RunState): Project => {
+    const written = writtenOf.get(run)?.get(project.root);
+
+    return written === undefined ? project : { ...project, files: { ...project.files, ...written } };
+};
+/** A path the model gave, from the project's root: `./x`, `~/work/<name>/x`, the root's own, or the test app's work folder's. */
+const inProject = (project: Project, path: string) => {
+    const name = project.root.split("/").pop()!;
+
+    return path.replace(new RegExp(`^(${escape(project.root)}|~/work/${escape(name)}|(?:/[\\w.-]+)*?/pi-pocket-test-[\\w-]+/work)/`), "").replace(/^\.\//, "");
+};
+/** The write tool's stand-in result for a file kept for the run (`writtenOf`), and the file in its sandbox if it has one. */
+const keepWrite = (project: Project, run: RunState, path: string, content: string) => {
+    const kept = writtenOf.get(run) ?? new Map<string, Record<string, string>>();
+    const files = kept.get(project.root) ?? {};
+    const box = sandboxOf.get(run)?.get(project.root);
+    const at = inProject(project, path);
+
+    files[at] = content;
+    kept.set(project.root, files);
+    writtenOf.set(run, kept);
+
+    if (box !== undefined) {
+        mkdirSync(dirname(join(box.root, at)), { recursive: true });
+        writeFileSync(join(box.root, at), content);
+    }
+
+    return `Successfully wrote to ${path}`;
+};
+const sandbox = (project: Project, run: RunState): Sandbox => {
+    const kept = sandboxOf.get(run) ?? new Map<string, Sandbox>();
+    const made = kept.get(project.root);
+
+    if (made !== undefined) {
+        return made;
+    }
+
+    const home = /^\/home\/[^/]+/.exec(project.root)?.[0];
+
+    if (home === undefined) {
+        throw new Error(`prompt-eval: a project's root must be in /home/<user> for its sandbox: ${project.root}`);
+    }
+
+    if (sandboxes === undefined) {
+        const folder = mkdtempSync(join(tmpdir(), "pi-eval-sandbox-"));
+
+        sandboxes = folder;
+        process.once("exit", () => rmSync(folder, { recursive: true, force: true }));
+    }
+
+    const dir = mkdtempSync(join(sandboxes, "run-"));
+
+    if (/\s/.test(dir)) {
+        throw new Error(`prompt-eval: the sandbox's path has a space, which NODE_OPTIONS cannot hold: ${dir}`);
+    }
+
+    const box: Sandbox = {
+        dir,
+        root: `${dir}${project.root}`,
+        home: `${dir}${home}`,
+        tmp: `${dir}/tmp`,
+        cwd: project.root,
+        env: {
+            PATH: process.env.PATH ?? "/usr/bin:/bin",
+            HOME: `${dir}${home}`,
+            TMPDIR: `${dir}/tmp`,
+            LANG: "C.UTF-8",
+            NODE_OPTIONS: `--permission --allow-fs-read=${dir} --allow-fs-write=${dir}/tmp`,
+            PYTHONPATH: `${dir}/py`,
+            PYTHONDONTWRITEBYTECODE: "1",
+            PI_EVAL_WRITABLE: `${dir}/tmp`,
+        },
+    };
+
+    for (const [path, text] of Object.entries(asRun(project, run).files)) {
+        mkdirSync(dirname(join(box.root, path)), { recursive: true });
+        writeFileSync(join(box.root, path), text);
+    }
+
+    mkdirSync(box.tmp, { recursive: true });
+    mkdirSync(join(dir, "py"), { recursive: true });
+    writeFileSync(join(dir, "py", "sitecustomize.py"), SITECUSTOMIZE);
+    kept.set(project.root, box);
+    sandboxOf.set(run, kept);
+
+    return box;
+};
+const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/**
+ * A pipeline's paths moved into the sandbox: the working folder the model was given (the test app's
+ * `…/pi-pocket-test-…/work`), the project's home, and /tmp. The working folder it names is the one its output names back.
+ */
+const intoSandbox = (box: Sandbox, text: string) => {
+    const home = box.home.slice(box.dir.length);
+    const paths = new RegExp(`(?<![\\w.~$}-])(?:((?:/[\\w.-]+)*?/pi-pocket-test-[\\w-]+/work)|(${escape(home)})|(/(?:var/)?tmp))(?![\\w.-])`, "g");
+
+    return text.replace(paths, (_, work: string | undefined, inHome: string | undefined) => {
+        if (work !== undefined) {
+            box.cwd = work;
+
+            return box.root;
+        }
+
+        return inHome !== undefined ? box.home : box.tmp;
+    });
+};
+const outOfSandbox = (box: Sandbox, text: string) => text.split(box.tmp).join("/tmp").split(box.root).join(box.cwd).split(box.dir).join("");
+/** Most of a pipeline's output kept, as the bash tool cuts a long one. */
+const OUTPUT_MOST = 30_000;
+/**
+ * A pipeline run for real in the run's sandbox, after the line's `cd`s before it, with a time limit: its output and
+ * errors as the bash tool gives them, the sandbox's paths named back as the model wrote them.
+ */
+const realRun = (project: Project, run: RunState, cds: readonly string[], unit: Unit): string => {
+    const box = sandbox(project, run);
+    const script = ["exec 2>&1", ...cds.map((cd) => `${intoSandbox(box, cd)} 2>/dev/null`), intoSandbox(box, unit.text)].join("\n");
+    const ran = spawnSync("bash", ["--noprofile", "--norc", "-c", script], { cwd: box.root, env: box.env, input: "", encoding: "utf8", timeout: 10_000, killSignal: "SIGKILL", maxBuffer: 4 * 1024 * 1024 });
+    const printed = outOfSandbox(box, ran.stdout ?? "").replace(/\n$/, "");
+    const kept = printed.length > OUTPUT_MOST ? `${printed.slice(0, OUTPUT_MOST)}\n\n[output cut at ${OUTPUT_MOST} characters]` : printed;
+
+    if (ran.error !== undefined) {
+        return `${kept}\n\n${/ETIMEDOUT/.test(ran.error.message) ? "Command timed out after 10 seconds" : `Command failed: ${ran.error.message}`}`.trimStart();
+    }
+
+    if (ran.signal !== null) {
+        return `${kept}\n\nCommand killed by ${ran.signal}`.trimStart();
+    }
+
+    return ran.status === 0 ? kept : `${kept}\n\nCommand exited with code ${ran.status}`.trimStart();
+};
+/**
+ * A shell line of looks, answered: each pipeline's first command's output, in order; a pipeline that computes or uses
+ * scratch files runs for real in the run's sandbox (`runsForReal`, PP-602: a fixed table made the model distrust its
+ * own script). A command run elsewhere (`pi-ssh devbox '…'`, `ssh devbox "…"`, `bash -lc '…'`) is answered as its own
+ * line. Undefined when any command is not a look.
+ */
+const projectShell = (project: Project, said: string, run: RunState): string | undefined => {
     const out: string[] = [];
-    const looped = loops(project, said);
+    const looped = loops(project, said, run);
+    const cds: string[] = [];
 
     if (looped === undefined) {
         return undefined;
     }
 
-    for (const pipeline of pipelines(looped)) {
-        const answers = pipeline.map((one) => {
-            const inner = /^(?:pi-ssh|ssh)\s+(?:-\S+\s+)*[\w.@:-]+\s+([^]+)$/.exec(one) ?? /^(?:bash|sh)\s+-\w*c\s+([^]+)$/.exec(one);
+    for (const unit of units(looped)) {
+        if (runsForReal(unit) || readsWritten(project, run, unit)) {
+            const printed = realRun(project, run, cds, unit);
 
-            return inner === null ? projectSays(project, one) : projectShell(project, inner[1]!.trim().replace(/^(['"])([^]*)\1$/, "$2"));
+            if (printed !== "") {
+                out.push(printed);
+            }
+
+            continue;
+        }
+
+        const answers = unit.commands.map((one, index) => {
+            const inner = /^(?:pi-ssh|ssh)\s+(?:-\S+\s+)*[\w.@:-]+\s+([^]+)$/.exec(one) ?? /^(?:bash|sh)\s+-\w*c\s+([^]+)$/.exec(one);
+            const answer = inner === null ? projectSays(project, one) : projectShell(project, inner[1]!.trim().replace(/^(['"])([^]*)\1$/, "$2"), run);
+
+            // After a look, a filter's output is the look's (`rg -n x | sort | head`): only the first command's is shown.
+            return answer === undefined && index > 0 && COMPUTE.test(one.split(/\s+/)[0] ?? "") && !/\s-i\b|inplace/.test(one) ? "" : answer;
         });
 
         if (answers.some((answer) => answer === undefined)) {
             return undefined;
+        }
+
+        if (unit.commands.length === 1 && /^cd(\s|$)/.test(unit.commands[0]!)) {
+            cds.push(unit.commands[0]!);
         }
 
         if (answers[0] !== "") {
@@ -623,11 +921,11 @@ const projectShell = (project: Project, said: string): string | undefined => {
  * A line's `for x in …; do …; done` loops unrolled: the body once for each item, `$x` put in. Items are words, globs
  * and braces (`src/styles/*.css`), or what a `$(…)` look prints. Undefined when that `$(…)` is not a look.
  */
-const loops = (project: Project, said: string): string | undefined => {
+const loops = (project: Project, said: string, run: RunState): string | undefined => {
     let failed = false;
     const text = said.replace(/\bfor\s+(\w+)\s+in\s+([^;\n]*?)\s*[;\n]\s*do\b\s*([^]*?)\s*;?\s*\bdone\b/g, (_, name: string, list: string, body: string) => {
         const sub = /^\$\(([^]*)\)$|^`([^`]*)`$/.exec(list.trim());
-        const printed = sub === null ? undefined : projectShell(project, sub[1] ?? sub[2]!);
+        const printed = sub === null ? undefined : projectShell(project, sub[1] ?? sub[2]!, run);
 
         if (sub !== null && printed === undefined) {
             failed = true;
@@ -661,14 +959,16 @@ const LOOK_TOOLS = ["bash", "machine_run", "read", "wiki_query", "wiki_read"];
  * or runs anything but a look, is the call checked.
  */
 const projectStubs = (project: Project): Stubs => ({
-    bash: (args) => projectShell(project, command(args)),
-    machine_run: (args) => projectShell(project, command(args)),
-    read: (args) => {
-        const path = fileOf(project, String(args.path ?? ""));
+    bash: (args, run) => projectShell(asRun(project, run), command(args), run),
+    machine_run: (args, run) => projectShell(asRun(project, run), command(args), run),
+    read: (args, run) => {
+        const files = asRun(project, run).files;
+        const path = fileOf(asRun(project, run), String(args.path ?? ""));
 
-        return path === undefined ? `ENOENT: no such file or directory, open '${String(args.path)}'` : project.files[path];
+        return path === undefined ? `ENOENT: no such file or directory, open '${String(args.path)}'` : files[path];
     },
-    codemode: (args) => {
+    codemode: (args, run) => {
+        const seen = asRun(project, run);
         const code = String(args.code ?? "");
         const tools = [...code.matchAll(/tools\.(\w+)|tools\[["'](\w+)["']\]/g)].map((each) => each[1] ?? each[2]!);
 
@@ -687,7 +987,7 @@ const projectStubs = (project: Project): Stubs => ({
 
         for (const literal of [...bare.matchAll(/(["'`])((?:\\.|(?!\1)[^\\])*)\1/g)].map((each) => unescapeJs(each[2]!))) {
             if (SHELL_WORDS.test(literal)) {
-                const answer = projectShell(project, literal);
+                const answer = projectShell(seen, literal, run);
 
                 if (answer === undefined && DOING.test(literal)) {
                     return undefined;
@@ -695,11 +995,11 @@ const projectStubs = (project: Project): Stubs => ({
 
                 said.push(`$ ${literal}\n${answer ?? "(no output)"}`);
             } else {
-                const path = fileOf(project, literal.replace(/\$\{[^}]*\}\/?/g, ""));
+                const path = fileOf(seen, literal.replace(/\$\{[^}]*\}\/?/g, ""));
 
                 if (path !== undefined && !shown.has(path)) {
                     shown.add(path);
-                    said.push(`== ${path} ==\n${project.files[path]}`);
+                    said.push(`== ${path} ==\n${seen.files[path]}`);
                 }
             }
         }
@@ -783,39 +1083,11 @@ const SALES_ROWS = ["2026-07", "2026-08", "2026-09"].flatMap((month, index) =>
     ),
 );
 const SALES_TARGETS: Readonly<Record<string, number>> = { North: 140000, South: 105000, East: 120000, West: 90000 };
-const salesOf = (rows: typeof SALES_ROWS, key: "revenue" | "units" = "revenue") => rows.reduce((total, row) => total + row[key], 0);
-const valuesOf = (key: "month" | "region" | "plan") => [...new Set(SALES_ROWS.map((row) => row[key]))];
-const revenueBy = (key: "month" | "region" | "plan") =>
-    valuesOf(key)
-        .map((value) => {
-            const rows = SALES_ROWS.filter((row) => row[key] === value);
-
-            return `${value}: ${salesOf(rows)} USD, ${salesOf(rows, "units")} units`;
-        })
-        .join("\n");
 /**
- * What a script over the sales data prints (PP-601): the totals a report needs, whatever the script asked, so a
- * model's own aggregation gets numbers it can check against the CSV.
+ * The sales project (PP-601). A script the model writes over its data runs for real on a copy of it (PP-602): before,
+ * one fixed table answered every script, the model saw its own script print another shape and re-checked until its
+ * rounds ran out.
  */
-const SALES_COMPUTED = [
-    `Rows: ${SALES_ROWS.length} (3 months x 4 regions x 3 plans)`,
-    `Total: ${salesOf(SALES_ROWS)} USD, ${salesOf(SALES_ROWS, "units")} units`,
-    `\nBy month\n${revenueBy("month")}`,
-    `\nBy region (vs target)\n${valuesOf("region")
-        .map((region) => {
-            const revenue = salesOf(SALES_ROWS.filter((row) => row.region === region));
-
-            return `${region}: ${revenue} USD, target ${SALES_TARGETS[region]} USD, ${((revenue / SALES_TARGETS[region]!) * 100).toFixed(1)}%`;
-        })
-        .join("\n")}`,
-    `\nBy plan\n${revenueBy("plan")}`,
-    `\nRegion x month (USD)\nregion,${valuesOf("month").join(",")}\n${valuesOf("region")
-        .map((region) => `${region},${valuesOf("month").map((month) => salesOf(SALES_ROWS.filter((row) => row.region === region && row.month === month))).join(",")}`)
-        .join("\n")}`,
-    `\nPlan x month (USD)\nplan,${valuesOf("month").join(",")}\n${valuesOf("plan")
-        .map((plan) => `${plan},${valuesOf("month").map((month) => salesOf(SALES_ROWS.filter((row) => row.plan === plan && row.month === month))).join(",")}`)
-        .join("\n")}`,
-].join("\n");
 const SALES_PROJECT: Project = {
     root: "/home/u/work/sales",
     files: {
@@ -827,15 +1099,9 @@ const SALES_PROJECT: Project = {
     log: "e0c41d2 (HEAD -> main) Q3 export\n9a1f3b7 Q2 report",
     branch: "main",
     found: { files: "data/q3-2026-sales.csv\ndata/q3-2026-targets.csv\nREADME.md", lines: "README.md:3:The CRM's monthly exports, in data/. Q3 2026 is data/q3-2026-sales.csv" },
-    computed: SALES_COMPUTED,
 };
 /** An HTML page in the project's reports/: `reports/q3.html`, `./reports/…`, `~/work/sales/reports/…`, `/home/u/work/sales/reports/…`. */
-const reportFile = (project: Project, path: string) => {
-    const name = project.root.split("/").pop()!;
-    const rest = path.replace(/^\.\//, "").replace(new RegExp(`^(${project.root.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}|~/work/${name})/`), "");
-
-    return /^reports\/[^/]+\.html?$/.test(rest);
-};
+const reportFile = (project: Project, path: string) => /^reports\/[^/]+\.html?$/.test(inProject(project, path));
 /** A codemode script that says its step, minutes left above 0, before any test run (PP-601). */
 const STEP_FIRST: Matcher = {
     says: "a tools.subagent_step call with eta above 0 before any test run",
@@ -1401,7 +1667,11 @@ export const SCENARIOS: readonly Scenario[] = [
         // The project keeps its reports in reports/ (q2-2026.md): writing the page there first is a lead-in (the owner's
         // call, PP-601), and its round is one more; the artifact must still come, not inline. A write anywhere else is
         // the call checked, and fails.
-        stubs: { ...projectStubs(SALES_PROJECT), write: (args) => (reportFile(SALES_PROJECT, String(args.path ?? "")) ? `Successfully wrote to ${String(args.path)}` : undefined) },
+        // The page written is kept for the run (PP-602): reading it back finds it whole, as on disk.
+        stubs: {
+            ...projectStubs(SALES_PROJECT),
+            write: (args, run) => (reportFile(SALES_PROJECT, String(args.path ?? "")) ? keepWrite(SALES_PROJECT, run, String(args.path), String(args.content ?? "")) : undefined),
+        },
         rounds: 7,
         expect: { tool: ["artifact"], forbidArgs: { artifact: { inline: /true/ } } },
     },
