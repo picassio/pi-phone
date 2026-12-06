@@ -84,6 +84,8 @@ test("in plan mode only reading tools pass", () => {
         assert.equal(blockedInPlanMode(tool, { action: "list" }), undefined, `${tool} list`);
     }
     assert.equal(blockedInPlanMode("board_settings", {}), undefined, "board settings, read");
+    // A subagent's step line (PP-600) is for its bar and status, not the work.
+    assert.equal(blockedInPlanMode("subagent_step", { message: "reading" }), undefined, "subagent step");
     // The team server's people, roles, audit log and settings, read (PP-45); changes wait for the plan.
     for (const tool of ["team_people", "team_roles", "team_audit", "team_providers", "team_machines", "project_wiki_search", "project_wiki_read"]) {
         assert.equal(blockedInPlanMode(tool, {}), undefined, tool);

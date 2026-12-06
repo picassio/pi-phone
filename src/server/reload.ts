@@ -156,6 +156,8 @@ export const BUILT_IN_TOOLS: ReadonlySet<string> = new Set([
     "artifact",
     "browser",
     "subagent",
+    // A subagent's step (PP-600): offered only to subagents, from their spawn on.
+    "subagent_step",
     "models",
     "review",
     "team",

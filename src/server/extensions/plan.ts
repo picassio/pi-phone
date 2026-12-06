@@ -45,6 +45,8 @@ const ALWAYS_ALLOWED = new Set([
     "secrets_list",
     "secret_request",
     "interview",
+    // A subagent's step (PP-600): one line for its bar and status, not the work.
+    "subagent_step",
     "web_search",
     "fetch_content",
     "openui_guide",
