@@ -20,6 +20,24 @@ import { outdatedTools, toolsNote } from "../machine-tools.ts";
 import { withDates } from "../message-dates.ts";
 import { overrideMessages, SystemPromptDoc } from "../system-prompt.ts";
 
+/** How the environment section names the machine tools' updates (PP-325) a session had when it started (PP-598). */
+const UPDATES_AT_START = "Updates there when this session started: ";
+
+/**
+ * The machine tools' updates the environment section names (PP-325), as the session first had them (PP-598): `fresh`
+ * (the records' now, joined) for a session that has no environment section yet, else those its section named, none
+ * when it named none. An install, an update, or an app with newer versions changed this line in every open session's
+ * prompt, and on a model without system messages in mid-conversation its whole prompt cache with it. machine_tools
+ * status says what is behind now. A section of before ("Updates there now: …") keeps its list.
+ */
+export function frozenUpdates(shown: string | undefined, fresh: string): string {
+    if (shown === undefined) {
+        return fresh;
+    }
+
+    return / Updates there (?:now|when this session started): (.*): offer them\.$/m.exec(shown)?.[1] ?? "";
+}
+
 /** What every session's preamble ends with. */
 const DURABLE = `Your work is durable: if the server restarts, you continue where you left off. A tool call cut off by a restart comes back as an "interrupted" error when it was not safe to repeat; check what actually happened before you retry it.`;
 
@@ -398,14 +416,16 @@ export default function createPrompt(host: PocketHost) {
                         return [];
                     }
 
-                    const updates = named.flatMap(({ id, label }) => {
+                    const fresh = named.flatMap(({ id, label }) => {
                         const found = host.machineStore.list().find((each) => each.id === id);
 
                         return found === undefined ? [] : outdatedTools(found).map((tool) => `${tool.id} ${tool.installed} → ${tool.version} on ${label}`);
                     });
+                    // As the session first had them (PP-598): an install or a new version elsewhere rewrites no prompt.
+                    const updates = frozenUpdates(shownText(input.shown, "environment"), fresh.join(", "));
 
                     return [
-                        `machine_tools shows the tools pi-phone installs on machines (status) and installs, updates or removes them after the owner approves one card; when status shows an update, offer it to the owner.${updates.length === 0 ? "" : ` Updates there now: ${updates.join(", ")}: offer them.`}`,
+                        `machine_tools shows the tools pi-phone installs on machines (status) and installs, updates or removes them after the owner approves one card; when status shows an update, offer it to the owner.${updates === "" ? "" : ` ${UPDATES_AT_START}${updates}: offer them.`}`,
                     ];
                 };
 

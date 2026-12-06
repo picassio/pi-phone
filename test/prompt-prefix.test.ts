@@ -9,6 +9,9 @@ import { after, mock, test } from "node:test";
 import type { Message, TranscriptContext } from "@earendil-works/pi-ai";
 import { fauxAssistantMessage, fauxText } from "@earendil-works/pi-ai/providers/faux";
 import { getCurrentSystemPrompt, resolveTranscript } from "@earendil-works/pi-ai/utils/transcript";
+import { frozenUpdates } from "../src/server/extensions/prompt.ts";
+import { TOOLS } from "../src/server/machine-tools.ts";
+import type { Machine } from "../src/server/machines.ts";
 import { DATE_NOTE, dateNote, withDates } from "../src/server/message-dates.ts";
 
 after(() => {
@@ -87,5 +90,74 @@ test("across days the requests of a session each start with the one before, and 
     } finally {
         await app.close();
         mock.timers.reset();
+    }
+});
+
+test("the machine tools' updates the environment section names: the fresh ones for a new session, else the session's own", () => {
+    assert.equal(frozenUpdates(undefined, "rg 1 → 2 on box"), "rg 1 → 2 on box");
+    assert.equal(frozenUpdates("Platform: linux\nmachine_tools shows … to the owner. Updates there when this session started: rg 1 → 2 on box: offer them.", ""), "rg 1 → 2 on box");
+    // A section of before keeps its list; one that named none names none.
+    assert.equal(frozenUpdates("machine_tools shows … to the owner. Updates there now: ocu 1 → 2 on pc: offer them.\nToday: 2026-12-05", ""), "ocu 1 → 2 on pc");
+    assert.equal(frozenUpdates("machine_tools shows … to the owner.", "rg 1 → 2 on box"), "");
+});
+
+test("the machine tools' updates: as the session first had them, whatever is installed later", async () => {
+    const captured: { session: number; request: TranscriptContext }[] = [];
+    let session = 0;
+    const model = scriptedModel((request) => {
+        captured.push({ session, request: structuredClone(request as TranscriptContext) });
+
+        return fauxAssistantMessage([fauxText("ok")]);
+    });
+    const app = await openApp(model, join(root, "updates-data"));
+    const rg = TOOLS.find((tool) => tool.id === "rg")!;
+    // A connected machine whose ripgrep is behind, as its record says (`Machine.tools`).
+    const machine: Machine = {
+        id: "m-box",
+        name: "box",
+        host: "10.0.0.9",
+        user: "u",
+        keyId: "k",
+        createdAt: 0,
+        hostKey: "SHA256:box",
+        remote: { platform: "linux", arch: "x64", home: "/home/u" },
+        tools: { rg: "15.0.0" },
+    };
+
+    app.machines.sshHosts = () => [{ machine, alias: "box" }];
+    app.machines.list = () => [machine];
+
+    const heads = (of: number) => captured.filter((each) => each.session === of).map((each) => resolveTranscript(each.request, false).messages[0]!);
+    const prompt = (of: number) => getCurrentSystemPrompt(captured.findLast((each) => each.session === of)!.request.messages);
+
+    try {
+        session = 1;
+        const first = await newSession(app);
+
+        await say(app, first, "turn 1");
+        assert.match(prompt(1), new RegExp(`Updates there [^:]*: rg 15\\.0\\.0 → ${rg.version.replaceAll(".", "\\.")} on box: offer them\\.`));
+
+        // The owner updates it (Install tools, or machine_tools on a card): the open session's prompt stays as it was.
+        machine.tools = { rg: rg.version };
+        await say(app, first, "turn 2");
+
+        // A session started now has none; a tool behind later rewrites nothing there either.
+        session = 2;
+        const second = await newSession(app);
+
+        await say(app, second, "turn 1");
+        assert.doesNotMatch(prompt(2), /Updates there/);
+        machine.tools = { rg: "14.0.0" };
+        await say(app, second, "turn 2");
+
+        for (const each of [1, 2]) {
+            const [one, two] = heads(each);
+
+            assert.deepEqual(two, one, `session ${each}'s system prompt`);
+        }
+
+        assert.match(prompt(2), /machine_tools shows the tools/);
+    } finally {
+        await app.close();
     }
 });

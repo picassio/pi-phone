@@ -2725,7 +2725,9 @@ so Pi changes them through the settings tools; "the last session" is the one the
     and leaves the machine's own programs alone; Settings has no Remove button for the pinned tools. Each install step
     names itself (`step=`), and the script's EXIT trap prints `Failed while <step> (exit N).` on a failure, which both
     Install tools and the tool show. The environment section (owner's sessions) names `machine_tools` and the updates
-    `Machine.tools` shows (`outdatedTools`), for Pi to offer; no setting: the card is the gate.
+    `Machine.tools` shows (`outdatedTools`), for Pi to offer; no setting: the card is the gate. The updates are those of
+    the session's first render, kept from its section as shown (`frozenUpdates`, PP-598): an install or update elsewhere
+    changed this line in every open owner's session and rewrote its prompt cache; status says what is behind now.
   - **Sessions there:** bash's command gets `PATH="$HOME/.pi/mobile/tools/bin:$PATH"` first (`prepare` in `app.ts`),
     then the installed tools' `sessionEnv` exports (TLC's `TLA2TOOLS` and `JAVA`);
     the environment section names the installed tools (`toolsNote`), with how to render with HyperFrames where it is

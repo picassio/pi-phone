@@ -775,7 +775,8 @@ No Termux, no laptop, no cloud VM.
   goes with it. Pi does it too with `machine_tools`: it shows each machine's tools (installed version, current version,
   size), and installs, updates or removes them after you approve one card with the machine and each tool's version from
   and to and its size, the same install as Install tools; it says each tool's version line, or the step that failed,
-  and offers an update when a tool is behind.
+  and offers an update when a tool is behind (those behind when the session started: a later install does not rewrite
+  an open session's prompt, so it keeps its prompt cache).
 - **Pi's browser on a machine.** A session on a machine browses in a headless Chrome there (its own Chrome, Chromium or
   Edge, else the machine tool), watched in the same panel ("Pi's browser on <machine>"). It opens the machine's own
   addresses, so Pi can try the web app you run there (`localhost:3000`), and uploads and PDFs use the machine's files.

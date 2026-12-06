@@ -474,4 +474,6 @@ is skipped on purpose.
   prompt cache. Rewritten for pi-phone: Pi still gets the date, as a note before the first message and before the first
   message of each day (`message-dates.ts`, from each message's own time, in the app's time zone, with the weekday),
   not behind `PI_POCKET_PROMPT_DATE`; pi-phone's prompt had no runtime facts, so `background` `runtime` is not taken.
-  Test: `test/prompt-prefix.test.ts`, after upstream's (each request starts with the one before, across days).
+  Test: `test/prompt-prefix.test.ts`, after upstream's (each request starts with the one before, across days). The
+  same commit's idea for pi-phone's own volatile line: the machine tools' updates (PP-325) stay as the session first
+  had them (`frozenUpdates`), so an install elsewhere rewrites no open session's prompt.
