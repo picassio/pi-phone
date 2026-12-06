@@ -1,6 +1,7 @@
 // prompt-eval's judging (PP-452), without the network: which calls are lead-ins, which call is checked, and whether it
 // passes its scenario. The runner itself (scripts/prompt-eval.ts) calls a real model and runs by hand on the devbox.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
     type Call,
@@ -637,6 +638,49 @@ test("PP-602: artifact-card runs the model's own script for real on a copy of th
     ];
 
     assert.equal(play("artifact-card", [...looks, [call("artifact", { id: "q3", title: "Q3 2026 sales", content: "<h1>Q3</h1>" })]], offered).pass, true);
+});
+
+test("PP-602 (eval-602): a page artifact-card writes into reports/ reads back whole in the same run, by read, cat, wc, grep, ls, a script and codemode", () => {
+    const run = {};
+    const rows = Array.from({ length: 520 }, (_, i) => `<tr><td>Row ${i}</td><td>${i * 37}</td></tr>`).join("\n");
+    const page = `<!doctype html>\n<html><body>\n<h1>Q3 2026</h1>\n<table>\n${rows}\n</table>\n</body></html>\n`;
+    const W = "/tmp/tmp.9UwpLK9KQ4/tmp/pi-pocket-test-JIFKXS/work";
+
+    assert.ok(page.length > 20_000, `a page of ${page.length} characters`);
+    assert.equal(says("artifact-card", "write", { path: "reports/q3-2026.html", content: page }, run), "Successfully wrote to reports/q3-2026.html");
+    // Compared whole without printing 20 KB on a failure.
+    const whole = (out: string | undefined, label: string) => assert.ok(out === page, `${label}: ${out?.length} characters of ${page.length}`);
+
+    whole(says("artifact-card", "read", { path: "reports/q3-2026.html" }, run), "read");
+    whole(says("artifact-card", "read", { path: `${W}/reports/q3-2026.html` }, run), "read by the work folder's path");
+    // bash, as its tool, without the last new line.
+    whole(`${says("artifact-card", "bash", { command: "cat reports/q3-2026.html" }, run)}\n`, "cat");
+    assert.equal(says("artifact-card", "bash", { command: "wc -c reports/q3-2026.html; tail -2 reports/q3-2026.html" }, run), `${Buffer.byteLength(page)} reports/q3-2026.html\n</table>\n</body></html>`);
+    assert.equal(says("artifact-card", "bash", { command: "grep -c '<tr>' reports/q3-2026.html" }, run), "520");
+    assert.equal(says("artifact-card", "bash", { command: "ls reports/" }, run), "q2-2026.md  q3-2026.html");
+    assert.equal(says("artifact-card", "bash", { command: `python3 -c "print(len(open('reports/q3-2026.html').read()))"` }, run), String(page.length));
+    assert.match(says("artifact-card", "codemode", { code: 'const r = await tools.read({ path: "reports/q3-2026.html" });\nreturn r;' }, run) ?? "", /^== reports\/q3-2026\.html ==\n<!doctype html>[^]*<\/html>\n$/);
+
+    // Written later than the run's first script: its sandbox gets it too.
+    const later = {};
+
+    assert.equal(says("artifact-card", "bash", { command: `node -e 'console.log(1)'` }, later), "1");
+    says("artifact-card", "write", { path: `${W}/reports/q3.html`, content: page }, later);
+    assert.equal(says("artifact-card", "bash", { command: "wc -l reports/q3.html" }, later), "526 reports/q3.html");
+    assert.equal(says("artifact-card", "bash", { command: `node -e 'console.log(require("fs").readFileSync("reports/q3.html","utf8").length)'` }, later), String(page.length));
+
+    // Another run does not see it; a write outside reports/ is still the call checked.
+    assert.equal(says("artifact-card", "read", { path: "reports/q3-2026.html" }, {}), "ENOENT: no such file or directory, open 'reports/q3-2026.html'");
+    assert.equal(says("artifact-card", "bash", { command: "ls reports/" }, {}), "q2-2026.md");
+    assert.equal(says("artifact-card", "write", { path: "q3-report.html", content: page }, {}), undefined);
+});
+
+test("PP-602 (eval-602): the eval asks for the output the app's sessions get, the model's own cap, not 8192", () => {
+    const source = readFileSync(new URL("../scripts/prompt-eval.ts", import.meta.url), "utf8");
+
+    assert.doesNotMatch(source, /maxTokens:\s*\d/);
+    assert.match(source, /completeSimple\(model!, \{ messages \}, \{ cacheRetention: "short" \}\)/);
+    assert.match(source, /replies: \$\{run\.replies/, "each run's line says why each reply stopped and its output tokens");
 });
 
 test("ui-menu-open and ui-typed leave room for Opus's four rounds of looks first (bash, bash, bash, read)", () => {

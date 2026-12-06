@@ -138,9 +138,14 @@ const TREES = values.compare === undefined ? 1 : 2;
 const planned = scenarios.length * RUNS * TREES;
 const most = scenarios.reduce((sum, scenario) => sum + ((scenario.rounds ?? MAX_LEAD_INS) + 1) * RUNS * TREES, 0);
 
+// Output as the app's sessions have it: they send no max_tokens, so the model's own cap applies (PP-602: 8192 here cut
+// a long report's thinking and its write, which a session never sees).
+const OUTPUT_CAP = anthropicProvider().getModels().find((each) => each.id === MODEL)!.maxTokens;
+
 console.log(
     `Planned: ${planned} requests (${scenarios.length} scenarios × ${RUNS} runs × ${TREES} tree${TREES === 1 ? "" : "s"}), at most ${most} with lead-ins; ` +
-        `a provider's passing error is tried again, at most ${TRIES - 1} times a request. Model ${MODEL} on Anthropic, account ${ACCOUNT}.`,
+        `a provider's passing error is tried again, at most ${TRIES - 1} times a request. Model ${MODEL} on Anthropic, account ${ACCOUNT}, ` +
+        `output up to ${OUTPUT_CAP} tokens a request (the model's cap, as in the app).`,
 );
 
 if (values["dry-run"]) {
@@ -293,7 +298,19 @@ const offeredIn =
                 (message.toolsAdded ?? []).some((each) => each.name === tool && parameter in (((each.parameters as { properties?: object }).properties ?? {}) as object)),
         );
 
-type Run = { trace: Trace; requests: number; error?: string };
+type Run = { trace: Trace; requests: number; error?: string; replies: string[] };
+
+/**
+ * One reply as the run's line shows it: why it stopped, its output tokens (thinking among them), and what it held (text
+ * and each call's arguments, in characters). A `length` stop is a reply cut at the output cap: its call is cut too.
+ */
+function replySays(reply: AssistantMessage): string {
+    const text = reply.content.reduce((sum, part) => sum + (part.type === "text" ? part.text.length : 0), 0);
+    const calls = reply.content.flatMap((part) => (part.type === "toolCall" ? [`${part.name} ${JSON.stringify(part.arguments).length}c${part.argumentsError === undefined ? "" : " bad args"}`] : []));
+    const thinking = reply.usage.reasoning === undefined ? "" : `, ${reply.usage.reasoning} thinking`;
+
+    return `${reply.stopReason} ${reply.usage.output}t${thinking}, text ${text}c${calls.length === 0 ? "" : `, ${calls.join(", ")}`}`;
+}
 
 /** Every request's tokens, for the report: whether the provider's prompt cache held. */
 const tokens = { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 };
@@ -310,7 +327,8 @@ async function ask(messages: Message[]): Promise<AssistantMessage> {
         }
 
         try {
-            reply = await runtime.completeSimple(model!, { messages }, { maxTokens: 8192, cacheRetention: "short" });
+            // No maxTokens, as the app's sessions: the model's own cap (`OUTPUT_CAP`), its thinking within it.
+            reply = await runtime.completeSimple(model!, { messages }, { cacheRetention: "short" });
         } catch (error) {
             stopIfExpired(error instanceof Error ? `${error.message} ${String(error.cause)}` : String(error));
             throw error;
@@ -342,14 +360,16 @@ async function runOnce(captured: Captured, scenario: Scenario): Promise<Run> {
     const rounds = scenario.rounds ?? MAX_LEAD_INS;
     let text = "";
     let requests = 0;
+    const replies: string[] = [];
 
     for (let round = 0; round <= rounds; round++) {
         const reply = await ask(messages);
 
         requests++;
+        replies.push(replySays(reply));
 
         if (reply.stopReason === "error" || reply.stopReason === "aborted") {
-            return { trace: { leadIns, call: undefined, text }, requests, error: reply.errorMessage ?? reply.stopReason };
+            return { trace: { leadIns, call: undefined, text }, requests, error: reply.errorMessage ?? reply.stopReason, replies };
         }
 
         const toolCalls = reply.content.flatMap((part) => (part.type === "toolCall" ? [part] : []));
@@ -359,7 +379,7 @@ async function runOnce(captured: Captured, scenario: Scenario): Promise<Run> {
         const next = nextStep({ calls, text }, captured.files, stubs, state);
 
         if (!next.more) {
-            return { trace: { leadIns: [...leadIns, ...next.leadIns], call: next.call, text }, requests };
+            return { trace: { leadIns: [...leadIns, ...next.leadIns], call: next.call, text }, requests, replies };
         }
 
         leadIns.push(...calls);
@@ -376,7 +396,7 @@ async function runOnce(captured: Captured, scenario: Scenario): Promise<Run> {
         );
     }
 
-    return { trace: { leadIns, call: undefined, text: `${text}\n(stopped after ${rounds} rounds of lead-ins)` }, requests };
+    return { trace: { leadIns, call: undefined, text: `${text}\n(stopped after ${rounds} rounds of lead-ins)` }, requests, replies };
 }
 
 type Job = { tree: number; scenario: Scenario; run: number };
@@ -393,10 +413,16 @@ async function perform(job: Job): Promise<void> {
     const started = Date.now();
     const captured = trees[job.tree]!.captured;
     const run = await runOnce(captured, job.scenario);
-    const outcome = run.error === undefined ? judge(job.scenario.expect, run.trace, offeredIn(captured[job.scenario.variant])) : { pass: false, path: "error", why: `error: ${run.error}` };
+    const judged = run.error === undefined ? judge(job.scenario.expect, run.trace, offeredIn(captured[job.scenario.variant])) : { pass: false, path: "error", why: `error: ${run.error}` };
+    // A reply cut at the output cap says so in the failure: it is the cap's, not the model's choice.
+    const cut = run.replies.filter((each) => each.startsWith("length ")).length;
+    const outcome = judged.pass || cut === 0 ? judged : { ...judged, why: `${judged.why}; ${cut} repl${cut === 1 ? "y" : "ies"} cut at the output cap` };
 
     results.push({ job, outcome, requests: run.requests, ms: Date.now() - started, error: run.error !== undefined });
-    console.error(`${outcome.pass ? "pass" : "FAIL"} ${trees[job.tree]!.label} ${job.scenario.id} #${job.run + 1}: ${outcome.path}${outcome.pass ? "" : ` (${outcome.why})`}`);
+    console.error(
+        `${outcome.pass ? "pass" : "FAIL"} ${trees[job.tree]!.label} ${job.scenario.id} #${job.run + 1}: ${outcome.path}${outcome.pass ? "" : ` (${outcome.why})`}\n` +
+            `  replies: ${run.replies.map((each, index) => `${index + 1}. ${each}`).join(" | ")}`,
+    );
 }
 
 const started = Date.now();

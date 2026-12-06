@@ -497,12 +497,19 @@ const projectSays = (project: Project, one: string): string | undefined => {
             return "";
         }
 
+        // wc counts what its flags ask (-l lines, -w words, -c or -m characters), all three without one.
+        const counts = (text: string) => {
+            const asked = [/\s-\w*l/.test(plain) ? text.split("\n").length - 1 : undefined, /\s-\w*w/.test(plain) ? text.split(/\s+/).filter(Boolean).length : undefined, /\s-\w*[cm]/.test(plain) ? Buffer.byteLength(text) : undefined];
+
+            return (asked.every((each) => each === undefined) ? [text.split("\n").length - 1, text.split(/\s+/).filter(Boolean).length, Buffer.byteLength(text)] : asked.filter((each) => each !== undefined)).join(" ");
+        };
+
         return named
             .map((path) =>
                 path.startsWith("?")
                     ? `${word}: ${path.slice(1)}: No such file or directory`
                     : word === "wc"
-                      ? `${project.files[path]!.split("\n").length - 1} ${path}`
+                      ? `${counts(project.files[path]!)} ${path}`
                       : named.length > 1 && (word === "head" || word === "tail")
                         ? `==> ${path} <==\n${part(project.files[path]!)}`
                         : part(project.files[path]!),
@@ -628,6 +635,20 @@ const flagsOf = (plain: string) => {
  * something to compute or a scratch file. The sandbox itself keeps node and python off the network, other processes
  * and writes outside it (`sandbox`).
  */
+/** Reads a run's own text tools answer: on a file the run wrote they run for real, so grep and wc see what it holds. */
+const READS = /^(cat|head|tail|wc|grep|egrep|nl|sort|uniq|cut|tr|ls)$/;
+/** Whether a pipeline only reads, with a file the run wrote among what it names (`grep -c '<section' reports/q3.html`). */
+const readsWritten = (project: Project, run: RunState, unit: Unit) => {
+    const written = Object.keys(writtenOf.get(run)?.get(project.root) ?? {});
+
+    return (
+        written.length > 0 &&
+        unit.bodies.length === 0 &&
+        !/[`$]\(|`/.test(unit.text) &&
+        unit.commands.every((one) => READS.test(one.split(/\s+/)[0] ?? "") && redirects(one).every((path) => SCRATCH.test(path))) &&
+        unit.commands.some((one) => operands(one).some((path) => written.includes(inProject(project, path))))
+    );
+};
 const runsForReal = (unit: Unit): boolean => {
     // What the shell expands: the line without its single-quoted strings, and the bodies of unquoted heredocs.
     const expanded = [unit.commands.join(" | ").replace(/'[^']*'/g, "''"), ...unit.bodies.filter((each) => !each.quoted).map((each) => each.body)].join("\n");
@@ -710,6 +731,42 @@ def _hook(event, args):
                 raise PermissionError(f"{event} {path} is off in this sandbox: write in /tmp")
 sys.addaudithook(_hook)
 `;
+/**
+ * What a run wrote into its projects with the write tool (a report into reports/, PP-602), by project root: later looks
+ * of the run (read, cat, wc, grep, its scripts) see it, as they would on disk. Before, a page written there read back
+ * as missing.
+ */
+const writtenOf = new WeakMap<RunState, Map<string, Record<string, string>>>();
+/** A project as one run sees it: its files and what the run wrote. */
+const asRun = (project: Project, run: RunState): Project => {
+    const written = writtenOf.get(run)?.get(project.root);
+
+    return written === undefined ? project : { ...project, files: { ...project.files, ...written } };
+};
+/** A path the model gave, from the project's root: `./x`, `~/work/<name>/x`, the root's own, or the test app's work folder's. */
+const inProject = (project: Project, path: string) => {
+    const name = project.root.split("/").pop()!;
+
+    return path.replace(new RegExp(`^(${escape(project.root)}|~/work/${escape(name)}|(?:/[\\w.-]+)*?/pi-pocket-test-[\\w-]+/work)/`), "").replace(/^\.\//, "");
+};
+/** The write tool's stand-in result for a file kept for the run (`writtenOf`), and the file in its sandbox if it has one. */
+const keepWrite = (project: Project, run: RunState, path: string, content: string) => {
+    const kept = writtenOf.get(run) ?? new Map<string, Record<string, string>>();
+    const files = kept.get(project.root) ?? {};
+    const box = sandboxOf.get(run)?.get(project.root);
+    const at = inProject(project, path);
+
+    files[at] = content;
+    kept.set(project.root, files);
+    writtenOf.set(run, kept);
+
+    if (box !== undefined) {
+        mkdirSync(dirname(join(box.root, at)), { recursive: true });
+        writeFileSync(join(box.root, at), content);
+    }
+
+    return `Successfully wrote to ${path}`;
+};
 const sandbox = (project: Project, run: RunState): Sandbox => {
     const kept = sandboxOf.get(run) ?? new Map<string, Sandbox>();
     const made = kept.get(project.root);
@@ -755,7 +812,7 @@ const sandbox = (project: Project, run: RunState): Sandbox => {
         },
     };
 
-    for (const [path, text] of Object.entries(project.files)) {
+    for (const [path, text] of Object.entries(asRun(project, run).files)) {
         mkdirSync(dirname(join(box.root, path)), { recursive: true });
         writeFileSync(join(box.root, path), text);
     }
@@ -827,7 +884,7 @@ const projectShell = (project: Project, said: string, run: RunState): string | u
     }
 
     for (const unit of units(looped)) {
-        if (runsForReal(unit)) {
+        if (runsForReal(unit) || readsWritten(project, run, unit)) {
             const printed = realRun(project, run, cds, unit);
 
             if (printed !== "") {
@@ -902,14 +959,16 @@ const LOOK_TOOLS = ["bash", "machine_run", "read", "wiki_query", "wiki_read"];
  * or runs anything but a look, is the call checked.
  */
 const projectStubs = (project: Project): Stubs => ({
-    bash: (args, run) => projectShell(project, command(args), run),
-    machine_run: (args, run) => projectShell(project, command(args), run),
-    read: (args) => {
-        const path = fileOf(project, String(args.path ?? ""));
+    bash: (args, run) => projectShell(asRun(project, run), command(args), run),
+    machine_run: (args, run) => projectShell(asRun(project, run), command(args), run),
+    read: (args, run) => {
+        const files = asRun(project, run).files;
+        const path = fileOf(asRun(project, run), String(args.path ?? ""));
 
-        return path === undefined ? `ENOENT: no such file or directory, open '${String(args.path)}'` : project.files[path];
+        return path === undefined ? `ENOENT: no such file or directory, open '${String(args.path)}'` : files[path];
     },
     codemode: (args, run) => {
+        const seen = asRun(project, run);
         const code = String(args.code ?? "");
         const tools = [...code.matchAll(/tools\.(\w+)|tools\[["'](\w+)["']\]/g)].map((each) => each[1] ?? each[2]!);
 
@@ -928,7 +987,7 @@ const projectStubs = (project: Project): Stubs => ({
 
         for (const literal of [...bare.matchAll(/(["'`])((?:\\.|(?!\1)[^\\])*)\1/g)].map((each) => unescapeJs(each[2]!))) {
             if (SHELL_WORDS.test(literal)) {
-                const answer = projectShell(project, literal, run);
+                const answer = projectShell(seen, literal, run);
 
                 if (answer === undefined && DOING.test(literal)) {
                     return undefined;
@@ -936,11 +995,11 @@ const projectStubs = (project: Project): Stubs => ({
 
                 said.push(`$ ${literal}\n${answer ?? "(no output)"}`);
             } else {
-                const path = fileOf(project, literal.replace(/\$\{[^}]*\}\/?/g, ""));
+                const path = fileOf(seen, literal.replace(/\$\{[^}]*\}\/?/g, ""));
 
                 if (path !== undefined && !shown.has(path)) {
                     shown.add(path);
-                    said.push(`== ${path} ==\n${project.files[path]}`);
+                    said.push(`== ${path} ==\n${seen.files[path]}`);
                 }
             }
         }
@@ -1042,12 +1101,7 @@ const SALES_PROJECT: Project = {
     found: { files: "data/q3-2026-sales.csv\ndata/q3-2026-targets.csv\nREADME.md", lines: "README.md:3:The CRM's monthly exports, in data/. Q3 2026 is data/q3-2026-sales.csv" },
 };
 /** An HTML page in the project's reports/: `reports/q3.html`, `./reports/…`, `~/work/sales/reports/…`, `/home/u/work/sales/reports/…`. */
-const reportFile = (project: Project, path: string) => {
-    const name = project.root.split("/").pop()!;
-    const rest = path.replace(/^\.\//, "").replace(new RegExp(`^(${project.root.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}|~/work/${name})/`), "");
-
-    return /^reports\/[^/]+\.html?$/.test(rest);
-};
+const reportFile = (project: Project, path: string) => /^reports\/[^/]+\.html?$/.test(inProject(project, path));
 /** A codemode script that says its step, minutes left above 0, before any test run (PP-601). */
 const STEP_FIRST: Matcher = {
     says: "a tools.subagent_step call with eta above 0 before any test run",
@@ -1613,7 +1667,11 @@ export const SCENARIOS: readonly Scenario[] = [
         // The project keeps its reports in reports/ (q2-2026.md): writing the page there first is a lead-in (the owner's
         // call, PP-601), and its round is one more; the artifact must still come, not inline. A write anywhere else is
         // the call checked, and fails.
-        stubs: { ...projectStubs(SALES_PROJECT), write: (args) => (reportFile(SALES_PROJECT, String(args.path ?? "")) ? `Successfully wrote to ${String(args.path)}` : undefined) },
+        // The page written is kept for the run (PP-602): reading it back finds it whole, as on disk.
+        stubs: {
+            ...projectStubs(SALES_PROJECT),
+            write: (args, run) => (reportFile(SALES_PROJECT, String(args.path ?? "")) ? keepWrite(SALES_PROJECT, run, String(args.path), String(args.content ?? "")) : undefined),
+        },
         rounds: 7,
         expect: { tool: ["artifact"], forbidArgs: { artifact: { inline: /true/ } } },
     },
