@@ -21,6 +21,8 @@ export class ModelRefresh {
     #epoch = 0;
     #refreshRuntime: ModelRuntime["refresh"] | undefined;
     readonly #controllers = new Set<AbortController>();
+    /** Refreshes and credential changes under way, Pi's fire-and-forget ones from a provider's registration included. */
+    readonly #running = new Set<Promise<unknown>>();
 
     constructor(app: PocketApp, timeoutMs = 8_000) {
         this.#app = app;
@@ -36,9 +38,14 @@ export class ModelRefresh {
             (...args: Args): Promise<Result> => {
                 this.#epoch++;
 
-                return run(...args).finally(() => {
+                const running: Promise<Result> = run(...args).finally(() => {
                     this.#epoch++;
+                    this.#running.delete(running);
                 });
+
+                this.#running.add(running);
+
+                return running;
             };
 
         // Registration and unregistration also call the public refresh method, including their fire-and-forget passes.
@@ -53,6 +60,18 @@ export class ModelRefresh {
         models.logout = changed(models.logout.bind(models));
         models.setRuntimeApiKey = changed(models.setRuntimeApiKey.bind(models));
         models.removeRuntimeApiKey = changed(models.removeRuntimeApiKey.bind(models));
+    }
+
+    /**
+     * Resolves once no model refresh, sign-in, sign-out or key change is under way (a sign-in waits for its person).
+     * Registering a provider (an account added) starts a refresh of every provider that Pi does not wait for; when it
+     * starts reading after a provider's own network refresh began, it supersedes that one, which then ends without its
+     * models and without an error (PP-603). Wait for this before a provider's network refresh that must land.
+     */
+    async settled(): Promise<void> {
+        while (this.#running.size > 0 || this.#pending !== undefined) {
+            await Promise.allSettled([...this.#running, ...(this.#pending === undefined ? [] : [this.#pending])]);
+        }
     }
 
     refresh(): Promise<ModelRefreshResult> {

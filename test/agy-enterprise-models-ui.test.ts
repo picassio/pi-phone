@@ -3,13 +3,14 @@
 // ones first and then its other agent models (Gemini 4 Neon, Claude); each row's plan figures are its own model's
 // buckets, named by the effort, without Google's one group name "All Models"; the session's meter and its bars are the
 // session model's; a model the license's administrator has not enabled says so in the session, once. Google is stood
-// in for with the captured catalog and quota (neutral values). With PHONE_SHOTS, screenshots and layout reports go there.
+// in for with the captured catalog and quota (neutral values). Each test adds an account of its own and waits for its
+// models (PP-603). With PHONE_SHOTS, screenshots and layout reports go there.
 import { type App, cleanUp, cleanUpAll, home, owner, pastWelcome, root, say, work } from "./helpers.ts";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { join } from "node:path";
-import { after, before, test } from "node:test";
+import { after, before, test, type TestContext } from "node:test";
 import { AGY_PROVIDER, type AgySend } from "../src/server/antigravity.ts";
 import { createHandler } from "../src/server/http.ts";
 import { describeLayout, layoutCheck, parseLayout } from "../src/server/layout-check.ts";
@@ -23,7 +24,15 @@ const { PocketApp } = await import("../src/server/app.ts");
 
 const real = { skip: findBrowser() === undefined ? "no Chromium-based browser on this machine" : false } as const;
 const SHOTS = process.env.PHONE_SHOTS;
-const WORK = `${AGY_PROVIDER}~work`;
+/** Each test's account: its name, and the id `Accounts.add` makes of it. */
+const ACCOUNTS = {
+    picker390: "Work 390",
+    picker1280: "Work 1280",
+    picker1920: "Work 1920",
+    meter: "Work meter",
+    notAllowed: "Work neon",
+} as const;
+const idOf = (name: string) => `${AGY_PROVIDER}~${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
 
 let app: App;
 let server: Server;
@@ -66,24 +75,30 @@ before(async () => {
     const agent = join(root, "agent");
 
     mkdirSync(agent, { recursive: true });
-    // A Gemini Enterprise sign-in as `antigravity.ts` keeps one (a stand-in token, a neutral project).
+    // Each test's Gemini Enterprise sign-in as `antigravity.ts` keeps one (a stand-in token, a neutral project), under
+    // the id its account gets.
     writeFileSync(
         join(agent, "auth.json"),
-        JSON.stringify({
-            [WORK]: {
-                type: "oauth",
-                access: "ya29.stand-in",
-                refresh: "1//stand-in",
-                expires: Date.now() + 30 * 86_400_000,
-                projectId: "example-project-123",
-                osType: "linux",
-                arch: "amd64",
-                authMethod: "gcp",
-                location: "global",
-                userTier: "gcp-ge-plus-tier",
-                tierName: "Gemini Enterprise Plus",
-            },
-        }),
+        JSON.stringify(
+            Object.fromEntries(
+                Object.values(ACCOUNTS).map((name) => [
+                    idOf(name),
+                    {
+                        type: "oauth",
+                        access: "ya29.stand-in",
+                        refresh: "1//stand-in",
+                        expires: Date.now() + 30 * 86_400_000,
+                        projectId: "example-project-123",
+                        osType: "linux",
+                        arch: "amd64",
+                        authMethod: "gcp",
+                        location: "global",
+                        userTier: "gcp-ge-plus-tier",
+                        tierName: "Gemini Enterprise Plus",
+                    },
+                ]),
+            ),
+        ),
     );
     app = await PocketApp.open({
         dataDir: join(root, "agy-enterprise-ui-data"),
@@ -95,10 +110,6 @@ before(async () => {
         officecli: { runs: false },
     });
     pastWelcome(app);
-    app.accounts.add(AGY_PROVIDER, "Work");
-    await app.models.refresh({ providers: [WORK], allowNetwork: true, force: true });
-    app.providers.modelsChanged();
-    await app.usageLimits.get(WORK, true);
     server = createServer(createHandler({ app, listen: { host: "127.0.0.1", port: 0 }, restart: () => {} }));
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
@@ -117,6 +128,32 @@ after(() =>
         () => cleanUp(),
     ),
 );
+
+/**
+ * The test's own Gemini Enterprise account, signed in, with its catalog and quota read; removed when the test ends. Its
+ * registration starts a refresh of every provider that Pi does not wait for, which, when it begins after the account's
+ * network refresh, supersedes it: that one then ends with no models and no error (PP-603). So the network refresh waits
+ * until no refresh is under way, and the account is ready when its models are listed, not after a while.
+ */
+async function signedIn(t: TestContext, name: string): Promise<string> {
+    const { id } = app.accounts.add(AGY_PROVIDER, name);
+
+    assert.equal(id, idOf(name), "the id its sign-in was written under");
+    t.after(() => app.accounts.remove(id));
+    await app.providers.modelRefresh.settled();
+    const refreshed = await app.models.refresh({ providers: [id], allowNetwork: true, force: true });
+
+    assert.equal(refreshed.errors.get(id), undefined, `${name}'s catalog read`);
+    assert.deepEqual(
+        ["gemini-4-carbon", "gemini-4-neon"].filter((model) => app.models.getModel(id, model) !== undefined),
+        ["gemini-4-carbon", "gemini-4-neon"],
+        `${name}'s models listed (none: its refresh was superseded)`,
+    );
+    app.providers.modelsChanged();
+    assert.notEqual(await app.usageLimits.get(id, true), undefined, `${name}'s quota read`);
+
+    return id;
+}
 
 async function until(check: () => Promise<boolean> | boolean, what: string, timeoutMs = 20_000): Promise<void> {
     const started = Date.now();
@@ -150,10 +187,10 @@ async function click(selector: string): Promise<void> {
     await page.click({ selector });
 }
 
-/** The open picker's rows: name and line, for the Work account's models. */
-const rows = () =>
+/** The open picker's rows: name and line, for the account's models. */
+const rows = (name: string) =>
     inPage<string[]>(
-        `return JSON.stringify([...document.querySelectorAll(".model-menu .pop-menu-row")].map((row) => row.innerText.trim().split(/\\s*\\n\\s*/).join(" | ")).filter((row) => /Work account/.test(row)))`,
+        `return JSON.stringify([...document.querySelectorAll(".model-menu .pop-menu-row")].map((row) => row.innerText.trim().split(/\\s*\\n\\s*/).join(" | ")).filter((row) => row.includes(${JSON.stringify(` · ${name} account`)})))`,
     );
 
 /** A picture and the layout check's report, with PHONE_SHOTS. */
@@ -170,42 +207,45 @@ async function shot(name: string, width: number): Promise<void> {
     writeFileSync(join(SHOTS, `${name}.layout.txt`), `${report === undefined ? "no report" : describeLayout(report)}\n`);
 }
 
-for (const [viewport, label] of [
-    [VIEWPORTS.mobile, "390"],
-    [VIEWPORTS.desktop, "1280"],
-    [{ ...VIEWPORTS.desktop, width: 1920 }, "1920"],
+for (const [viewport, label, name] of [
+    [VIEWPORTS.mobile, "390", ACCOUNTS.picker390],
+    [VIEWPORTS.desktop, "1280", ACCOUNTS.picker1280],
+    [{ ...VIEWPORTS.desktop, width: 1920 }, "1920", ACCOUNTS.picker1920],
 ] as const) {
-    test(`at ${label} px: the Gemini Enterprise account's models are its families, each with its own plan figures`, real, async () => {
+    test(`at ${label} px: the Gemini Enterprise account's models are its families, each with its own plan figures`, real, async (t) => {
+        await signedIn(t, name);
         await page.setViewport(viewport);
         await page.navigate(`${base}/?sheet=para:settings`);
         await present('[data-part="wiki-capture-model"] .choice', "Wiki settings");
         await click('[data-part="wiki-capture-model"] .choice');
         await present(".model-menu", "the model picker");
-        await until(async () => (await rows()).some((row) => /High 25%/.test(row)), "the account's figures");
+        await until(async () => (await rows(name)).some((row) => /High 25%/.test(row)), "the account's figures");
 
-        const listed = await rows();
+        const listed = await rows(name);
 
         assert.deepEqual(
             listed.map((row) => row.split(" | ")[0]),
             ["Gemini 4 Carbon", "Gemini 4 Hydrogen", "Gemini 4 Argon", "Gemini 3.8 Flash", "Gemini 3.7 Flash", "Gemini 3.6 Flash", "Gemini 3.1 Pro", "Gemini 4 Neon", "Claude Opus 5.5"],
             "one model per family: the sorted ones, then the license's other agent models",
         );
-        assert.equal(listed[0], "Gemini 4 Carbon | google-antigravity · Work account · Medium 0% · High 25% · Low 0%", "its own buckets, by effort");
-        assert.equal(listed[1], "Gemini 4 Hydrogen | google-antigravity · Work account · High 50% · Medium 0%");
-        assert.equal(listed[2], "Gemini 4 Argon | google-antigravity · Work account", "a model with no bucket: no figures");
-        assert.equal(listed[7], "Gemini 4 Neon | google-antigravity · Work account · High 0% · XHigh 0%");
-        assert.equal(listed[8], "Claude Opus 5.5 | google-antigravity · Work account · High 0%");
+        assert.equal(listed[0], `Gemini 4 Carbon | google-antigravity · ${name} account · Medium 0% · High 25% · Low 0%`, "its own buckets, by effort");
+        assert.equal(listed[1], `Gemini 4 Hydrogen | google-antigravity · ${name} account · High 50% · Medium 0%`);
+        assert.equal(listed[2], `Gemini 4 Argon | google-antigravity · ${name} account`, "a model with no bucket: no figures");
+        assert.equal(listed[7], `Gemini 4 Neon | google-antigravity · ${name} account · High 0% · XHigh 0%`);
+        assert.equal(listed[8], `Claude Opus 5.5 | google-antigravity · ${name} account · High 0%`);
         assert.doesNotMatch(listed.join("\n"), /All Models|Flash Lite|Image/);
         await shot(`agy-enterprise-picker-${label}`, viewport.width);
         await page.press("Escape");
     });
 }
 
-test("a session on its model: the top bar's meter is that model's fullest bucket, and its bars are that model's efforts", real, async () => {
+test("a session on its model: the top bar's meter is that model's fullest bucket, and its bars are that model's efforts", real, async (t) => {
+    const account = await signedIn(t, ACCOUNTS.meter);
+
     await page.setViewport(VIEWPORTS.mobile);
     const { id } = await app.commands.createSession(owner(app), { cwd: work });
 
-    await app.commands.configure(id, owner(app), { model: { provider: WORK, modelId: "gemini-4-carbon" }, thinkingLevel: "medium" });
+    await app.commands.configure(id, owner(app), { model: { provider: account, modelId: "gemini-4-carbon" }, thinkingLevel: "medium" });
     await page.navigate(`${base}/s/${id}`);
     await present(".usage-meter", "the usage meter");
     await until(async () => (await inPage<string>(`return JSON.stringify(document.querySelector(".usage-meter").innerText.trim())`)) === "High 25%", "the meter on the model's fullest bucket");
@@ -218,11 +258,13 @@ test("a session on its model: the top bar's meter is that model's fullest bucket
     await shot("agy-enterprise-meter-390", 390);
 });
 
-test("a turn on a model the license's administrator has not enabled says so in the session, once, with no limit card", real, async () => {
+test("a turn on a model the license's administrator has not enabled says so in the session, once, with no limit card", real, async (t) => {
+    const account = await signedIn(t, ACCOUNTS.notAllowed);
+
     await page.setViewport(VIEWPORTS.mobile);
     const { id } = await app.commands.createSession(owner(app), { cwd: work });
 
-    await app.commands.configure(id, owner(app), { model: { provider: WORK, modelId: "gemini-4-neon" }, thinkingLevel: "high" });
+    await app.commands.configure(id, owner(app), { model: { provider: account, modelId: "gemini-4-neon" }, thinkingLevel: "high" });
     await page.navigate(`${base}/s/${id}`);
     turns = 0;
     await say(app, id, "Reply with exactly: pong");

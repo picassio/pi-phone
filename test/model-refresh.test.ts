@@ -127,6 +127,68 @@ test("refresh isolates failed and slow providers without blocking sessions", asy
     }
 });
 
+test("a refresh of every provider, as a registration starts one, begun during a provider's network refresh drops that one's models with no error; settled() waits for one under way first (PP-603)", async () => {
+    const base = app.models.getProvider("faux")!;
+    const model = (id: string) => ({ ...base.getModels()[0]!, provider: "catalog", id });
+    let listed = [model("old")];
+    let release: (() => void) | undefined;
+    let cached = 0;
+    const provider: Provider = {
+        ...base,
+        id: "catalog",
+        name: "catalog",
+        getModels: () => listed,
+        refreshModels: async (context) => {
+            if (!context.allowNetwork) {
+                cached++;
+
+                return;
+            }
+
+            // The provider's catalog, asked of the network, answers when the test says.
+            await new Promise<void>((resolve) => {
+                release = resolve;
+            });
+            await context.publish({
+                update: () => {
+                    listed = [model("new")];
+                },
+            });
+        },
+    };
+    const network = async (between: () => Promise<void>) => {
+        release = undefined;
+        const refreshed = app.models.refresh({ providers: ["catalog"], allowNetwork: true, force: true });
+
+        await until(() => release !== undefined, "the catalog asked");
+        await between();
+        release!();
+
+        return refreshed;
+    };
+
+    app.models.registerNativeProvider(provider);
+    await app.providers.modelRefresh.settled();
+
+    // Begun after the network refresh, the refresh of every provider supersedes it: no models, no error, not aborted.
+    const superseded = await network(async () => {
+        await app.models.refresh({ allowNetwork: false });
+    });
+
+    assert.deepEqual({ aborted: superseded.aborted, errors: [...superseded.errors.keys()] }, { aborted: false, errors: [] });
+    assert.equal(app.models.getModel("catalog", "new"), undefined, "the catalog's models dropped");
+
+    // A registration's refresh, not waited for by Pi: settled() ends after it, and the network refresh then lands.
+    const before = cached;
+
+    void app.models.refresh({ allowNetwork: false });
+    await app.providers.modelRefresh.settled();
+    assert.equal(cached, before + 1, "settled() waited for the refresh under way");
+    await network(async () => {});
+    assert.ok(app.models.getModel("catalog", "new"), "the catalog's models listed");
+    app.models.unregisterProvider("catalog");
+});
+
 test("the refresh endpoint requires an owner and the CSRF header", async () => {
     const server = createServer(
         createHandler({ app, listen: { host: "127.0.0.1", port: 0 }, restart: () => {} }),
