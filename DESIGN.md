@@ -2199,6 +2199,16 @@ so Pi changes them through the settings tools; "the last session" is the one the
     kept across a restart, so two spawns in one run keep two reporters (pi-pocket moved to `taskId:callId`; the
     digest's overwrite was a suspicion that `test/subagent-records.test.ts` cleared). Task ids are integer keys, which
     an object lists in ascending order: the oldest go first, and the stall watch's newest 20 are the last.
+  - **The `subagent` tool runs again after a restart** (PP-597, from pi-pocket #513: c7ed30fb, 2a98c698, 922ff7b8;
+    `replay: "safe"`, was `unsafe`, whose cut-off call the model saw as "interrupted and may have partially run").
+    `stop` reads the subagent's run (its task) and the messages queued, in one commit, and keeps them as its target
+    (memo `subagent.stop.target`) with whether they were there (`subagent.stop.hit`); it aborts only while `stopHits`:
+    the same run, a message it saw queued that has started since, or one still queued while the subagent is idle. A
+    stop run again after the subagent took newer work stops nothing; one with nothing to aim at says "X had no work to
+    stop." `spawn` and `send` keep their answer (memo `subagent.sent`: the text, the reporter, a cold compaction's
+    plan, what it runs on), the owner's answer to a model's card (`subagent.model.allow`) and a `/better` brief's task
+    (`subagent.brief`); a run cut off after its commit finds its reporter under the call's task and sends nothing
+    again. Not taken: pi-pocket's `stoppedBy` (a report saying who stopped a subagent), part of its held follow-ups.
   - **Idle subagents retire** (PP-515, story PP-472; the owner, 2026-11-14: "Dọn đi"; `subagent-retire.ts`). A session
     kept every subagent it spawned (#993: 106, most idle for days), and `subagent status` and the subagents bar listed
     them all. `SubagentsDoc.retired` (oldest first: name, conversation, `retiredAt`, `idleSince`, what it was asked)

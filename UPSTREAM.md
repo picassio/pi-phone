@@ -472,3 +472,9 @@ is skipped on purpose.
   `reported` keeps the newest 200 answers and the parent's `reporters` the newest 64 (`SUBAGENT_RECORDS`). Not taken:
   the `taskId:callId` key, as `api.taskId` is the call's own tool task in Pi Durable (two spawns in one run keep two
   reporters on the old code too). Test: `test/subagent-records.test.ts`.
+- Subagent `stop` stops only what it aimed at, and the `subagent` tool runs again after a restart (PP-597, from
+  pi-pocket 0.33 #513, Tanner Middleton: c7ed30fb, 5e456394, 2a98c698, 922ff7b8): the target run (its task id, not
+  upstream's `subagentRunKey`, as pi-phone's Pi Durable `LiveDoc.run` has no `first`) and queued messages read in one
+  commit and kept, `stopHits`, `replay: "safe"` with memos for spawn and send. pi-phone's own: "X had no work to
+  stop." for a stop that found nothing, the model card's answer and a `/better` brief's task kept. Not taken:
+  `stoppedBy`. Tests: `test/subagent-records.test.ts`.
