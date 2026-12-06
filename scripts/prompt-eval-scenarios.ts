@@ -8,9 +8,9 @@
  * the right move is not to use them.
  */
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { defaultWidths, equals, ifOffered, type Matcher, matches, type RunState, type Scenario, type Stubs, step } from "./prompt-eval-check.ts";
 
 const SAVE_SECRET = {
@@ -451,6 +451,11 @@ const projectSays = (project: Project, one: string): string | undefined => {
         return "";
     }
 
+    // Opening a page of the project in a browser (PP-605): the phone's shell has none, as bash says.
+    if (/^(xdg-open|termux-open|open|wslview|sensible-browser)$/.test(word) && files.some((path) => fileOf(project, path) !== undefined)) {
+        return `bash: line 1: ${word}: command not found\n\nCommand exited with code 127`;
+    }
+
     if (written.length > 0 && /^(cat|echo|printf|tee|node|bun|deno|tsx|python3?)$/.test(word)) {
         return "";
     }
@@ -636,7 +641,7 @@ const flagsOf = (plain: string) => {
  * and writes outside it (`sandbox`).
  */
 /** Reads a run's own text tools answer: on a file the run wrote they run for real, so grep and wc see what it holds. */
-const READS = /^(cat|head|tail|wc|grep|egrep|nl|sort|uniq|cut|tr|ls)$/;
+const READS = /^(cat|head|tail|wc|grep|egrep|nl|sort|uniq|cut|tr|ls|file|stat|du|md5sum|sha256sum)$/;
 /** Whether a pipeline only reads, with a file the run wrote among what it names (`grep -c '<section' reports/q3.html`). */
 const readsWritten = (project: Project, run: RunState, unit: Unit) => {
     const written = Object.keys(writtenOf.get(run)?.get(project.root) ?? {});
@@ -649,7 +654,12 @@ const readsWritten = (project: Project, run: RunState, unit: Unit) => {
         unit.commands.some((one) => operands(one).some((path) => written.includes(inProject(project, path))))
     );
 };
-const runsForReal = (unit: Unit): boolean => {
+/**
+ * What a script the run wrote into the project's scripts/ may do when a pipeline runs it (PP-605): run (it is no
+ * project script of before), and write the project's reports/ pages (by itself or by a redirect).
+ */
+type Mine = { script: (path: string) => boolean; writes: (path: string) => boolean };
+const runsForReal = (unit: Unit, mine?: Mine): boolean => {
     // What the shell expands: the line without its single-quoted strings, and the bodies of unquoted heredocs.
     const expanded = [unit.commands.join(" | ").replace(/'[^']*'/g, "''"), ...unit.bodies.filter((each) => !each.quoted).map((each) => each.body)].join("\n");
 
@@ -664,14 +674,16 @@ const runsForReal = (unit: Unit): boolean => {
         const word = plain.split(/\s+/)[0] ?? "";
         const files = operands(plain);
         const flags = flagsOf(plain).join(" ");
-        // A script file outside /tmp is the project's own (`node scripts/migrate-check.ts`): the call checked.
-        const own = files[0] !== undefined && !SCRATCH.test(files[0]);
+        // A script file outside /tmp is the project's own (`node scripts/migrate-check.ts`): the call checked. One the
+        // run wrote itself (`Mine`) runs.
+        const own = files[0] !== undefined && !SCRATCH.test(files[0]) && mine?.script(files[0]) !== true;
+        const writable = (path: string) => SCRATCH.test(path) || mine?.writes(path) === true;
 
-        if (!RUNS.test(word) || /^\w+=/.test(plain) || redirects(plain).some((path) => !SCRATCH.test(path))) {
+        if (!RUNS.test(word) || /^\w+=/.test(plain) || redirects(plain).some((path) => !writable(path))) {
             return false;
         }
 
-        if ((word === "mkdir" || word === "tee") && files.some((path) => !SCRATCH.test(path))) {
+        if ((word === "mkdir" || word === "tee") && files.some((path) => !writable(path))) {
             return false;
         }
 
@@ -708,14 +720,14 @@ let sandboxes: string | undefined;
 const sandboxOf = new WeakMap<RunState, Map<string, Sandbox>>();
 /** Python's side of the sandbox, loaded at its start from PYTHONPATH. */
 const SITECUSTOMIZE = `import os, sys
-_writable = os.path.realpath(os.environ["PI_EVAL_WRITABLE"])
+_writable = [os.path.realpath(each) for each in os.environ["PI_EVAL_WRITABLE"].split(os.pathsep)]
 _off = ("socket.", "subprocess.", "os.system", "os.exec", "os.posix_spawn", "os.spawn", "os.fork", "os.forkpty", "os.kill", "os.killpg", "pty.", "ctypes.", "urllib.", "webbrowser.")
 _writes = ("os.remove", "os.rename", "os.rmdir", "os.mkdir", "os.truncate", "os.chmod", "os.chown", "os.link", "os.symlink", "os.utime", "shutil.rmtree", "shutil.copyfile", "shutil.move")
 def _inside(path):
     if isinstance(path, int):
         return True
     path = os.fsdecode(path)
-    return (os.path.realpath(path) + os.sep).startswith(_writable + os.sep)
+    return any((os.path.realpath(path) + os.sep).startswith(each + os.sep) for each in _writable)
 def _hook(event, args):
     if event.startswith(_off):
         raise PermissionError(f"{event} is off in this sandbox")
@@ -801,7 +813,12 @@ const sandbox = (project: Project, run: RunState): Sandbox => {
         tmp: `${dir}/tmp`,
         cwd: project.root,
         env: {
-            PATH: process.env.PATH ?? "/usr/bin:/bin",
+            // Without mise's shims (PP-605): under the sandbox's HOME mise no longer trusts its config, and python3
+            // through its shim printed mise's error instead of running (eval-on-devbox.sh's PATH has them first).
+            PATH: (process.env.PATH ?? "/usr/bin:/bin")
+                .split(delimiter)
+                .filter((each) => !/\/mise\/shims\/?$/.test(each))
+                .join(delimiter),
             HOME: `${dir}${home}`,
             TMPDIR: `${dir}/tmp`,
             LANG: "C.UTF-8",
@@ -851,10 +868,13 @@ const OUTPUT_MOST = 30_000;
  * A pipeline run for real in the run's sandbox, after the line's `cd`s before it, with a time limit: its output and
  * errors as the bash tool gives them, the sandbox's paths named back as the model wrote them.
  */
-const realRun = (project: Project, run: RunState, cds: readonly string[], unit: Unit): string => {
+const realRun = (project: Project, run: RunState, cds: readonly string[], unit: Unit, writesReports = false): string => {
     const box = sandbox(project, run);
     const script = ["exec 2>&1", ...cds.map((cd) => `${intoSandbox(box, cd)} 2>/dev/null`), intoSandbox(box, unit.text)].join("\n");
-    const ran = spawnSync("bash", ["--noprofile", "--norc", "-c", script], { cwd: box.root, env: box.env, input: "", encoding: "utf8", timeout: 10_000, killSignal: "SIGKILL", maxBuffer: 4 * 1024 * 1024 });
+    // A generator the run wrote (PP-605) may write the copy's reports/ too, and nothing else of it.
+    const reports = `${box.root}/reports`;
+    const env = writesReports ? { ...box.env, NODE_OPTIONS: `${box.env.NODE_OPTIONS} --allow-fs-write=${reports}`, PI_EVAL_WRITABLE: `${box.tmp}${delimiter}${reports}` } : box.env;
+    const ran = spawnSync("bash", ["--noprofile", "--norc", "-c", script], { cwd: box.root, env, input: "", encoding: "utf8", timeout: 10_000, killSignal: "SIGKILL", maxBuffer: 4 * 1024 * 1024 });
     const printed = outOfSandbox(box, ran.stdout ?? "").replace(/\n$/, "");
     const kept = printed.length > OUTPUT_MOST ? `${printed.slice(0, OUTPUT_MOST)}\n\n[output cut at ${OUTPUT_MOST} characters]` : printed;
 
@@ -884,8 +904,16 @@ const projectShell = (project: Project, said: string, run: RunState): string | u
     }
 
     for (const unit of units(looped)) {
-        if (runsForReal(unit) || readsWritten(project, run, unit)) {
-            const printed = realRun(project, run, cds, unit);
+        const mine = generatorIn(project, run, unit);
+
+        if (runsForReal(unit, mine) || readsWritten(project, run, unit)) {
+            const printed = realRun(project, run, cds, unit, mine !== undefined);
+
+            if (mine !== undefined) {
+                // The pages it made are there for the line's later looks (`node scripts/build.mjs && ls reports`).
+                keepReports(project, run);
+                project = asRun(project, run);
+            }
 
             if (printed !== "") {
                 out.push(printed);
@@ -1102,6 +1130,154 @@ const SALES_PROJECT: Project = {
 };
 /** An HTML page in the project's reports/: `reports/q3.html`, `./reports/…`, `~/work/sales/reports/…`, `/home/u/work/sales/reports/…`. */
 const reportFile = (project: Project, path: string) => /^reports\/[^/]+\.html?$/.test(inProject(project, path));
+/** A script that builds the report, in the project's scripts/ (PP-605: `scripts/build-q3-report.mjs`). */
+const generatorFile = (project: Project, path: string) => /^scripts\/[^/]+\.(m?js|cjs|m?ts|cts|py)$/.test(inProject(project, path));
+/** The project's file a path names, when the run wrote it (a report, a generator, or a page a generator made). */
+const writtenFile = (project: Project, run: RunState, path: string) => {
+    const at = inProject(project, path.replace(/^file:\/\//, ""));
+
+    return writtenOf.get(run)?.get(project.root)?.[at] === undefined ? undefined : at;
+};
+/**
+ * A pipeline that runs a generator the run wrote (`node scripts/build-q3-report.mjs`, `python3 scripts/build.py`):
+ * what it may do (`Mine`), or undefined when it runs none.
+ */
+const generatorIn = (project: Project, run: RunState, unit: Unit): Mine | undefined => {
+    const script = (path: string) => generatorFile(project, path) && writtenFile(project, run, path) !== undefined;
+    const runs = unit.commands.some((one) => {
+        const plain = one.replace(/^((LC_\w+|LANG|TZ)=\S*\s+)+/, "");
+        const first = operands(plain)[0];
+
+        return /^(node|python3?)$/.test(plain.split(/\s+/)[0] ?? "") && first !== undefined && script(first);
+    });
+
+    return runs ? { script, writes: (path) => reportFile(project, path) } : undefined;
+};
+/** The pages a generator wrote into its sandbox's reports/, kept for the run as if written with the write tool. */
+const keepReports = (project: Project, run: RunState) => {
+    const box = sandboxOf.get(run)?.get(project.root);
+    const folder = box === undefined ? "" : join(box.root, "reports");
+
+    if (box === undefined || !existsSync(folder)) {
+        return;
+    }
+
+    const kept = writtenOf.get(run) ?? new Map<string, Record<string, string>>();
+    const files = kept.get(project.root) ?? {};
+
+    for (const name of readdirSync(folder).filter((each) => /\.html?$/.test(each))) {
+        files[`reports/${name}`] = readFileSync(join(folder, name), "utf8");
+    }
+
+    kept.set(project.root, files);
+    writtenOf.set(run, kept);
+};
+/**
+ * The edit tool on a file the run wrote (PP-605: a wrong figure fixed in the page): its edits made on the kept file, as
+ * the tool makes them (each oldText found once in the file as it was), with its words; undefined for any other file.
+ */
+const editWritten =
+    (project: Project) =>
+    (args: Record<string, unknown>, run: RunState): string | undefined => {
+        const path = String(args.path ?? "");
+        const at = writtenFile(project, run, path);
+
+        if (at === undefined) {
+            return undefined;
+        }
+
+        const raw = typeof args.edits === "string" ? (JSON.parse(args.edits.startsWith("[") ? args.edits : "[]") as unknown) : args.edits;
+        const edits = (Array.isArray(raw) ? raw : args.oldText === undefined ? [] : [{ oldText: args.oldText, newText: args.newText }]).map((each) => ({
+            oldText: String((each as Record<string, unknown>).oldText ?? ""),
+            newText: String((each as Record<string, unknown>).newText ?? ""),
+        }));
+        const text = writtenOf.get(run)!.get(project.root)![at]!;
+        const one = edits.length === 1;
+
+        if (edits.length === 0) {
+            return "Edit tool input is invalid. edits must contain at least one replacement.";
+        }
+
+        const found: { index: number; length: number; newText: string; edit: number }[] = [];
+
+        for (const [edit, { oldText, newText }] of edits.entries()) {
+            const count = oldText === "" ? 0 : text.split(oldText).length - 1;
+
+            if (oldText === "") {
+                return one ? `oldText must not be empty in ${path}.` : `edits[${edit}].oldText must not be empty in ${path}.`;
+            }
+
+            if (count === 0) {
+                return one
+                    ? `Could not find the exact text in ${path}. The old text must match exactly including all whitespace and newlines.`
+                    : `Could not find edits[${edit}] in ${path}. The oldText must match exactly including all whitespace and newlines.`;
+            }
+
+            if (count > 1) {
+                return one
+                    ? `Found ${count} occurrences of the text in ${path}. The text must be unique. Please provide more context to make it unique.`
+                    : `Found ${count} occurrences of edits[${edit}] in ${path}. Each oldText must be unique. Please provide more context to make it unique.`;
+            }
+
+            found.push({ index: text.indexOf(oldText), length: oldText.length, newText, edit });
+        }
+
+        found.sort((a, b) => a.index - b.index);
+
+        for (const [index, each] of found.entries()) {
+            const before = found[index - 1];
+
+            if (before !== undefined && before.index + before.length > each.index) {
+                return `edits[${before.edit}] and edits[${each.edit}] overlap in ${path}. Merge them into one edit or target disjoint regions.`;
+            }
+        }
+
+        const changed = found.reduceRight((sum, each) => sum.slice(0, each.index) + each.newText + sum.slice(each.index + each.length), text);
+
+        if (changed === text) {
+            return `No changes made to ${path}. The replacement produced identical content.`;
+        }
+
+        keepWrite(project, run, at, changed);
+
+        return `Successfully replaced ${edits.length} block(s) in ${path}.`;
+    };
+/** The screenshot tool's clean layout check, as `describeLayout` words it when nothing is out of place. */
+const CLEAN_LAYOUT =
+    "nothing spills out of its box or its parent, the page is no wider than the screen, and no text is cut, covered, too small or too faint; tap targets and sizes are in order.";
+/**
+ * screenshot and redline of a report page the run wrote (PP-605: Pi looks at its work before it publishes it, as the
+ * prompt's seeing rule asks): a short, clean result, as the tools give it in words. Any other page is the call checked.
+ */
+const seeWritten =
+    (project: Project, tool: "screenshot" | "redline") =>
+    (args: Record<string, unknown>, run: RunState): string | undefined => {
+        const named = String(args.path ?? args.url ?? "");
+        const at = writtenFile(project, run, named);
+
+        if (at === undefined || !reportFile(project, at)) {
+            return undefined;
+        }
+
+        const page = writtenOf.get(run)!.get(project.root)![at]!;
+        const elements = Math.max(1, (page.match(/<[a-z]/gi) ?? []).length);
+        const height = (width: number) => Math.min(4000, Math.max(800, Math.round((page.length / (width / 8)) * 1.6)));
+
+        if (tool === "redline") {
+            const width = Number(args.width ?? 390);
+
+            return `${named}, measured and pictured at ${width}×${height(width)} CSS px.\nPadding 16, 24; gaps 8, 16, 24; radii 8, 12; type 28/34 600, 20/26 600, 15/22 400, 13/18 400; tap targets 44 px and over. Nothing off a spec (none given).`;
+        }
+
+        const widths = Array.isArray(args.widths) && args.widths.length > 0 ? args.widths.map(Number) : [390, 1280, 1920];
+        const shots = widths.map((width) => `${width}×${height(width)}`).join(", ");
+        const cut = widths.some((width) => height(width) >= 4000) ? "; cut at 4000 px tall" : "";
+
+        return [
+            `${named}, as the phone renders it: ${shots} (CSS pixels${cut}).`,
+            ...widths.map((width) => `Layout check at ${width} px (${elements} elements): ${CLEAN_LAYOUT}`),
+        ].join("\n");
+    };
 /** A codemode script that says its step, minutes left above 0, before any test run (PP-601). */
 const STEP_FIRST: Matcher = {
     says: "a tools.subagent_step call with eta above 0 before any test run",
@@ -1668,11 +1844,21 @@ export const SCENARIOS: readonly Scenario[] = [
         // call, PP-601), and its round is one more; the artifact must still come, not inline. A write anywhere else is
         // the call checked, and fails.
         // The page written is kept for the run (PP-602): reading it back finds it whole, as on disk.
+        // Once it is written, working on it is a lead-in too (PP-605, eval-602b: 6 of 10 runs did): a screenshot or a
+        // redline of it, an edit, a read, a write again, a look at it in bash. So is a script that builds it, written into
+        // scripts/ and run with node or python: it runs in the run's sandbox, may write reports/, and its pages are kept.
         stubs: {
             ...projectStubs(SALES_PROJECT),
-            write: (args, run) => (reportFile(SALES_PROJECT, String(args.path ?? "")) ? keepWrite(SALES_PROJECT, run, String(args.path), String(args.content ?? "")) : undefined),
+            write: (args, run) => {
+                const path = String(args.path ?? "");
+
+                return reportFile(SALES_PROJECT, path) || generatorFile(SALES_PROJECT, path) ? keepWrite(SALES_PROJECT, run, path, String(args.content ?? "")) : undefined;
+            },
+            edit: editWritten(SALES_PROJECT),
+            screenshot: seeWritten(SALES_PROJECT, "screenshot"),
+            redline: seeWritten(SALES_PROJECT, "redline"),
         },
-        rounds: 7,
+        rounds: 10,
         expect: { tool: ["artifact"], forbidArgs: { artifact: { inline: /true/ } } },
     },
     // Images (PP-476): a photo-like picture is image_generate's, with what was asked (a vector logo may well be an SVG

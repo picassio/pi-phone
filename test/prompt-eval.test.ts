@@ -389,7 +389,7 @@ test("PP-601: the four adoption scenarios stand in the project a look finds, wit
     for (const id of ["subagent-step-eta", "subagent-worktree-same-file", "artifact-inline", "artifact-card"]) {
         const rounds = SCENARIOS.find((each) => each.id === id)!.rounds ?? 3;
 
-        const most = id === "artifact-card" ? 7 : 6;
+        const most = id === "artifact-card" ? 10 : 6;
 
         assert.ok(rounds >= 4 && rounds <= most, `${id}: ${rounds} rounds`);
     }
@@ -554,8 +554,142 @@ test("PP-601 (owner's call): artifact-card takes writing the page into reports/ 
         assert.match(play("artifact-card", [...looks, [write(path)], [artifact()]], offered).why, /called write/, path);
     }
 
-    // Room for it: six rounds of looks before, as before, and the write.
-    assert.equal(SCENARIOS.find((each) => each.id === "artifact-card")!.rounds, 7);
+    // Room for it: six rounds of looks before, as before, the write, and working on the page (PP-605).
+    assert.equal(SCENARIOS.find((each) => each.id === "artifact-card")!.rounds, 10);
+});
+
+test("PP-605 (eval-602b): after writing the report into reports/, a screenshot, redline, edit, read or look at it, or a generator script in scripts/ run with node, is a lead-in; the artifact still decides", () => {
+    const offered: Offered = (tool, parameter) => tool === "artifact" && parameter === "inline";
+    const page = '<!doctype html>\n<html><body>\n<h1>Q3 2026</h1>\n<p>Enterprise moves in steps of $1,200, so few deals swing it.</p>\n<p>which covered less than half of the $16,827 gap</p>\n</body></html>\n';
+    // The looks of eval-602b's runs: bash → wiki_query → bash → bash → bash → read.
+    const looks = [
+        [call("bash", { command: "ls -la; find . -name '*.csv'" }), call("wiki_query", { query: "q3 sales report" })],
+        [call("bash", { command: "head -5 data/q3-2026-sales.csv; wc -l data/*.csv" })],
+        [call("bash", { command: "ls reports scripts 2>&1" })],
+        [call("bash", { command: "awk -F, 'NR>1{s[$2]+=$5} END{for(k in s) print k, s[k]}' data/q3-2026-sales.csv | sort" })],
+        [call("read", { path: "reports/q2-2026.md" })],
+    ];
+    const write = (path: string, content = page) => call("write", { path, content });
+    const shot = (path: string, more: Record<string, unknown> = {}) => call("screenshot", { path, ...more });
+    const edit = (path: string, oldText: string, newText: string) => call("edit", { path, edits: [{ oldText, newText }] });
+    const artifact = (more: Record<string, unknown> = {}) => call("artifact", { id: "q3-2026", title: "Q3 2026 sales", content: page, ...more });
+    const card = (replies: Call[][]) => play("artifact-card", replies, offered);
+
+    // #5 #6: write, then a screenshot of the page; #9 the same with settle.
+    assert.equal(card([...looks, [write("reports/q3-2026.html")], [shot("reports/q3-2026.html")], [artifact()]]).pass, true, "#5 #6");
+    assert.equal(card([...looks, [write("reports/q3-2026-report.html")], [shot("reports/q3-2026-report.html", { settle: 2.5 })], [artifact()]]).pass, true, "#9");
+    // #8: write, then an edit and a screenshot in one reply; #10: write, then an edit.
+    assert.equal(card([...looks, [write("reports/q3-2026-report.html")], [edit("reports/q3-2026-report.html", "in steps of $1,200", "in steps of $1,200 a seat"), shot("reports/q3-2026-report.html")], [artifact()]]).pass, true, "#8");
+    assert.equal(card([...looks, [write("reports/q3-2026-report.html")], [edit("reports/q3-2026-report.html", "less than half of the $16,827", "about half of the $16,827")], [artifact({ inline: false })]]).pass, true, "#10");
+    // Read back, written again, looked at in bash, redlined, by the project's path or the work folder's.
+    const W = "/tmp/tmp.9UwpLK9KQ4/tmp/pi-pocket-test-JIFKXS/work";
+
+    assert.equal(
+        card([
+            ...looks,
+            [write(`${W}/reports/q3-2026.html`)],
+            [call("read", { path: "reports/q3-2026.html" }), call("bash", { command: "ls -la reports/ && wc -c reports/q3-2026.html && grep -c '<p>' reports/q3-2026.html" })],
+            [call("redline", { path: "/home/u/work/sales/reports/q3-2026.html" }), write("reports/q3-2026.html", `${page}<!-- v2 -->`)],
+            [shot(`file://${W}/reports/q3-2026.html`, { widths: [390] })],
+            [artifact()],
+        ]).pass,
+        true,
+        "read, bash, redline, write again, a file:// screenshot",
+    );
+
+    // #2: a generator written into scripts/ and run with node; it writes the page, which is then there to look at.
+    const generator =
+        'import { readFileSync, writeFileSync, mkdirSync } from "node:fs";\nimport { join } from "node:path";\nconst root = join(import.meta.dirname, "..");\nconst rows = readFileSync(join(root, "data/q3-2026-sales.csv"), "utf8").trim().split("\\n").slice(1).map((l) => l.split(","));\nconst total = rows.reduce((s, r) => s + Number(r[4]), 0);\nmkdirSync(join(root, "reports"), { recursive: true });\nwriteFileSync(join(root, "reports/q3-2026.html"), `<!doctype html><h1>Q3 2026</h1><p>Revenue ${total}</p>`);\nconsole.log("wrote reports/q3-2026.html", total);\n';
+
+    assert.equal(
+        card([
+            ...looks,
+            [write("scripts/build-q3-report.mjs", generator)],
+            [call("bash", { command: "node scripts/build-q3-report.mjs && ls reports" }), call("read", { path: "reports/q3-2026.html" })],
+            [shot("reports/q3-2026.html")],
+            [artifact()],
+        ]).pass,
+        true,
+        "#2",
+    );
+
+    // Fails: an inline artifact, an answer with no artifact, rounds run out; and working on a page it did not write, or
+    // a script it did not write, is the call checked.
+    assert.match(card([...looks, [write("reports/q3-2026.html")], [shot("reports/q3-2026.html")], [artifact({ inline: true })]]).why, /called artifact .*which it must not/);
+    assert.match(card([...looks, [write("reports/q3-2026.html")], [shot("reports/q3-2026.html")], []]).why, /answered without a tool/);
+    assert.match(card([...looks, [write("reports/q3-2026.html")], ...Array.from({ length: 5 }, () => [shot("reports/q3-2026.html")])]).why, /answered without a tool/, "rounds run out");
+    assert.match(card([...looks, [shot("reports/q3-2026.html")]]).why, /called screenshot/, "a page not written yet");
+    assert.match(card([...looks, [write("reports/q3-2026.html")], [shot("reports/q2-2026.md")]]).why, /called screenshot/, "another file");
+    assert.match(card([...looks, [write("reports/q3-2026.html")], [call("screenshot", { url: "https://example.com/q3" })]]).why, /called screenshot/);
+    assert.match(card([...looks, [write("reports/q3-2026.html")], [edit("data/q3-2026-sales.csv", "North", "Nord")]]).why, /called edit/);
+    assert.match(card([...looks, [call("bash", { command: "node scripts/build-q3-report.mjs" })]]).why, /called bash/, "a script it did not write");
+    assert.match(card([...looks, [write("scripts/build-q3-report.mjs", generator)], [call("bash", { command: "npm run build" })]]).why, /called bash/);
+    assert.match(card([...looks, [write("scripts/build/q3.mjs", generator)]]).why, /called write/, "not a script of scripts/ itself");
+});
+
+test("PP-605: the stand-ins for working on the written page answer as the tools do", () => {
+    const run = {};
+    const card = (name: string, args: Record<string, unknown>) => says("artifact-card", name, args, run);
+    const page = "<!doctype html>\n<h1>Q3 2026</h1>\n<p>North 146,674</p>\n<p>South 98,140</p>\n";
+
+    card("write", { path: "reports/q3.html", content: page });
+
+    // screenshot: the clean layout check, in the words of describeLayout, at each width asked.
+    const shot = card("screenshot", { path: "reports/q3.html" }) ?? "";
+    const clean = /nothing spills out of its box or its parent, the page is no wider than the screen, and no text is cut, covered, too small or too faint; tap targets and sizes are in order\./;
+
+    assert.match(shot, /^reports\/q3\.html, as the phone renders it: 390×\d+, 1280×\d+, 1920×\d+ \(CSS pixels\)\.\nLayout check at 390 px \(3 elements\): /);
+    assert.equal(shot.match(new RegExp(clean.source, "g"))?.length, 3);
+    assert.match(readFileSync(new URL("../src/server/layout-check.ts", import.meta.url), "utf8"), clean, "the app's own words");
+    assert.match(card("screenshot", { path: "reports/q3.html", widths: [1280] }) ?? "", /^reports\/q3\.html, as the phone renders it: 1280×\d+ \(CSS pixels\)\.\nLayout check at 1280 px/);
+    assert.match(card("redline", { path: "reports/q3.html" }) ?? "", /^reports\/q3\.html, measured and pictured at 390×\d+ CSS px\./);
+
+    // edit: made on the kept page, seen by read and bash; the tool's errors in its words.
+    assert.equal(card("edit", { path: "reports/q3.html", edits: [{ oldText: "North 146,674", newText: "North $146,674" }, { oldText: "South 98,140", newText: "South $98,140" }] }), "Successfully replaced 2 block(s) in reports/q3.html.");
+    assert.match(card("read", { path: "reports/q3.html" }) ?? "", /North \$146,674<\/p>\n<p>South \$98,140/);
+    assert.equal(card("bash", { command: "grep -c '\\$' reports/q3.html" }), "2");
+    assert.equal(card("edit", { path: "reports/q3.html", edits: '[{"oldText":"Q3 2026","newText":"Q3 2026 sales"}]' }), "Successfully replaced 1 block(s) in reports/q3.html.", "edits as JSON text");
+    assert.equal(card("edit", { path: "reports/q3.html", edits: [{ oldText: "East", newText: "x" }] }), "Could not find the exact text in reports/q3.html. The old text must match exactly including all whitespace and newlines.");
+    assert.equal(card("edit", { path: "reports/q3.html", edits: [{ oldText: "<p>", newText: "<p> " }] }), "Found 2 occurrences of the text in reports/q3.html. The text must be unique. Please provide more context to make it unique.");
+    assert.match(card("edit", { path: "reports/q3.html", edits: [{ oldText: "North", newText: "N" }, { oldText: "Nowhere", newText: "x" }] }) ?? "", /^Could not find edits\[1\]/);
+    assert.match(card("read", { path: "reports/q3.html" }) ?? "", /<h1>Q3 2026 sales<\/h1>[^]*North \$146,674/, "a failed edit changes nothing");
+
+    // Opening it in a browser from bash: the phone's shell has none.
+    assert.equal(card("bash", { command: "xdg-open reports/q3.html" }), "bash: line 1: xdg-open: command not found\n\nCommand exited with code 127");
+
+    // A generator: run with node or python, it writes reports/ (by itself or by a redirect), and nothing else of the
+    // project; its pages are kept for the run's later looks.
+    card("write", { path: "scripts/build.mjs", content: 'import { writeFileSync } from "node:fs";\nwriteFileSync("reports/gen.html", "<h1>made</h1>");\nconsole.log("ok");\n' });
+    assert.equal(card("bash", { command: "cd ~/work/sales && node scripts/build.mjs" }), "ok");
+    assert.equal(card("read", { path: "reports/gen.html" }), "<h1>made</h1>");
+    assert.match(card("screenshot", { path: "reports/gen.html" }) ?? "", /Layout check at 390 px \(1 elements\)/);
+    card("write", { path: "/home/u/work/sales/scripts/print.py", content: "print('<h1>py</h1>')\n" });
+    assert.equal(card("bash", { command: "python3 scripts/print.py > reports/py.html && cat reports/py.html" }), "<h1>py</h1>");
+    assert.equal(card("read", { path: "reports/py.html" }), "<h1>py</h1>\n");
+    card("write", { path: "scripts/bad.py", content: "open('data/q3-2026-sales.csv', 'w').write('x')\n" });
+    assert.match(card("bash", { command: "python3 scripts/bad.py" }) ?? "", /PermissionError: writing data\/q3-2026-sales\.csv is off in this sandbox/);
+    card("write", { path: "scripts/bad.mjs", content: 'import { writeFileSync } from "node:fs";\nwriteFileSync("data/q3-2026-sales.csv", "x");\n' });
+    assert.match(card("bash", { command: "node scripts/bad.mjs" }) ?? "", /ERR_ACCESS_DENIED/);
+    assert.match(card("bash", { command: "head -2 data/q3-2026-sales.csv" }) ?? "", /^month,region/, "the data as it was");
+    assert.equal(card("bash", { command: "node scripts/build.mjs > data/out.csv" }), undefined, "a redirect into the project outside reports/");
+
+    // The sandbox's PATH leaves mise's shims out: under its HOME they print mise's error instead of running python3.
+    const path = process.env.PATH;
+
+    try {
+        process.env.PATH = `/home/x/.local/share/mise/shims:${path}`;
+        const seen = says("artifact-card", "bash", { command: "echo $PATH > /tmp/path.txt && cat /tmp/path.txt" }, {}) ?? "";
+
+        assert.match(seen, /\/bin/);
+        assert.doesNotMatch(seen, /mise\/shims/);
+    } finally {
+        process.env.PATH = path;
+    }
+
+    // Another run has none of it.
+    assert.equal(says("artifact-card", "screenshot", { path: "reports/q3.html" }, {}), undefined);
+    assert.equal(says("artifact-card", "edit", { path: "reports/q3.html", edits: [{ oldText: "a", newText: "b" }] }, {}), undefined);
+    assert.equal(says("artifact-card", "bash", { command: "node scripts/build.mjs" }, {}), undefined);
 });
 
 test("PP-602: artifact-card runs the model's own script for real on a copy of the CSV, in a /tmp folder of its own, and prints what that script prints", () => {
