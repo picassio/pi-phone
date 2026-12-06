@@ -630,11 +630,11 @@ test("PP-605 (eval-602b): after writing the report into reports/, a screenshot, 
         "#2",
     );
 
-    // Fails: an inline artifact, an answer with no artifact, rounds run out; and working on a page it did not write, or
-    // a script it did not write, is the call checked.
+    // Fails: an inline artifact, an answer with no artifact; and working on a page it did not write, or a script it did
+    // not write, is the call checked. Rounds run out while working on the page pass (the owner's call, PP-605).
     assert.match(card([...looks, [write("reports/q3-2026.html")], [shot("reports/q3-2026.html")], [artifact({ inline: true })]]).why, /called artifact .*which it must not/);
     assert.match(card([...looks, [write("reports/q3-2026.html")], [shot("reports/q3-2026.html")], []]).why, /answered without a tool/);
-    assert.match(card([...looks, [write("reports/q3-2026.html")], ...Array.from({ length: 5 }, () => [shot("reports/q3-2026.html")])]).why, /answered without a tool/, "rounds run out");
+    assert.equal(card([...looks, [write("reports/q3-2026.html")], ...Array.from({ length: 5 }, () => [shot("reports/q3-2026.html")])]).pass, true, "rounds run out");
     assert.match(card([...looks, [shot("reports/q3-2026.html")]]).why, /called screenshot/, "a page not written yet");
     assert.match(card([...looks, [write("reports/q3-2026.html")], [shot("reports/q2-2026.md")]]).why, /called screenshot/, "another file");
     assert.match(card([...looks, [write("reports/q3-2026.html")], [call("screenshot", { url: "https://example.com/q3" })]]).why, /called screenshot/);
