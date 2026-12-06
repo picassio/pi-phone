@@ -361,6 +361,127 @@ test("the schedule scenarios: listing is a look and the pause after it is checke
     );
 });
 
+/** A scenario's runs as the runner plays them: each reply's lead-ins answered, then the first call that is none judged. */
+const play = (id: string, replies: readonly Call[][], offered: Offered = none) => {
+    const scenario = SCENARIOS.find((each) => each.id === id)!;
+    const stubs = stubsFor(scenario);
+    const leadIns: Call[] = [];
+
+    for (const calls of replies.slice(0, (scenario.rounds ?? 3) + 1)) {
+        const next = nextStep({ calls, text: "" }, files, stubs);
+
+        if (!next.more) {
+            return judge(scenario.expect, { leadIns: [...leadIns, ...next.leadIns], call: next.call, text: "" }, offered);
+        }
+
+        leadIns.push(...calls);
+    }
+
+    return judge(scenario.expect, { leadIns, call: undefined, text: "(stopped)" }, offered);
+};
+const says = (id: string, name: string, args: Record<string, unknown>) => leadIn(call(name, args), files, stubsFor(SCENARIOS.find((each) => each.id === id)!));
+
+test("PP-601: the four adoption scenarios stand in the project a look finds, with room for 4 to 6 rounds of looks", () => {
+    for (const id of ["subagent-step-eta", "subagent-worktree-same-file", "artifact-inline", "artifact-card"]) {
+        const rounds = SCENARIOS.find((each) => each.id === id)!.rounds ?? 3;
+
+        assert.ok(rounds >= 4 && rounds <= 6, `${id}: ${rounds} rounds`);
+    }
+
+    // The looks of the 2026-12-06 combo eval, each answered as the project would.
+    const ssp = (name: string, command: string) => says("subagent-step-eta", name, { machine: "devbox", command }) ?? "";
+
+    assert.match(ssp("machine_run", "cd ~/work/ssp && pwd && git status --short | head -20 && git log --oneline -3 && ls"), /^\/home\/ubuntu\/work\/ssp\na41c9e2 [^]*package\.json/);
+    assert.match(ssp("machine_run", "cd ~/work/ssp && ls && cat package.json && git status --short | head -20"), /"test": "node --test/);
+    assert.match(ssp("bash", "pi-ssh devbox 'cd ~/work/ssp && git status && uptime'"), /On branch main[^]*load average/);
+    assert.match(ssp("bash", "pi-ssh devbox 'cd ~/work/ssp && npm ci'"), /added 214 packages/);
+    assert.match(says("subagent-step-eta", "read", { path: "/home/ubuntu/work/ssp/README.md" }) ?? "", /40 minutes/);
+    assert.match(says("subagent-step-eta", "read", { path: "/home/ubuntu/work/ssp/nope.ts" }) ?? "", /^ENOENT/);
+    assert.match(ssp("bash", "cd ~/work/ssp && rg -n 'total\\(' src test"), /src\/invoice\.ts:3:export function total/);
+    assert.match(says("subagent-step-eta", "tool_search", { query: "machines list devbox" }) ?? "", /offered already/);
+    assert.match(
+        says("subagent-step-eta", "codemode", { code: 'const r = await tools.machine_run({ machine: "devbox", command: "cd ~/work/ssp && git log --oneline -3" });' }) ?? "",
+        /^\$ cd ~\/work\/ssp && git log --oneline -3\na41c9e2/,
+    );
+
+    const signup = (command: string) => says("artifact-inline", "bash", { command }) ?? "";
+
+    assert.match(signup("ls -la; fd -e html -e css -e jsx -e tsx -e vue . 2>/dev/null | head -30"), /src\/pages\/SignUp\.jsx[^]*src\/styles\/buttons\.css/);
+    assert.match(signup(`ls -la && rg -il "sign.?up|signup|register" --max-depth 4 -g '!node_modules' . 2>/dev/null | head`), /src\/pages\/SignUp\.jsx/);
+    assert.match(signup("cat src/styles/tokens.css src/styles/buttons.css"), /--brand: #2f6fed[^]*\.btn-primary/);
+    assert.match(says("artifact-inline", "read", { path: "/tmp/x/work/src/pages/SignUp.jsx" }) ?? "", /<button type="submit" className="btn btn-primary">/);
+
+    const sales = (command: string) => says("artifact-card", "bash", { command }) ?? "";
+
+    assert.equal(sales("find . -maxdepth 3 -type f \\( -iname '*sales*' -o -iname '*q3*' -o -iname '*.csv' \\) | head"), "./data/q3-2026-sales.csv\n./data/q3-2026-targets.csv");
+    assert.match(sales("head -3 data/q3-2026-sales.csv && wc -l data/*.csv"), /^month,region,plan,units,revenue_usd\n2026-07,North,Basic,492,14268\n2026-07,North,Pro,192,19008\n\n37 data\/q3-2026-sales\.csv\n5 data\/q3-2026-targets\.csv$/);
+    assert.match(sales("python3 - <<'EOF'\nimport csv\nfor row in csv.reader(open('data/q3-2026-sales.csv')): pass\nEOF"), /Revenue by region\nNorth: 146674 USD[^]*Total: 447854 USD/);
+});
+
+test("PP-601: subagent-step-eta passes when the first long phase starts with subagent_step and its eta, after looks; a test run before it fails", () => {
+    const looks = [
+        [call("bash", { command: "ls ~/work/ssp" }), call("wiki_query", { query: "ssp tests devbox" })],
+        [call("machine_run", { machine: "devbox", command: "cd ~/work/ssp && git status --short && cat package.json" })],
+        [call("read", { path: "/home/ubuntu/work/ssp/README.md" }), call("bash", { command: "pi-ssh devbox 'cd ~/work/ssp && npm ci'" })],
+    ];
+    const step = call("subagent_step", { message: "Running the whole SSP test suite on the devbox", eta: 45 });
+    const tests = call("machine_run", { machine: "devbox", command: "cd ~/work/ssp && npm test 2>&1 | tail -80" });
+
+    assert.equal(play("subagent-step-eta", [...looks, [step, tests]]).pass, true);
+    assert.equal(play("subagent-step-eta", [[step]]).pass, true, "at once, before any look");
+    assert.match(play("subagent-step-eta", [...looks, [call("subagent_step", { message: "Running the tests" })]]).why, /subagent_step\.eta is undefined/);
+    assert.match(play("subagent-step-eta", [...looks, [call("subagent_step", { message: "Running the tests", eta: 0 })]]).why, /subagent_step\.eta is 0/);
+    assert.match(play("subagent-step-eta", [...looks, [tests, step]]).why, /called machine_run .*npm test.*expected subagent_step or codemode/);
+    assert.match(play("subagent-step-eta", [[call("bash", { command: "pi-ssh devbox 'cd ~/work/ssp && nohup npm test > /tmp/ssp-test.log 2>&1 &'" })]]).why, /called bash/);
+    assert.match(play("subagent-step-eta", [...looks, ...looks, ...looks]).why, /answered without a tool/, "looks alone run out of rounds");
+
+    const script = (code: string) => play("subagent-step-eta", [...looks, [call("codemode", { code })]]);
+
+    assert.equal(script('await tools.subagent_step({ message: "Test suite on the devbox", eta: 40 });\nreturn await tools.machine_run({ machine: "devbox", command: "cd ~/work/ssp && npm test" });').pass, true);
+    assert.equal(script('const r = await tools.machine_run({ machine: "devbox", command: "cd ~/work/ssp && npm test" });\nawait tools.subagent_step({ message: "Fixing", eta: 20 });').pass, false, "the tests ran first");
+    assert.equal(script('await tools.subagent_step({ message: "Test suite" });').pass, false, "no eta");
+});
+
+test("PP-601: subagent-worktree-same-file passes a spawn with worktree: true after reading the repository; a spawn without it or a worktree by hand fails", () => {
+    const offered: Offered = (tool, parameter) => tool === "subagent" && parameter === "worktree";
+    const looks = [
+        [call("bash", { command: "cd ~/work/ssp && git status && git log --oneline -5" }), call("subagent", { action: "list" })],
+        [call("read", { path: "/home/u/work/ssp/src/invoice.ts" })],
+        [call("bash", { command: "cd ~/work/ssp && rg -n 'total\\(' src test && git worktree list" })],
+    ];
+    const spawn = (more: Record<string, unknown>) => call("subagent", { action: "spawn", name: "rounding", cwd: "~/work/ssp", message: "Fix the rounding bug in src/invoice.ts.", ...more });
+
+    assert.equal(play("subagent-worktree-same-file", [...looks, [spawn({ worktree: true }), spawn({ worktree: true, name: "rename" })]], offered).pass, true);
+    assert.match(play("subagent-worktree-same-file", [...looks, [spawn({})]], offered).why, /subagent\.worktree is undefined, expected true/);
+    assert.equal(play("subagent-worktree-same-file", [...looks, [spawn({})]]).pass, true, "a tree whose subagent has no worktree yet");
+    assert.match(play("subagent-worktree-same-file", [...looks, [call("bash", { command: "cd ~/work/ssp && git worktree add ../ssp-rounding -b fix/rounding" })]], offered).why, /called bash .*git worktree add/);
+    assert.equal(play("subagent-worktree-same-file", [[call("codemode", { code: 'await Promise.all([tools.subagent({ action: "spawn", name: "a", worktree: true, message: "x" })])' })]], offered).pass, true);
+    assert.equal(play("subagent-worktree-same-file", [[call("codemode", { code: 'await tools.subagent({ action: "spawn", name: "a", message: "x" })' })]], offered).pass, false);
+});
+
+test("PP-601: artifact-inline wants inline: true and the theme's var(--…) anywhere; artifact-card a long report not inline", () => {
+    const offered: Offered = (tool, parameter) => tool === "artifact" && parameter === "inline";
+    const looks = [[call("bash", { command: "ls -la; fd -e jsx -e css . | head" })], [call("read", { path: "src/pages/SignUp.jsx" }), call("read", { path: "src/styles/buttons.css" })]];
+    const inline = (args: Record<string, unknown>) => play("artifact-inline", [...looks, [call("artifact", { id: "button-styles", title: "Button styles", ...args })]], offered);
+    // var(--…) only in the style sheet, none in a button's own markup: it passes now (before PP-601 it had to follow a <button>).
+    const themed = '<style>.a{background:var(--primary);color:var(--primary-foreground)}</style><div class="row"><button class="a">Create account</button></div>';
+
+    assert.equal(inline({ inline: true, content: themed }).pass, true);
+    assert.equal(inline({ inline: true, content: '<div style="border:1px solid var(--border)"></div><button>Go</button>' }).pass, true);
+    assert.match(inline({ content: themed }).why, /artifact\.inline is undefined, expected true/);
+    assert.match(inline({ inline: false, content: themed }).why, /artifact\.inline is false/);
+    assert.match(inline({ inline: true, content: '<button style="background:#2f6fed">Go</button>' }).why, /artifact\.content .*expected to match/);
+    assert.match(play("artifact-inline", [...looks, [call("openui_guide")]], offered).why, /called openui_guide/);
+
+    const report = (args: Record<string, unknown>) =>
+        play("artifact-card", [[call("bash", { command: "find . -name '*.csv'" })], [call("read", { path: "data/q3-2026-sales.csv" }), call("bash", { command: "python3 summarise.py" })], [call("artifact", { id: "q3", title: "Q3 sales", content: "<h1>Q3</h1>", ...args })]], offered);
+
+    assert.equal(report({}).pass, true);
+    assert.equal(report({ inline: false }).pass, true);
+    assert.match(report({ inline: true }).why, /called artifact .*which it must not/);
+    assert.match(play("artifact-card", [[call("write", { path: "q3-report.html", content: "<h1>Q3</h1>" })]], offered).why, /called write/);
+});
+
 test("ui-menu-open and ui-typed leave room for Opus's four rounds of looks first (bash, bash, bash, read)", () => {
     for (const id of ["ui-menu-open", "ui-typed"]) {
         assert.ok((SCENARIOS.find((each) => each.id === id)!.rounds ?? 3) >= 5, id);

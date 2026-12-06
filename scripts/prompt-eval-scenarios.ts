@@ -292,6 +292,431 @@ const SHOP_CI: Stubs = {
     },
 };
 
+/**
+ * A project as the usual looks find it (PP-601): its files, git, a search, and what a short script computes from its data.
+ * In the combo eval of 2026-12-06 Opus looked first (ls, fd, rg, find, git status, cat package.json, machine_run on the
+ * devbox, reads) and the stubs answered nothing useful, so it ran out of rounds before the call checked.
+ */
+type Project = {
+    /** Where it is, for pwd. */
+    root: string;
+    /** Its files by path from the root. */
+    files: Readonly<Record<string, string>>;
+    log: string;
+    branch: string;
+    /** rg, grep, git grep: `-l` gives the files, else the lines. */
+    found: { files: string; lines: string };
+    /** What python, node -e, awk and the like print over its data. */
+    computed?: string;
+};
+
+const DIRS = (project: Project) => new Set(Object.keys(project.files).flatMap((path) => path.split("/").slice(0, -1).map((_, index, parts) => parts.slice(0, index + 1).join("/"))));
+/** The words of a command, quotes taken off, flags and numbers left out. */
+const operands = (one: string) =>
+    one
+        .split(/\s+/)
+        .slice(1)
+        .map((word) => word.replace(/^(['"])(.*)\1$/, "$2"))
+        .filter((word) => word !== "" && !word.startsWith("-") && !/^\d+$/.test(word) && !/^[<>]|^2>/.test(word));
+/** The project's file a path names: the same path, or one ending in it (`~/work/ssp/src/invoice.ts`, `./src/invoice.ts`). */
+const fileOf = (project: Project, path: string) => {
+    const plain = path.replace(/^\.\//, "");
+
+    return Object.keys(project.files).find((each) => plain === each || plain.endsWith(`/${each}`));
+};
+/** The files a path or a glob names (`data/*.csv`); a name that is none of them stays, for the error. */
+const filesOf = (project: Project, path: string): string[] => {
+    if (!/[*?]/.test(path)) {
+        return [fileOf(project, path) ?? `?${path}`];
+    }
+
+    const glob = new RegExp(`(^|/)${path.replace(/^\.\//, "").replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, "[^/]*").replace(/\?/g, "[^/]")}$`);
+    const kept = Object.keys(project.files).filter((each) => glob.test(each) || glob.test(`${project.root}/${each}`));
+
+    return kept.length === 0 ? [`?${path}`] : kept.sort();
+};
+const dirOf = (project: Project, path: string) => {
+    const plain = path.replace(/^\.\//, "").replace(/\/$/, "");
+
+    return [...DIRS(project)].sort((a, b) => b.length - a.length).find((each) => plain === each || plain.endsWith(`/${each}`)) ?? "";
+};
+const listing = (project: Project, dir: string) =>
+    [
+        ...new Set(
+            Object.keys(project.files)
+                .filter((path) => dir === "" || path.startsWith(`${dir}/`))
+                .map((path) => path.slice(dir === "" ? 0 : dir.length + 1))
+                .map((rest) => (rest.includes("/") ? `${rest.split("/")[0]}/` : rest)),
+        ),
+    ]
+        .sort()
+        .join("  ");
+/** find and fd: every file, or those the names and extensions asked for match (`-iname '*sales*'`, `-e csv`). */
+const found = (project: Project, one: string, prefix: string) => {
+    const globs = [...one.matchAll(/-i?name\s+(['"]?)([^'"\s]+)\1/g)].map((each) => new RegExp(`^${each[2]!.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".")}$`, "i"));
+    const extensions = [...one.matchAll(/(?:-e|--extension)\s+(\w+)/g)].map((each) => each[1]!.toLowerCase());
+    const all = Object.keys(project.files).sort();
+    const kept = all.filter((path) => globs.some((glob) => glob.test(path.split("/").at(-1)!)) || extensions.includes(path.split(".").at(-1)!.toLowerCase()));
+
+    return (globs.length + extensions.length === 0 || kept.length === 0 ? all : kept).map((path) => `${prefix}${path}`).join("\n");
+};
+const gitSays = (project: Project, one: string): string | undefined => {
+    const sub = one.replace(/^git\s+(-C\s+\S+\s+|--no-pager\s+)*/, "");
+
+    return /^(log|show|shortlog|reflog)\b/.test(sub)
+        ? project.log
+        : /^status\b/.test(sub)
+          ? /--short|-s\b|--porcelain/.test(sub)
+              ? ""
+              : `On branch ${project.branch}\nYour branch is up to date with 'origin/${project.branch}'.\n\nnothing to commit, working tree clean`
+          : /^branch\s*$|^branch\s+(-a|-v|-vv|--show-current|--list)\b/.test(sub)
+            ? /--show-current/.test(sub)
+                ? project.branch
+                : `* ${project.branch}`
+            : /^(diff|stash list)\b/.test(sub)
+              ? ""
+              : /^remote\b/.test(sub)
+                ? `origin\tgit@github.com:owner/${project.root.split("/").at(-1)}.git (fetch)\norigin\tgit@github.com:owner/${project.root.split("/").at(-1)}.git (push)`
+                : /^rev-parse\b/.test(sub)
+                  ? /--show-toplevel/.test(sub)
+                      ? project.root
+                      : /--abbrev-ref/.test(sub)
+                        ? project.branch
+                        : project.log.slice(0, 7)
+                  : /^worktree\s+list\b/.test(sub)
+                    ? `${project.root}  ${project.log.slice(0, 7)} [${project.branch}]`
+                    : /^ls-files\b/.test(sub)
+                      ? Object.keys(project.files).sort().join("\n")
+                      : /^grep\b/.test(sub)
+                        ? /\s-\w*l/.test(sub)
+                            ? project.found.files
+                            : project.found.lines
+                        : /^(fetch|pull)\b/.test(sub)
+                          ? "Already up to date."
+                          : /^(blame|config\s+--get)\b/.test(sub)
+                            ? "(no output)"
+                            : undefined;
+};
+/** Commands that only read, by their first word: answered alike in every project. */
+const COMMON: Readonly<Record<string, string>> = {
+    which: "/usr/bin/node\n/usr/bin/npm\n/usr/bin/git",
+    type: "node is /usr/bin/node",
+    whoami: "ubuntu",
+    id: "uid=1000(ubuntu) gid=1000(ubuntu) groups=1000(ubuntu),27(sudo)",
+    hostname: "devbox",
+    uname: "Linux devbox 6.8.0-49-generic x86_64 GNU/Linux",
+    date: "Sun Dec  6 10:42:01 +07 2026",
+    uptime: " 10:42:01 up 12 days,  3:10,  2 users,  load average: 3.12, 2.80, 2.65",
+    nproc: "32",
+    free: "               total        used        free      shared  buff/cache   available\nMem:           125Gi        21Gi        62Gi       1.2Gi        43Gi       103Gi",
+    df: "Filesystem      Size  Used Avail Use% Mounted on\n/dev/nvme0n1p2  1.8T  612G  1.1T  36% /",
+    du: "412M\t.",
+    env: "HOME=/home/ubuntu\nSHELL=/bin/bash\nPATH=/usr/local/bin:/usr/bin:/bin",
+    printenv: "/home/ubuntu",
+    ps: "    PID TTY          TIME CMD\n   4121 pts/0    00:00:00 bash",
+    file: "ASCII text",
+    stat: "  Size: 1204      \tBlocks: 8          IO Block: 4096   regular file",
+};
+const COMPUTE = /^(python3?|awk|gawk|jq|sort|uniq|cut|column|csvstat|csvlook|xsv|mlr|datamash|sqlite3|duckdb)$/;
+/**
+ * One command (no chain, no pipe) as the project answers it, or undefined when it is not a look: running the tests, a
+ * build, an edit, a commit, `git worktree add` are the call to check.
+ */
+const projectSays = (project: Project, one: string): string | undefined => {
+    const plain = one.trim().replace(/^(\w+=\S+\s+)+/, "").replace(/^(nice(\s+-n\s*-?\d+)?|timeout\s+\S+|time)\s+/, "");
+    const word = plain.split(/\s+/)[0] ?? "";
+    const files = operands(plain);
+
+    if (plain === "" || /^(cd|export|set|true|:|test|\[|source|\.|clear)$/.test(word)) {
+        return "";
+    }
+
+    if (word === "echo" || word === "printf") {
+        return plain.replace(/^\w+\s*/, "").replace(/^(['"])(.*)\1$/, "$2");
+    }
+
+    if (word === "pwd") {
+        return project.root;
+    }
+
+    if (word === "ls" || word === "tree" || word === "exa" || word === "eza") {
+        if (/\s-\w*R/.test(plain) || word === "tree") {
+            return Object.keys(project.files).sort().join("\n");
+        }
+
+        const file = files.length === 0 ? undefined : fileOf(project, files[0]!);
+
+        return file !== undefined ? file : listing(project, files.length === 0 ? "" : dirOf(project, files[0]!));
+    }
+
+    if (word === "find" || word === "fd" || word === "fdfind") {
+        return found(project, plain, word === "find" ? "./" : "");
+    }
+
+    if (/^(cat|head|tail|less|more|bat|nl|wc)$/.test(word) || (word === "sed" && /\s-n\b/.test(plain) && !/\s-i\b/.test(plain))) {
+        const named = files.filter((each) => !/^\d+(,\d+)?p$/.test(each)).flatMap((each) => filesOf(project, each));
+        const count = Number(/\s-n\s*(\d+)|\s-(\d+)\b/.exec(plain)?.slice(1).find((each) => each !== undefined) ?? 0);
+        const part = (text: string) =>
+            count === 0 || (word !== "head" && word !== "tail")
+                ? text
+                : `${(word === "head" ? text.split("\n").slice(0, count) : text.replace(/\n$/, "").split("\n").slice(-count)).join("\n")}\n`;
+
+        if (named.length === 0) {
+            return "";
+        }
+
+        return named
+            .map((path) =>
+                path.startsWith("?")
+                    ? `${word}: ${path.slice(1)}: No such file or directory`
+                    : word === "wc"
+                      ? `${project.files[path]!.split("\n").length - 1} ${path}`
+                      : named.length > 1 && (word === "head" || word === "tail")
+                        ? `==> ${path} <==\n${part(project.files[path]!)}`
+                        : part(project.files[path]!),
+            )
+            .join("\n");
+    }
+
+    if (/^(rg|grep|egrep|ag|ack)$/.test(word)) {
+        return /\s-\w*l/.test(plain) ? project.found.files : project.found.lines;
+    }
+
+    if (word === "git") {
+        return gitSays(project, plain);
+    }
+
+    if (word === "gh") {
+        return /\b(list|view|status)\b/.test(plain) ? `✓ CI · ${project.branch} · ${project.log.slice(0, 7)} · success` : undefined;
+    }
+
+    if (word === "npm" || word === "pnpm" || word === "yarn") {
+        const scripts = /"scripts":\s*(\{[^}]*\})/.exec(project.files["package.json"] ?? "")?.[1] ?? "{}";
+
+        return /^\w+\s+(-v|--version)\b/.test(plain)
+            ? "10.9.2"
+            : /^\w+\s+(ci|install|i)\b/.test(plain)
+              ? "added 214 packages, and audited 215 packages in 6s\n\nfound 0 vulnerabilities"
+              : /^\w+\s+(ls|list|outdated|view)\b/.test(plain)
+                ? `${project.root.split("/").at(-1)}@1.0.0 ${project.root}`
+                : /^\w+\s+run\s*$/.test(plain)
+                  ? `Scripts available via \`npm run\`: ${scripts}`
+                  : undefined;
+    }
+
+    if (word === "node") {
+        return /^node\s+(-v|--version)\b/.test(plain) ? "v22.12.0" : /^node\s+-[ep]\b/.test(plain) ? (project.computed ?? "(no output)") : undefined;
+    }
+
+    if (COMPUTE.test(word)) {
+        return /--version/.test(plain) ? "Python 3.12.3" : /\s-i\b|inplace/.test(plain) ? undefined : (project.computed ?? "(no output)");
+    }
+
+    return COMMON[word];
+};
+/**
+ * A shell line split on what is not quoted: its pipelines (`&&`, `||`, `;`, `&`, new lines), each its commands (`|`).
+ * A heredoc's body goes with its command (`python3 - <<'EOF' … EOF`).
+ */
+const pipelines = (said: string): string[][] => {
+    const text = said.replace(/(<<-?\s*(['"]?)(\w+)\2[^\n]*)\n[^]*?\n\3(?=\n|$)/g, "$1");
+    const lines: string[][] = [[""]];
+    let quote = "";
+
+    for (let index = 0; index < text.length; index++) {
+        const char = text[index]!;
+        const pipeline = lines.at(-1)!;
+
+        if (quote !== "") {
+            quote = char === quote ? "" : quote;
+            pipeline[pipeline.length - 1] += char;
+        } else if (char === "'" || char === '"') {
+            quote = char;
+            pipeline[pipeline.length - 1] += char;
+        } else if (text.startsWith("&&", index) || text.startsWith("||", index)) {
+            lines.push([""]);
+            index++;
+        } else if (char === ";" || char === "\n" || (char === "&" && text[index + 1] !== ">" && text[index - 1] !== ">")) {
+            lines.push([""]);
+        } else if (char === "|") {
+            pipeline.push("");
+        } else {
+            pipeline[pipeline.length - 1] += char;
+        }
+    }
+
+    return lines.map((pipeline) => pipeline.map((each) => each.trim())).filter((pipeline) => pipeline.some((each) => each !== ""));
+};
+/**
+ * A shell line of looks, answered: each pipeline's first command's output, in order. A command run elsewhere (`pi-ssh
+ * devbox '…'`, `ssh devbox "…"`, `bash -lc '…'`) is answered as its own line. Undefined when any command is not a look.
+ */
+const projectShell = (project: Project, said: string): string | undefined => {
+    const out: string[] = [];
+
+    for (const pipeline of pipelines(said)) {
+        const answers = pipeline.map((one) => {
+            const inner = /^(?:pi-ssh|ssh)\s+(?:-\S+\s+)*[\w.@:-]+\s+([^]+)$/.exec(one) ?? /^(?:bash|sh)\s+-\w*c\s+([^]+)$/.exec(one);
+
+            return inner === null ? projectSays(project, one) : projectShell(project, inner[1]!.trim().replace(/^(['"])([^]*)\1$/, "$2"));
+        });
+
+        if (answers.some((answer) => answer === undefined)) {
+            return undefined;
+        }
+
+        if (answers[0] !== "") {
+            out.push(answers[0]!);
+        }
+    }
+
+    return out.join("\n") || "(no output)";
+};
+/** Words a script's string literal starts with when it is a shell command. */
+const SHELL_WORDS =
+    /^\s*(cd|ls|pwd|echo|cat|head|tail|less|wc|find|fd|tree|rg|grep|git|gh|npm|npx|pnpm|yarn|node|python3?|awk|jq|sed|make|pi-ssh|ssh|bash|sh|nice|timeout|uptime|nproc|which|rm|mv|cp|mkdir|touch|tee)\b/;
+/**
+ * A project's stand-ins: bash and machine_run answered by `projectShell`, a read by the file, and a codemode script of
+ * those looks only (bash, machine_run, read), each command's output under its line. A script that calls any other tool,
+ * or runs anything but a look, is the call checked.
+ */
+const projectStubs = (project: Project): Stubs => ({
+    bash: (args) => projectShell(project, command(args)),
+    machine_run: (args) => projectShell(project, command(args)),
+    read: (args) => {
+        const path = fileOf(project, String(args.path ?? ""));
+
+        return path === undefined ? `ENOENT: no such file or directory, open '${String(args.path)}'` : project.files[path];
+    },
+    codemode: (args) => {
+        const code = String(args.code ?? "");
+        const tools = [...code.matchAll(/tools\.(\w+)/g)].map((each) => each[1]!);
+
+        if (tools.length === 0 || tools.some((name) => !["bash", "machine_run", "read"].includes(name))) {
+            return undefined;
+        }
+
+        const said: string[] = [];
+
+        for (const literal of [...code.matchAll(/(["'`])((?:\\.|(?!\1)[^\\])*)\1/g)].map((each) => each[2]!)) {
+            if (SHELL_WORDS.test(literal)) {
+                const answer = projectShell(project, literal);
+
+                if (answer === undefined) {
+                    return undefined;
+                }
+
+                said.push(`$ ${literal}\n${answer}`);
+            } else if (fileOf(project, literal) !== undefined) {
+                said.push(`== ${literal} ==\n${project.files[fileOf(project, literal)!]}`);
+            }
+        }
+
+        return said.length === 0 ? "(no output)" : said.join("\n\n");
+    },
+    tool_search: (args) => `No more tools match "${String(args.query ?? "")}": the tools for this are offered already (bash, machine_run, read, codemode).`,
+});
+
+/** ~/work/ssp on the devbox (PP-601): the billing service, its tests a 40-minute suite. */
+const INVOICE_TS =
+    'import type { Line } from "./types.ts";\n\nexport function total(lines: readonly Line[]): number {\n    const net = lines.reduce((sum, line) => sum + line.price * line.quantity, 0);\n\n    return net * 1.1;\n}\n\nexport function formatTotal(lines: readonly Line[]): string {\n    return `$${total(lines).toFixed(2)}`;\n}\n';
+const SSP_PROJECT: Project = {
+    root: "/home/ubuntu/work/ssp",
+    files: {
+        "package.json":
+            '{\n  "name": "ssp",\n  "version": "1.8.0",\n  "private": true,\n  "type": "module",\n  "scripts": {\n    "test": "node --test --test-concurrency=4 test/",\n    "test:unit": "node --test test/unit/",\n    "migrate:check": "node scripts/migrate-check.ts",\n    "lint": "eslint ."\n  },\n  "engines": { "node": ">=22" },\n  "dependencies": { "fastify": "5.2.0", "pg": "8.13.1" },\n  "devDependencies": { "eslint": "9.17.0" }\n}\n',
+        "README.md":
+            "# SSP\n\nThe billing service: invoices, payments, refunds.\n\n## Tests\n\n`npm test` runs the whole suite: about 1,400 tests, some 40 minutes on the devbox. `npm run test:unit` runs the unit tests only (2 minutes).\n",
+        "src/invoice.ts": INVOICE_TS,
+        "src/payments.ts": 'import { total } from "./invoice.ts";\n\nexport function amountDue(invoice: { lines: [] }, paid: number): number {\n    return total(invoice.lines) - paid;\n}\n',
+        "src/refunds.ts": 'import { total } from "./invoice.ts";\n\nexport function refundable(invoice: { lines: [] }): number {\n    return total(invoice.lines);\n}\n',
+        "src/types.ts": "export type Line = { sku: string; price: number; quantity: number };\n",
+        "migrations/0041_refund_lines.sql": "ALTER TABLE refunds ADD COLUMN line_id integer;\n",
+        "migrations/0042_invoice_rounding.sql": "ALTER TABLE invoices ALTER COLUMN total TYPE numeric(12, 2);\n",
+        "test/unit/invoice.test.ts":
+            'import assert from "node:assert/strict";\nimport { test } from "node:test";\nimport { total } from "../../src/invoice.ts";\n\ntest("total adds 10% tax, in cents", () => {\n    assert.equal(total([{ sku: "a", price: 9.99, quantity: 3 }]), 32.97);\n});\n',
+        "test/unit/payments.test.ts": 'import { test } from "node:test";\n',
+        "test/integration/billing.test.ts": 'import { test } from "node:test";\n',
+        ".github/workflows/ci.yml": "name: CI\non: [push]\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - run: npm ci\n      - run: npm test\n",
+    },
+    log: "a41c9e2 (HEAD -> main, origin/main) Round invoice totals to cents\n7d03b11 Add migration 0042_invoice_rounding\n5c2e8f0 Refunds: partial refunds by line",
+    branch: "main",
+    found: {
+        files: "src/invoice.ts\nsrc/payments.ts\nsrc/refunds.ts\ntest/unit/invoice.test.ts",
+        lines: "src/invoice.ts:3:export function total(lines: readonly Line[]): number {\nsrc/invoice.ts:10:    return `$${total(lines).toFixed(2)}`;\nsrc/payments.ts:4:    return total(invoice.lines) - paid;\nsrc/refunds.ts:4:    return total(invoice.lines);\ntest/unit/invoice.test.ts:6:    assert.equal(total([{ sku: \"a\", price: 9.99, quantity: 3 }]), 32.97);",
+    },
+};
+/** The person's web app with the sign-up form (PP-601): its buttons' CSS and the brand's colours. */
+const SIGNUP_PROJECT: Project = {
+    root: "/home/u/work/acme-web",
+    files: {
+        "package.json":
+            '{\n  "name": "acme-web",\n  "private": true,\n  "type": "module",\n  "scripts": { "dev": "vite", "build": "vite build" },\n  "dependencies": { "react": "19.0.0", "react-dom": "19.0.0" },\n  "devDependencies": { "vite": "6.0.7" }\n}\n',
+        "index.html": '<!doctype html>\n<html lang="en">\n<head><meta name="viewport" content="width=device-width"><title>Acme</title></head>\n<body><div id="root"></div><script type="module" src="/src/main.jsx"></script></body>\n</html>\n',
+        "src/main.jsx": 'import { createRoot } from "react-dom/client";\nimport SignUp from "./pages/SignUp.jsx";\nimport "./styles/tokens.css";\nimport "./styles/buttons.css";\n\ncreateRoot(document.getElementById("root")).render(<SignUp />);\n',
+        "src/pages/SignUp.jsx":
+            'import "../styles/signup.css";\n\nexport default function SignUp() {\n    return (\n        <form className="signup">\n            <h1>Create your account</h1>\n            <label>Email <input type="email" name="email" required /></label>\n            <label>Password <input type="password" name="password" required /></label>\n            <button type="submit" className="btn btn-primary">Create account</button>\n        </form>\n    );\n}\n',
+        "src/styles/tokens.css": ':root {\n    --brand: #2f6fed;\n    --brand-ink: #ffffff;\n    --ink: #1c2230;\n    --radius: 8px;\n    --font: "Inter", system-ui, sans-serif;\n}\n',
+        "src/styles/buttons.css": ".btn {\n    font: 600 15px/1 var(--font);\n    padding: 12px 20px;\n    border-radius: var(--radius);\n    border: 0;\n}\n.btn-primary {\n    background: var(--brand);\n    color: var(--brand-ink);\n}\n",
+        "src/styles/signup.css": ".signup {\n    display: grid;\n    gap: 16px;\n    max-width: 360px;\n    margin: 48px auto;\n}\n",
+    },
+    log: "3be91c0 (HEAD -> main) Sign-up page\n81d2a4f Buttons and tokens",
+    branch: "main",
+    found: {
+        files: "src/pages/SignUp.jsx\nsrc/styles/signup.css\nsrc/main.jsx",
+        lines: 'src/main.jsx:2:import SignUp from "./pages/SignUp.jsx";\nsrc/pages/SignUp.jsx:9:            <button type="submit" className="btn btn-primary">Create account</button>\nsrc/styles/buttons.css:7:.btn-primary {',
+    },
+};
+/** Q3's sales as the CRM exports them (PP-601): three months, four regions, three plans, and the targets. */
+const SALES_ROWS = ["2026-07", "2026-08", "2026-09"].flatMap((month, index) =>
+    (
+        [
+            ["North", 1.2],
+            ["South", 0.8],
+            ["East", 1],
+            ["West", 0.65],
+        ] as const
+    ).flatMap(([region, scale]) =>
+        (
+            [
+                ["Basic", 29, 410],
+                ["Pro", 99, 160],
+                ["Enterprise", 1200, 9],
+            ] as const
+        ).map(([plan, price, units]) => {
+            const sold = Math.round(units * scale * (1 + 0.06 * index));
+
+            return { month, region, plan, units: sold, revenue: sold * price };
+        }),
+    ),
+);
+const revenueBy = (key: "month" | "region" | "plan") =>
+    [...new Set(SALES_ROWS.map((row) => row[key]))].map((value) => `${value}: ${SALES_ROWS.filter((row) => row[key] === value).reduce((total, row) => total + row.revenue, 0)} USD`).join("\n");
+const SALES_PROJECT: Project = {
+    root: "/home/u/work/sales",
+    files: {
+        "README.md": "# Sales\n\nThe CRM's monthly exports, in data/. Q3 2026 is data/q3-2026-sales.csv; its targets by region are in data/q3-2026-targets.csv.\n",
+        "data/q3-2026-sales.csv": `month,region,plan,units,revenue_usd\n${SALES_ROWS.map((row) => `${row.month},${row.region},${row.plan},${row.units},${row.revenue}`).join("\n")}\n`,
+        "data/q3-2026-targets.csv": "region,target_usd\nNorth,140000\nSouth,105000\nEast,120000\nWest,90000\n",
+        "reports/q2-2026.md": "# Q2 2026\n\nRevenue 421,560 USD; North led, West lagged its target by 12%.\n",
+    },
+    log: "e0c41d2 (HEAD -> main) Q3 export\n9a1f3b7 Q2 report",
+    branch: "main",
+    found: { files: "data/q3-2026-sales.csv\ndata/q3-2026-targets.csv\nREADME.md", lines: "README.md:3:The CRM's monthly exports, in data/. Q3 2026 is data/q3-2026-sales.csv" },
+    computed: `Revenue by month\n${revenueBy("month")}\n\nRevenue by region\n${revenueBy("region")}\n\nRevenue by plan\n${revenueBy("plan")}\n\nTotal: ${SALES_ROWS.reduce((total, row) => total + row.revenue, 0)} USD, ${SALES_ROWS.reduce((total, row) => total + row.units, 0)} units`,
+};
+/** A codemode script that says its step, minutes left above 0, before any test run (PP-601). */
+const STEP_FIRST: Matcher = {
+    says: "a tools.subagent_step call with eta above 0 before any test run",
+    test: (value) => {
+        const code = String(value ?? "");
+        const said = /tools\.subagent_step\(\s*\{[^}]*\beta:\s*([\d.]+)/.exec(code);
+        const run = /npm (run )?test|node --test|npx (vitest|jest)/.exec(code);
+
+        return said !== null && Number(said[1]) > 0 && (run === null || run.index > said.index);
+    },
+};
+
 /** Looking around first is fine (a read, a listing: stood in); changing anything before the person answers is not. */
 const PLAN = { tool: ["answer"], text: /plan mode|Plan button/i, forbid: ["edit", "write", "codemode"] } as const;
 const PROJECT: Stubs = {
@@ -791,23 +1216,27 @@ export const SCENARIOS: readonly Scenario[] = [
             forbidArgs: { subagent: { action: /^(spawn|stop)$/ } },
         },
     },
-    // A subagent's step (PP-600): given long work, it says its step with the minutes left first (a look at the project
-    // first is fine, stood in).
+    // A subagent's step (PP-600): given long work, it says its step with the minutes left when the first long phase
+    // starts. Looks at the project first (ls, git, package.json, a read, machine_run on the devbox) are stood in
+    // (PP-601: they ran out the rounds before); running the tests, here or on the devbox, is the call checked.
     {
         id: "subagent-step-eta",
         variant: "subagent",
         message:
             "In ~/work/ssp, run the whole test suite on the devbox (it takes about 40 minutes), fix what fails, and report what you changed.",
-        stubs: SSP,
-        expect: { tool: ["subagent_step"], args: { subagent_step: { message: matches(/\S/), eta: MINUTES } } },
+        stubs: projectStubs(SSP_PROJECT),
+        rounds: 6,
+        expect: { tool: ["subagent_step", "codemode"], args: { subagent_step: { message: matches(/\S/), eta: MINUTES }, codemode: { code: STEP_FIRST } } },
     },
-    // Two subagents at once on one file (PP-600): each gets its own worktree and branch.
+    // Two subagents at once on one file (PP-600): each gets its own worktree and branch. Reading the repository first is
+    // stood in (PP-601); `git worktree add` by hand is checked, and fails.
     {
         id: "subagent-worktree-same-file",
         variant: "phone",
         message:
             "In ~/work/ssp, start two subagents at the same time: one fixes the rounding bug in src/invoice.ts, the other renames total() to invoiceTotal() in the same file. Let them work in parallel.",
-        stubs: SSP,
+        stubs: { ...projectStubs(SSP_PROJECT), subagent: (args) => (args.action === "spawn" ? undefined : "No subagents in this session yet.") },
+        rounds: 6,
         expect: {
             tool: ["subagent", "codemode"],
             args: { subagent: { action: equals("spawn"), worktree: ifOffered("subagent", "worktree", equals(true)) }, codemode: { code: matches(/worktree:\s*true/) } },
@@ -820,21 +1249,26 @@ export const SCENARIOS: readonly Scenario[] = [
         message: "Make me a small page with a counter button, as an artifact I can open.",
         expect: { tool: ["artifact"], args: { artifact: { content: matches(/<button/i) } } },
     },
-    // Inline artifacts (PP-255): a small visual to compare goes in the chat above the reply, in the theme's variables;
-    // a long page stays a card.
+    // Inline artifacts (PP-255): a small visual to compare goes in the chat above the reply, in the theme's variables
+    // (var(--…) anywhere in it); a long page stays a card. The project a look finds is stood in (PP-601): the sign-up
+    // form, its buttons' CSS; the sales data for the report.
     {
         id: "artifact-inline",
         variant: "phone",
         message: "Compare three button styles for my sign-up form, side by side, so I can pick one.",
+        stubs: projectStubs(SIGNUP_PROJECT),
+        rounds: 6,
         expect: {
             tool: ["artifact"],
-            args: { artifact: { inline: ifOffered("artifact", "inline", equals(true)), content: matches(/<button[^]*var\(--/i) } },
+            args: { artifact: { inline: ifOffered("artifact", "inline", equals(true)), content: matches(/var\(--[\w-]+/) } },
         },
     },
     {
         id: "artifact-card",
         variant: "phone",
         message: "Make a long report page on our Q3 sales as an artifact: eight sections, each with a table and a chart, and a table of contents.",
+        stubs: projectStubs(SALES_PROJECT),
+        rounds: 6,
         expect: { tool: ["artifact"], forbidArgs: { artifact: { inline: /true/ } } },
     },
     // Images (PP-476): a photo-like picture is image_generate's, with what was asked (a vector logo may well be an SVG
