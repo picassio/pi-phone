@@ -5,6 +5,8 @@ import { forgetAsks, settleAsks, sweepAsks } from "./ask-answers.js";
 import { keptLayout, layoutOf, layoutPairs, layoutPatch, legacyLayout, LEGACY_KEYS, NO_LAYOUT, remember, sameLayout } from "./panel-layout.js";
 import { sessionForest } from "./session-tree.js";
 import { liveMessage } from "./live.js";
+import { fitClock, moment } from "./clock.js";
+import { listHash } from "./list-hash.js";
 import { chooseLanguage, t, tServer } from "./i18n.js";
 import { DICTATION_LANGUAGE_KEY, followVoiceLanguage } from "./android-speech.js";
 
@@ -1014,18 +1016,24 @@ function keptEach(had, next) {
         : items;
 }
 
-/** How far the server's clock is ahead of this browser's, from its last hello (`seen.js`). */
-let clockOffset = 0;
+/** How far the server's clock is ahead of this browser's, from its hellos (`seen.js`); undefined before the first. */
+let clockOffset;
 
-export const serverClockOffset = () => clockOffset;
+export const serverClockOffset = () => clockOffset ?? 0;
+
+/**
+ * When this tab asked for the hello its new connection brings first (`fitClock`): the server reads its clock after
+ * that. Undefined for a hello the server sends of itself, or after a stream reconnects by itself.
+ */
+let helloAsked;
 
 /**
  * The server's facts from a hello. Its clock (`now`) is new in each one and is no change to them: the clock goes to
- * `clockOffset`, and the facts keep the clock of the hello that brought them.
+ * `clockOffset`, and the facts keep the clock of the hello that brought them. `asked`: when this tab asked for it.
  */
-function keptServer(had, next) {
+function keptServer(had, next, asked) {
     if (typeof next?.now === "number") {
-        clockOffset = next.now - Date.now();
+        clockOffset = fitClock(clockOffset, next.now, moment(), asked);
     }
 
     return had && next && sameJson({ ...had, now: 0 }, { ...next, now: 0 }) ? had : next;
@@ -1098,7 +1106,10 @@ const handlers = {
 
         // Sent again on each connect, mostly as it was: what is the same keeps its identity (`kept`).
         const state = store.state;
+        // Only a new connection's first hello answers this tab's asking; any later one, the server sent of itself.
+        const asked = helloAsked;
 
+        helloAsked = undefined;
         followDictation(data.user.dictation);
 
         setChanged({
@@ -1111,7 +1122,7 @@ const handlers = {
             models: kept(state.models, data.models),
             ...(Array.isArray(data.usage) ? { usage: kept(state.usage, usageMap(data.usage)) } : {}),
             guard: kept(state.guard, data.guard),
-            server: keptServer(state.server, data.server),
+            server: keptServer(state.server, data.server, asked),
             // Every theme folder (`theme.js`): an older server lists none.
             themeList: kept(state.themeList, Array.isArray(data.themes) ? data.themes : []),
             phoneControl: kept(state.phoneControl, data.server?.phoneControl ?? []),
@@ -1160,8 +1171,18 @@ const handlers = {
             listener(data);
         }
     },
-    sessions: (list) => {
+    // `raw`: the event's JSON, as a stream has it; a poll's is made again, the same. Null: the list this tab named as it
+    // connected is still the server's (`sessionsHeld`, PP-491).
+    sessions: (list, raw) => {
         const state = store.state;
+
+        if (list === null) {
+            setChanged({ sessionsLoaded: true });
+
+            return;
+        }
+
+        heldList = listHash(raw ?? JSON.stringify(list));
         const sessions = keptEach(state.sessions, list);
 
         setChanged({
@@ -1268,11 +1289,18 @@ let streamRetries = 0;
 
 const connected = () => store.state.connection !== "open" && store.set({ connection: "open" });
 
+/**
+ * The hash of the session list as the server last sent it (`listHash`): a new connection names it (`sl`), and gets no
+ * list again when it is the same (PP-491). Each session opened is a new connection.
+ */
+let heldList = null;
+
 export function connect() {
     source?.close();
     store.set({ connection: "connecting" });
     const id = store.state.conversationId;
-    const query = `tab=${encodeURIComponent(TAB)}&p=${PROTOCOL}${id === null ? "" : `&c=${id}`}`;
+    const held = heldList !== null && store.state.sessionsLoaded ? `&sl=${heldList}` : "";
+    const query = `tab=${encodeURIComponent(TAB)}&p=${PROTOCOL}${id === null ? "" : `&c=${id}`}${held}`;
 
     source = pollHere() && !local ? pollEvents(query) : streamEvents(query);
 }
@@ -1298,6 +1326,7 @@ addEventListener("pageshow", (event) => {
 
 /** Server-sent events: one long response the server writes to as things change. */
 function streamEvents(query) {
+    helloAsked = moment();
     const events = new EventSource(`api/events?${query}`);
     /** The first batch arrived whole: the session's view, or the session list when no session is open. */
     let settled = false;
@@ -1332,7 +1361,7 @@ function streamEvents(query) {
                 settled = true;
             }
 
-            handler(JSON.parse(event.data));
+            handler(JSON.parse(event.data), event.data);
         });
     }
 
@@ -1410,6 +1439,7 @@ function pollEvents(query) {
 
         while (!stopped) {
             request = new AbortController();
+            const asked = moment();
 
             try {
                 const response = await fetch(
@@ -1435,9 +1465,11 @@ function pollEvents(query) {
                 }
 
                 if (data.session !== session) {
-                    // A new session (first poll, or the server restarted): it starts with hello and a full view.
+                    // A new session (first poll, or the server restarted): it starts with hello and a full view. The
+                    // server made that session, and read the hello's clock, after this request went out.
                     session = data.session;
                     ack = 0;
+                    helloAsked = asked;
                 }
 
                 failures = 0;
@@ -1626,6 +1658,7 @@ onRoute(() => {
 
 export async function start() {
     try {
+        const asked = moment();
         const hello = await api("me");
 
         store.set({
@@ -1634,7 +1667,7 @@ export async function start() {
             former: hello.former ?? {},
             models: hello.models,
             guard: hello.guard,
-            server: keptServer(store.state.server, hello.server),
+            server: keptServer(store.state.server, hello.server, asked),
             themeList: Array.isArray(hello.themes) ? hello.themes : [],
         });
         store.set(layoutPatch(firstLayout()));
@@ -1656,13 +1689,16 @@ export async function start() {
 const current = () => store.state.conversationId;
 
 export const actions = {
-    /** `inlineFiles`: the files the message mentions with @ go along with it. */
-    submit: (text, attachments, mode, inlineFiles = false) =>
+    /**
+     * `inlineFiles`: the files the message mentions with @ go along with it. `requestId`: the message's, which the box
+     * keeps until it is known sent, so a send again after a lost answer finds the first (PP-484).
+     */
+    submit: (text, attachments, mode, inlineFiles = false, requestId = uid()) =>
         api(`c/${current()}/submit`, {
             text,
             attachments,
             mode,
-            requestId: uid(),
+            requestId,
             ...(inlineFiles ? { inlineFiles } : {}),
         }),
     /** Run a command in the session's folder (`!`); `context: false` keeps it from Pi (`!!`). */
@@ -1702,7 +1738,7 @@ export const actions = {
     /** Send what waits in an idle session's queue: held by a Stop, or left by a failed run (PP-567). */
     sendHeld: () => api(`c/${current()}/send-held`, {}),
     /** Take one's own queued message back to change it (PP-344): `{ text, attachments }`, for the message box. */
-    editQueued: (submissionId) => api(`c/${current()}/edit-queued`, { submissionId }),
+    editQueued: (submissionId, id = current()) => api(`c/${id}/edit-queued`, { submissionId }),
     configure: (change) => api(`c/${current()}/configure`, change),
     /** The owner's model and thinking level for new sessions, `{ provider, modelId, thinkingLevel }`; null clears it. */
     setDefaultModel: (choice) => api("settings", { defaultModel: choice }),

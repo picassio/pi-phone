@@ -3325,6 +3325,19 @@ so Pi changes them through the settings tools; "the last session" is the one the
   ` → as Markdown` part dropped. Only its sender: the request id says who (`requestPerson`), a person's own (`u:`)
   for the composer's Edit; for Pi, `session_unsend` (`SessionControl.unsend`, deferred) takes back one its session
   sent with `session_send` (`p:` and `[via session #<root> …]`, stripped), whose answer now gives the message's number.
+- **A message goes once** (PP-484, from pi-pocket 0.28: f5d693ee, 6043bfd0, de882e72, f4bc61b7, f1782983, a6053e8c,
+  48b4404d). The box keeps no send of its own: `onTheWay` (composer.js, by conversation) holds the message, `!` command
+  or extension command on its way (`beginSend`, `endSend`), so a box made again meanwhile (the composer is keyed by its
+  conversation) shows it read only with Send off. Each send has one request id for its conversation and exact message
+  (`requestFor`: its kind, words with quotes, and files), kept in `localStorage` (`pocket.sendRequest.<id>`) beside the
+  draft until it is known sent (a 2xx); a lost answer, a 5xx, a refusal or a reload keep it, so the same message sent
+  again reuses it and `Commands.submit` (`submissionByRequest`), the shell's `ShellRequestsDoc` and the extension
+  commands' `CommandRequestsDoc` give back the first. Changed words end it (`update`), also when the same are typed
+  again. Once it went, its words leave the draft (what was put in meanwhile stays), its quotes and files leave the box;
+  text sent to the box during a send ("Send to Pi") waits until it ended. Edit on a queued message waits for a send on
+  its way (`afterSend`), then names its conversation and goes to that conversation's box, or waits for one in
+  `pocket.takenBack.<id>` (`takeBack`). Not taken: upstream's cross-tab wait (`after`), as pi-phone is one app per
+  phone; b474df54 (a remote session's edit), as pi-phone's `uploadDirectory` refuses no machine session.
 - **Interrupt and Stop keep the queue** (PP-567, from pi-pocket #299 and 53f1a942). Interrupt marks every message in
   `InboxDoc` `onAbort: "keep"` (Pi Durable 1.8) before it aborts the run (`Commands.#keepQueue`), then admits its own
   message ahead of them in one commit (`#firstAhead`): the kept items leave `items` while it is admitted (an idle
@@ -3821,6 +3834,22 @@ so Pi changes them through the settings tools; "the last session" is the one the
   the Settle action (`POST /api/sessions/<id> {settled}`), `session_settle`, or `host.settleSession` (a task run ended, a
   branch merged). Rows: where (project, folder, machine), pin, time or working time (`busySince`); title; task ref and
   branch, or why it settled; status on the right.
+  **Hundreds of sessions** (PP-491, from pi-pocket 0.28: 28aecb15, d932290f). As the rows change wholly (it opens,
+  another scope, a search starts or ends) a screenful draws at once (`firstRows`, the window's height kept from its
+  `resize`, as reading it after a draw laid the page out), the rest `ROWS_PER_FRAME` (40) a frame; a list that opens
+  scrolled draws down to where it was, and a search's matches past the screenful wait for the typing to pause
+  (`TYPING_PAUSE`). A row is one `memo` component (`ui.js`) that gets words, not clocks: `when` (`whenOf`) for the
+  minute and the working second, `hit` (`hitOf`) for a search, `number` only under 9; only the first 30 rise in.
+  `content-visibility: auto` with each row's usual height (`three-lines` when it has a third line), the 2px between
+  rows its own padding. The search's haystack is kept per session object (`haystackOf`), and matches are marked by the
+  browser (CSS Custom Highlight API, `::highlight(session-search)`, static ranges; `withMark` where it is missing), so
+  rows that stay draw nothing. Not taken: `drawnRows` (rows kept as elements, whose closures upstream then had to
+  free, e82d5fef) and the kept hidden list while searching (`Kept`): memoized rows already skip, measured.
+  **The list sent again** (pi-phone's own): each session opened is a new stream, which sent the whole list (109 KB
+  with 400 sessions). The tab names the list it holds (`sl`, `listHash`: FNV-1a and length, `web/list-hash.js` and
+  `src/server/list-hash.ts`), and `#sendSessions` sends `null` for it when it is the same (`sessionsHeld`). Who is in
+  each session (`people`) is in the list only while two people or more are connected: alone, opening a session no
+  longer changes it.
 - **Self-hosting**: the agent works on a clone of this repo in `home/projects`, pushes, CI publishes a release, and
   the app updates from it (section 5).
 - **Projects** (extension `extensions/projects.ts`, off by default; the store is `projects.ts`): project boards whose

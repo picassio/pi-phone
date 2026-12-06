@@ -54,6 +54,7 @@ interface Poller {
 
 function newClient(url: URL, user: User, send: Client["send"], request: IncomingMessage, deviceId?: string): Client {
     const raw = url.searchParams.get("c");
+    const held = url.searchParams.get("sl");
 
     return {
         device: {
@@ -68,6 +69,8 @@ function newClient(url: URL, user: User, send: Client["send"], request: Incoming
         conversationId: raw === null || raw === "" ? undefined : conversationId(raw),
         // What the tab's code understands of updates: none named is older code.
         protocol: Number(url.searchParams.get("p")) || 1,
+        // The session list the tab holds already (PP-491).
+        ...(held === null || held === "" ? {} : { sessionsHeld: held.slice(0, 40) }),
         sentEntries: new Set(),
         orderKey: "",
         send,

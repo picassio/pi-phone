@@ -188,6 +188,11 @@ export interface Client {
     /** The JSON of the session list this tab last got, so an unchanged list is not sent again. */
     sessionsSent?: string;
     /**
+     * The hash (`listHash`) of the session list the tab held as it connected (`sl`): when the list is still that, its first
+     * `sessions` event is null instead of the list (PP-491).
+     */
+    sessionsHeld?: string;
+    /**
      * This tab's PiP panel, while open: a view of PiP's conversation beside the one the tab shows, which reaches the tab
      * as `pipview` events (`PocketApp.setPip`).
      */

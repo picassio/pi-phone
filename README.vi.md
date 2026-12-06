@@ -106,7 +106,9 @@ dự án thật.</sub>
   tĩnh thu gọn; Bỏ qua và Đánh dấu đã đọc báo bằng một thông báo có thể hoàn tác, và huy hiệu ở nút Phiên trên thanh bên đếm số việc
   cần bạn: màu cam khi có phiên chờ bạn trả lời, màu đỏ khi chỉ có lỗi, nhãn nêu từng loại, và chạm vào nó mở Ưu tiên
   (mở thanh bên đang thu gọn; trên điện thoại, về danh sách). Giao diện › Danh sách phiên mở ở chọn cái hiện khi ứng dụng mở: chế độ xem dùng lần cuối trên thiết bị, Tất cả,
-  hoặc Ưu tiên (`sessions.listOpens`).
+  hoặc Ưu tiên (`sessions.listOpens`). Nhanh với hàng trăm phiên: một màn hình dòng hiện ngay và phần còn lại
+  theo các khung hình sau, dòng khuất tầm nhìn không tốn gì, mỗi phím tìm kiếm chỉ vẽ lại những dòng hiện ra hoặc
+  mất đi (chỗ khớp được gạch dưới bằng màu nhấn), và mở một phiên không gửi lại danh sách phiên khi nó không đổi.
 - **Mỗi phiên giữ panel của nó.** Quay lại một phiên thì thấy panel bên mà nó đang mở lúc bạn rời đi: ô Tệp ở đúng
   tab của nó, trình duyệt của Pi, máy tính của Pi, một tab của tiện ích, hoặc Người; phiên chưa mở bao giờ thì không có
   panel nào. Tải lại trang hay mở tab mới cũng vậy; được giữ theo từng người trên thiết bị này và bị quên khi đăng xuất.
@@ -1119,8 +1121,11 @@ mới** trên danh sách phiên (và màn hình chính khi màn hình rộng) m�
   **Kế hoạch** khiến Pi đọc và lên kế hoạch trước, không thay đổi gì cho đến khi bạn
   duyệt. Khi Pi đang làm, một tin nhắn có thể **Điều hướng** (đọc giữa các bước), **Xếp hàng** (sau lượt chạy), hoặc
   **Ngắt** (dừng lượt chạy ngay, cả lệnh gọi công cụ, rồi gửi). Tin nhắn của bạn đang chờ trong hàng có nút **Sửa**:
-  nó lấy tin nhắn về lại ô nhập cùng các tệp đính kèm, để sửa và gửi lại. Pi lấy lại tin nhắn nó đã gửi cho phiên khác bằng
-  `session_unsend`.
+  nó lấy tin nhắn về lại ô nhập cùng các tệp đính kèm, để sửa và gửi lại (bấm khi một tin nhắn của bạn đang trên đường
+  đi, nó chờ lần gửi đó xong). Pi lấy lại tin nhắn nó đã gửi cho phiên khác bằng `session_unsend`. **Một tin nhắn chỉ
+  đi một lần**: khi nó đang trên đường đi, ô nhập giữ nó, chỉ đọc, kể cả khi bạn quay lại phiên giữa chừng; và khi mất
+  phản hồi (mạng điện thoại rớt, tải lại trang), chữ vẫn còn trong ô, và Gửi lần nữa tìm thấy tin nhắn đã đi thay vì
+  gửi tin thứ hai. Lệnh `!` và lệnh của tiện ích mở rộng cũng vậy. Chữ đã đổi là một tin nhắn mới.
 - **Duyệt hoặc từ chối** các thẻ Pi đặt trong cuộc trò chuyện: lệnh rủi ro, thay đổi cài đặt, đăng nhập, câu hỏi.
 - **Menu phiên** (⋯ trên thanh trên cùng của phiên) có những thứ riêng của phiên: đổi tên, thư mục, terminal, ngữ cảnh,
   hướng dẫn, lịch hẹn, bảng. Bên dưới, trong **Ứng dụng**, là cài đặt của ứng dụng, liệt kê ở phần sau.

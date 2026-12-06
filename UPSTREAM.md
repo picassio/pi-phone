@@ -436,3 +436,35 @@ is skipped on purpose.
   words for screen readers and the full name in the title; the level is in the person's language (`levelName`).
   Tests: upstream's lines in `test/subagent-models.test.ts` and `test/subagents-ui.test.ts`, with the sub-tile and the
   detail too.
+- Message times after a late hello (PP-208, from pi-pocket 0.24: #162, a419b2d0 and 78f3644c by @bketelsen):
+  `web/clock.js` (`fitClock`, `moment`) and the `helloAsked` wiring in `store.js` (the first hello of a new stream,
+  a new poll session and `GET /api/me` bound the offset from above) as upstream's. Tests: `test/clock.test.ts` and
+  `test/clock-ui.test.ts`, upstream's with pi-phone's test browser.
+- Memory across switches and a switch through a restart (PP-485, from pi-pocket 0.28, Tanner Middleton): checked,
+  nothing to port. e82d5fef fixes the session list's `drawnRows` closures, which pi-phone's list never had; 583bfd26's
+  `this[0] = 3` in `html` stops a tree kept through those rows' memo bail-outs, which pi-phone's do not make (no
+  detached transcript alive after 50 switches from a session or from the list). 895fccb2 fixes the in-place switch of
+  fast switching (#199), which pi-phone skipped: each switch here opens a new stream or poll that names its session.
+  Tests kept as guards: `test/session-list-leak-ui.test.ts` (upstream's, each step its own evaluation, heap printed
+  with `LEAK_LOG`) and `test/switch-restart-ui.test.ts` (a switch while the server restarts, stream and poll).
+- A message goes once (PP-484, from pi-pocket 0.28, Tanner Middleton): f5d693ee (a send on its way lives outside the
+  box), 6043bfd0 (sent words leave with their end spaces; a command sent again runs once), de882e72, f4bc61b7 and
+  f1782983 (one request id per message, kept with the draft until known sent, ended by changed words, kept through a
+  refusal), 923676c8 and be91dbbb (the box holds only what goes), a6053e8c and 48b4404d (a queued message taken back
+  during a send waits, and is kept until a box takes it). Rewritten for pi-phone's composer: its several quote strips
+  (`replyQuotes`, in the request's words), its storage (`localStorage`, as its drafts; files are not kept across a
+  reload), its `/make` fill and library commands. Not taken: 8cee0c29 (another tab's take-back during a send; one app
+  per phone), b474df54 (pi-phone's `uploadDirectory` refuses no machine session, so the edit of a queued message in a
+  remote session already works), the PiP board's box (no PiP). Test: `test/send-once-ui.test.ts`.
+- A fast session list with hundreds of sessions (PP-491, from pi-pocket 0.28, Tanner Middleton): 28aecb15 (a screenful
+  first, the rest 40 a frame, `firstRows`; a search's matches past it after a typing pause; matches marked by the CSS
+  Custom Highlight API; the search's text kept per session; one `memo` component per row), d932290f (rows out of sight
+  not drawn, `content-visibility: auto`, the 2px between rows their own padding; only the first 30 rows rise in; rows
+  drawn again only as their time words change; no `:root.holding *` or `:root.selecting *`, which restyled every
+  element at each press), and the search part of 1ef62f38 (the highlight's style). Rewritten for pi-phone's list
+  (scopes, folder groups, Priority, three-line rows: `three-lines` sets their usual height). Not taken: `drawnRows` and
+  `Kept` (memoized rows already pass over; `drawnRows` is what e82d5fef then had to free), the sidebar drag's
+  `dragWidth` and the row's own pressing state (a desktop drag, and one row's redraw: not measured here), Window
+  Controls Overlay (none here), session chips' cache (no chips). pi-phone's own: a new stream names the list it holds and gets none again when it is the same
+  (`listHash`), and `people` is in the list only while two people are connected. Measured with `scripts/bench-list.ts`;
+  tests `test/session-list-fast-ui.test.ts` and `test/list-hash.test.ts`.
