@@ -1,7 +1,7 @@
 // Machines (src/server/machines.ts): other computers sessions can work on, over ssh with one of the app's SSH keys.
 // Add one, accept its host key, approve the daemon install, test it, edit, remove. Laid out as the Providers sheet.
 import { useEffect, useState } from "preact/hooks";
-import { agoText, t, tx } from "../i18n.js";
+import { agoText, t, tn, tx } from "../i18n.js";
 import { api, attempt, closeSheet, notify, openSheet, store } from "../store.js";
 import { Choice, copyText, html, Icon, Loader, Sheet, StateTag } from "../ui.js";
 import { windowsSetupScript } from "../windows-setup.js";
@@ -513,14 +513,17 @@ function MachineRow({ machine, keys, onChanged, health, onRecheck }) {
             await api(`machines/${encodeURIComponent(machine.id)}/forget`, {});
             onChanged();
         });
+    // The sessions removing it leaves behind (PP-581): they stay in the list, marked machine removed.
+    const left = (store.state.sessions ?? []).filter((session) => !session.archived && session.cwd?.startsWith(`machine:${machine.id}:`)).length;
     const remove = () =>
         confirm(
-            team
+            (team
                 ? t("Remove {name} for the whole team?\n\nEveryone's sessions there stop, and the team server deletes its key. The files on the machine stay, and the key's public half stays in its authorized_keys.", { name: machine.name })
                 : t(
                       "Remove {name}?\n\nThe app forgets it and its host key. The pi-env helper stays in ~/.pi/mobile/tools on the machine until you delete it there, and the key stays in its authorized_keys.",
                       { name: machine.name },
-                  ),
+                  )) +
+                (left === 0 ? "" : `\n\n${tn(left, "{n} session works there: it stays, marked machine removed, and can no longer run.", "{n} sessions work there: they stay, marked machine removed, and can no longer run.")}`),
         ) &&
         call("remove", async () => {
             await api(`machines/${encodeURIComponent(machine.id)}`, undefined, { method: "DELETE" });

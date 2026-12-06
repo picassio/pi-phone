@@ -1046,8 +1046,9 @@ async function compactedBy(api: ToolExecutionApi, name: string, reporter: number
 }
 
 /**
- * What the send says of the compaction before it (PP-511), or why the message did not go; done, with the saving the
- * rule expected (`plan`) over the requests a run of the subagent's makes.
+ * What the send says of the compaction before it (PP-511), or why the message did not go; done, with what it saved over
+ * the requests a run of the subagent's makes: the figure Spend records (`ColdSubagents.compact`, PP-514), not the
+ * rule's guess before it.
  */
 function compactedText(name: string, compacted: ColdCompacted, plan: ColdPlan): string {
     const idle = `${span(compacted.idleMs)} since its last answer`;
@@ -1061,7 +1062,7 @@ function compactedText(name: string, compacted: ColdCompacted, plan: ColdPlan): 
     }
 
     const requests = Math.round(plan.requests);
-    const saved = `$${plan.saving.toFixed(plan.saving < 0.1 ? 3 : 2)}`;
+    const saved = `$${compacted.saving.toFixed(compacted.saving < 0.1 ? 3 : 2)}`;
 
     return `Compacted ${name} first: ${thousands(compacted.before)} → ${thousands(compacted.after)} tokens; its cache had gone cold (${idle}); about ${saved} saved over ~${requests} request${requests === 1 ? "" : "s"}.`;
 }

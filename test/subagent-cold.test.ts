@@ -280,6 +280,18 @@ test("a subagent whose runs make about 30 requests compacts at 120k, where the f
         await tell(many.id, "send many work", "many", 5);
         assert.equal((await compactions(many.sub)).length, 1, "many: compacted");
         assert.match((await results(many.id)).at(-1)!, /^Compacted many first: \d+k → \d+k tokens; its cache had gone cold \(\d+ s since its last answer\); about \$\d+\.\d+ saved over ~30 requests\. Sent to many\.$/);
+        // One measure (PP-514): Spend's record counts the 30 requests as the line does, from what compacting came to, and
+        // the line says the record's figures ("about $3.31 saved over ~40 requests" against Spend's $1.18).
+        const done = (await app.harness.snapshot(SelfCompactDoc, many.sub, context))!.done.at(-1)!;
+        const kept = done.before * 5 + 29 * done.before * prices.cacheRead;
+        const compacted = done.after * 5 + 29 * done.after * prices.cacheRead;
+
+        assert.ok(Math.abs(done.saving - ((kept - compacted) / 1_000_000 - done.cost)) < 1e-9, `saving ${done.saving}`);
+        assert.ok(
+            (await results(many.id)).at(-1)!.includes(`${Math.round(done.before / 1000)}k → ${Math.round(done.after / 1000)}k tokens`) &&
+                (await results(many.id)).at(-1)!.includes(`about $${done.saving.toFixed(done.saving < 0.1 ? 3 : 2)} saved over ~30 requests`),
+            `${(await results(many.id)).at(-1)} against Spend's ${done.saving}`,
+        );
 
         // 1 or 2 a run: sent as it is.
         await tell(few.id, "send few work", "few", 5);

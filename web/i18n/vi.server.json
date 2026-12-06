@@ -402,6 +402,7 @@
     "Could not unpack {1}'s skills on {2}: {3}": "Không giải nén được skill của {1} trên {2}: {3}",
     "{1} is the team's: change it in Machines' team section.": "{1} thuộc nhóm: đổi trong mục nhóm của Máy.",
     "There is no such machine.": "Không có máy này.",
+    "This session's machine was removed, or is no longer shared with you: the session can no longer run there.": "Máy của phiên này đã bị gỡ, hoặc không còn được chia sẻ với bạn: phiên không chạy ở đó được nữa.",
     "{1} is not set up: open Settings > Machines and connect it first.": "{1} chưa được thiết lập: mở Cài đặt > Máy và kết nối nó trước.",
     "Choose the SSH key for this machine.": "Chọn khóa SSH cho máy này.",
     "There is a machine with this id already.": "Đã có máy với id này.",

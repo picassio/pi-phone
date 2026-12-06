@@ -129,7 +129,7 @@ dự án thật.</sub>
   mỗi request sau đọc lại nó, số request bằng trung bình các lượt gần đây của chính subagent đó; so với bộ tóm tắt đọc phần
   cũ, bản tóm tắt, rồi ghi và đọc ngữ cảnh nhỏ hơn; không bao giờ dưới 50k token), subagent được nén trước và tin nhắn
   chỉ đi khi nén xong. Kết quả công cụ của Pi nói rõ ("Compacted researcher first: 182k → 58k tokens; its cache had gone
-  cold (23 min since its last answer); about $0.76 saved over ~30 requests"), bản ghi của subagent hiện dòng "Đã nén", và **Chi tiêu** liệt kê lần nén cùng số tiết kiệm. Subagent còn ấm
+  cold (23 min since its last answer); about $0.76 saved over ~30 requests"), bản ghi của subagent hiện dòng "Đã nén", và **Chi tiêu** liệt kê lần nén cùng số tiết kiệm đó; sau đó `subagent status` cho đúng ngữ cảnh mà Chi tiêu ghi. Subagent còn ấm
   hoặc nhỏ thì nhận việc như cũ. `subagent status` hiện ngữ cảnh của từng subagent, tỉ lệ của cửa sổ, câu trả lời cuối,
   và bộ nhớ đệm còn ấm hay đã nguội. Mặc định bật: Menu › Nén ngữ cảnh › **Nén subagent đã nguội trước việc mới**
   (Pi: `sessions.compactColdSubagent`).
@@ -724,7 +724,9 @@ dự án thật.</sub>
   Linux, macOS, Termux và **Windows** (qua OpenSSH Server và Git Bash của nó; ứng dụng đưa bạn một script PowerShell để
   thiết lập). Các skill của ứng dụng dùng được ở đó (html-plan và các skill HTML khác, ui-verify, và của Thiết kế & video
   trừ design-system và brand-extract) được chép sang `~/.pi/mobile/skills` ở yêu cầu đầu tiên của phiên và liệt kê tại
-  chỗ đó, nên Pi đọc chúng, và chạy script của chúng, ngay trên máy.
+  chỗ đó, nên Pi đọc chúng, và chạy script của chúng, ngay trên máy. Gỡ một máy (hoặc máy của nhóm không còn được chia
+  sẻ với bạn) vẫn giữ các phiên trên đó: danh sách đánh dấu chúng **máy đã gỡ**, và trước khi gỡ ứng dụng nói có bao
+  nhiêu phiên đang làm việc ở đó.
 - **Công cụ trên máy.** OfficeCLI, ripgrep, fd, Chrome (headless, cho trình duyệt của Pi khi máy không có Chrome), và
   Computer use (ocu, để Pi thao tác ứng dụng máy tính ở đó; trên Linux cần một phiên desktop) được cài lên máy từ ứng
   dụng (kể cả Windows), đối chiếu SHA-256. Chúng được liệt kê sẵn và được chọn khi bạn thêm máy, trong **Cài công cụ**,

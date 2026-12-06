@@ -130,7 +130,7 @@ No Termux, no laptop, no cloud VM.
   subagent compacts first and the message goes once that is done. Pi's tool result says so ("Compacted researcher
   first: 182k → 58k tokens; its cache had gone cold (23 min since its last answer); about $0.76 saved over ~30
   requests"), the subagent's transcript shows the "Compacted" line, and **Spend**
-  lists it with what it saved. A warm or small subagent is sent the work as it is. `subagent status` shows each
+  lists it with what it saved, the same figure; `subagent status` then gives the context Spend records. A warm or small subagent is sent the work as it is. `subagent status` shows each
   subagent's context, its share of the window, its last answer, and whether its cache is warm or cold. On by default:
   Menu › Compact context › **Compact a cold subagent before new work** (Pi: `sessions.compactColdSubagent`).
 - **A subagent compacts when it finishes its work, while its cache is warm.** Once a subagent's report is on its way
@@ -738,7 +738,9 @@ No Termux, no laptop, no cloud VM.
   session there. Linux, macOS, Termux, and **Windows** (through its OpenSSH Server and Git Bash; the app gives you a
   PowerShell script that sets it up). The app's skills that work there (html-plan and the other HTML skills, ui-verify,
   and Design & video's but design-system and brand-extract) are copied to `~/.pi/mobile/skills` on the session's first
-  request and listed at that place, so Pi reads them, and runs their scripts, there.
+  request and listed at that place, so Pi reads them, and runs their scripts, there. Removing a machine (or a team
+  machine no longer shared with you) keeps its sessions: the list marks them **machine removed**, and removing says
+  first how many work there.
 - **Machine tools.** OfficeCLI, ripgrep, fd, Chrome (headless, for Pi's browser where a machine has no Chrome), and
   Computer use (ocu, for Pi to operate desktop apps there; on Linux it needs a desktop session) installed on a machine
   from the app (Windows included), checked by their SHA-256. They are listed, ticked, when you add a machine, in

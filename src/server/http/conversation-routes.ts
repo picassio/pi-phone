@@ -13,6 +13,7 @@ import { describe } from "../errors.ts";
 import { HttpError } from "../errors.ts";
 import type { CommandRequest } from "../extension-commands.ts";
 import { prepareModelImage } from "../model-images.ts";
+import { parsePlace } from "../places.ts";
 import { serveImage, serveLocalVideo, serveVideo, TYPES, VIDEO_TYPES } from "./assets.ts";
 import { type ApiRequest, json, readJson, send } from "./io.ts";
 
@@ -118,6 +119,13 @@ export async function conversationRoutes(
 
     // Whether the session's machine answers (`places.ts`): the dock says so when it does not.
     if (third === "machine" && method === "GET") {
+        const place = parsePlace(app.cwdOf(id));
+
+        // Removed, or a team machine no longer shared (PP-581): the dock says that, not "There is no such machine."
+        if (place.machineId !== undefined && app.machines.find(place.machineId) === undefined) {
+            throw new HttpError(404, "This session's machine was removed, or is no longer shared with you: the session can no longer run there.");
+        }
+
         const machine = app.places.machineOf(app.cwdOf(id));
 
         if (machine === undefined) {

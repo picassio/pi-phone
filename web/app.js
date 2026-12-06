@@ -150,9 +150,11 @@ function Topbar() {
         .replace(/\/+$/, "")
         .split("/")
         .pop();
-    const folder = machine === undefined ? folderName : `${machine}: ${folderName}`;
-    const branch = headLabel(view.branch) || conversation?.worktree?.branch;
     const { sessions } = store.state;
+    // Its machine removed, or a team machine no longer shared (PP-581): said in place of the machine's name.
+    const gone = useMemo(() => sessions.find((session) => session.id === conversationId)?.machineGone === true, [sessions, conversationId]);
+    const folder = machine === undefined ? folderName : `${gone ? t("machine removed") : machine}: ${folderName}`;
+    const branch = headLabel(view.branch) || conversation?.worktree?.branch;
     // Both read every session: again only when the list changes, not on each word Pi streams.
     const listed = useMemo(
         () => sessions.find((session) => session.id === conversationId)?.title,

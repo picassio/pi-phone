@@ -2553,9 +2553,12 @@ export function createApi(options: HttpOptions, auth: Auth) {
 
         if (first === "machines" && method === "DELETE" && second !== undefined) {
             requireOwner(user);
+            // The sessions it leaves behind stay, marked machine removed (PP-581).
+            const sessions = app.sessionsOnMachine(second);
+
             await app.machines.remove(second);
 
-            return json(response, 200, { ok: true });
+            return json(response, 200, { ok: true, sessions });
         }
 
         // GitHub for the app's gh and git: the owner's, as the credentials reach every repository they can.

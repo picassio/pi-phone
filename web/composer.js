@@ -318,7 +318,8 @@ function MachineBar() {
     const look = () =>
         api(`c/${conversationId}/machine`).then(
             (answer) => setReach(answer.machine),
-            (error) => setReach({ ok: false, name: t("The machine"), error: error.message }),
+            // 404: the machine was removed, or is no longer shared (PP-581): nothing to retry.
+            (error) => setReach({ ok: false, name: t("The machine"), error: error.message, gone: error.status === 404 }),
         );
 
     useEffect(() => {
@@ -351,8 +352,8 @@ function MachineBar() {
     };
 
     return html`<div class="watch-bar" data-part="machine-bar">
-        <span class="grow"><strong>${t("{machine} does not answer:", { machine: reach.name })}</strong> ${reach.error}</span>
-        <button class="link small" disabled=${trying} onClick=${retry}>${trying ? t("Trying…") : t("Retry")}</button>
+        <span class="grow">${!reach.gone && html`<strong>${t("{machine} does not answer:", { machine: reach.name })}</strong> `}${reach.error}</span>
+        ${!reach.gone && html`<button class="link small" disabled=${trying} onClick=${retry}>${trying ? t("Trying…") : t("Retry")}</button>`}
     </div>`;
 }
 

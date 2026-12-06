@@ -640,6 +640,13 @@ so Pi changes them through the settings tools; "the last session" is the one the
   The Files panel uploads into the open file's folder or the session's (`workspace.putFile`), here or on the machine,
   never over an existing file. The dock says when the session's machine does not answer (`places.reach`, the
   daemon's `hello`); its connection starts again by itself, so Retry is a look.
+  **A machine gone** (PP-581): removed, or a team machine no longer shared, its sessions stay. What runs on its own
+  (the session list's timer, a view's head timer, MCP's tool list) looks a machine up with `Machines.find`, never
+  `get`/`ready`, which throw: a session on a removed machine once threw "There is no such machine." out of the list's
+  timer and stopped the server on every start. `Workspace.head` asks git only on a machine that is there and set up;
+  the list marks such a session `machineGone` ("machine removed" in place of the machine's name), the dock says the
+  machine was removed, and its requests fail with that. Removing a machine counts its sessions
+  (`PocketApp.sessionsOnMachine`): the Machines sheet's confirm and the `machines.remove` card say how many stay.
   Attachments to a session on a machine are copied to `~/.pi/mobile/uploads/<session>/` there (out of the
   project and its git status), and the message names their paths there; images also go to the model as before.
   Branches (the top bar's chip and the branch sheet) stay phone-only: they read `.git/HEAD` from disk every few
@@ -2032,10 +2039,16 @@ so Pi changes them through the settings tools; "the last session" is the one the
     in `deliver`, under its request id, so it goes once. It records the compaction as the subagent's
     (`recordCompaction`, reason `cold`, once by its entry: the subagent's compaction line, Spend's group): its cost is
     what the subagent spent since the check (it was idle), the after is the prompt plus the compacted view's messages,
-    the saving `savingOf`. The reporter writes the outcome to `SubagentRecord.compacted` (by its task id), which the
+    the saving `coldSaving`: the rule's kept and compacted over the same n, from the real after and cost (n = 1 is
+    `savingOf`). The reporter writes the outcome to `SubagentRecord.compacted` (by its task id), which the
     send waits for (a watch) and words: "Compacted X first: 182k → 58k tokens; its cache had gone cold (23 min since
-    its last answer); about $0.76 saved over ~30 requests. Sent to X." (the rule's estimate; Spend records what the
-    compaction cost and the cold write it saved, as before). A failed compaction is not followed by the message (no uncompacted fallback): the
+    its last answer); about $0.76 saved over ~30 requests. Sent to X." Those are the record's figures, Spend's too
+    (PP-514: the send said the rule's guess, $3.31 over ~40 requests, while Spend recorded the first request's $1.18).
+    **One source for the figures** (PP-514): the record. `subagent status` after a recorded compaction that nothing
+    measured since says its `after` plus the messages placed since (`ColdSubagents.figures`): the view's estimate
+    alone counts only the messages, as the compaction dropped Pi's prompt from them (it said about 20k where Spend had
+    66.8k). The finish record names the subagent's account (`anthropic~han-acc/…`, as the cold one), by
+    `SelfCompact.#answered` (#18). A failed compaction is not followed by the message (no uncompacted fallback): the
     send says so, and the reporter reports the subagent failed. `subagent status` shows each subagent's context, its
     share of the model's window, the time since its last answer, and whether its cache is warm (working, or within its
     lifetime) or cold. One clause in the tool's description ("a cold, large one compacts first"), paid for by dropping
