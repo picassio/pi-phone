@@ -4244,5 +4244,6 @@
     "Another model:": "另一个模型：",
     "{step} · about {n} min left": "{step} · 约剩 {n} 分钟",
     "{step} · past its estimate": "{step} · 已超出预计时间",
-    "Step": "步骤"
+    "Step": "步骤",
+    "{a} and {b} both changed {file}. Pi was told.": "{a} 和 {b} 都改了 {file}。已告知 Pi。"
 }

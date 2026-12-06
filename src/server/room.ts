@@ -326,6 +326,8 @@ export function subagentView(
         ...(record.askedAt === undefined ? {} : { askedAt: record.askedAt }),
         // The step it said while at work (PP-600): its line, and when it expects to be done.
         ...(busy && record.step !== undefined ? { step: record.step } : {}),
+        // A file another subagent here changed too (PP-600), until its next work.
+        ...(record.overlap === undefined ? {} : { overlap: record.overlap }),
         ...(record.answeredAt === undefined ? {} : { answeredAt: record.answeredAt }),
         ...(record.failed === true ? { failed: true } : {}),
         ...(record.failed === true && record.error === STOPPED ? { stopped: true } : {}),

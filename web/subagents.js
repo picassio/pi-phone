@@ -241,6 +241,23 @@ function Held({ why }) {
     </div>`;
 }
 
+/**
+ * Two subagents at work changed the same file (PP-600): the newest such pair, folded or not. Pi was told once; the line
+ * goes with their next work.
+ */
+function Overlap({ agents }) {
+    const found = agents.filter((agent) => agent.overlap).sort((a, b) => b.overlap.at - a.overlap.at)[0];
+
+    if (!found) {
+        return null;
+    }
+
+    return html`<div class="agents-held agents-overlap" role="status" data-part="subagents-overlap">
+        <${Icon} name="alert" size=${16} />
+        <span>${t("{a} and {b} both changed {file}. Pi was told.", { a: found.name, b: found.overlap.with, file: found.overlap.file })}</span>
+    </div>`;
+}
+
 /** A span short, as times ago are: "40m", "5h", "4d". */
 function spanOf(ms) {
     const minutes = Math.max(1, Math.round(ms / 60_000));
@@ -431,6 +448,7 @@ function Bar({ agents, all, retiredCount, active, open, held }) {
             }
         </div>
         ${held && html`<${Held} why=${held} />`}
+        <${Overlap} agents=${agents} />
         ${
             open &&
             shown.length > 0 &&

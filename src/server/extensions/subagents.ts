@@ -37,7 +37,10 @@ import {
     type ToolExecutionApi,
     type ToolRegistration,
     type Tx,
+    type Wrap,
 } from "@earendil-works/pi-durable";
+import { posix } from "node:path";
+import { formatPlace, parsePlace } from "../places.ts";
 import { type ColdCompacted, type PendingReport, REPORT_PREFIX, SelfCompactDoc, STOPPED, type SubagentRecord, SubagentsDoc } from "../docs.ts";
 import { clock, DEFAULT_STALL, progressOf, STALL, waitingOn } from "../stall-facts.ts";
 import { describe } from "../errors.ts";
@@ -1118,6 +1121,10 @@ function activityLine(live: LiveState, asking: readonly string[], limited: boole
     return parts.map((part) => ` · ${part}`).join("");
 }
 
+/** How long a change counts for the same-file check (PP-600), and how many it keeps at most. */
+const CHANGED_MS = 60 * 60_000;
+const MAX_CHANGES = 2000;
+
 /** The subagents' own tool (PP-600): only a subagent is offered it, from its spawn on. */
 export const STEP_TOOL = "subagent_step";
 /** A step's line, in characters, and its minutes left, at most (pi-pocket 0.33's `MAX_STEP` and `MAX_ETA_MINUTES`). */
@@ -1713,6 +1720,7 @@ export default function createSubagents(host: PocketHost) {
                 record.asked = sent.trim().slice(0, 300);
                 record.askedAt = Date.now();
                 delete record.step;
+                delete record.overlap;
                 const input = {
                     name,
                     conversationId,
@@ -1999,10 +2007,132 @@ export default function createSubagents(host: PocketHost) {
         sections: [section("subagents", () => GUIDE)],
     });
 
+    // Who changed each file last, by parent: `${parent}\0${file}` (PP-600). In memory, as upstream keeps it: a restart
+    // forgets older changes.
+    const changes = new Map<string, { conversationId: ConversationId; at: number }>();
+
+    /**
+     * After an edit or write of a subagent (PP-600, after pi-pocket 0.33's same-file note by Tanner Middleton): when
+     * another subagent of its parent, at work now, changed the same file within the hour, both records say so (the bar
+     * shows it), the parent gets one short report, and the subagent a note, which this returns. Paths count from the
+     * folder each works in, so subagents in worktrees of their own (`worktree: true`) never meet.
+     */
+    const sameFile = async (api: ToolExecutionApi, path: unknown, context: Context): Promise<string | undefined> => {
+        const above = host.parentOf(Number(api.conversationId));
+
+        if (above === undefined || typeof path !== "string" || path.trim() === "") {
+            return undefined;
+        }
+
+        const parent = above as unknown as ConversationId;
+        const place = parsePlace(host.cwdOf(api.conversationId));
+        const absolute = posix.resolve(place.path, path);
+        const within = posix.relative(place.path, absolute);
+        const shown = within !== "" && !within.startsWith("..") ? within : absolute;
+        const key = `${String(parent)}\0${formatPlace({ ...place, path: absolute })}`;
+        const now = api.now();
+        const last = changes.get(key);
+
+        // Newest last, so the oldest go first.
+        changes.delete(key);
+        changes.set(key, { conversationId: api.conversationId, at: now });
+
+        for (const [each, change] of changes) {
+            if (changes.size <= MAX_CHANGES && now - change.at <= CHANGED_MS) {
+                break;
+            }
+
+            changes.delete(each);
+        }
+
+        if (last === undefined || last.conversationId === api.conversationId || now - last.at > CHANGED_MS) {
+            return undefined;
+        }
+
+        // Only one at work now: one that ended is done with the file.
+        if ((await api.snapshot(LiveDoc, last.conversationId, context))?.run === undefined) {
+            return undefined;
+        }
+
+        const other = await api.commit(async (tx) => {
+            const state = await tx.doc(SubagentsDoc, parent);
+            // Reads first: a commit reads the tables only before it writes one.
+            const queuedBatchId = await queuedBatch(tx, parent, state.sending?.request);
+            const courierIdle = !(await working(tx, state.courier));
+            const nameOf = (id: ConversationId) => Object.entries(state.agents).find(([, record]) => record.conversationId === id)?.[0];
+            const name = nameOf(api.conversationId);
+            const theirs = nameOf(last.conversationId);
+
+            if (name === undefined || theirs === undefined) {
+                return undefined;
+            }
+
+            const mine = state.agents[name]!;
+            const them = state.agents[theirs]!;
+
+            // Told once for this file and pair.
+            if (mine.overlap?.file === shown && mine.overlap.with === theirs) {
+                return undefined;
+            }
+
+            mine.overlap = { file: shown, with: theirs, at: now };
+            them.overlap = { file: shown, with: name, at: now };
+            // As the stall watch's reports go: a batch still in the parent's queue goes again with it.
+            const taken = queuedBatchId === undefined ? [] : (state.sending?.reports ?? []);
+
+            if (queuedBatchId !== undefined) {
+                await unqueue(tx, parent, queuedBatchId);
+                delete state.sending;
+            }
+
+            state.outbox = [
+                ...taken,
+                ...(state.outbox ?? []),
+                {
+                    name,
+                    text: `${REPORT_PREFIX}${name} and ${theirs} both changed ${shown}: one may undo the other's work. Tell one to wait, or give parallel edits worktree: true]`,
+                },
+            ];
+
+            // The parent's courier: this commit is the subagent's, whose conversation a task would default to.
+            if (courierIdle) {
+                state.courier = await tx.createTask(Courier, null, { ...BACKGROUND, conversationId: parent });
+            }
+
+            return theirs;
+        }, context);
+
+        if (other === undefined) {
+            return undefined;
+        }
+
+        const ago = Math.max(1, Math.round((now - last.at) / 60_000));
+
+        return `\nNote: the subagent ${other}, at work beside you, changed this file ${ago} min ago; the agent you work for was told. Read the file again before you change more.`;
+    };
+
+    /** `edit` or `write`, with the same-file check after a change that worked. */
+    const watched = (tool: ToolRegistration): ToolRegistration => ({
+        ...tool,
+        execute: async (args, api, context) => {
+            const result = await tool.execute(args, api, context);
+
+            if (result.isError === true) {
+                return result;
+            }
+
+            const note = await sameFile(api, (args as { path?: unknown }).path, context);
+
+            // A result with no output of its own shows its tool's text: a line added here would replace that.
+            return note === undefined || result.output === undefined ? result : { ...result, output: [...result.output, { type: "text" as const, text: note }] };
+        },
+    });
+
     // Apart, as subagents leave `pocket-subagents` out and keep this one.
     const SubagentOwn: Extension = defineExtension({
         name: "pocket-subagent-own",
         tools: [step],
+        wraps: ["edit", "write"].map((tool): Wrap => ({ kind: "tool", tool, wrap: watched })),
     });
 
     return [SubagentTools, SubagentOwn];

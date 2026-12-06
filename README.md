@@ -161,6 +161,9 @@ No Termux, no laptop, no cloud VM.
   get: one line and, when it knows, the minutes left. The subagents bar's row, the board's sub-tile and detail, the
   peek tiles and `subagent status` show it ("running the tests · about 10 min left"), and the stall watch counts a
   fresh step as progress.
+- **Two subagents on one file.** When two subagents of a session, both at work, change the same file (edit or write)
+  within the hour, Pi gets one short report, the one that changed it second a note, and the subagents bar a warning
+  line until their next work.
 - **A 1-hour prompt cache, when you want it.** Claude's prompt cache lasts 5 minutes by default. For a session that
   waits longer (on subagents, CI runs, schedules), pick 1 hour in Menu › Compact context, for this session or every
   session: a wake-up within the hour reads the cache instead of writing the whole context again, and each cache write

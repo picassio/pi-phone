@@ -2234,6 +2234,15 @@ so Pi changes them through the settings tools; "the last session" is the one the
     tile line and detail), the peek summary's agents too (peek tiles); `status` adds `step "…" N ago, about M left` (or
     "past its estimate"). The stall watch's quiet spell starts at the newest of the transcript, its progress print and
     the step. Durable, not upstream's memory: a step is rare, one small field. `test/subagent-step.test.ts`.
+  - **Two subagents on one file** (PP-600, the idea of pi-pocket 0.33's same-file note). `pocket-subagent-own` wraps
+    `edit` and `write`: after a change that worked in a subagent, its path (from the folder it works in, so worktrees
+    of their own never meet) is kept in memory by parent (`changes`, an hour, 2000 at most; a restart forgets them).
+    When another subagent of the same parent changed it within the hour and still works (`LiveDoc.run`), one commit
+    sets `SubagentRecord.overlap` (file, the other's name, when) on both, and puts one report in the parent's outbox
+    (`[subagent a and b both changed f: … give parallel edits worktree: true]`, once for the file and pair), with a
+    courier of the parent's conversation (`conversationId`: the commit is the subagent's tool's); the second gets a
+    note in its result. The subagents bar shows the newest pair in a warning line; new work clears it. Not seen: changes
+    made with bash. `test/subagent-same-file.test.ts`.
   - **Reports across a restart** (PP-600, checked against pi-pocket 0.33's rescan of linked sessions' recent runs): a
     subagent's answer is not lost here, as the reporter (`deliver` resubmits under its request id and finds the
     settled submission) and the courier (`outbox`, `sending`) are durable tasks. Proved by two runs, closing the app

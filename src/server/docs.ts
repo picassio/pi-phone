@@ -271,6 +271,11 @@ export type SubagentRecord = {
      * expects to be done (`eta`, a time), if it knew. New work clears it.
      */
     step?: { text: string; at: number; eta?: number };
+    /**
+     * A file another subagent of its parent at work changed too, within the hour (PP-600, after pi-pocket 0.33's same-file
+     * note): the file as its folder names it, the other's name, and when. The parent was told once. New work clears it.
+     */
+    overlap?: { file: string; with: string; at: number };
 };
 
 /** What became of compacting a subagent before work (PP-511): done, nothing to compact, or failed. */

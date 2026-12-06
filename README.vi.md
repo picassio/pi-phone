@@ -161,6 +161,9 @@ dự án thật.</sub>
   một dòng, và số phút còn lại khi nó biết. Hàng của nó trên thanh subagent, ô con và phần chi tiết trên bảng
   subagent, ô xem nhanh và `subagent status` đều hiện bước đó ("running the tests · còn khoảng 10 phút"), và bộ canh
   treo tính một bước mới là có tiến triển.
+- **Hai subagent cùng sửa một file.** Khi hai subagent của một phiên, cả hai đang chạy, cùng sửa một file (edit hoặc
+  write) trong vòng một giờ, Pi nhận một báo cáo ngắn, subagent sửa sau nhận một lời nhắc, và thanh subagent hiện một
+  dòng cảnh báo cho đến việc kế tiếp của chúng.
 - **Bộ nhớ đệm prompt 1 giờ, khi bạn cần.** Mặc định bộ nhớ đệm prompt của Claude giữ 5 phút. Với phiên chờ lâu hơn
   (chờ subagent, lượt chạy CI, lịch hẹn), chọn 1 giờ trong Menu › Nén ngữ cảnh, cho phiên này hoặc mọi phiên: thức
   dậy trong vòng một giờ sẽ đọc lại bộ nhớ đệm thay vì ghi lại toàn bộ ngữ cảnh, còn mỗi lần ghi bộ nhớ đệm tốn 2 lần giá
