@@ -5,9 +5,9 @@
  * are: the last commit, uncommitted changes, and new files. Ignored files, such as node_modules, are not copied.
  */
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, realpathSync } from "node:fs";
+import { constants, existsSync, mkdirSync, realpathSync } from "node:fs";
 import { copyFile, lstat, mkdir } from "node:fs/promises";
-import { dirname, join, relative, resolve, sep } from "node:path";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { describe, HttpError } from "./errors.ts";
 import { git, GitError } from "./git.ts";
 
@@ -30,9 +30,71 @@ async function repositoryOf(cwd: string): Promise<string | undefined> {
     );
 }
 
-/** Copy the repository's new (untracked, not ignored) files into the worktree. Returns the ones left out for size. */
-async function copyNewFiles(root: string, into: string): Promise<string[]> {
+/** What is at `path`, without following a symbolic link there: undefined when nothing is. */
+async function kindAt(path: string): Promise<"folder" | "other" | undefined> {
+    try {
+        const stats = await lstat(path);
+
+        return stats.isDirectory() ? "folder" : "other";
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+            return undefined;
+        }
+
+        throw error;
+    }
+}
+
+/**
+ * Where a new file at the repository path `path` goes in the worktree whose real folder is `realInto`, with the folders
+ * on the way made: undefined when it would land outside it (an absolute path, `..`, `.git`), when a folder on the way
+ * is a symbolic link (one that dangles too) or not a folder, or when something is in its place already. A worktree
+ * checks out the last commit, so a symbolic link committed where the folder now has new files would otherwise carry
+ * them out of the worktree, or over a file elsewhere (PP-599, from pi-pocket #521).
+ */
+export async function newFileDestination(realInto: string, path: string): Promise<string | undefined> {
+    const parts = path.split("/");
+
+    if (
+        isAbsolute(path) ||
+        parts[0] === ".git" ||
+        parts.some((part) => part === "" || part === "." || part === "..")
+    ) {
+        return undefined;
+    }
+
+    let folder = realInto;
+
+    for (const part of parts.slice(0, -1)) {
+        folder = join(folder, part);
+
+        if ((await kindAt(folder)) === undefined) {
+            // Not recursive: each folder is made, then looked at, one at a time.
+            await mkdir(folder).catch((error: NodeJS.ErrnoException) => {
+                if (error.code !== "EEXIST") {
+                    throw error;
+                }
+            });
+        }
+
+        if ((await kindAt(folder)) !== "folder") {
+            return undefined;
+        }
+    }
+
+    const destination = join(folder, parts.at(-1)!);
+
+    return (await kindAt(destination)) === undefined ? destination : undefined;
+}
+
+/**
+ * Copy the repository's new (untracked, not ignored) files into the worktree. Returns the ones left out for size, and
+ * those whose place in the worktree is not safe to write (`newFileDestination`).
+ */
+async function copyNewFiles(root: string, into: string): Promise<{ skipped: string[]; refused: string[] }> {
+    const realInto = realpathSync(into);
     const skipped: string[] = [];
+    const refused: string[] = [];
     let copied = 0;
 
     for (const path of (
@@ -54,23 +116,30 @@ async function copyNewFiles(root: string, into: string): Promise<string[]> {
             continue;
         }
 
-        await mkdir(dirname(join(into, path)), { recursive: true });
-        await copyFile(from, join(into, path));
+        const destination = await newFileDestination(realInto, path);
+
+        if (destination === undefined) {
+            refused.push(path);
+            continue;
+        }
+
+        // Never through a symbolic link made there since it was looked at.
+        await copyFile(from, destination, constants.COPYFILE_EXCL);
         copied += stats.size;
     }
 
-    return skipped;
+    return { skipped, refused };
 }
 
 /**
  * Make a worktree for a session that works in `cwd`, under `folder`, named after `label`. Returns it, the folder
- * inside it that matches `cwd`, and the new files too big to copy.
+ * inside it that matches `cwd`, the new files too big to copy, and those whose place in it is not safe to write.
  */
 export async function createWorktree(
     cwd: string,
     folder: string,
     label: string,
-): Promise<{ worktree: Worktree; cwd: string; skipped: string[] }> {
+): Promise<{ worktree: Worktree; cwd: string; skipped: string[]; refused: string[] }> {
     const root = await repositoryOf(cwd);
 
     if (root === undefined) {
@@ -112,9 +181,9 @@ export async function createWorktree(
             await git(worktree.path, ["stash", "apply", changes]);
         }
 
-        const skipped = await copyNewFiles(root, worktree.path);
+        const { skipped, refused } = await copyNewFiles(root, worktree.path);
 
-        return { worktree, cwd: resolve(worktree.path, within), skipped };
+        return { worktree, cwd: resolve(worktree.path, within), skipped, refused };
     } catch (error) {
         await discardWorktree(worktree).catch(() => undefined);
 

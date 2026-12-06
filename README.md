@@ -1110,7 +1110,9 @@ card on the session list (and the home screen on a wide screen) offers a tour of
 ### Every day
 - **Start a session:** **+ New** in the session list, then pick a folder on the phone or on a machine; inside a
   session the picker opens in that session's folder, and the launcher's **New session here** starts one there at once.
-  The model menu under the message box picks the model and how hard it thinks.
+  The model menu under the message box picks the model and how hard it thinks. **Own git worktree** (a folder on the
+  phone) starts it in a worktree of its own, with the folder's uncommitted changes and new files. A new file never
+  lands outside the worktree: one under a symbolic link committed in the last commit stays out, named in a warning.
 - **Talk to Pi** by typing or with the microphone (dictation: its button is off until you turn it on in Menu ›
   Dictation). Enter sends and Shift+Enter makes a new line on a computer,
   and on a phone or tablet with a physical keyboard (Bluetooth), where Ctrl+Enter or Alt+Enter make a new line too (for

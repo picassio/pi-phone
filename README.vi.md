@@ -1108,7 +1108,9 @@ mới** trên danh sách phiên (và màn hình chính khi màn hình rộng) m�
 ### Hằng ngày
 - **Bắt đầu một phiên:** **+ Mới** trong danh sách phiên, rồi chọn một thư mục trên điện thoại hoặc trên một máy; trong
   một phiên, bộ chọn mở ngay thư mục của phiên đó, và **Phiên mới tại đây** của trình khởi chạy mở một phiên ở đó ngay
-  lập tức. Menu mô hình dưới ô nhập chọn mô hình và mức suy nghĩ.
+  lập tức. Menu mô hình dưới ô nhập chọn mô hình và mức suy nghĩ. **Git worktree riêng** (thư mục trên điện thoại) mở
+  phiên trong một worktree riêng, mang theo thay đổi chưa commit và tệp mới của thư mục. Tệp mới không bao giờ rơi ra
+  ngoài worktree: tệp nằm dưới một symbolic link có trong commit cuối sẽ bị bỏ lại, kèm cảnh báo nêu tên.
 - **Nói với Pi** bằng cách gõ hoặc bằng micro (nhập giọng nói: nút micrô tắt cho đến khi bạn bật nó ở Menu ›
   Nhập giọng nói). Trên máy tính, Enter để gửi và Shift+Enter để xuống
   dòng, trên điện thoại hoặc máy tính bảng có bàn phím vật lý (Bluetooth) cũng vậy, ở đó Ctrl+Enter hoặc Alt+Enter cũng

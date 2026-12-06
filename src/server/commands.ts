@@ -207,7 +207,7 @@ function systemPromptOverride(value: unknown): SystemPromptOverride | null {
 }
 
 /** Where a new session works: a folder, and the worktree it is in when the session has one of its own. */
-type Place = { cwd: string; worktree?: Worktree; skipped: string[] };
+type Place = { cwd: string; worktree?: Worktree; skipped: string[]; refused: string[] };
 
 /** An entry id from a request, or a 400. */
 function entryIdOf(value: unknown): number {
@@ -635,10 +635,19 @@ export class Commands {
         create: (place: Place) => Promise<T>,
     ): Promise<T> {
         if (!isolated) {
-            return create({ cwd, skipped: [] });
+            return create({ cwd, skipped: [], refused: [] });
         }
 
         const made = await createWorktree(cwd, join(this.#app.dataDir, "worktrees"), label);
+
+        if (made.refused.length > 0) {
+            const names = made.refused.slice(0, 5).join(", ") + (made.refused.length > 5 ? ", …" : "");
+
+            this.#app.notice(
+                "warning",
+                `New files not copied into the worktree on ${made.worktree.branch}, as a folder on their way is a symbolic link or a file in the last commit, or something is in their place: ${names}`,
+            );
+        }
 
         try {
             return await create(made);
@@ -2650,7 +2659,7 @@ export class Commands {
         const where =
             place.worktree === undefined
                 ? ""
-                : ` into a worktree on ${place.worktree.branch}${place.skipped.length === 0 ? "" : ` (${place.skipped.length} big new files were not copied)`}`;
+                : ` into a worktree on ${place.worktree.branch}${place.skipped.length === 0 ? "" : ` (${place.skipped.length} big new files were not copied)`}${place.refused.length === 0 ? "" : ` (${place.refused.length} new files were not copied: their place there is not safe to write)`}`;
 
         await app.collab.activity(
             forked.id,

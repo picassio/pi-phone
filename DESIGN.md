@@ -98,7 +98,10 @@ Kept: the durable core (`app`, `room`, `projection`, `timing`, `entry-format`, `
 for built-ins, `lock`, `errors`, `paths`, `http` + api/conversation/events/assets/io/sign-in routes), `commands`,
 `resend`, `shell`, `titles`, `prompts`, `skills`, `models`, `project-model`, `model-refresh`, `running`,
 `transcripts`, `providers`, `workspace`, `files`, `changes`, `branches`, `git`, `export`, `worktrees` (forks
-and new sessions in a git worktree of their own; wired through session creation), owner-only `config`/`auth`;
+and new sessions in a git worktree of their own; wired through session creation; new files are copied in only where
+each folder on the way is a real folder inside the worktree and nothing is in their place, with `COPYFILE_EXCL`, so a
+symbolic link committed where the folder now has new files cannot carry them out: those stay out, named in a warning
+notice, PP-599 from pi-pocket #521), owner-only `config`/`auth`;
 extensions `prompt`, `subagents`, `codemode`, `plan`, `artifacts` (restored 2026-10-17: the `artifact` tool, its
 sheet and viewer, and `/a/`, which also serves the sandboxed frame that runs HTML blocks in replies), `schedules`
 and `goals` (restored 2026-10-17 without their PiP ties: `/schedule`, the `schedule` tool, `/until`; a goal's check

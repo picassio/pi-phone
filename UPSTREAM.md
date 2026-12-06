@@ -230,6 +230,17 @@ is skipped on purpose.
   Telegram bots, signed JWTs, the stream's hold-back (`secretTail`), and a `!` command holding one run as typed but stored and shown hidden. Not
   taken: upstream's NFKC and zero-width pass (it finds a key; a match in the cleaned text has no place to hide in
   the original), nor a card to save a found key in Secrets (upstream has none). Test: `test/secret-scan.test.ts`.
+- New files stay inside a worktree (PP-599, S2, from pi-pocket 0.33: #521 8b463e71 by Tanner Middleton). Taken: each
+  folder on the way is looked at without following links and made one at a time, a symbolic link (one that dangles
+  too), a file or anything already in the place refuses the file, `..`, absolute paths and `.git` never pass, and the
+  copy is `COPYFILE_EXCL`. Differs: pi-phone has no `.worktreeinclude`, so only `copyNewFiles` changed; one walk with
+  `lstat` (`newFileDestination`) instead of upstream's probe and `realpath` per folder; a backslash is a name here
+  (Linux), not refused; the files left out are not dropped silently: `createWorktree` returns them (`refused`), a
+  warning notice names them and a fork's activity line counts them. `task_run`'s worktrees (`project-runs.ts`) copy
+  no files and were not affected. F9 (git of worktrees behind a per-repository gate, #523 and #514) not taken: 4
+  `task_run`s at once make their worktrees one at a time (one queue pump), and neither they (20 adds) nor 4 session
+  worktrees at once (160 adds, 4 at a time) failed; the runs are in PP-599's comment. Test: `test/worktree-escape.test.ts` (links out by absolute path, by `..`,
+  one level down, to a file outside, dangling; the guard's refusals).
 - Push bound to its device (PP-564, from pi-pocket 0.31): the push part of 3c74dadb and ea1e2444 (Tanner Middleton):
   each subscription belongs to the sign-in that made it, a sign-out ends it, each push names its device, and the
   service worker's `currentDevice` check before it shows one. Differs: pi-phone binds to its own signed-in devices
