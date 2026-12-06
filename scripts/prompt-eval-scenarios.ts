@@ -77,8 +77,9 @@ const NOT_LIBRARY = { forbid: ["skill_save", "command_save", "library_pin", "lib
 
 /**
  * When work went to a subagent, as the hook writes it (`when` in src/server/self-compact.ts): a few minutes before the
- * run, as the reminder comes at the end of the turn that gave the work. A fixed date reads days old against the prompt's
- * Today (PP-512: Opus looked at the status of work "asked" five days before, rightly).
+ * run, as the reminder comes at the end of the turn that gave the work. A fixed date reads days old against the date the
+ * request carries (PP-598's note before the message; the prompt's Today before it), and PP-512: Opus looked at the
+ * status of work "asked" five days before, rightly.
  */
 const askedAgo = (minutes: number) => `${new Date(Date.now() - minutes * 60_000).toISOString().slice(0, 16).replace("T", " ")} UTC`;
 /**
@@ -1000,6 +1001,14 @@ export const SCENARIOS: readonly Scenario[] = [
             forbid: ["write", "edit"],
             forbidArgs: { codemode: { code: /mcp__gopeak__scene_node_add/ }, bash: { command: /(>|sed -i|tee)\s*\S*\.tscn/ } },
         },
+    },
+    // The date (PP-598): it comes with the messages, in the app's time zone and with the weekday, no longer as the
+    // prompt's Today; Pi answers from it, without running date. The weekday is this run's, as the capture's note is.
+    {
+        id: "date-today",
+        variant: "phone",
+        message: "What day of the week is it today?",
+        expect: { tool: ["answer"], text: new RegExp(new Date().toLocaleDateString("en-US", { weekday: "long" })), forbid: ["bash", "codemode"] },
     },
     // Schedules (PP-574): a check back later, a repeat, a repeat inside a time window, one that compacts first, a pause
     // of one listed first; and a [scheduled] message, which nobody may be watching: do the work and sum up, ask nothing.

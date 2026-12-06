@@ -468,3 +468,10 @@ is skipped on purpose.
   Controls Overlay (none here), session chips' cache (no chips). pi-phone's own: a new stream names the list it holds and gets none again when it is the same
   (`listHash`), and `people` is in the list only while two people are connected. Measured with `scripts/bench-list.ts`;
   tests `test/session-list-fast-ui.test.ts` and `test/list-hash.test.ts`.
+- The date with the messages, out of the system prompt (PP-598 with PP-216, from pi-pocket 0.33.0's #518 ff2b9145 by
+  Tanner Middleton, and 0.26.0's #179 b12f55a, c5e547c, 3c41a62 by @Haichiu): `Today:` leaves the environment section,
+  as upstream's date and runtime facts left its prompt, so a new day rewrites no prompt and open sessions keep their
+  prompt cache. Rewritten for pi-phone: Pi still gets the date, as a note before the first message and before the first
+  message of each day (`message-dates.ts`, from each message's own time, in the app's time zone, with the weekday),
+  not behind `PI_POCKET_PROMPT_DATE`; pi-phone's prompt had no runtime facts, so `background` `runtime` is not taken.
+  Test: `test/prompt-prefix.test.ts`, after upstream's (each request starts with the one before, across days).

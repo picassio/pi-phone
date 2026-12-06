@@ -163,6 +163,9 @@ dự án thật.</sub>
   đầu vào thay vì 1,25 lần. Mặc định tắt; lựa chọn riêng của phiên được ưu tiên, và subagent theo phiên của nó. Với 1 giờ,
   lời nhắc nén và phần tiết kiệm trong Chi tiêu tính theo giá ghi 1 giờ, còn nén trước khi hết hạn sẽ chờ 55 phút. Pi đổi
   nó qua thẻ (`sessions.cacheRetention`, `sessions.sessionCacheRetention`).
+- **Bộ nhớ đệm prompt giữ được qua nửa đêm.** Ngày không nằm trong system prompt mà đi kèm tin nhắn đầu tiên của bạn và
+  tin nhắn đầu tiên của mỗi ngày mới, theo múi giờ của app, có cả thứ trong tuần. Sang ngày mới, prompt không bị ghi lại,
+  nên các phiên đang mở giữ được bộ nhớ đệm prompt, và Pi vẫn biết hôm nay là ngày nào để đặt lịch hẹn.
 - **Giữ ấm bộ nhớ đệm 5 phút trong lúc tool chạy lâu.** Khi Pi chờ một tool chạy nhiều phút (build bằng bash,
   subagent, machine_run, session_wait), phiên dùng bộ nhớ đệm 5 phút gửi một request một token ngay trước khi bộ nhớ
   đệm hết hạn, để request tiếp theo của lượt đọc lại bộ nhớ đệm thay vì ghi lại toàn bộ ngữ cảnh. Chỉ khi một tool đang

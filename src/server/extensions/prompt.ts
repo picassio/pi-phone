@@ -17,6 +17,7 @@ import { APP_ROOT } from "../config.ts";
 import { frozenSkills, shownText } from "../context-policy.ts";
 import type { PocketHost } from "../host.ts";
 import { outdatedTools, toolsNote } from "../machine-tools.ts";
+import { withDates } from "../message-dates.ts";
 import { overrideMessages, SystemPromptDoc } from "../system-prompt.ts";
 
 /** What every session's preamble ends with. */
@@ -318,6 +319,11 @@ export default function createPrompt(host: PocketHost) {
                     return { messages: overrideMessages(request.messages, { mode: own.mode, text: own.text }, GUARD_RULE) };
                 },
             }),
+            // The date comes with the messages, not in the system prompt (PP-598): each from its message's own time, so
+            // the same transcript always gives the same request and its prefix stays cached across days.
+            hook(GenerationTask, {
+                beforeRequest: (request) => ({ messages: withDates(request.messages, Intl.DateTimeFormat().resolvedOptions().timeZone) }),
+            }),
             // Edits made by scripts in bash show no diff: the result says so, and the command still ran (PP-100).
             // Not for scratch files: under /tmp or $TMPDIR, named *.local.*, or ignored by git there (PP-206).
             hook(ToolTask, {
@@ -381,8 +387,7 @@ export default function createPrompt(host: PocketHost) {
                 return host.contextPolicy(input.conversationId).skills === "frozen" ? frozenSkills(shownText(input.shown, "skills", false), fresh) : fresh;
             }, { tag: false }),
             section("environment", (input) => {
-                // The date only, so the prompt stays cache-friendly through the day.
-                const today = new Date().toISOString().slice(0, 10);
+                // Nothing here changes by the day: the date comes with the messages (PP-598, `message-dates.ts`).
                 const machine = host.machineOf(cwdOf(input));
 
                 // The tools pi-phone installs there (PP-325): machine_tools, and the updates their records show, to offer.
@@ -418,7 +423,7 @@ export default function createPrompt(host: PocketHost) {
                                   ...toolsLine(machines.map((each) => ({ id: each.id, label: each.alias }))),
                               ];
 
-                    return [`Working directory: ${cwdOf(input)}`, `Platform: ${process.platform}`, ...reach, `Today: ${today}`].join("\n");
+                    return [`Working directory: ${cwdOf(input)}`, `Platform: ${process.platform}`, ...reach].join("\n");
                 }
 
                 return [
@@ -432,7 +437,6 @@ export default function createPrompt(host: PocketHost) {
                     "A command stops about 30 seconds after the phone's connection to the machine drops, with an error; check what happened before running it again.",
                     ...[toolsNote(machine.tools)].filter((note) => note !== undefined),
                     ...toolsLine(host.machineStore.list().filter((each) => each.name === machine.name).map((each) => ({ id: each.id, label: each.name }))),
-                    `Today: ${today}`,
                 ].join("\n");
             }),
         ],
