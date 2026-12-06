@@ -1,7 +1,8 @@
 // What a parent keeps of its subagents, and the subagent tool across restarts and limits (PP-597, from pi-pocket #513
 // by Tanner Middleton): the reported answers and the reporters are bounded, each call of a run keeps its own reporter.
-// A stop stops what it aimed at, and the tool's calls cut off by a restart run again to their end, once.
-import { cleanUpAll, context, lastText, newSession, openApp, owner, root, say, scriptedModel, until, type App } from "./helpers.ts";
+// A stop stops what it aimed at, and the tool's calls cut off by a restart run again to their end, once. Past a spend
+// limit no new work goes to a subagent.
+import { cleanUpAll, context, lastText, newSession, openApp, owner, recordCost, root, say, scriptedModel, until, type App } from "./helpers.ts";
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
@@ -25,6 +26,21 @@ const route: FauxResponseStep = async (request) => {
         return subagent.startsWith("busy-")
             ? fauxAssistantMessage([fauxToolCall("bash", { command: HANG })], { stopReason: "toolUse" })
             : fauxAssistantMessage([fauxText(`result of ${subagent}`)]);
+    }
+
+    // The session goes past a spend limit while Pi decides, then Pi spawns or sends.
+    const over = /^over (spawn|send) (\S+)$/.exec(text);
+
+    if (over !== null && limited !== undefined) {
+        const spent = app.spend.personSpent(owner(app).id);
+
+        await recordCost(app, limited, 2);
+        // Counted before the limit is set: a count past it stops the run at work (`Spend.#stopOverLimit`).
+        await until(() => app.spend.personSpent(owner(app).id) >= spent + 2, "the spend counted");
+        await app.spend.setSessionBudget(owner(app), limited, 1);
+        await until(() => app.spend.heldBack(limited!) !== undefined, "the limit reached");
+
+        return fauxAssistantMessage([fauxToolCall("subagent", { action: over[1]!, name: over[2]!, message: "Work past the limit." })], { stopReason: "toolUse" });
     }
 
     const stop = /^stop (\S+)$/.exec(text);
@@ -52,6 +68,8 @@ const route: FauxResponseStep = async (request) => {
 };
 
 let app: App;
+/** The session `over` puts past its spend limit. */
+let limited: ConversationId | undefined;
 const data = join(root, "subagent-records");
 const open = () => openApp(scriptedModel(route, { contextWindow: 1_000_000 }), data);
 
@@ -170,6 +188,69 @@ test("a stop cut off by a restart runs again after it, and stops the subagent", 
     await until(async () => (await results(id)).length === 2 && !app.isBusy(id), "the stop's result after the restart", 20_000);
     assert.equal((await results(id)).at(-1), "Stopped busy-a.");
     await until(async () => !(await atWork(id, "busy-a")), "the subagent stopped");
+});
+
+test("past a spend limit, spawn and send start no work, and say why", async () => {
+    const id = await newSession(app);
+
+    await say(app, id, "spawn paid-a");
+    await until(async () => (await answered(id, "paid-a")) !== undefined && !app.isBusy(id), "its answer");
+    limited = id;
+
+    try {
+        await say(app, id, "over spawn paid-b");
+        assert.match((await results(id)).at(-1) ?? "", /No spawn now: this session reached its \$1\.00 spend limit\. Stop and tell the user/);
+        assert.equal((await doc(id)).agents["paid-b"], undefined);
+        await app.spend.setSessionBudget(owner(app), id, null);
+
+        const reporters = Object.keys((await doc(id)).reporters).length;
+
+        await say(app, id, "over send paid-a");
+        assert.match((await results(id)).at(-1) ?? "", /No send now: this session reached its \$\d+\.00 spend limit/);
+        assert.equal(Object.keys((await doc(id)).reporters).length, reporters);
+    } finally {
+        limited = undefined;
+        await app.spend.setSessionBudget(owner(app), id, null);
+    }
+});
+
+test("work that waited in its reporter is not sent past a spend limit: it fails, and its report says why", async () => {
+    const id = await newSession(app);
+
+    await say(app, id, "spawn wait-a");
+    await until(async () => (await answered(id, "wait-a")) !== undefined && !app.isBusy(id), "its answer");
+    const child = (await doc(id)).agents["wait-a"]!.conversationId;
+    const asked = async () => JSON.stringify((await (await app.harness.conversation(child, context))!.context(context)).messages).includes("One more thing.");
+    const finishing = (on: boolean) =>
+        app.harness.commit(async (tx) => {
+            const agent = (await tx.doc(SubagentsDoc, id)).agents["wait-a"]!;
+
+            if (on) {
+                agent.finishing = { reporter: 1_000_000_000, at: Date.now() };
+            } else {
+                delete agent.finishing;
+            }
+        }, context);
+
+    try {
+        // As though it compacted after its work: the message waits in its reporter (PP-513).
+        await finishing(true);
+        await say(app, id, "send wait-a");
+        await until(() => !app.isBusy(id), "the parent idle");
+        await recordCost(app, id, 2);
+        await app.spend.setSessionBudget(owner(app), id, 1);
+        await until(() => app.spend.heldBack(id) !== undefined, "the limit reached");
+        await finishing(false);
+        await until(async () => (await doc(id)).agents["wait-a"]!.failed === true || (await asked()), "the message to go or fail");
+        assert.equal(await asked(), false);
+        assert.equal((await doc(id)).agents["wait-a"]!.error, "the message was not sent: this session reached its $1.00 spend limit");
+
+        // Raised: the report reaches Pi.
+        await app.spend.setSessionBudget(owner(app), id, null);
+        await until(async () => JSON.stringify(await (await app.harness.conversation(id, context))!.context(context)).includes("[subagent wait-a failed: the message was not sent: this session reached its $1.00 spend limit]"), "the report after the raise");
+    } finally {
+        await app.spend.setSessionBudget(owner(app), id, null);
+    }
 });
 
 test("a spawn cut off by a restart runs again after it, once", async () => {

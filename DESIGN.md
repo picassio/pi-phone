@@ -2209,6 +2209,13 @@ so Pi changes them through the settings tools; "the last session" is the one the
     plan, what it runs on), the owner's answer to a model's card (`subagent.model.allow`) and a `/better` brief's task
     (`subagent.brief`); a run cut off after its commit finds its reporter under the call's task and sends nothing
     again. Not taken: pi-pocket's `stoppedBy` (a report saying who stopped a subagent), part of its held follow-ups.
+  - **No new subagent work past a spend limit** (PP-597, from pi-pocket #513: c7ed30fb, 5e456394). `spawn` and `send`
+    fail with `host.heldBack`'s reason ("No spawn now: this session reached its $1.00 spend limit. Stop and tell the
+    user …") before a `/better` check or a model's card, so no subagent or reporter is made. A reporter whose message
+    waited (a cold compaction, `afterFinishing`) checks again before it submits: past a limit it sends nothing, the
+    subagent's record fails with "the message was not sent: …", and its report waits in the outbox with the others
+    (the courier's own hold) until the owner raises the limit. A message submitted before a restart
+    (`submissionByRequest`) is followed to its answer: the limit blocks new work, never collecting what went.
   - **Idle subagents retire** (PP-515, story PP-472; the owner, 2026-11-14: "Dọn đi"; `subagent-retire.ts`). A session
     kept every subagent it spawned (#993: 106, most idle for days), and `subagent status` and the subagents bar listed
     them all. `SubagentsDoc.retired` (oldest first: name, conversation, `retiredAt`, `idleSince`, what it was asked)

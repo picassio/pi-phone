@@ -208,7 +208,7 @@ async function afterFinishing(runtime: TaskRuntime<ReporterInput, ReporterState,
  * the report is on its way, a subagent with a context worth compacting compacts while its cache is warm ("finish",
  * then "summarize"; PP-513): work sent meanwhile waits in its reporter (`afterFinishing`), and goes after it, once.
  */
-function reporterFor(Courier: CourierTask, host: Pick<PocketHost, "notice" | "coldSubagents">) {
+function reporterFor(Courier: CourierTask, host: Pick<PocketHost, "notice" | "coldSubagents" | "heldBack">) {
     return defineTask<ReporterInput, ReporterState, null>({
         name: "pocket.subagent-reporter",
         version: 1,
@@ -275,6 +275,34 @@ function reporterFor(Courier: CourierTask, host: Pick<PocketHost, "notice" | "co
                     requestedBy === undefined
                         ? `subagent:${reporter.id}`
                         : requestFor(requestedBy, `subagent-${reporter.id}`);
+                // Past a spend limit no new work goes (PP-597, from pi-pocket #513): the message fails, with why, and
+                // its report waits with the others until the owner raises the limit. One sent before a restart is
+                // followed to its answer.
+                const held = host.heldBack(runtime.conversationId);
+                let sentBefore = false;
+
+                if (held !== undefined) {
+                    await runtime.commit(async (tx) => {
+                        sentBefore = (await tx.submissionByRequest(conversationId, requestId)) !== undefined;
+                    }, context);
+                }
+
+                if (held !== undefined && !sentBefore) {
+                    const why = `the message was not sent: ${held}`;
+
+                    return runtime.commit(async (tx) => {
+                        const agent = (await tx.doc(SubagentsDoc, runtime.conversationId)).agents[name];
+
+                        if (agent !== undefined) {
+                            agent.answeredAt = Date.now();
+                            agent.failed = true;
+                            agent.error = why;
+                        }
+
+                        return { status: "running", checkpoint: { phase: "report", report: `${REPORT_PREFIX}${name} failed: ${why}]` } };
+                    }, context);
+                }
+
                 const submission = await subagent.submit({ ...request, requestId }, context);
                 // Pi Durable leaves a failed run's inbox alone, so a queued follow-up waits for a boundary that never
                 // comes: once the subagent is idle with it still queued, withdraw it, which ends the wait below.
@@ -1538,6 +1566,13 @@ export default function createSubagents(host: PocketHost) {
                 runsOn = went.runsOn;
 
                 return answered(went);
+            }
+
+            // Past a spend limit, no new work for a subagent (PP-597, from pi-pocket #513): before a brief's check or a card.
+            const held = host.heldBack(api.conversationId);
+
+            if (held !== undefined) {
+                throw new Error(`No ${action} now: ${held}. Stop and tell the user; the owner can raise the limit.`);
             }
 
             // A message that starts with /better (PP-506): pi-better's check of a brief, against the repository, first.

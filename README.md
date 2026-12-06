@@ -286,7 +286,8 @@ No Termux, no laptop, no cloud VM.
   Titles never wait.
   From pi-pocket 0.21.0 (named windows: #128 by @piromagnus).
 - **Spend.** What Pi spent, by person and by session, with limits the owner sets (past one, Pi takes no new
-  messages there). The wiki's search by meaning has a line of its own: its remote embeddings (indexing and queries),
+  messages there, and sends its subagents no new work: it says why, and their reports wait until the limit is
+  raised). The wiki's search by meaning has a line of its own: its remote embeddings (indexing and queries),
   with requests and tokens, in the total and in nobody's limit.
 - **Plan mode.** The Plan button by the message box: Pi reads and plans before it changes anything (it still records
   decisions and findings in the wiki, and uses its browser in full to look at the live app or a site), and a long plan

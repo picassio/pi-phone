@@ -478,3 +478,8 @@ is skipped on purpose.
   commit and kept, `stopHits`, `replay: "safe"` with memos for spawn and send. pi-phone's own: "X had no work to
   stop." for a stop that found nothing, the model card's answer and a `/better` brief's task kept. Not taken:
   `stoppedBy`. Tests: `test/subagent-records.test.ts`.
+- Subagent spawn and send check the spend limit (PP-597, from pi-pocket 0.33 #513, Tanner Middleton: c7ed30fb,
+  5e456394): `spawn` and `send` refuse with `heldBack`'s reason; a reporter submits no new work past a limit and
+  still follows one already submitted. pi-phone's own: the check before the commit (and before a `/better` check or a
+  model's card), and a reporter held back fails with why instead of ending silently aborted, so its report reaches Pi
+  once the limit is raised. Tests: `test/subagent-records.test.ts`.
