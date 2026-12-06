@@ -336,6 +336,8 @@ async function ask(messages: Message[]): Promise<AssistantMessage> {
 async function runOnce(captured: Captured, scenario: Scenario): Promise<Run> {
     const messages = [...requestFor(captured, scenario).messages];
     const stubs = stubsFor(scenario);
+    // The run's identity: what its stand-ins keep (a script's scratch files, PP-602) lasts this run only.
+    const state = {};
     const leadIns: Call[] = [];
     const rounds = scenario.rounds ?? MAX_LEAD_INS;
     let text = "";
@@ -354,7 +356,7 @@ async function runOnce(captured: Captured, scenario: Scenario): Promise<Run> {
         const calls = toolCalls.map((part) => ({ name: part.name, arguments: part.arguments as Record<string, unknown> }));
 
         text += reply.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("");
-        const next = nextStep({ calls, text }, captured.files, stubs);
+        const next = nextStep({ calls, text }, captured.files, stubs, state);
 
         if (!next.more) {
             return { trace: { leadIns: [...leadIns, ...next.leadIns], call: next.call, text }, requests };

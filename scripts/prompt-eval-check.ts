@@ -67,9 +67,12 @@ export type Scenario = {
 
 /**
  * A lead-in's stand-in result: a text, or one made from the call's arguments (a `.css` read gets CSS); undefined from
- * one makes that call the one to check (schedule's list is a look, its pause the call).
+ * one makes that call the one to check (schedule's list is a look, its pause the call). `run` is the run's identity: a
+ * stand-in that keeps something for the run (the scratch files a script wrote, PP-602) keys it by it.
  */
-export type Stub = string | ((args: Record<string, unknown>) => string | undefined);
+export type Stub = string | ((args: Record<string, unknown>, run: RunState) => string | undefined);
+/** One run of a scenario, as stand-ins key what they keep: a new object each run (by default, each call). */
+export type RunState = object;
 export type Stubs = Readonly<Record<string, Stub>>;
 
 /** What the runner saw of one run: the lead-ins answered, then the call checked (none: a plain answer). */
@@ -100,7 +103,7 @@ export function stubsFor(scenario: Pick<Scenario, "expect" | "stubs">): Stubs {
  * file the capture kept (the skills the prompt lists), answered with that file; another file only when the scenario
  * stands one in (`stubs.read`: the page a person names, as it would be there), else it is a real first step.
  */
-export function leadIn(call: Call, files: Readonly<Record<string, string>>, stubs: Stubs): string | undefined {
+export function leadIn(call: Call, files: Readonly<Record<string, string>>, stubs: Stubs, run: RunState = {}): string | undefined {
     const path = call.arguments.path;
 
     if (call.name === "read" && typeof path === "string" && files[path] !== undefined) {
@@ -109,7 +112,7 @@ export function leadIn(call: Call, files: Readonly<Record<string, string>>, stub
 
     const stub = stubs[call.name];
 
-    return typeof stub === "function" ? stub(call.arguments) : stub;
+    return typeof stub === "function" ? stub(call.arguments, run) : stub;
 }
 
 /**
@@ -120,12 +123,13 @@ export function nextStep(
     reply: Reply,
     files: Readonly<Record<string, string>>,
     stubs: Stubs,
+    run: RunState = {},
 ): { more: true; results: string[] } | { more: false; leadIns: Call[]; call: Call | undefined } {
     const leadIns: Call[] = [];
     const results: string[] = [];
 
     for (const call of reply.calls) {
-        const result = leadIn(call, files, stubs);
+        const result = leadIn(call, files, stubs, run);
 
         if (result === undefined) {
             return { more: false, leadIns, call };
