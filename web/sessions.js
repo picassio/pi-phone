@@ -1231,6 +1231,13 @@ function ScopePicker({ scope, onScope, sessions, home, mine }) {
         setOpen(false);
         onScope(next);
     };
+    // Before `name`, which names a folder's scope with it (PP-593).
+    const folderPlace = (cwd) => {
+        const short = shortPath(cwd, home);
+        const machine = cwd.startsWith("machine:") ? /^([^:]+):\s*(.*)$/.exec(short) : null;
+
+        return machine ? `${machine[1]} · ${machine[2].split("/").filter((part) => part !== "" && part !== "~").slice(-2).join("/") || machine[2]}` : short;
+    };
     const name =
         scope === "archived"
             ? t("Archived")
@@ -1256,12 +1263,6 @@ function ScopePicker({ scope, onScope, sessions, home, mine }) {
     // A project as the design shows it: its key in a chip, then its name.
     const teamKey = (team) => /^project:(.+)$/.exec(team.id)?.[1] ?? "";
     const teamName = (team) => team.title.replace(/^[A-Z][A-Z0-9]{1,5} · /, "");
-    const folderPlace = (cwd) => {
-        const short = shortPath(cwd, home);
-        const machine = cwd.startsWith("machine:") ? /^([^:]+):\s*(.*)$/.exec(short) : null;
-
-        return machine ? `${machine[1]} · ${machine[2].split("/").filter((part) => part !== "" && part !== "~").slice(-2).join("/") || machine[2]}` : short;
-    };
 
     return html`<div class=${`session-scope ${open ? "open" : ""}`} data-part="session-scope">
         <button class="session-scope-button" aria-haspopup="listbox" aria-expanded=${open} onClick=${() => setOpen(!open)}>

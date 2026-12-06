@@ -1,5 +1,7 @@
-// Small fixes of the web app from pi-pocket 0.28.0, in a real Chromium: Back after a sign-out (PP-489).
+// Small fixes of the web app from pi-pocket 0.28.0, in a real Chromium: Back after a sign-out (PP-489); and the
+// list's folder scope (PP-593).
 import { type App, cleanUp, cleanUpAll, newSession, openApp, root, scriptedModel, until } from "./helpers.ts";
+import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { join } from "node:path";
@@ -83,4 +85,27 @@ test("Back after a sign-out loads the page again, signed out, not the conversati
         `return JSON.stringify(location.pathname === "/s/${session}" && window.keptForBack !== true && (await import("/store.js")).store.state.me === null && document.querySelector(".signin") !== null)`,
         "the session's address loaded again, signed out, with the sign-in page",
     );
+});
+
+test("a folder picked in the list's scope picker shows that folder's sessions, with no page error (PP-593)", real, async () => {
+    await signedIn();
+    await page.setViewport(VIEWPORTS.desktop);
+    const scope = `.sidebar [data-part="session-scope"]`;
+    const errors = () => page.logs().filter((entry) => entry.level === "error" && entry.text.includes("Uncaught")).length;
+    const before = errors();
+
+    await page.evaluate(`document.querySelector('${scope} .session-scope-button').click(); return "null";`);
+    await see(`return JSON.stringify(document.querySelector('${scope} [role="option"]') !== null)`, "the scope menu");
+    // The first folder under Folders.
+    await page.evaluate(`
+        const items = [...document.querySelectorAll('${scope} .session-scope-menu > *')];
+        items[items.findIndex((item) => item.matches(".scope-sec") && item.textContent.trim() === "Folders") + 1].click();
+        return "null";
+    `);
+    await see(
+        `return JSON.stringify(document.querySelector('${scope} .session-scope-menu') === null && document.querySelector('${scope} .scope-label').textContent.trim().endsWith("work") && document.querySelectorAll(".sidebar .session-row").length > 0)`,
+        "the folder's scope, its sessions listed",
+    );
+    assert.equal(errors(), before, "no page error");
+    await page.evaluate(`localStorage.removeItem("pocket.sessionScope"); return "null";`);
 });
