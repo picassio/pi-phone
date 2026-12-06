@@ -9,24 +9,22 @@ import { t } from "./i18n.js";
 import { api, attempt, browserApi, browserPath, browserPlace, closePeople, onBrowserFrame, panelsBeside, piBrowserState, setPiBrowser, store } from "./store.js";
 import { Choice, html, Icon } from "./ui.js";
 
-const OPEN_KEY = "pocket.piBrowser";
 /** After the panel was closed, Pi's browsing does not open it again for this long. */
 const QUIET_MS = 60_000;
 let closedAt = 0;
 
 export const browserAvailable = () => store.state.me?.role === "owner";
 
-/** Show or hide the panel. It takes the Files tile's and the People panel's place. */
+/**
+ * Show or hide the panel. It takes the Files tile's and the People panel's place. Kept for the session
+ * (`panel-layout.js`, PP-493).
+ */
 export function setBrowserOpen(open) {
     if (open) {
-        sessionStorage.setItem(OPEN_KEY, "1");
-        sessionStorage.removeItem("pocket.files");
-        sessionStorage.removeItem("pocket.piComputer");
         closePeople();
         store.set({ browserOpen: true, filesOpen: false, computerOpen: false, drawer: false });
     } else {
         closedAt = Date.now();
-        sessionStorage.removeItem(OPEN_KEY);
 
         if (document.documentElement.dataset.focus === "browser-panel") {
             document.documentElement.dataset.focus = "pane";

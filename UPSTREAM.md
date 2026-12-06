@@ -403,3 +403,36 @@ is skipped on purpose.
   upstream's, with the long cache, a quick tool, the warm cap, held and payload cases) and
   `test/cache-keeper-spend.test.ts` (from upstream's, with accounts, the setting and a ready self-compaction); the
   races and payload test files are folded into these.
+- Back after a sign-out (PP-489, from pi-pocket 0.28.0: 36f94b47 by Tanner Middleton, a follow-up to #266 by
+  @vitalNohj): the page kept for Back loads again. Differs: pi-phone has no account cover (#266), so the mark is its
+  own `signedOut`, set by `signOut` as it leaves (for the gateway's sign-out too), and `pageshow` reloads a page it
+  restores. Test: `test/port-028-ui.test.ts`.
+- A resize drag let go outside the page ends (PP-488, from pi-pocket 0.28.0: 71f52db6 by Tanner Middleton): a move
+  of the same pointer with no button down, or the window's `blur`, ends it. Differs: pi-phone has no `dragWidth`, so
+  both of its drags take it, the sidebar's edge (`ResizeHandle`) and the Files tile's (`ResizeEdge`). The list's tabs
+  keeping their scroll (1ef62f38) needed no change: pi-phone's list draws all its rows at once (no `firstRows`), so a
+  scope keeps `scrollTop`; its test guards that. Not taken: the `.kept` fallback for browsers without
+  `content-visibility` (pi-phone keeps no list during a search). Test: `test/port-028-ui.test.ts`.
+- Ask cards keep unsent answers (PP-487, from pi-pocket 0.28.0: merge a5aa30c9, #282 by @vitalNohj, b009fe46; Tanner
+  Middleton's d8b7de21, e4f60668, cf44ec00, f8b1fd22): kept by person, session and ask (`id@callId`, or the time it
+  asked), a secret field never, gone on Send or Decline, its call answered or declined (the session's decisions) or
+  ended (its result in the transcript), at sign-out, or unseen for a day. Differs: a view that no longer lists the ask
+  drops nothing, as a restart's first view comes before the tool asks again (`test/ask-restart-ui.test.ts`); pi-phone has no `person-storage.js`, so `web/ask-answers.js` keeps them under
+  `pocket.ask.<person>.<session>` and `signOut` removes them; pi-phone keeps no view of a session it left (no
+  `viewSynced`), so the view shown is the server's; its ask cards have text fields only, so the choice fields' parts
+  and the card's new spacing (for options) are not taken. An interview's draft was already saved on the server as
+  the person goes (`web/sheets/interview.js`, `test/interview.test.ts`). Tests: `test/port-028-ui.test.ts`,
+  `test/ask-restart-ui.test.ts`, `test/ask-answers.test.ts`.
+- Each session remembers its panel (PP-493, from pi-pocket 0.28.0: merge dba6c364, #274 by @vitalNohj, f2f3e3c4;
+  Tanner Middleton's b1cadb8a, 9f9488ab, c45fdcd0): `panel-layout.js` and the store's part as upstream's, per person.
+  Differs: pi-phone's panels are Files, Pi's browser, Pi's computer, an extension's tab (`extensionPanel`) and People;
+  the device's layouts are in `localStorage` under the person's id (no `person-storage.js`); PiP's part (97195cd5,
+  7f3842e2, 46c60c21) is not taken (pi-phone has no PiP); the top bar's extension button opens the tab this page
+  opened last. Tests: `test/panel-layout.test.ts` (shorter than upstream's) and `test/port-028-ui.test.ts`.
+- Subagents show their model (PP-492, from pi-pocket 0.28.0: merge a3783634, #273 by @vitalNohj, d5a71aeb; Tanner
+  Middleton's 86ef7bfd): `SubagentModel` in `room.ts`, `app.subagentModel`, the parent's room rescheduled on a
+  subagent's `pi.agent`, `shortModelName` in `ui.js`, the bar's pill, the board's detail and bar, the sub-tile's state,
+  as upstream's. Differs: the "↗" text glyph is the `external` line icon (pi-phone's rule: line icons only), with
+  words for screen readers and the full name in the title; the level is in the person's language (`levelName`).
+  Tests: upstream's lines in `test/subagent-models.test.ts` and `test/subagents-ui.test.ts`, with the sub-tile and the
+  detail too.

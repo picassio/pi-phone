@@ -142,6 +142,12 @@ test("with no setting and no models allowed, a subagent runs on its session's mo
         (await app.agentState(started.agents.plain!.conversationId))?.model?.modelId,
         "mine",
     );
+    // The bar and the board say the model it runs on (PP-492): its session's, so not marked as another.
+    const shown = app.subagents(owner(app)).find((entry) => entry.name === "plain");
+
+    assert.equal(shown?.runsOn?.name, "mine");
+    assert.equal(shown?.runsOn?.thinking, "off");
+    assert.equal(shown?.runsOn?.other, undefined);
     assert.ok(offered !== undefined && "model" in offered, "the tool offers a model, for when the person asks");
 
     // One it names that the owner does not allow: the owner's card. Declined: nothing made, and Pi is told to ask.
@@ -178,6 +184,11 @@ test("the owner allows models: Pi may use those, and is refused any other with w
         (await app.agentState(allowed.agents.reviewer!.conversationId))?.model?.modelId,
         "pricey",
     );
+    // Another model than its session's: the bar and the board mark it so (PP-492).
+    const shown = app.subagents(me).find((entry) => entry.conversationId === allowed.agents.reviewer!.conversationId);
+
+    assert.equal(shown?.runsOn?.name, "pricey");
+    assert.equal(shown?.runsOn?.other, true);
 
     const refused = await ask(id, "spawn wanderer faux/other", false);
 

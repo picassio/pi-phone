@@ -34,6 +34,8 @@ dự án thật.</sub>
   dải của điện thoại là 1; **N nữa** mở bảng ở đó), và bảng subagent có một ô con cho mỗi subagent (6 mỗi phiên, 3 trên
   điện thoại). Một yêu cầu duyệt trên ô sẽ nêu tên subagent đang hỏi. Phiên riêng của một subagent ghi mô hình của nó trên
   thanh trên cùng, cạnh “subagent của …” (trên điện thoại ô nhập ẩn nó khi Pi đang làm); chạm vào để mở bảng mô hình.
+  Các dòng của thanh subagent, các ô con và phần chi tiết trên bảng ghi mô hình mà mỗi subagent đang chạy, kèm mức
+  thinking, và một mũi tên chỉ ra ngoài khi đó không phải mô hình của phiên.
 - **Pi đang làm gì, xem từ bất kỳ ứng dụng nào.** Thông báo pi luôn hiện giờ là bảng tiến độ: tiêu đề đếm số phiên đang
   chạy, đang chờ bạn và đã xong trong giờ qua; khi có một phiên, nội dung thông báo là việc phiên đó đang làm; từ hai
   phiên trở lên, mở rộng ra, mỗi phiên một dòng với việc đang làm ("đang sửa …", "đang chạy
@@ -105,6 +107,9 @@ dự án thật.</sub>
   cần bạn: màu cam khi có phiên chờ bạn trả lời, màu đỏ khi chỉ có lỗi, nhãn nêu từng loại, và chạm vào nó mở Ưu tiên
   (mở thanh bên đang thu gọn; trên điện thoại, về danh sách). Giao diện › Danh sách phiên mở ở chọn cái hiện khi ứng dụng mở: chế độ xem dùng lần cuối trên thiết bị, Tất cả,
   hoặc Ưu tiên (`sessions.listOpens`).
+- **Mỗi phiên giữ panel của nó.** Quay lại một phiên thì thấy panel bên mà nó đang mở lúc bạn rời đi: ô Tệp ở đúng
+  tab của nó, trình duyệt của Pi, máy tính của Pi, một tab của tiện ích, hoặc Người; phiên chưa mở bao giờ thì không có
+  panel nào. Tải lại trang hay mở tab mới cũng vậy; được giữ theo từng người trên thiết bị này và bị quên khi đăng xuất.
 - **Thay đổi có thể xem lại.** Pi sửa tệp bằng công cụ edit và write của nó, nên mọi thay đổi đều hiện thành diff; một
   lệnh bash ghi tệp dự án bằng script (`sed -i`, `cat > file`, `writeFileSync`, `tee`) vẫn chạy, kèm lời nhắc trong kết
   quả là hãy dùng edit; tệp tạm thì không có lời nhắc (dưới /tmp hoặc $TMPDIR, tên dạng `*.local.*`, hoặc bị git bỏ qua
@@ -656,7 +661,8 @@ dự án thật.</sub>
 - **Tiện ích drop-in.** Module tiện ích của riêng bạn, thêm bằng **Thêm drop-in…** trong Cài đặt › Tiện ích (một tệp
   `.ts`, hoặc tệp `.zip` chứa nó) hoặc do Pi thêm bằng `extension_install` khi bạn duyệt thẻ (hiện các tệp và những
   dòng đầu), mỗi cái tắt cho đến khi bạn bật. Chúng dùng được `host.ask` của pi-pocket 0.22 (một thẻ mà giá trị chỉ
-  tới được tiện ích), `host.hide` và `host.commandEnv`, `host.roleOf` của pi-pocket 0.27 (vai trò của một người theo id), cùng
+  tới được tiện ích; điều bạn đã gõ mà chưa gửi vẫn còn khi đổi session, tải lại trang hay server khởi động lại, mật
+  khẩu thì không bao giờ), `host.hide` và `host.commandEnv`, `host.roleOf` của pi-pocket 0.27 (vai trò của một người theo id), cùng
   `host.sessions.start` của pi-pocket 0.28 (một phiên thường
   mới cho người mà Pi đang làm việc cho, với các bước kiểm tra của họ, mỗi khóa một lần), chưa dùng được `host.browser`; một tiện ích có công cụ trùng
   tên công cụ có sẵn sẽ bị từ chối, kèm lý do. Schema công cụ được dựng bằng `@earendil-works/pi-schema` (`obj`, `str`,

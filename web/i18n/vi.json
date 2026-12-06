@@ -4219,5 +4219,7 @@
     "A session on a subscription sign-in (Claude Pro or Max, Codex, Copilot) pays no money for a warm, but it uses the plan's limits. Off: only accounts paid by API key are warmed. On by default.": "Phiên đăng nhập bằng subscription (Claude Pro hoặc Max, Codex, Copilot) không mất tiền cho mỗi lần giữ ấm, nhưng dùng vào hạn mức của gói. Tắt: chỉ giữ ấm tài khoản trả bằng API key. Mặc định bật.",
     "{n} warm request · cost {cost}": "{n} request giữ ấm · chi phí {cost}",
     "{n} warm requests · cost {cost}": "{n} request giữ ấm · chi phí {cost}",
-    "Saved: the cache write the next request after a long tool call would have cost, less the warm requests; a tool call whose run went no further counts only their cost. Counted in the sessions' spend above.": "Tiết kiệm: chi phí ghi bộ nhớ đệm mà request tiếp theo sau một tool chạy lâu sẽ tốn, trừ đi các request giữ ấm; lần gọi tool mà lượt chạy không đi tiếp chỉ tính chi phí của chúng. Đã tính trong chi tiêu của các phiên ở trên."
+    "Saved: the cache write the next request after a long tool call would have cost, less the warm requests; a tool call whose run went no further counts only their cost. Counted in the sessions' spend above.": "Tiết kiệm: chi phí ghi bộ nhớ đệm mà request tiếp theo sau một tool chạy lâu sẽ tốn, trừ đi các request giữ ấm; lần gọi tool mà lượt chạy không đi tiếp chỉ tính chi phí của chúng. Đã tính trong chi tiêu của các phiên ở trên.",
+    "{model}: not its session's model": "{model}: không phải mô hình của phiên",
+    "Another model:": "Mô hình khác:"
 }

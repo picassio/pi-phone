@@ -167,6 +167,13 @@ test("the bar says what works; Stop stops one", real, async () => {
         `return JSON.stringify(document.querySelectorAll(".agent-row").length === 2)`,
         "a row each",
     );
+    // Each row says the model it runs on (PP-492): the session's own, so with no arrow out.
+    const models = await inPage<{ text: string; other: boolean }[]>(
+        `return JSON.stringify([...document.querySelectorAll(".agent-row .agent-model")].map((tag) => ({ text: tag.textContent.trim(), other: tag.dataset.other !== undefined })))`,
+    );
+
+    assert.equal(models.length, 2, "a model on each row");
+    assert.ok(models.every((model) => model.text !== "" && !model.other), `the session's own model: ${JSON.stringify(models)}`);
     await settled();
     await page.click({ label: "Stop slow" });
     await says(".agents-count", /^1 stopped · 1 done$/, 15_000);
@@ -243,6 +250,13 @@ test("the board shows a sub-tile for each subagent at work, with what it does", 
         said.some((text) => text.includes("slow") && text.includes("sleep 30")),
         "the working subagent's sub-tile says what it does",
     );
+    // And the model it runs on, in place of "working" (PP-492).
+    assert.ok(
+        await inPage<boolean>(
+            `return JSON.stringify([...document.querySelectorAll(".board-live .agent-tile")].find((tile) => tile.textContent.includes("slow")).querySelector(".agent-tile-state [data-part=subagent-model]")?.textContent.trim().length > 0)`,
+        ),
+        "the sub-tile names its model",
+    );
 
     // A sub-tile picks the subagent where it is; the board stays open.
     await page.evaluate(`
@@ -253,6 +267,10 @@ test("the board shows a sub-tile for each subagent at work, with what it does", 
     await see(
         `return JSON.stringify(document.querySelector(".board-detail-name")?.textContent === "slow" && (await import("/store.js")).store.state.board === true)`,
         "the selected subagent's detail, on the board",
+    );
+    assert.ok(
+        await inPage<boolean>(`return JSON.stringify(document.querySelector(".board-detail .board-model [data-part=subagent-model]")?.textContent.trim().length > 0)`),
+        "the detail names its model",
     );
 
     const slow = await inPage<number>(

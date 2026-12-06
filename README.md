@@ -29,7 +29,9 @@ No Termux, no laptop, no cloud VM.
 - **Subagents at a glance.** A peek tile lists the subagents at work in its session (3 at most, 1 in the phone's
   strip; **N more** opens the board there), and the subagents board shows a sub-tile for each (6 a session, 3 on a
   phone). An approval on a tile names the subagent that asks. A subagent's own session names its model in the top bar,
-  beside "subagent of …" (on a phone the message box hides it while Pi works); a tap opens the model sheet.
+  beside "subagent of …" (on a phone the message box hides it while Pi works); a tap opens the model sheet. The
+  subagents bar's rows, the board's sub-tiles and its detail name the model each subagent runs on, with its thinking
+  level, and an arrow out when it is not its session's model.
 - **What Pi does, from any app.** The always-on pi notification is a progress board: its title counts the sessions at
   work, waiting for you, and done in the last hour; its text, with one session, what it does now; expanded, from two
   sessions on, a row per session with what it does now ("editing …",
@@ -102,6 +104,9 @@ No Termux, no laptop, no cloud VM.
   failures only, its label naming each kind, and a tap on it opens Priority (the sidebar unfolded; on a phone, the list).
   Appearance › Session list opens on picks what shows when the app
   opens: the last view used on the device, All, or Priority (`sessions.listOpens`).
+- **Each session keeps its panel.** Going back to a session shows the side panel it had when you left it: the Files tile
+  on its tab, Pi's browser, Pi's computer, an extension's tab, or People; a session you never opened shows none. A
+  reload or a new tab shows it too; it is kept per person on this device and forgotten at sign-out.
 - **Edits you can review.** Pi changes files with its edit and write tools, so every change shows as a diff; a bash
   command that writes project files by script (`sed -i`, `cat > file`, `writeFileSync`, `tee`) still runs, with a
   reminder in its result to use edit; scratch files get none (under /tmp or $TMPDIR, named `*.local.*`, or ignored by
@@ -673,7 +678,7 @@ No Termux, no laptop, no cloud VM.
   type hides your username in what Pi reads afterwards, as it does the password.
 - **Drop-in extensions.** Your own extension modules, added with **Add drop-in…** in Settings › Extensions (a `.ts`
   file, or a `.zip` holding one) or by Pi with `extension_install` once you approve its card (files and first lines
-  shown), each off until you turn it on. They can use pi-pocket 0.22's `host.ask` (a card whose values reach only the extension), `host.hide`
+  shown), each off until you turn it on. They can use pi-pocket 0.22's `host.ask` (a card whose values reach only the extension; what you typed and did not send comes back after a switch, a reload or a restart, a password never), `host.hide`
   and `host.commandEnv`, pi-pocket 0.27's `host.roleOf` (a person's role by id), and pi-pocket 0.28's `host.sessions.start` (a new ordinary session for the person Pi works
   for, with their checks, once for a key), not `host.browser` yet; one whose tool has a built-in tool's name is refused, with why. Tool
   schemas are built with `@earendil-works/pi-schema` (`obj`, `str`, `opt`, …); one built with TypeBox's `Type` (from

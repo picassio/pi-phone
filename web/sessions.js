@@ -1233,6 +1233,13 @@ function ScopePicker({ scope, onScope, sessions, home, mine }) {
         setOpen(false);
         onScope(next);
     };
+    // Before `name`, which names a folder's scope with it (PP-593).
+    const folderPlace = (cwd) => {
+        const short = shortPath(cwd, home);
+        const machine = cwd.startsWith("machine:") ? /^([^:]+):\s*(.*)$/.exec(short) : null;
+
+        return machine ? `${machine[1]} · ${machine[2].split("/").filter((part) => part !== "" && part !== "~").slice(-2).join("/") || machine[2]}` : short;
+    };
     const name =
         scope === "archived"
             ? t("Archived")
@@ -1258,12 +1265,6 @@ function ScopePicker({ scope, onScope, sessions, home, mine }) {
     // A project as the design shows it: its key in a chip, then its name.
     const teamKey = (team) => /^project:(.+)$/.exec(team.id)?.[1] ?? "";
     const teamName = (team) => team.title.replace(/^[A-Z][A-Z0-9]{1,5} · /, "");
-    const folderPlace = (cwd) => {
-        const short = shortPath(cwd, home);
-        const machine = cwd.startsWith("machine:") ? /^([^:]+):\s*(.*)$/.exec(short) : null;
-
-        return machine ? `${machine[1]} · ${machine[2].split("/").filter((part) => part !== "" && part !== "~").slice(-2).join("/") || machine[2]}` : short;
-    };
 
     return html`<div class=${`session-scope ${open ? "open" : ""}`} data-part="session-scope">
         <button class="session-scope-button" aria-haspopup="listbox" aria-expanded=${open} onClick=${() => setOpen(!open)}>
@@ -2709,6 +2710,7 @@ export function ResizeHandle() {
         }
 
         event.preventDefault();
+        const { pointerId } = event;
         const root = document.documentElement;
         const sidebar = event.currentTarget.parentElement;
         const box = sidebar.getBoundingClientRect();
@@ -2722,6 +2724,15 @@ export function ResizeHandle() {
         const max = Math.min(LIST_MAX + rest, Math.max(SIDEBAR_WIDTH, innerWidth * 0.4));
 
         const move = (each) => {
+            // Let go where the page did not hear it (another window, outside the page): the drag ends (PP-488).
+            if (each.pointerId !== pointerId) {
+                return;
+            }
+
+            if ((each.buttons & 1) === 0) {
+                return stop();
+            }
+
             const across = side === "right" ? box.right - each.clientX : each.clientX - box.left;
 
             width = Math.round(Math.min(max, Math.max(LIST_MIN + rest, across)));
@@ -2733,12 +2744,15 @@ export function ResizeHandle() {
             removeEventListener("pointermove", move);
             removeEventListener("pointerup", stop);
             removeEventListener("pointercancel", stop);
+            removeEventListener("blur", stop);
             setPrefs({ sidebarWidth: width });
         };
 
         addEventListener("pointermove", move);
         addEventListener("pointerup", stop);
         addEventListener("pointercancel", stop);
+        // The window losing the focus (another window took the button's release): the drag ends.
+        addEventListener("blur", stop);
     };
 
     return html`<div

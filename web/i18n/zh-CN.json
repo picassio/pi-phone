@@ -4239,5 +4239,7 @@
     "A session on a subscription sign-in (Claude Pro or Max, Codex, Copilot) pays no money for a warm, but it uses the plan's limits. Off: only accounts paid by API key are warmed. On by default.": "使用订阅登录（Claude Pro 或 Max、Codex、Copilot）的会话保温不花钱，但会占用套餐额度。关闭：只为按 API 密钥付费的账户保温。默认开启。",
     "{n} warm request · cost {cost}": "{n} 次保温请求 · 花费 {cost}",
     "{n} warm requests · cost {cost}": "{n} 次保温请求 · 花费 {cost}",
-    "Saved: the cache write the next request after a long tool call would have cost, less the warm requests; a tool call whose run went no further counts only their cost. Counted in the sessions' spend above.": "节省：长时间工具调用后下一个请求原本需要的缓存写入费用，减去保温请求的费用；运行未继续的工具调用只计其费用。已计入上方各会话的花费。"
+    "Saved: the cache write the next request after a long tool call would have cost, less the warm requests; a tool call whose run went no further counts only their cost. Counted in the sessions' spend above.": "节省：长时间工具调用后下一个请求原本需要的缓存写入费用，减去保温请求的费用；运行未继续的工具调用只计其费用。已计入上方各会话的花费。",
+    "{model}: not its session's model": "{model}：不是所属会话的模型",
+    "Another model:": "另一个模型："
 }

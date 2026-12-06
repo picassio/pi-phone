@@ -7,6 +7,7 @@ import { DownloadButton, MadeAudio, MadeTranscript } from "./audio-results.js";
 import { routeSliding } from "./back.js";
 import { describeCall, describersRevision } from "./calls.js";
 import { DiffBlock } from "./diff.js";
+import { askEntry, keptAsks, keptValues, toKeep } from "./ask-answers.js";
 import { fromServer } from "./seen.js";
 import { LinkedSessions } from "./linked-sessions.js";
 import { splitQuotes } from "./quote-text.js";
@@ -26,6 +27,7 @@ import {
     openSheet,
     piBrowserState,
     setPiBrowser,
+    settleShownAsks,
     store,
     TRANSCRIPT_ROWS,
 } from "./store.js";
@@ -2550,15 +2552,50 @@ function PhoneControlLine({ conversationId }) {
 function AskCard({ approval }) {
     const { me, users } = store.state;
     const form = approval.form;
-    const [values, setValues] = useState(() => Object.fromEntries(form.fields.map((field) => [field.name, ""])));
-    const [busy, setBusy] = useState(false);
     const owner = users?.find?.((each) => each.role === "owner")?.id;
     const mine = (approval.requestedBy ?? owner) === me?.id;
+    const person = me?.id;
+    // Unsent answers come back after a switch, a reload or a restart (`ask-answers.js`, PP-487); a secret never does.
+    const [values, setValues] = useState(() => {
+        const empty = Object.fromEntries(form.fields.map((field) => [field.name, ""]));
+
+        if (!mine) {
+            return empty;
+        }
+
+        settleShownAsks();
+        const kept = keptAsks(person, approval);
+        const saved = keptValues(form, kept[askEntry(approval)]);
+
+        // What does not fit the form goes, or it would come back if the form fit it again.
+        if (saved === null && askEntry(approval) in kept) {
+            keptAsks(person, approval, null);
+        }
+
+        return saved ?? empty;
+    });
+    const [busy, setBusy] = useState(false);
     const who = users?.find?.((each) => each.id === approval.requestedBy)?.name;
     const ready = form.fields.every((field) => values[field.name] !== "");
+    const change = (next) => {
+        setValues(next);
+
+        if (mine) {
+            keptAsks(person, approval, toKeep(form, next));
+        }
+    };
+    // The card leaving the view keeps what was typed: a restart's first view, a switch, or its end, which only the
+    // session's decisions and transcript tell (`settleShownAsks` in store.js).
+    // Sent or declined: what was typed goes. Turned down by the server: it stays, to try again.
     const run = (work) => {
         setBusy(true);
-        attempt(work).finally(() => setBusy(false));
+        attempt(async () => {
+            await work();
+
+            if (mine) {
+                keptAsks(person, approval, null);
+            }
+        }).finally(() => setBusy(false));
     };
     const send = () => run(() => actions.answerAsk(approval.id, values));
     // The words an extension gives are its own; the two the app chooses when it gives none are the app's.
@@ -2596,7 +2633,7 @@ function AskCard({ approval }) {
                               autocapitalize="off"
                               spellcheck="false"
                               disabled=${busy}
-                              onInput=${(event) => setValues({ ...values, [field.name]: event.currentTarget.value })}
+                              onInput=${(event) => change({ ...values, [field.name]: event.currentTarget.value })}
                           />
                       </label>`,
                   )}
@@ -2769,7 +2806,8 @@ function ApprovalCard({ approval }) {
     }
 
     if (approval.form?.type === "ask") {
-        return html`<${AskCard} approval=${approval} />`;
+        // One card for each ask: a later one with the same id starts anew.
+        return html`<${AskCard} key=${askEntry(approval)} approval=${approval} />`;
     }
 
     if (approval.form?.type === "extension") {

@@ -2447,7 +2447,8 @@ export function ExtensionOverlays() {
 
 // ─── Tabs in the side panel (`pocket.panelTab`, PP-371) ────────────────────────────────────
 
-const PANEL_KEY = "pocket.extensionPanel";
+/** The tab opened last in this page, for the top bar's button and the panel as it leaves. */
+let lastPanelTab = null;
 
 /**
  * Show an extension's tab in the side panel, where Files, Pi's browser and Pi's computer show (one panel at a time):
@@ -2458,17 +2459,12 @@ export function openExtensionPanel(module, id) {
         return;
     }
 
-    sessionStorage.setItem(PANEL_KEY, `${module}:${id}`);
-    sessionStorage.removeItem("pocket.files");
-    sessionStorage.removeItem("pocket.piBrowser");
-    sessionStorage.removeItem("pocket.piComputer");
+    lastPanelTab = { module, id };
     closePeople();
     store.set({ extensionPanel: { module, id }, filesOpen: false, browserOpen: false, computerOpen: false, drawer: false, page: null });
 }
 
 export function closeExtensionPanel() {
-    sessionStorage.removeItem(PANEL_KEY);
-
     if (document.documentElement.dataset.focus === "extension-panel") {
         document.documentElement.dataset.focus = "pane";
     }
@@ -2476,11 +2472,12 @@ export function closeExtensionPanel() {
     store.set({ extensionPanel: null });
 }
 
-/** The panel this tab had open, kept across reloads (its module loads after). */
+/**
+ * The tab this page opened last, or the one the session shows. Whether the panel shows is kept for each session
+ * (`panel-layout.js`, PP-493).
+ */
 export function keptExtensionPanel() {
-    const kept = /^([A-Za-z0-9_-]+):([A-Za-z0-9][A-Za-z0-9_.:-]{0,63})$/.exec(sessionStorage.getItem(PANEL_KEY) ?? "");
-
-    return kept === null ? null : { module: kept[1], id: kept[2] };
+    return store.state.extensionPanel ?? lastPanelTab;
 }
 
 // Files, Pi's browser or Pi's computer taking the panel's place closes it.

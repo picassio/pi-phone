@@ -13,8 +13,6 @@ import { downloadFile } from "./download.js";
 import { actions, api, attempt, canSteer, closePeople, notify, panelsBeside, store } from "./store.js";
 import { html, Icon, Loader, Marked, shortPath, usePresence } from "./ui.js";
 
-const OPEN_KEY = "pocket.files";
-const TAB_KEY = "pocket.filesTab";
 const WIDTH_KEY = "pocket.filesWidth";
 /** Tree and viewer side by side from this width of the tile; one at a time below it. */
 const SIDE_BY_SIDE = 600;
@@ -22,27 +20,15 @@ const SIDE_BY_SIDE = 600;
 /** The tile is for people who can steer: the viewer reads files as Pi would. */
 export const filesAvailable = () => canSteer() && store.state.conversationId !== null;
 
-/** Show or hide the tile. It takes the Browser and People panels' place. */
+/**
+ * Show or hide the tile. It takes the Browser and People panels' place. Kept for the session, with its tab
+ * (`panel-layout.js`, PP-493), so going back to it, or a reload, shows it again.
+ */
 export function setFilesOpen(open, tab) {
     if (open) {
-        sessionStorage.setItem(OPEN_KEY, "1");
-        sessionStorage.removeItem("pocket.browser");
         closePeople();
-    } else {
-        sessionStorage.removeItem(OPEN_KEY);
-
-        if (document.documentElement.dataset.focus === "files-panel") {
-            document.documentElement.dataset.focus = "pane";
-        }
-    }
-
-    if (tab) {
-        sessionStorage.setItem(TAB_KEY, tab);
-    }
-
-    if (open) {
-        sessionStorage.removeItem("pocket.piBrowser");
-        sessionStorage.removeItem("pocket.piComputer");
+    } else if (document.documentElement.dataset.focus === "files-panel") {
+        document.documentElement.dataset.focus = "pane";
     }
 
     store.set({
@@ -72,7 +58,6 @@ export function toggleFiles(tab) {
 }
 
 function setTab(tab) {
-    sessionStorage.setItem(TAB_KEY, tab);
     store.set({ filesTab: tab });
 }
 
@@ -242,6 +227,7 @@ function ResizeEdge() {
         }
 
         event.preventDefault();
+        const { pointerId } = event;
         const root = document.documentElement;
         const right = event.currentTarget.parentElement.getBoundingClientRect().right;
         let width = 0;
@@ -249,6 +235,15 @@ function ResizeEdge() {
         root.classList.add("resizing");
 
         const move = (each) => {
+            // Let go where the page did not hear it (another window, outside the page): the drag ends (PP-488).
+            if (each.pointerId !== pointerId) {
+                return;
+            }
+
+            if ((each.buttons & 1) === 0) {
+                return stop();
+            }
+
             width = Math.round(Math.min(innerWidth - 420, Math.max(320, right - each.clientX)));
             root.style.setProperty("--files-w", `${width}px`);
         };
@@ -258,6 +253,7 @@ function ResizeEdge() {
             removeEventListener("pointermove", move);
             removeEventListener("pointerup", stop);
             removeEventListener("pointercancel", stop);
+            removeEventListener("blur", stop);
 
             if (width > 0) {
                 localStorage.setItem(WIDTH_KEY, String(width));
@@ -267,6 +263,8 @@ function ResizeEdge() {
         addEventListener("pointermove", move);
         addEventListener("pointerup", stop);
         addEventListener("pointercancel", stop);
+        // The window losing the focus (another window took the button's release): the drag ends.
+        addEventListener("blur", stop);
     };
 
     const reset = () => {

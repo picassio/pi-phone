@@ -12,7 +12,7 @@ import { t, tn } from "./i18n.js";
 import { useOnScreen } from "./peeks.js";
 import { fromServer } from "./seen.js";
 import { api, attempt, canSteer, navigate, notify, store } from "./store.js";
-import { dismiss, elapsed, ordered, seeFailure, stateOf, unresolved } from "./subagents.js";
+import { dismiss, elapsed, ordered, seeFailure, stateOf, SubagentModel, unresolved } from "./subagents.js";
 import { formatWhen, html, Icon, timeAgo } from "./ui.js";
 
 /** The states, most urgent first: the order of the bar, the legend, the squares, and the sessions' summaries. */
@@ -330,6 +330,11 @@ function Detail({ agent, title }) {
         <div class="board-facts">
             <span>${t("Session")}</span>
             <button class="board-link" onClick=${() => openSession(agent.id)}>${title}</button>
+            ${
+                agent.runsOn &&
+                html`<span>${t("Model")}</span>
+                    <span class="board-model"><${SubagentModel} agent=${agent} /></span>`
+            }
             <span>${now ? t("Running") : t("Ended")}</span>
             <span class="board-when">${whenOf(agent) || "—"}</span>
             ${
@@ -410,7 +415,10 @@ function DetailBar({ agent, title, onClose }) {
                 <${Icon} name="close" size=${16} />
             </button>
         </div>
-        <div class="board-bar-session">${title}</div>
+        <div class="board-bar-session">
+            <span class="board-bar-title">${title}</span>
+            ${agent.runsOn && html`<${SubagentModel} agent=${agent} />`}
+        </div>
         <div class=${`board-bar-line ${state}`}>${lineOf(agent)}</div>
         <div class="board-bar-actions">
             <button class="button primary" onClick=${() => open(agent)}>

@@ -938,7 +938,13 @@ so Pi changes them through the settings tools; "the last session" is the one the
   values `inherit` and `session` as before; the sheet comes back after) and thinking (a dropdown), and the
   allowed list (rows with state and plan bar, `MultiChoice` to add several, X to take one off); Settings › Providers
   keeps a row to it. A subagent's view (`conversationInfo`) carries its own spend, `Spend.conversationSpent`, with no
-  limit (PP-339, from pi-pocket 0.28.0): its session's spend and limit stay on the session's.
+  limit (PP-339, from pi-pocket 0.28.0): its session's spend and limit stay on the session's. What each subagent runs
+  on shows where it is listed (PP-492, from pi-pocket 0.28.0, #273): `subagentView`'s `runsOn` (`app.subagentModel`:
+  the model's name, its thinking level, `other` when it is not its parent's model), sent in the parent's view and the
+  board's list, and drawn by `SubagentModel` (`subagents.js`): a pill in the bar's rows, words in the board's sub-tiles
+  (in place of "working") and its detail, an `external` icon before it for another model, the level left out when
+  "off" (and on sub-tiles). A subagent's `pi.agent` change reschedules its parent's room, so a row follows a model
+  change.
 - **Secrets** (`src/server/secrets.ts`, `extensions/secrets.ts`, `web/sheets/secrets.js`): API keys and tokens Pi uses
   without seeing them, in Settings › Secrets. Each has an env-var name, a value (8+ characters, one line), a
   description, folders it may be used in (none: anywhere), whether machines may use it, and whether each use asks
@@ -1061,7 +1067,15 @@ so Pi changes them through the settings tools; "the last session" is the one the
   by `POST /api/asks/<id>` through `answerAsk`, which checks each field (`checkValues`) and hands the values to the
   asker in `ApprovalAnswer.values` only. The person Pi works for answers it (the owner when nobody is known;
   `cannotAllow`), anyone who can steer declines, and a plain Allow is refused. `AskCard` in `transcript.js`; the
-  decision is kept with `ask: true` (Answered / Declined). An interview's Submit and Skip are its person's or the
+  decision is kept with `ask: true` (Answered / Declined). What its person types and has not sent is kept in this
+  browser (`ask-answers.js`, PP-487 from pi-pocket 0.28.0): `pocket.ask.<person>.<session>`, by ask (`id@callId`, the
+  same when the call asks again after a restart), a secret field never. It goes only on a sure sign that the ask
+  ended: Send or Decline on the card, the session's decisions saying its call was answered or declined since it asked,
+  its call's result in the transcript (`settleShownAsks` in `store.js`, on each view), or sign-out. A view without the
+  card says nothing: after a restart the server's first view comes before the tool, run again (`replay: "safe"`), asks
+  again (`test/ask-restart-ui.test.ts`). What no sign ends (no call, a session not opened again) goes once unseen for
+  a day (`sweepAsks` at start). An interview needs none of it: its draft is saved on
+  the server as the person goes. An interview's Submit and Skip are its person's or the
   owner's too (`answerInterview`; others help with the draft), and nothing is allowed for someone who can no longer
   steer there (`canSteer`). **Access ends, work ends** (PP-577, pi-pocket 3c74dadb): `setAccess`, `removeUser` and a
   teammate's change run `#cancelRevoked`, which withdraws that person's queued messages (one scan of Pi Durable's
@@ -1140,11 +1154,19 @@ so Pi changes them through the settings tools; "the last session" is the one the
     above the message box and the keyboard (`visualViewport`), again on resize, the keyboard, and the message box's own
     resizes. × hides it in that version (`record.closed`) until it is added again or a rail button's `overlay` opens it.
   - **`pocket.panelTab({ id, title, icon, component })`**: the side panel's place is Files', Pi's browser's and
-    computer's (one at a time), so a tab is a panel of the same kind: `store.extensionPanel` (`{ module, id }`, kept in
-    session storage as they are), drawn by `PanelHost` after Pi's computer in priority, beside the conversation on wide
+    computer's (one at a time), so a tab is a panel of the same kind: `store.extensionPanel` (`{ module, id }`, kept for
+    each session as they are), drawn by `PanelHost` after Pi's computer in priority, beside the conversation on wide
     screens and over it on phones (`files-tile`, back button, `useBack`). Its bar has the tabs: Pi's browser's and
     computer's when they are there (switching to them), then every module's. The top bar's panel button (`sidebar`)
     opens the last tab or the first; Files, Pi's browser or computer opening, or the People panel docking, close it.
+  - **Each session's panel** (PP-493, from pi-pocket 0.28.0, #274): which panel a session shows (Files with its tab,
+    Pi's browser, Pi's computer, an extension's tab, People, or none) is kept as its layout (`panel-layout.js`), in the
+    tab's `sessionStorage` (`pocket.layouts`, with whose they are, "none" too, so a panel closed here stays closed) and
+    the device's `localStorage` (`pocket.layouts.<person>`, panels only), 200 sessions each. A panel opened or closed
+    is kept at once (a `store.subscribe`); `navigate` and Back show the layout of the session they go to, and `start`
+    the one of the session the page opens on, once the person is known. A tab's one panel for every session from before
+    (`pocket.files` and the rest) goes to the session it shows first, once. An extension's tab whose module the server
+    no longer lists shows none. Sign-out forgets that person's layouts. The home screen shows no panel.
   - **`pocket.sessionMenu({ id, label, hint?, run })`**: rows in the menu's session part (`sheets/menu.js`) after Export,
     `run(sessionId)`; a failure is the module's notice.
   - **`pocket.theme(tokens)`**: only `THEME_TOKENS` (the palette's `--o-*` and the colours `style.css`'s `:root` makes

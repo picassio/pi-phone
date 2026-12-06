@@ -13021,10 +13021,26 @@ textarea.notes {
 }
 
 .agent-tile-state {
-    flex: none;
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 50%;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
     color: var(--faint);
     font-size: 12px;
     letter-spacing: 0.02em;
+}
+
+/* The model in place of "working": words in the state's own line, which keeps the tile's height. */
+.agent-tile-state .agent-model-text {
+    display: inline;
+    line-height: inherit;
+}
+
+.agent-tile-state .agent-model-text .icon {
+    margin-right: 4px;
+    vertical-align: -2px;
 }
 
 .agent-tile.waiting .agent-tile-state {
@@ -17269,6 +17285,56 @@ textarea.notes {
     white-space: nowrap;
 }
 
+/*
+ * The model a subagent runs on (PP-492): an arrow out before it when it is not its session's model; no color of its own.
+ * In the bar's rows, a small outlined pill as tall as the name's line, so the row keeps its height; on the board and its
+ * tiles, words in the line. Named as the message box's model chip names it, in the same face.
+ */
+.agent-model,
+.agent-model-text {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 16px;
+    white-space: nowrap;
+}
+
+/* The words give the pill its baseline, not the icon before them: the name's line keeps its height. */
+.agent-model-name {
+    align-self: baseline;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.agent-model {
+    box-sizing: border-box;
+    height: 18px;
+    padding: 0 8px;
+    border: 1px solid var(--hair);
+    border-radius: var(--r-pill);
+}
+
+.agent-model .icon,
+.agent-model-text .icon {
+    flex: none;
+}
+
+.agent-model .sr-only,
+.agent-model-text .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
 .agent-now,
 .agent-asked {
     white-space: nowrap;
@@ -18619,6 +18685,10 @@ textarea.notes {
     overflow-wrap: anywhere;
 }
 
+.board-model {
+    min-width: 0;
+}
+
 .board-now {
     color: var(--text);
     overflow-wrap: anywhere;
@@ -18797,11 +18867,24 @@ textarea.notes {
 }
 
 .board-bar-session {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    min-width: 0;
     font-size: 12px;
     color: var(--muted);
     white-space: nowrap;
+}
+
+/* The session's title is cut first; the model keeps its words while there is room. */
+.board-bar-title {
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
+}
+
+.board-bar-session .agent-model-text {
+    flex: 0 1 auto;
 }
 
 .board-bar-line {
