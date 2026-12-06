@@ -156,6 +156,14 @@ dự án thật.</sub>
   đầu vào thay vì 1,25 lần. Mặc định tắt; lựa chọn riêng của phiên được ưu tiên, và subagent theo phiên của nó. Với 1 giờ,
   lời nhắc nén và phần tiết kiệm trong Chi tiêu tính theo giá ghi 1 giờ, còn nén trước khi hết hạn sẽ chờ 55 phút. Pi đổi
   nó qua thẻ (`sessions.cacheRetention`, `sessions.sessionCacheRetention`).
+- **Giữ ấm bộ nhớ đệm 5 phút trong lúc tool chạy lâu.** Khi Pi chờ một tool chạy nhiều phút (build bằng bash,
+  subagent, machine_run, session_wait), phiên dùng bộ nhớ đệm 5 phút gửi một request một token ngay trước khi bộ nhớ
+  đệm hết hạn, để request tiếp theo của lượt đọc lại bộ nhớ đệm thay vì ghi lại toàn bộ ngữ cảnh. Chỉ khi một tool đang
+  chạy (không bao giờ khi phiên rảnh), chỉ khi tiết kiệm hơn chi phí ít nhất $0,05, tối đa 6 lần và trong 30 phút cho
+  mỗi lần gọi tool; không áp dụng với bộ nhớ đệm 1 giờ, khi phiên đang nén, hay khi một lệnh đang chờ bạn duyệt; người
+  đã chạm giới hạn chi tiêu thì không có. Chi phí mỗi lần giữ ấm tính vào phiên và người trả cho lượt chạy, theo đúng
+  tài khoản đã gửi, và Chi tiêu hiện các lần giữ ấm cùng số tiền tiết kiệm. Mặc định bật; tắt trong Menu › Nén ngữ cảnh
+  (Pi: `sessions.cacheKeeper`).
 - **Prompt không làm đầy ngữ cảnh.** Phần chữ trong prompt của Pi mà thay đổi sẽ được gửi lại, và mỗi bản ở lại cho
   tới khi phiên nén. Vì vậy mặc định chỉ mục của wiki không nằm trong prompt: một phần wiki ngắn, cố định, và Pi tự tìm
   trong wiki bằng `wiki_query` khi cần (hoặc, nếu bạn chọn relevant, các trang khớp với từng tin nhắn đi kèm tin nhắn
@@ -1168,6 +1176,7 @@ hiện tại và giá trị mới. Hỏi “bạn đổi được những gì?�
 | Khi nào phiên tự nén | **Menu › Nén ngữ cảnh**, cho phiên này hoặc mọi phiên | “Nén phiên này ở 60%” |
 | Nén khi phiên đang chờ (`compact_self`, tỉ lệ của lời nhắc, trước khi bộ nhớ đệm hết hạn, subagent đã nguội trước việc mới) | **Menu › Nén ngữ cảnh** | “Nén các phiên đang chờ trước khi bộ nhớ đệm hết hạn” |
 | Bộ nhớ đệm prompt giữ bao lâu (5 phút hoặc 1 giờ) | **Menu › Nén ngữ cảnh**, cho phiên này hoặc mọi phiên | “Cho phiên này dùng bộ nhớ đệm prompt 1 giờ” |
+| Giữ ấm bộ nhớ đệm 5 phút khi tool đang chạy | **Menu › Nén ngữ cảnh** | “Tắt giữ ấm bộ nhớ đệm” |
 | Wiki, bí mật và kỹ năng nào vào prompt | **Menu › Nén ngữ cảnh** | “Đưa lại chỉ mục wiki vào prompt của phiên này” |
 | Thiết bị và người khác | **Truy cập** (Tailscale), **Mọi người** (thiết bị, lời mời, mã khôi phục) | Có với liệt kê thiết bị, đăng xuất một hoặc tất cả, hoặc đổi vai trò của một người. Mã khôi phục là việc của bạn |
 | Thông báo đẩy trong trình duyệt | **Thông báo**: Bật, Gửi thử, Gỡ trình duyệt khác | Không: trình duyệt tự hỏi bạn, trên thiết bị đó |

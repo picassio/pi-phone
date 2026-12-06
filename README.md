@@ -156,6 +156,14 @@ No Termux, no laptop, no cloud VM.
   subagents follow it. With 1 hour, the compact reminder and Spend's saving count the 1-hour write price, and compacting
   before the cache expires waits 55 minutes. Pi changes it on a card (`sessions.cacheRetention`,
   `sessions.sessionCacheRetention`).
+- **The 5-minute cache kept warm through a long tool call.** While Pi waits on a tool that runs for minutes (a build in
+  bash, a subagent, machine_run, session_wait), a session on the 5-minute cache sends a one-token request just before
+  the cache expires, so the run's next request reads the cache instead of writing the whole context again. It does so
+  only while a tool runs (never while the session is idle), only when it saves at least $0.05 more than it costs, at
+  most 6 times and within 30 minutes for one tool call, and not with the 1-hour cache, while the session compacts, or
+  while a call waits for your approval; nobody past a spend limit gets one. Each warm's cost goes to the session and to
+  whoever pays for the run, under the account it went to, and Spend shows the warms with what they saved. On by
+  default; turn it off in Menu › Compact context (Pi: `sessions.cacheKeeper`).
 - **A prompt that does not fill the context.** Text in Pi's prompt that changes is sent again, and each copy stays until
   the session compacts. So by default the wiki's index stays out: a short, fixed wiki section, and Pi searches the wiki
   with `wiki_query` when it needs to (or, if you pick relevant, the pages that match each of your messages come with
@@ -1171,6 +1179,7 @@ and the new one. Ask "what can you change?" and Pi lists every setting with its 
 | When sessions compact by themselves | **Menu › Compact context**, for this session or every session | "Compact this session at 60%" |
 | Compacting while a session waits (`compact_self`, the reminder's share, before the cache expires, a cold subagent before new work) | **Menu › Compact context** | "Compact waiting sessions before their cache expires" |
 | How long the prompt cache lasts (5 minutes or 1 hour) | **Menu › Compact context**, for this session or every session | "Give this session the 1-hour prompt cache" |
+| Keeping the 5-minute cache warm while a tool runs | **Menu › Compact context** | "Turn off the cache keeper" |
 | What of the wiki, secrets and skills goes into the prompt | **Menu › Compact context** | "Put the wiki's index back in this session's prompt" |
 | Other devices and people | **Access** (Tailscale), **People** (devices, invites, recovery code) | Yes for listing devices, signing one or all out, or changing a person's role. The recovery code is yours |
 | Push notifications in a browser | **Notifications**: Turn on, Send a test, Remove another browser's | No: a browser asks you itself, on that device |

@@ -281,6 +281,8 @@ interface PocketConfig {
     selfCompact?: Partial<SelfCompactSettings>;
     /** How long every session's prompt cache lasts (PP-475, `cache-retention.ts`): "long", 1 hour. Absent: short. */
     cacheRetention?: "long";
+    /** The cache keeper (PP-209, `cache-keeper.ts`): false, turned off. Absent: on. */
+    cacheKeeper?: false;
     /** How Pi calls its tools in every session (PP-379, `context-policy.ts`): "only" from codemode scripts. Absent: on. */
     codemodeMode?: CodemodeMode;
     /** Whether people may keep artifacts as pages on their rail (PP-370, `kept-pages.ts`). Absent: on. */
@@ -963,6 +965,21 @@ export class ConfigStore {
             this.#config.cacheRetention = retention;
         } else {
             delete this.#config.cacheRetention;
+        }
+
+        this.save();
+    }
+
+    /** Whether the cache keeper warms a 5-minute prompt cache while a tool runs (PP-209): on by default. */
+    get cacheKeeper(): boolean {
+        return this.#config.cacheKeeper ?? true;
+    }
+
+    set cacheKeeper(on: boolean) {
+        if (on) {
+            delete this.#config.cacheKeeper;
+        } else {
+            this.#config.cacheKeeper = false;
         }
 
         this.save();

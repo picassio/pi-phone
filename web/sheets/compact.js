@@ -176,9 +176,11 @@ function WhileWaiting({ settings }) {
 
 /**
  * How long the prompt cache lasts (PP-475, src/server/cache-retention.ts): this session's own (its subagents follow it),
- * and every session's. Short (5 minutes) by default; long (1 hour) costs more a write. The owner's.
+ * and every session's. Short (5 minutes) by default; long (1 hour) costs more a write. With it, whether the cache keeper
+ * (PP-209, src/server/cache-keeper.ts) keeps a 5-minute cache warm while a tool runs, on by default. The owner's.
  */
-function PromptCache({ id, own, all }) {
+function PromptCache({ id, own, all, keeper }) {
+    const keeperTitle = t("Keep the cache warm while a tool runs");
     const modes = [
         { value: "short", label: t("5 minutes"), detail: t("the default; a write costs 1.25× input") },
         { value: "long", label: t("1 hour"), detail: t("a write costs 2× input") },
@@ -201,6 +203,15 @@ function PromptCache({ id, own, all }) {
             (retention) => attempt(() => api(`c/${id}/cache-retention`, { retention })),
         )}
         ${row("prompt-cache-all", t("Every session"), all, modes, (retention) => attempt(() => api("settings", { cacheRetention: retention })))}
+        <div class="sheet-list">
+            <div class="provider toggle" data-part="cache-keeper">
+                <div>
+                    <div>${keeperTitle}</div>
+                    <div class="muted small">${t("With the 5-minute cache, while Pi waits on a long tool call, a one-token request just before the cache expires keeps it, when that costs less than writing the context again. At most 6 per tool call; never while idle, compacting or waiting for an approval. Its cost is in Spend. On by default.")}</div>
+                </div>
+                <${Switch} on=${keeper} label=${keeperTitle} onChange=${() => attempt(() => api("settings", { cacheKeeper: !keeper }))} />
+            </div>
+        </div>
     </div>`;
 }
 
@@ -227,7 +238,7 @@ export function CompactSheet() {
         <${AtChoices} key=${`own-${String(own)}`} label=${t("This session compacts by itself")} value=${own} inherit=${all} onPick=${setOwn} />
         ${me?.role === "owner" && html`<${AtChoices} key=${`all-${String(all)}`} label=${t("Every session, unless it has its own")} value=${all} onPick=${setAll} />`}
         ${me?.role === "owner" && server?.selfCompact && html`<${WhileWaiting} settings=${server.selfCompact} />`}
-        ${me?.role === "owner" && server?.cacheRetention && html`<${PromptCache} id=${id} own=${view.conversation?.cacheRetention} all=${server.cacheRetention} />`}
+        ${me?.role === "owner" && server?.cacheRetention && html`<${PromptCache} id=${id} own=${view.conversation?.cacheRetention} all=${server.cacheRetention} keeper=${server.cacheKeeper !== false} />`}
         ${
             me?.role === "owner" &&
             html`<p class="muted small">${t("What goes into Pi's prompt fills the context too. Text that changes is sent again, and each copy stays until the session compacts; a change here shows from the next message.")}</p>

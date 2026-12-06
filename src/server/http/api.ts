@@ -2005,6 +2005,7 @@ export function createApi(options: HttpOptions, auth: Auth) {
                 compactAt?: unknown;
                 selfCompact?: unknown;
                 cacheRetention?: unknown;
+                cacheKeeper?: unknown;
                 contextPolicy?: unknown;
                 codemodeMode?: unknown;
                 subagentDefault?: unknown;
@@ -2030,6 +2031,7 @@ export function createApi(options: HttpOptions, auth: Auth) {
                     body.compactAt,
                     body.selfCompact,
                     body.cacheRetention,
+                    body.cacheKeeper,
                     body.contextPolicy,
                     body.codemodeMode,
                     body.subagentDefault,
@@ -2079,6 +2081,11 @@ export function createApi(options: HttpOptions, auth: Auth) {
             // How long every session's prompt cache lasts (PP-475): short or long.
             if (body.cacheRetention !== undefined) {
                 await app.setCacheRetention(user, body.cacheRetention);
+            }
+
+            // Whether the cache keeper warms a 5-minute cache while a tool runs (PP-209): true or false.
+            if (body.cacheKeeper !== undefined) {
+                await app.setCacheKeeper(user, body.cacheKeeper);
             }
 
             // What of the wiki, secrets, and skills goes into every session's prompt (PP-276): { part, mode }.

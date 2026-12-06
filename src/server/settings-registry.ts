@@ -565,6 +565,16 @@ export function appSettings(app: PocketApp): { settings: Setting[]; actions: App
             apply: (user, value) => app.setCacheRetention(user, value),
         },
         {
+            id: "sessions.cacheKeeper",
+            area: "sessions",
+            title: "Keep a 5-minute prompt cache warm while a tool runs",
+            help: "For every session: on (the default) or off. On: while a run waits on a long tool call (bash, a subagent, machine_run), a session on the 5-minute cache sends a one-token request just before it expires, when that costs less than writing the context again; at most 6 per tool call, within 30 minutes. Not with the 1-hour cache, not while idle, compacting or waiting for an approval. Its cost is in Spend. Menu › Compact context.",
+            owner: true,
+            read: () => (app.config.cacheKeeper ? "on" : "off"),
+            choices: () => ["on", "off"],
+            apply: (user, value) => app.setCacheKeeper(user, onOff(value)),
+        },
+        {
             id: "sessions.sessionCacheRetention",
             area: "sessions",
             title: "How long one session's prompt cache lasts",

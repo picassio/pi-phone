@@ -5,7 +5,9 @@
  * and a run that crosses it is stopped; the model request that crossed it still counts.
  */
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { type ConversationId, UsageDoc, type UsageState } from "@earendil-works/pi-durable";
+import type { WarmSettlement } from "./cache-keeper.ts";
 import type { PocketApp } from "./app.ts";
 import type { User } from "./config.ts";
 import { type SelfCompaction, SessionsDoc, SpendDoc, type VoiceDay, type WikiSpend } from "./docs.ts";
@@ -23,6 +25,10 @@ export const dollars = (amount: number) => `$${amount.toFixed(2)}`;
 export type SelfCompactions = { count: number; cost: number; saved: number; recent: SelfCompaction[] };
 /** The newest self-compactions Spend lists. */
 const SPEND_SELF_COMPACTIONS = 20;
+/** The cache keeper's warms as `SpendDoc` keeps them (PP-209): warms, their cost, what they saved, tool calls warmed. */
+export type CacheWarms = { count: number; cost: number; saved: number; calls: number };
+/** A model of a team server's account (PP-73): its spend also counts in `team`. */
+const TEAM_MODEL = /^[^/]+~team-[^/]+\//;
 
 /** Two counts of the wiki's embeddings as one: summed, and since the earlier. */
 function addWiki(a: WikiSpend | undefined, b: WikiSpend | undefined): WikiSpend | undefined {
@@ -44,6 +50,8 @@ export type SpendSummary = {
     images?: { today: number; month: number };
     /** Self-compactions (PP-473): their count, cost and saving in all, and the newest; only the owner sees them. */
     selfCompactions?: { count: number; cost: number; saved: number; recent: (SelfCompaction & { title: string })[] };
+    /** The cache keeper's warm requests (PP-209): their count, cost and saving in all; only the owner sees them. */
+    cacheWarms?: CacheWarms;
     sessions: { id: number; title: string; spent: number; budget?: number }[];
     /** Everyone for the owner; others see themselves. */
     people: { id: string; name: string; spent: number; budget?: number }[];
@@ -75,6 +83,8 @@ export class Spend {
     #images: Record<string, number> = {};
     /** Self-compactions (PP-473): how many, their cost and saving, and the newest (`SpendDoc.selfCompactions`). */
     #selfCompactions: SelfCompactions | undefined;
+    /** The cache keeper's warms (PP-209, `SpendDoc.cacheWarms`). */
+    #cacheWarms: CacheWarms | undefined;
     /** The voice and image counts' writes, in order. */
     #voiceWrites: Promise<void> = Promise.resolve();
 
@@ -140,13 +150,14 @@ export class Spend {
 
     /**
      * A conversation's usage changed: called from the commit listener, when whom Pi works for is who asked for this
-     * work. Storing it waits for a moment.
+     * work. Storing it waits for a moment. `alreadyPaid`: the same commit stored its spend for its payer (a warm request,
+     * `recordWarm`), so nothing is owed for it.
      */
-    usageChanged(id: ConversationId, usage: UsageState | null): void {
+    usageChanged(id: ConversationId, usage: UsageState | null, alreadyPaid = false): void {
         const cost = usageCost(usage ?? undefined);
-        const added = cost - (this.#costs.get(id) ?? 0);
+        const added = alreadyPaid ? 0 : cost - (this.#costs.get(id) ?? 0);
         const team = teamUsageCost(usage ?? undefined);
-        const teamAdded = team - (this.#teamCosts.get(id) ?? 0);
+        const teamAdded = alreadyPaid ? 0 : team - (this.#teamCosts.get(id) ?? 0);
 
         this.#costs.set(id, cost);
         this.#teamCosts.set(id, team);
@@ -176,6 +187,82 @@ export class Spend {
                 this.#app.log(`spend not counted: ${describe(error)}`),
             );
         }, COUNT_AFTER_MS);
+    }
+
+    /** Spend as stored now, from the commit listener: a warm request stores its payer's spend itself. */
+    countedChanged(stored: { people: Record<string, number>; team?: Record<string, number> }): void {
+        this.#people = { ...stored.people };
+        this.#team = { ...stored.team };
+    }
+
+    /**
+     * A warm request of the cache keeper (PP-209): its usage goes into the conversation's, under its provider and model
+     * (the account it went to: `anthropic~work/…`), and its cost to `payer`, captured when the warm started, in one
+     * commit, so a restart cannot lose it or count it twice, and a run started since by someone else does not pay for it.
+     */
+    async recordWarm(id: ConversationId, payer: string, message: AssistantMessage): Promise<void> {
+        const usage = message.usage;
+        const cost = usage.cost.total;
+        const key = `${message.provider}/${message.model}`;
+
+        await this.#app.harness.commit(async (tx) => {
+            const models = (await tx.doc(UsageDoc, id)).models;
+            const total = Object.hasOwn(models, key) ? models[key] : undefined;
+
+            if (total === undefined) {
+                // A plain copy; the key holds a slash, so it cannot be a prototype setter.
+                models[key] = JSON.parse(JSON.stringify(usage)) as (typeof models)[string];
+            } else {
+                for (const field of ["input", "output", "cacheRead", "cacheWrite", "totalTokens"] as const) {
+                    total[field] += usage[field];
+                }
+
+                // Optional counters, added once either side reports them, as Pi Durable's `addUsage` does.
+                for (const field of ["cacheWrite1h", "reasoning", "imageOutput"] as const) {
+                    const more = usage[field];
+
+                    if (more !== undefined) {
+                        total[field] = (total[field] ?? 0) + more;
+                    }
+                }
+
+                for (const field of ["input", "output", "cacheRead", "cacheWrite", "total"] as const) {
+                    total.cost[field] += usage.cost[field];
+                }
+            }
+
+            const spend = await tx.doc(SpendDoc);
+
+            spend.counted[String(id)] = (spend.counted[String(id)] ?? 0) + cost;
+            spend.people[payer] = (spend.people[payer] ?? 0) + cost;
+
+            if (TEAM_MODEL.test(key)) {
+                spend.teamCounted = { ...spend.teamCounted, [String(id)]: (spend.teamCounted?.[String(id)] ?? 0) + cost };
+                spend.team = { ...spend.team, [payer]: (spend.team?.[payer] ?? 0) + cost };
+            }
+
+            const warms = spend.cacheWarms ?? { count: 0, cost: 0, saved: 0, calls: 0 };
+
+            spend.cacheWarms = { ...warms, count: warms.count + 1, cost: warms.cost + cost };
+            this.#cacheWarms = { ...spend.cacheWarms };
+        }, context);
+        this.#stopOverLimit();
+    }
+
+    /** One tool call's warms ended (PP-209): what they saved, added to `SpendDoc.cacheWarms`. */
+    async cacheWarmed(settlement: WarmSettlement): Promise<void> {
+        await this.#app.harness.commit(async (tx) => {
+            const spend = await tx.doc(SpendDoc);
+            const warms = spend.cacheWarms ?? { count: 0, cost: 0, saved: 0, calls: 0 };
+
+            spend.cacheWarms = { ...warms, saved: warms.saved + settlement.saved, calls: warms.calls + 1 };
+            this.#cacheWarms = { ...spend.cacheWarms };
+        }, context);
+    }
+
+    /** Who pays for a conversation's work now (the cache keeper captures it when a tool call's warms start). */
+    payer(id: ConversationId): string {
+        return this.#payer(id);
     }
 
     /** Who pays for a conversation's work: whoever asked for it, else whoever started the session, else the owner. */
@@ -547,6 +634,7 @@ export class Spend {
                       },
                   }
                 : {}),
+            ...(owner && this.#cacheWarms !== undefined ? { cacheWarms: { ...this.#cacheWarms } } : {}),
             sessions: sessions.sort((a, b) => b.spent - a.spent),
             people: people.sort((a, b) => b.spent - a.spent),
         };
@@ -635,6 +723,7 @@ export class Spend {
         this.#voice = { ...stored?.voice };
         this.#images = { ...stored?.images };
         this.#selfCompactions = stored?.selfCompactions;
+        this.#cacheWarms = stored?.cacheWarms === undefined ? undefined : { ...stored.cacheWarms };
     }
 
     /** Self-compactions as stored now (PP-473): `SelfCompact` stores each, then tells Spend. */

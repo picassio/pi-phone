@@ -660,6 +660,18 @@ export class SelfCompact {
         return false;
     }
 
+    /**
+     * Why the cache keeper (PP-209, `cache-keeper.ts`) must not warm `id`'s cache now: it compacts itself, or its summary
+     * is ready, so it compacts when the run ends and the context it would warm is never read again.
+     */
+    async keeperHold(id: ConversationId): Promise<string | undefined> {
+        if (this.#compacting.has(id)) {
+            return "it compacts itself";
+        }
+
+        return (await this.#app.harness.snapshot(SelfCompactDoc, id, context))?.ready === undefined ? undefined : "its self-compaction's summary is ready";
+    }
+
     /** Whether the expiry mode has a look planned for `id`. */
     planned(id: ConversationId): boolean {
         return this.#timers.has(id);
