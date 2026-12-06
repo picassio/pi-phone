@@ -1752,36 +1752,40 @@ export function drawnFor(keys, component) {
     return Wrapped;
 }
 
-class Memo extends Component {
-    shouldComponentUpdate(next) {
-        const { ignored } = next;
-        const before = this.props.props;
-        const after = next.props;
-        const keys = Object.keys(after).filter((key) => !ignored.includes(key));
-
-        return (
-            next.component !== this.props.component ||
-            Object.keys(before).length !== Object.keys(after).length ||
-            keys.some((key) => !Object.is(before[key], after[key]))
-        );
-    }
-
-    render({ component, props }) {
-        return h(component, props);
-    }
-}
-
 /**
  * `component`, drawn again only when its props change (each compared with `Object.is`) or its own state does. It must
  * read nothing else as it draws, such as `store.state`: what it needs comes as props. `ignored` names props it reads
- * only as it mounts, whose change alone does not draw it again.
+ * only as it mounts, whose change alone does not draw it again. One component around it, not two, and no arrays made
+ * to compare: the session list makes one for each of its hundreds of rows (PP-491, from pi-pocket 0.28, 28aecb15).
  */
 export function memo(component, ignored = []) {
-    const Wrapped = (props) => h(Memo, { component, props, ignored });
+    class Memo extends Component {
+        shouldComponentUpdate(next) {
+            let count = 0;
 
-    Wrapped.displayName = component.name;
+            for (const key in next) {
+                count++;
 
-    return Wrapped;
+                if (!Object.is(this.props[key], next[key]) && !ignored.includes(key)) {
+                    return true;
+                }
+            }
+
+            for (const key in this.props) {
+                count--;
+            }
+
+            return count !== 0;
+        }
+
+        render(props) {
+            return h(component, props);
+        }
+    }
+
+    Memo.displayName = component.name;
+
+    return Memo;
 }
 
 /** Phones: sheets from the bottom edge, which drag back down to close, and menus that a swipe closes. */

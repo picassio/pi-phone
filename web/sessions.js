@@ -287,21 +287,96 @@ function FolderName({ path }) {
         <b class="last">${path.slice(at + 1)}</b>`;
 }
 
-/** The text with what matched the search marked. */
-function Highlight({ text, needle }) {
-    if (!needle) {
-        return text;
-    }
-
-    const at = text.toLowerCase().indexOf(needle);
+/** The text with what matched the search marked, where the browser cannot mark it (`searchMarks`). */
+function withMark(text, needle) {
+    const at = needle ? text.toLowerCase().indexOf(needle) : -1;
 
     if (at === -1) {
         return text;
     }
 
-    return html`${text.slice(0, at)}
-    <mark>${text.slice(at, at + needle.length)}</mark>
-    ${text.slice(at + needle.length)}`;
+    return html`${text.slice(0, at)}<mark>${text.slice(at, at + needle.length)}</mark>${text.slice(at + needle.length)}`;
+}
+
+/**
+ * What a search matched, marked by the browser (the CSS Custom Highlight API, `::highlight(session-search)`) rather than
+ * drawn in the rows: a key then draws again only the rows that come and go, not each row it keeps (PP-491, from
+ * pi-pocket 0.28, 28aecb15). Null in a browser without it: there the rows draw the mark themselves (`withMark`).
+ */
+const searchMarks = typeof Highlight === "function" && globalThis.CSS?.highlights ? new Highlight() : null;
+
+if (searchMarks) {
+    CSS.highlights.set("session-search", searchMarks);
+}
+
+/** Mark `needle` in the titles and hits of the rows that show in `box`, in place of `ranges`, the list's marks before. */
+function markMatches(box, needle, ranges) {
+    for (const range of ranges.splice(0)) {
+        searchMarks.delete(range);
+    }
+
+    if (!needle || !box) {
+        return;
+    }
+
+    for (const words of box.querySelectorAll(".session-title:not(.with-hit), .session-name, .session-hit")) {
+        const text = words.firstChild;
+        const at = text?.nodeType === Node.TEXT_NODE ? text.data.toLowerCase().indexOf(needle) : -1;
+
+        // Static: a live range is kept up to date by every change to the page, hundreds of rows going included.
+        if (at !== -1) {
+            const range = new StaticRange({
+                startContainer: text,
+                startOffset: at,
+                endContainer: text,
+                endOffset: Math.min(text.length, at + needle.length),
+            });
+
+            searchMarks.add(range);
+            ranges.push(range);
+        }
+    }
+}
+
+/** What a search looks through in each session, lowercased: made once for each version of it and of its group. */
+const haystacks = new WeakMap();
+
+function haystackOf(session, home, group) {
+    let kept = haystacks.get(session);
+
+    if (kept?.home !== home || kept.group !== group) {
+        kept = {
+            home,
+            group,
+            text: `${session.title ?? ""} ${session.cwd} ${shortPath(session.cwd, home)} ${session.model ?? ""} ${group ?? ""}`.toLowerCase(),
+        };
+        haystacks.set(session, kept);
+    }
+
+    return kept.text;
+}
+
+/**
+ * What a search matched in a session other than its title, for its row to show: its folder (from the part that
+ * matched) or its model. Undefined when the title matched, or nothing the row can show.
+ */
+function hitOf(session, needle, home) {
+    if (!needle || (session.title ?? t("New session")).toLowerCase().includes(needle)) {
+        return undefined;
+    }
+
+    const path = shortPath(session.cwd, home);
+    const hit = [path, session.cwd, session.model].find((text) => text?.toLowerCase().includes(needle));
+
+    // A path from the folder: its start is the same in every row, and would push the match out of sight.
+    if (hit && hit !== session.model) {
+        const parts = hit.split("/");
+        const at = parts.findLastIndex((part) => part.toLowerCase().includes(needle));
+
+        return at > 0 ? `…/${parts.slice(at).join("/")}` : hit;
+    }
+
+    return hit;
 }
 
 /** Failed subagents nobody has dealt with (seen or dismissed), of a session's counts or the rail's totals. */
@@ -700,6 +775,21 @@ const ROW_STATES = {
  * list anew, and every row rising in again made it flicker. A session new to the page (started since) still rises in.
  */
 const shownRows = new Set();
+/** How many rows at the top of a list rise in as it is made. */
+const RISING_ROWS = 30;
+
+/**
+ * What a row says of time: that it waits for you, a limit's next try, how long it works, or how long ago. A row gets the
+ * words, not the clock, so the minute and the working second draw again only the rows whose words change.
+ */
+const whenOf = (session) =>
+    session.waiting
+        ? "waits"
+        : session.limited !== undefined
+          ? clockAt(session.limited)
+          : session.busy && session.busySince
+            ? workingFor(session.busySince)
+            : timeAgo(session.updatedAt);
 
 /** A session's square, as its row in the list draws it (the home screen's Jump back in too). */
 export function sessionMark(session) {
@@ -716,7 +806,8 @@ export function sessionMark(session) {
  * One session on one line: its folder's color in the shape of its state, its title, and on the right what goes on there (its working subagents,
  * who else is in it, Pi working, a call waiting for you), unread chat, and how long ago. Its folder and model are in
  * its tooltip. Memoized (`memo`): it reads nothing of the store as it draws, only its props, which `AllSessions` works
- * out for it. `minute` (and `tick`, each second while it works) draws it again as time passes.
+ * out for it. `when` (how long ago, or how long it works) draws it again only as the time it shows moves on; `hit` is
+ * what a search matched other than its title, and `needle` the search, where the browser cannot mark it.
  */
 function SessionRow({
     session,
@@ -727,6 +818,8 @@ function SessionRow({
     onFold,
     index,
     number,
+    when,
+    hit,
     needle,
     selected,
     pressing,
@@ -754,12 +847,15 @@ function SessionRow({
     rule,
     extActs = NO_ACTS,
 }) {
-    // Where it rises in, in turn, when it is new to this page; null when it shows as it was.
-    const [arrival] = useState(() => (shownRows.has(session.id) ? null : index));
+    // Where it rises in, in turn, when it is new to this page; null when it shows as it was. Only the first rows rise in:
+    // hundreds of animations restyled every row at each frame (from pi-pocket 0.28, d932290f).
+    const [arrival] = useState(() => {
+        const fresh = !shownRows.has(session.id) && index < RISING_ROWS;
 
-    useLayoutEffect(() => {
         shownRows.add(session.id);
-    }, []);
+
+        return fresh ? index : null;
+    });
     const title = session.title ?? t("New session");
     const path = shortPath(session.cwd, home);
     const where = [
@@ -768,22 +864,6 @@ function SessionRow({
     ].filter(Boolean);
     // The Folders tab names the folder above the row already: its model comes first.
     const tip = [title, ...(folders ? where.reverse() : where)].join(" · ");
-    // A search can match the folder or model instead of the title: the row shows which.
-    let hit =
-        needle && !title.toLowerCase().includes(needle)
-            ? [path, session.cwd, session.model].find((text) =>
-                  text?.toLowerCase().includes(needle),
-              )
-            : undefined;
-
-    // A path from the folder that matched: its start is the same in every row, and would push the match out of sight.
-    if (hit && hit !== session.model) {
-        const parts = hit.split("/");
-        const at = parts.findLastIndex((part) => part.toLowerCase().includes(needle));
-
-        hit = at > 0 ? `…/${parts.slice(at).join("/")}` : hit;
-    }
-
     const counts = session.subagents ?? {};
     const live = (counts.working ?? 0) + (counts.waiting ?? 0);
     const failed = failing(counts);
@@ -807,10 +887,9 @@ function SessionRow({
     const shortWhere = machine ? `${machine[1]} · ${machine[2].split("/").filter((part) => part !== "" && part !== "~").slice(-2).join("/") || machine[2]}` : path;
     const place = team ? "task session" : session.group ? session.group.title : shortWhere;
     const branch = session.worktree?.branch ?? session.branch ?? (task ? `task/${task[1]}` : null);
-    const when = session.waiting ? "waits" : session.limited !== undefined ? clockAt(session.limited) : session.busy && session.busySince ? workingFor(session.busySince) : timeAgo(session.updatedAt);
 
     return html`<div
-        class=${`session-row ${kids > 0 ? "with-fold" : ""} ${need === null ? "" : "needs-you"} ${arrival === null ? "" : "arriving"} ${open ? "active" : ""} ${selected ? "selected" : ""} ${pressing ? "pressing" : ""} ${moving ? "moving" : ""} ${marked ? "marked-unread" : ""} ${unseen ? "unseen" : ""} ${team ? "team" : ""} ${settled ? "settled" : ""} ${["no-acts", "one-act", "", "three-acts", "four-acts", "five-acts", "six-acts", "seven-acts"][acts]}`}
+        class=${`session-row ${branch || task || settled ? "three-lines" : ""} ${kids > 0 ? "with-fold" : ""} ${need === null ? "" : "needs-you"} ${arrival === null ? "" : "arriving"} ${open ? "active" : ""} ${selected ? "selected" : ""} ${pressing ? "pressing" : ""} ${moving ? "moving" : ""} ${marked ? "marked-unread" : ""} ${unseen ? "unseen" : ""} ${team ? "team" : ""} ${settled ? "settled" : ""} ${["no-acts", "one-act", "", "three-acts", "four-acts", "five-acts", "six-acts", "seven-acts"][acts]}`}
         data-part="session-row"
         data-state=${ROW_STATES[mark.shape.split(" ")[0]]}
         data-id=${session.id}
@@ -860,21 +939,15 @@ function SessionRow({
                             ></span>`
                         }
                         <span class=${`session-time ${session.waiting ? "need" : session.limited !== undefined ? "limit" : session.busy ? "work" : ""}`}>${when}</span>
-                        ${
-                            number !== undefined &&
-                            number < 9 &&
-                            html`<kbd class="session-num">${number + 1}</kbd>`
-                        }
+                        ${number !== undefined && html`<kbd class="session-num">${number + 1}</kbd>`}
                     </span>
                 </span>
                 <span class=${`session-title ${hit ? "with-hit" : ""}`}>
                     ${
                         hit
                             ? html`<span class="session-name">${shownTitle}</span>
-                                <span class="session-hit">
-                                    <${Highlight} text=${hit} needle=${needle} />
-                                </span>`
-                            : html`<${Highlight} text=${shownTitle} needle=${needle} />`
+                                <span class="session-hit">${withMark(hit, needle)}</span>`
+                            : withMark(shownTitle, needle)
                     }
                 </span>
                 ${
@@ -1007,8 +1080,7 @@ function SessionRow({
 const NO_ACTS = Object.freeze([]);
 
 /**
- * A row draws again when what it shows changes. Its place (`index`) counts only as it mounts, for its rise-in. `minute`
- * and `tick` are props it does not read: they draw it again as the time it shows moves on.
+ * A row draws again when what it shows changes. Its place (`index`) counts only as it mounts, for its rise-in.
  */
 const MemoRow = memo(SessionRow, ["index"]);
 
@@ -1315,6 +1387,25 @@ function ScopePicker({ scope, onScope, sessions, home, mine }) {
  */
 const listKept = { query: "", scroll: 0 };
 
+/**
+ * Rows are `ROW_FLOOR` px tall at least. As the list's rows change wholly (it opens, another scope, a search starts or
+ * ends), a screenful of them draws at once (`firstRows`), and the rest follow, `ROWS_PER_FRAME` at each frame: hundreds
+ * of rows held the first frame up (PP-491, from pi-pocket 0.28, 28aecb15).
+ */
+const ROW_FLOOR = 28;
+const ROWS_PER_FRAME = 40;
+// The window's height, kept: read after a draw, it made the browser lay out the whole page at once.
+let screenHeight = innerHeight;
+
+addEventListener("resize", () => (screenHeight = innerHeight));
+const firstRows = () => Math.ceil(screenHeight / ROW_FLOOR);
+
+/**
+ * How long a search's matches past the first screenful wait after a key: each key then changes the screenful only, and
+ * the rest come once the typing pauses.
+ */
+const TYPING_PAUSE = 300;
+
 function AllSessions({ compact = false }) {
     const { sessions, sessionsLoaded, server, pinned, sessionGroups } = store.state;
     // Sessions waiting on the linked sessions they started, which are at work (PP-337): their squares say so.
@@ -1349,12 +1440,28 @@ function AllSessions({ compact = false }) {
     const list = useRef(null);
     const needle = query.trim().toLowerCase();
     const archived = scope === "archived";
+    const searching = needle !== "";
+    // How many rows draw now (`firstRows`): again from the start with each scope, and as a search starts or ends.
+    const fill = useRef(null);
+    const [, grow] = useState(0);
+    // When a key last changed the search: its matches past the first screenful wait until the typing pauses.
+    const typedAt = useRef(0);
+    // What the search matched, marked by the browser (`searchMarks`).
+    const searchRanges = useRef([]);
+
+    if (fill.current === null || fill.current.scope !== scope || fill.current.searching !== searching) {
+        // Opening, the list draws down to where it was scrolled at once.
+        const opening = fill.current === null && !compact && !searching;
+
+        fill.current = { scope, searching, rows: firstRows() + (opening ? Math.ceil(listKept.scroll / ROW_FLOOR) : 0) };
+    }
 
     const setQuery = (next) => {
         if (!compact) {
             listKept.query = next;
         }
 
+        typedAt.current = performance.now();
         setQueryState(next);
     };
 
@@ -1401,8 +1508,8 @@ function AllSessions({ compact = false }) {
     };
 
     // A working session shows how long it has worked: while one does, the list draws again each second, and those rows
-    // with it (`tick`).
-    const [tick, setTick] = useState(0);
+    // whose words change with it (`whenOf`).
+    const [, setTick] = useState(0);
     const working = sessions.some((session) => session.busy && session.busySince);
 
     useEffect(() => {
@@ -1469,10 +1576,7 @@ function AllSessions({ compact = false }) {
             (session) =>
                 Boolean(session.archived) === archived &&
                 inScope(session, scope, sessionGroups) &&
-                (needle === "" ||
-                    `${session.title ?? ""} ${session.cwd} ${shortPath(session.cwd, home)} ${session.model ?? ""} ${groupOf(session.id, sessionGroups)?.name ?? ""}`
-                        .toLowerCase()
-                        .includes(needle)),
+                (needle === "" || haystackOf(session, home, groupOf(session.id, sessionGroups)?.name).includes(needle)),
         );
         // By what each session asks of you: pins, folder groups, links and settling do not shape it.
         if (priority) {
@@ -1506,6 +1610,54 @@ function AllSessions({ compact = false }) {
 
         return { shown, groups };
     }, [sessions, pinned, scope, needle, home, sessionGroups, showEmpty, fresh, closed, minute, foldedLinked, ...(priority ? [marks, peekSeen, chatReads, chatRead, openId] : [])]);
+
+    const total = groups.reduce((sum, group) => sum + group.rows.length, 0);
+
+    // The rest of the rows, a frame's worth at a time, until all are in.
+    useLayoutEffect(() => {
+        const now = fill.current;
+
+        if (now.rows >= total) {
+            now.rows = Math.max(firstRows(), total);
+
+            return undefined;
+        }
+
+        let frame = 0;
+        let timer = 0;
+        const more = () => {
+            frame = requestAnimationFrame(() => {
+                now.rows += ROWS_PER_FRAME;
+                grow((count) => count + 1);
+            });
+        };
+        const typing = searching ? typedAt.current + TYPING_PAUSE - performance.now() : 0;
+
+        if (typing > 0) {
+            timer = setTimeout(more, typing);
+        } else {
+            more();
+        }
+
+        return () => {
+            clearTimeout(timer);
+            cancelAnimationFrame(frame);
+        };
+    });
+    // Marked again after each draw while it searches, as rows come and go.
+    useLayoutEffect(() => {
+        if (searchMarks) {
+            markMatches(list.current, needle, searchRanges.current);
+        }
+    });
+    useEffect(
+        () => () => {
+            if (searchMarks) {
+                markMatches(null, "", searchRanges.current);
+            }
+        },
+        [],
+    );
 
     visible.current = useMemo(
         () => groups.flatMap((group) => (folded(group, closed) ? [] : group.rows.map(({ session }) => session.id))),
@@ -1805,6 +1957,9 @@ function AllSessions({ compact = false }) {
             under();
         };
 
+        // No text selection meanwhile, on the rows or past them.
+        const noText = (each) => each.preventDefault();
+
         const stop = () => {
             cancelAnimationFrame(frame);
             root.classList.remove("selecting");
@@ -1812,6 +1967,7 @@ function AllSessions({ compact = false }) {
             removeEventListener("pointerup", stop);
             removeEventListener("pointercancel", stop);
             removeEventListener("blur", stop);
+            removeEventListener("selectstart", noText, true);
         };
 
         root.classList.add("selecting");
@@ -1820,6 +1976,7 @@ function AllSessions({ compact = false }) {
         addEventListener("pointerup", stop);
         addEventListener("pointercancel", stop);
         addEventListener("blur", stop);
+        addEventListener("selectstart", noText, true);
     };
 
     const moveChosen = () => openSheet({ type: "session-move", ids: chosen });
@@ -2060,8 +2217,10 @@ function AllSessions({ compact = false }) {
             foldTrouble=${isFolded ? hiddenTrouble(group, session.id) : undefined}
             onFold=${onFold}
             index=${index}
-            number=${numbers.get(session.id)}
-            needle=${needle}
+            number=${numbers.get(session.id) < 9 ? numbers.get(session.id) : undefined}
+            when=${whenOf(session)}
+            hit=${hitOf(session, needle, home)}
+            needle=${searchMarks ? undefined : needle}
             selected=${selected.has(session.id)}
             pressing=${pressing === session.id}
             folders=${false}
@@ -2084,8 +2243,6 @@ function AllSessions({ compact = false }) {
             grouping=${mayGroup}
             hovers=${hovers}
             extActs=${extActs}
-            minute=${minute}
-            tick=${session.busy && session.busySince ? tick : 0}
             need=${group.slot === "needs" ? needOf(session) : null}
             me=${group.slot === "needs" ? me : undefined}
             rule=${group.slot === "needs" ? server?.approvalRule : undefined}
@@ -2188,6 +2345,10 @@ function AllSessions({ compact = false }) {
                 </div>`
             }
             ${groups.map((group) => {
+                // Its rows' place in the list: those past the fill come in the next frames.
+                const first = index;
+
+                index += group.rows.length;
                 const isClosed = folded(group, closed);
                 // A folded group hides its rows' marks: say when one waits for you or its run failed.
                 const trouble = isClosed
@@ -2314,7 +2475,9 @@ function AllSessions({ compact = false }) {
                     }
                     <div class="group-body" inert=${isClosed}>
                         <div>
-                            ${group.rows.map((row) => rowOf(row, index++, group, folder))}
+                            ${group.rows
+                                .slice(0, Math.max(0, fill.current.rows - first))
+                                .map((row, at) => rowOf(row, first + at, group, folder))}
                         </div>
                     </div>
                 </section>

@@ -6699,16 +6699,28 @@ pre.diff .del {
     overflow: hidden;
     display: flex;
     flex-direction: column;
-    gap: 2px;
 }
 
 .session-group.closed .group-body {
     grid-template-rows: 0fr;
 }
 
+/*
+ * A row out of sight is not styled or laid out (`content-visibility`, PP-491, from pi-pocket 0.28, d932290f): with
+ * hundreds of sessions, each draw of the list paid for every row. Meanwhile it keeps the size it last had, or its usual
+ * one: two lines (52 px at the usual spacing), or three with a branch, a task or a reason (68 px), and the 2px between
+ * rows, which is its own padding, as it clips what it draws to its box: linked rows' branch lines run on into the next.
+ */
 .session-row {
     position: relative;
+    padding-block: 1px;
     padding-inline-start: calc(var(--linked-depth, 0) * 16px);
+    content-visibility: auto;
+    contain-intrinsic-size: auto calc(46px + 8px * var(--space-y));
+}
+
+.session-row.three-lines {
+    contain-intrinsic-size: auto calc(62px + 8px * var(--space-y));
 }
 
 /* A row new to this page rises in, the rows in turn. Back to the list builds it again: those rows show as they were,
@@ -7067,6 +7079,13 @@ pre.diff .del {
     font-weight: 600;
 }
 
+/* A search's match in a row, marked by the browser (`searchMarks` in sessions.js), which cannot make it bold. */
+::highlight(session-search) {
+    color: var(--accent);
+    text-decoration: underline 1px;
+    text-underline-offset: 2px;
+}
+
 .session-title mark,
 .launcher mark {
     background: none;
@@ -7267,14 +7286,13 @@ pre.diff .del {
     transition: opacity var(--t-hover) var(--ease-out);
 }
 
-:root.selecting,
-:root.selecting * {
-    user-select: none;
-}
-
-/* A finger held on a row: nothing selects, the sheet that press opens rising under the finger included. */
-:root.holding,
-:root.holding * {
+/*
+ * A finger held on a row: the sheet that press opens, rising under the finger, selects nothing (the row selects nothing
+ * already). Not `:root.holding *`: a class on the root that every element matches restyled them all at each press, and
+ * a drag across rows (`selecting`) did the same; it now stops text selection by script (PP-491, from pi-pocket 0.28,
+ * d932290f).
+ */
+:root.holding .sheet-host {
     -webkit-user-select: none;
     user-select: none;
 }

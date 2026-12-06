@@ -409,3 +409,15 @@ is skipped on purpose.
   reload), its `/make` fill and library commands. Not taken: 8cee0c29 (another tab's take-back during a send; one app
   per phone), b474df54 (pi-phone's `uploadDirectory` refuses no machine session, so the edit of a queued message in a
   remote session already works), the PiP board's box (no PiP). Test: `test/send-once-ui.test.ts`.
+- A fast session list with hundreds of sessions (PP-491, from pi-pocket 0.28, Tanner Middleton): 28aecb15 (a screenful
+  first, the rest 40 a frame, `firstRows`; a search's matches past it after a typing pause; matches marked by the CSS
+  Custom Highlight API; the search's text kept per session; one `memo` component per row), d932290f (rows out of sight
+  not drawn, `content-visibility: auto`, the 2px between rows their own padding; only the first 30 rows rise in; rows
+  drawn again only as their time words change; no `:root.holding *` or `:root.selecting *`, which restyled every
+  element at each press), and the search part of 1ef62f38 (the highlight's style). Rewritten for pi-phone's list
+  (scopes, folder groups, Priority, three-line rows: `three-lines` sets their usual height). Not taken: `drawnRows` and
+  `Kept` (memoized rows already pass over; `drawnRows` is what e82d5fef then had to free), the sidebar drag's
+  `dragWidth` and the row's own pressing state (a desktop drag, and one row's redraw: not measured here), Window
+  Controls Overlay (none here), session chips' cache (no chips). pi-phone's own: a new stream names the list it holds and gets none again when it is the same
+  (`listHash`), and `people` is in the list only while two people are connected. Measured with `scripts/bench-list.ts`;
+  tests `test/session-list-fast-ui.test.ts` and `test/list-hash.test.ts`.

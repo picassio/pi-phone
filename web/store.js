@@ -4,6 +4,7 @@ import { onRoute, pushRoute, upTo } from "./back.js";
 import { sessionForest } from "./session-tree.js";
 import { liveMessage } from "./live.js";
 import { fitClock, moment } from "./clock.js";
+import { listHash } from "./list-hash.js";
 import { chooseLanguage, t, tServer } from "./i18n.js";
 import { DICTATION_LANGUAGE_KEY, followVoiceLanguage } from "./android-speech.js";
 
@@ -989,8 +990,18 @@ const handlers = {
             listener(data);
         }
     },
-    sessions: (list) => {
+    // `raw`: the event's JSON, as a stream has it; a poll's is made again, the same. Null: the list this tab named as it
+    // connected is still the server's (`sessionsHeld`, PP-491).
+    sessions: (list, raw) => {
         const state = store.state;
+
+        if (list === null) {
+            setChanged({ sessionsLoaded: true });
+
+            return;
+        }
+
+        heldList = listHash(raw ?? JSON.stringify(list));
         const sessions = keptEach(state.sessions, list);
 
         setChanged({
@@ -1097,11 +1108,18 @@ let streamRetries = 0;
 
 const connected = () => store.state.connection !== "open" && store.set({ connection: "open" });
 
+/**
+ * The hash of the session list as the server last sent it (`listHash`): a new connection names it (`sl`), and gets no
+ * list again when it is the same (PP-491). Each session opened is a new connection.
+ */
+let heldList = null;
+
 export function connect() {
     source?.close();
     store.set({ connection: "connecting" });
     const id = store.state.conversationId;
-    const query = `tab=${encodeURIComponent(TAB)}&p=${PROTOCOL}${id === null ? "" : `&c=${id}`}`;
+    const held = heldList !== null && store.state.sessionsLoaded ? `&sl=${heldList}` : "";
+    const query = `tab=${encodeURIComponent(TAB)}&p=${PROTOCOL}${id === null ? "" : `&c=${id}`}${held}`;
 
     source = pollHere() && !local ? pollEvents(query) : streamEvents(query);
 }
@@ -1155,7 +1173,7 @@ function streamEvents(query) {
                 settled = true;
             }
 
-            handler(JSON.parse(event.data));
+            handler(JSON.parse(event.data), event.data);
         });
     }
 

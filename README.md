@@ -101,7 +101,10 @@ No Termux, no laptop, no cloud VM.
   a badge at the rail's Sessions button counts what needs you: amber when a session waits for your answer, red for
   failures only, its label naming each kind, and a tap on it opens Priority (the sidebar unfolded; on a phone, the list).
   Appearance › Session list opens on picks what shows when the app
-  opens: the last view used on the device, All, or Priority (`sessions.listOpens`).
+  opens: the last view used on the device, All, or Priority (`sessions.listOpens`). Fast with hundreds of sessions:
+  a screenful of rows draws at once and the rest in the next frames, rows out of sight cost nothing, a search key
+  redraws only the rows that come and go (matches underlined in the accent), and opening a session sends no session
+  list again while it is the same.
 - **Edits you can review.** Pi changes files with its edit and write tools, so every change shows as a diff; a bash
   command that writes project files by script (`sed -i`, `cat > file`, `writeFileSync`, `tee`) still runs, with a
   reminder in its result to use edit; scratch files get none (under /tmp or $TMPDIR, named `*.local.*`, or ignored by

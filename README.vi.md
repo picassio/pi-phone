@@ -104,7 +104,9 @@ dự án thật.</sub>
   tĩnh thu gọn; Bỏ qua và Đánh dấu đã đọc báo bằng một thông báo có thể hoàn tác, và huy hiệu ở nút Phiên trên thanh bên đếm số việc
   cần bạn: màu cam khi có phiên chờ bạn trả lời, màu đỏ khi chỉ có lỗi, nhãn nêu từng loại, và chạm vào nó mở Ưu tiên
   (mở thanh bên đang thu gọn; trên điện thoại, về danh sách). Giao diện › Danh sách phiên mở ở chọn cái hiện khi ứng dụng mở: chế độ xem dùng lần cuối trên thiết bị, Tất cả,
-  hoặc Ưu tiên (`sessions.listOpens`).
+  hoặc Ưu tiên (`sessions.listOpens`). Nhanh với hàng trăm phiên: một màn hình dòng hiện ngay và phần còn lại
+  theo các khung hình sau, dòng khuất tầm nhìn không tốn gì, mỗi phím tìm kiếm chỉ vẽ lại những dòng hiện ra hoặc
+  mất đi (chỗ khớp được gạch dưới bằng màu nhấn), và mở một phiên không gửi lại danh sách phiên khi nó không đổi.
 - **Thay đổi có thể xem lại.** Pi sửa tệp bằng công cụ edit và write của nó, nên mọi thay đổi đều hiện thành diff; một
   lệnh bash ghi tệp dự án bằng script (`sed -i`, `cat > file`, `writeFileSync`, `tee`) vẫn chạy, kèm lời nhắc trong kết
   quả là hãy dùng edit; tệp tạm thì không có lời nhắc (dưới /tmp hoặc $TMPDIR, tên dạng `*.local.*`, hoặc bị git bỏ qua

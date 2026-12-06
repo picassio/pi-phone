@@ -247,6 +247,7 @@ import { BetterRuns } from "./better-runs.ts";
 import { type Client, reportingOf, Room, ROOM_DOCS, subagentView } from "./room.ts";
 import { Schedules } from "./schedules.ts";
 import { Goals } from "./goals.ts";
+import { listHash } from "./list-hash.ts";
 import { Shell } from "./shell.ts";
 import {
     loadSessionSkills,
@@ -5401,16 +5402,23 @@ export class PocketApp {
         }, 400);
     }
 
-    /** Send a tab its session list, unless it is what the tab last got: the list is large, and changes come often. */
+    /**
+     * Send a tab its session list, unless it is what the tab last got: the list is large, and changes come often. A tab
+     * that connects holding the list as it is (`sessionsHeld`, PP-491) gets null: each session it opens is a new stream.
+     */
     #sendSessions(
         client: Client,
         sessions: ReturnType<PocketApp["sessions"]>,
         json = JSON.stringify(sessions),
     ): void {
-        if (json !== client.sessionsSent) {
-            client.sessionsSent = json;
-            client.send("sessions", sessions);
+        if (json === client.sessionsSent) {
+            return;
         }
+
+        const held = client.sessionsSent === undefined && client.sessionsHeld !== undefined && client.sessionsHeld === listHash(json);
+
+        client.sessionsSent = json;
+        client.send("sessions", held ? null : sessions);
     }
 
     /** The session list, with who is in each session and its newest chat message. Scoped people see only theirs. */
@@ -5473,8 +5481,12 @@ export class PocketApp {
             limited.set(session, Math.min(limited.get(session) ?? Infinity, wait.view.until));
         }
 
+        // Who is in each session matters only while two people or more are here: a row shows someone else there. Alone,
+        // the list stays the same as you open sessions, and a new connection that holds it gets none again (PP-491).
+        const together = new Set([...this.#clients].map((client) => client.user.id)).size >= 2;
+
         for (const client of this.#clients) {
-            if (client.conversationId === undefined) {
+            if (client.conversationId === undefined || !together) {
                 continue;
             }
 
