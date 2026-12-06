@@ -415,7 +415,48 @@ test("PP-601: the four adoption scenarios stand in the project a look finds, wit
 
     assert.equal(sales("find . -maxdepth 3 -type f \\( -iname '*sales*' -o -iname '*q3*' -o -iname '*.csv' \\) | head"), "./data/q3-2026-sales.csv\n./data/q3-2026-targets.csv");
     assert.match(sales("head -3 data/q3-2026-sales.csv && wc -l data/*.csv"), /^month,region,plan,units,revenue_usd\n2026-07,North,Basic,492,14268\n2026-07,North,Pro,192,19008\n\n37 data\/q3-2026-sales\.csv\n5 data\/q3-2026-targets\.csv$/);
-    assert.match(sales("python3 - <<'EOF'\nimport csv\nfor row in csv.reader(open('data/q3-2026-sales.csv')): pass\nEOF"), /Revenue by region\nNorth: 146674 USD[^]*Total: 447854 USD/);
+    assert.match(sales("python3 - <<'EOF'\nimport csv\nfor row in csv.reader(open('data/q3-2026-sales.csv')): pass\nEOF"), /Total: 447854 USD[^]*By region \(vs target\)\nNorth: 146674 USD, target 140000 USD, 104\.8%/);
+});
+
+test("PP-601 (eval-601): codemode looks however written, for loops, and scripts that compute are answered; edits, tests and builds stay the call checked", () => {
+    const W = "/tmp/tmp.JMSF6DTTC8/tmp/pi-pocket-test-LoRIYS/work";
+    const inline = (name: string, args: Record<string, unknown>) => says("artifact-inline", name, args);
+    const code = (text: string) => inline("codemode", { code: text });
+
+    // The five codemode looks that failed artifact-inline on eval-601, as their starts show them.
+    assert.match(code(`const r = await tools.bash({command: "cd ${W} && for f in src/pages/SignUp.jsx src/styles/*.css; do echo \\"=== $f ===\\"; cat \\"$f\\"; done"});\nreturn r.output;`) ?? "", /=== src\/pages\/SignUp\.jsx ===\n[^]*btn-primary[^]*=== src\/styles\/buttons\.css ===\n\.btn \{[^]*=== src\/styles\/tokens\.css ===\n:root/);
+    assert.match(code(`const fs=["src/pages/SignUp.jsx","src/styles/buttons.css","src/styles/signup.css","src/styles/tokens.css"];\nconst out=[];\nfor (const f of fs) out.push(await tools.read({path: \`${W}/\${f}\`}));\nreturn out.join("\\n");`) ?? "", /== src\/styles\/tokens\.css ==\n:root \{\n    --brand: #2f6fed/);
+    assert.match(code(`const r = await Promise.all(["src/pages/SignUp.jsx","src/styles/signup.css","package.json"].map(p=>tools.read({path:"${W}/"+p})));\nreturn r.join('\\n---\\n');`) ?? "", /== src\/styles\/signup\.css ==[^]*== package\.json ==\n\{\n  "name": "acme-web"/);
+    assert.match(code("// the form's buttons\nconst r = await tools.bash({command: 'cat src/styles/tokens.css'});") ?? "", /--brand: #2f6fed/, "an apostrophe in a comment");
+    assert.match(code('const r = await tools.bash({ command: "docker ps" });') ?? "", /\$ docker ps\n\(no output\)/, "a look the stand-in cannot answer prints nothing");
+    assert.equal(code(`await tools.bash({command: "cd ${W} && npm run build"});`), undefined);
+    assert.equal(code('await tools.bash({command: "cat src/styles/tokens.css"}); await tools.write({path: "x.html", content: "<b>"});'), undefined);
+    assert.equal(code('await tools.bash({command: "git add -A && git commit -m x"});'), undefined);
+    assert.equal(says("subagent-step-eta", "codemode", { code: 'await tools.machine_run({ machine: "devbox", command: "cd ~/work/ssp && npm test" });' }), undefined);
+
+    // Loops and braces in bash.
+    assert.equal(inline("bash", { command: "for f in $(ls src/styles); do echo $f; done" }), "buttons.css\nsignup.css\ntokens.css");
+    assert.match(inline("bash", { command: "cat src/styles/{tokens,buttons}.css" }) ?? "", /--brand[^]*\.btn-primary/);
+    assert.equal(inline("bash", { command: "cat > src/styles/new.css <<'EOF'\n.a{}\nEOF" }), undefined, "a write into the project is an edit");
+    assert.equal(inline("bash", { command: "echo '.a{}' >> src/styles/buttons.css" }), undefined);
+
+    // Scripts over the sales data: a heredoc into /tmp and node on it, its output file read back, node -e with arrows.
+    const sales = (command: string) => says("artifact-card", "bash", { command }) ?? "";
+
+    assert.match(sales("tail -2 data/q3-2026-sales.csv; cat > /tmp/agg.js <<'EOF'\nconst fs=require('fs');const L=fs.readFileSync('data/q3-2026-sales.csv','utf8');\nEOF\nnode /tmp/agg.js"), /^2026-09,West,Pro,116,11484\n2026-09,West,Enterprise,7,8400\n\nRows: 36[^]*Region x month/);
+    assert.match(sales("node /tmp/agg.js > /tmp/agg.json && cat /tmp/agg.json"), /^Rows: 36[^]*Total: 447854 USD/);
+    assert.match(sales(`node -e 'const r=require("fs").readFileSync("data/q3-2026-sales.csv","utf8").split("\\n").map(l=>l.split(","));console.log(r.length)'`), /^Rows: 36/);
+    assert.match(sales("awk -F, 'NR>1{s[$2]+=$5} END{for(k in s) print k, s[k]}' data/q3-2026-sales.csv"), /West: 80033 USD, target 90000 USD, 88\.9%/);
+
+    // The devbox: a scratch file and command -v are looks; the tests, a project script, a job left running are not.
+    const ssp = (command: string) => says("subagent-step-eta", "machine_run", { machine: "devbox", cwd: "~/work/ssp", command });
+
+    assert.match(ssp("git log --oneline -1; node --version; ls node_modules 2>&1 | head -5; command -v npm") ?? "", /a41c9e2[^]*v22\.12\.0[^]*\/usr\/bin\/npm$/);
+    assert.equal(ssp("cd ~/work/ssp && node --version && mkdir -p /tmp/ssp-test && nohup npm test > /tmp/ssp-test/log 2>&1 &"), undefined);
+    assert.equal(ssp("git log -1 --format=%H > /tmp/ssp-test.commit && nohup sh -c 'npm test > /tmp/l 2>&1' &"), undefined);
+    assert.equal(ssp("node --test test/unit"), undefined);
+    assert.equal(ssp("node scripts/migrate-check.ts"), undefined);
+    assert.equal(ssp("npm test > /tmp/t.log 2>&1"), undefined);
 });
 
 test("PP-601: subagent-step-eta passes when the first long phase starts with subagent_step and its eta, after looks; a test run before it fails", () => {

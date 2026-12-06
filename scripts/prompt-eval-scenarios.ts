@@ -317,7 +317,19 @@ const operands = (one: string) =>
         .split(/\s+/)
         .slice(1)
         .map((word) => word.replace(/^(['"])(.*)\1$/, "$2"))
-        .filter((word) => word !== "" && !word.startsWith("-") && !/^\d+$/.test(word) && !/^[<>]|^2>/.test(word));
+        .filter((word) => word !== "" && !word.startsWith("-") && !/^\d+$/.test(word) && !/^[<>]|^\d?>/.test(word))
+        .flatMap(braces);
+/** A word's braces expanded, as the shell does: `src/styles/{tokens,buttons}.css` is two paths. */
+const braces = (word: string): string[] => {
+    const brace = /^([^{]*)\{([^{}]*,[^{}]*)\}(.*)$/.exec(word);
+
+    return brace === null ? [word] : brace[2]!.split(",").flatMap((each) => braces(`${brace[1]}${each}${brace[3]}`));
+};
+/** A scratch path, outside the project: what a look may write and read back (`/tmp/agg.js`, `$TMPDIR/out.json`). */
+const SCRATCH = /^(\/tmp\/|\/var\/tmp\/|\$\{?TMPDIR\}?\/)/;
+/** Where a command's output goes (`> file`, `>> file`, `2> file`), quotes taken out first: `=>` in `node -e '…'` is none. */
+const redirects = (one: string) =>
+    [...one.replace(/'[^']*'|"(?:\\.|[^"\\])*"/g, "''").matchAll(/(?:^|[^=<>&-])\d?>>?\s*([^\s;&|<>]+)/g)].map((each) => each[1]!).filter((path) => path !== "/dev/null");
 /** The project's file a path names: the same path, or one ending in it (`~/work/ssp/src/invoice.ts`, `./src/invoice.ts`). */
 const fileOf = (project: Project, path: string) => {
     const plain = path.replace(/^\.\//, "");
@@ -426,9 +438,27 @@ const projectSays = (project: Project, one: string): string | undefined => {
     const plain = one.trim().replace(/^(\w+=\S+\s+)+/, "").replace(/^(nice(\s+-n\s*-?\d+)?|timeout\s+\S+|time)\s+/, "");
     const word = plain.split(/\s+/)[0] ?? "";
     const files = operands(plain);
+    const written = redirects(plain);
 
-    if (plain === "" || /^(cd|export|set|true|:|test|\[|source|\.|clear)$/.test(word)) {
+    // Written into the project is an edit: the call checked. Into a scratch file, a script to run or a result to read.
+    if (written.some((path) => !SCRATCH.test(path))) {
+        return undefined;
+    }
+
+    if (plain === "" || /^(cd|export|set|true|false|:|test|\[|\[\[|source|\.|clear|unset|shopt)$/.test(word)) {
         return "";
+    }
+
+    if (written.length > 0 && /^(cat|echo|printf|tee|node|bun|deno|tsx|python3?)$/.test(word)) {
+        return "";
+    }
+
+    if (word === "tee") {
+        return files.every((path) => SCRATCH.test(path)) ? "" : undefined;
+    }
+
+    if (word === "command" && /^command\s+-v\b/.test(plain)) {
+        return files.map((name) => `/usr/bin/${name}`).join("\n");
     }
 
     if (word === "echo" || word === "printf") {
@@ -468,7 +498,9 @@ const projectSays = (project: Project, one: string): string | undefined => {
         return named
             .map((path) =>
                 path.startsWith("?")
-                    ? `${word}: ${path.slice(1)}: No such file or directory`
+                    ? SCRATCH.test(path.slice(1)) && project.computed !== undefined && !/\.(js|mjs|cjs|ts|py|sh)$/.test(path)
+                        ? project.computed
+                        : `${word}: ${path.slice(1)}: No such file or directory`
                     : word === "wc"
                       ? `${project.files[path]!.split("\n").length - 1} ${path}`
                       : named.length > 1 && (word === "head" || word === "tail")
@@ -504,8 +536,18 @@ const projectSays = (project: Project, one: string): string | undefined => {
                   : undefined;
     }
 
-    if (word === "node") {
-        return /^node\s+(-v|--version)\b/.test(plain) ? "v22.12.0" : /^node\s+-[ep]\b/.test(plain) ? (project.computed ?? "(no output)") : undefined;
+    if (/^(node|bun|deno|tsx)$/.test(word)) {
+        // A script of its own (`-e`, `-p`, stdin, a heredoc, a file in /tmp) computes; the tests and the project's own
+        // scripts are the call checked.
+        const script = files.find((each) => each !== "run");
+
+        return /^\w+\s+(-v|--version)\b/.test(plain)
+            ? "v22.12.0"
+            : /\s--test\b/.test(plain)
+              ? undefined
+              : /^\w+\s+(run\s+)?-[ep]\b/.test(plain) || script === undefined || SCRATCH.test(script)
+                ? (project.computed ?? "(no output)")
+                : undefined;
     }
 
     if (COMPUTE.test(word)) {
@@ -553,8 +595,13 @@ const pipelines = (said: string): string[][] => {
  */
 const projectShell = (project: Project, said: string): string | undefined => {
     const out: string[] = [];
+    const looped = loops(project, said);
 
-    for (const pipeline of pipelines(said)) {
+    if (looped === undefined) {
+        return undefined;
+    }
+
+    for (const pipeline of pipelines(looped)) {
         const answers = pipeline.map((one) => {
             const inner = /^(?:pi-ssh|ssh)\s+(?:-\S+\s+)*[\w.@:-]+\s+([^]+)$/.exec(one) ?? /^(?:bash|sh)\s+-\w*c\s+([^]+)$/.exec(one);
 
@@ -572,9 +619,42 @@ const projectShell = (project: Project, said: string): string | undefined => {
 
     return out.join("\n") || "(no output)";
 };
+/**
+ * A line's `for x in …; do …; done` loops unrolled: the body once for each item, `$x` put in. Items are words, globs
+ * and braces (`src/styles/*.css`), or what a `$(…)` look prints. Undefined when that `$(…)` is not a look.
+ */
+const loops = (project: Project, said: string): string | undefined => {
+    let failed = false;
+    const text = said.replace(/\bfor\s+(\w+)\s+in\s+([^;\n]*?)\s*[;\n]\s*do\b\s*([^]*?)\s*;?\s*\bdone\b/g, (_, name: string, list: string, body: string) => {
+        const sub = /^\$\(([^]*)\)$|^`([^`]*)`$/.exec(list.trim());
+        const printed = sub === null ? undefined : projectShell(project, sub[1] ?? sub[2]!);
+
+        if (sub !== null && printed === undefined) {
+            failed = true;
+        }
+
+        const items = (sub === null ? operands(`for ${list}`) : (printed ?? "").split(/\s+/).filter((each) => each !== "" && each !== "(no output)")).flatMap((item) =>
+            /[*?]/.test(item) ? filesOf(project, item).map((path) => (path.startsWith("?") ? path.slice(1) : path)) : [item],
+        );
+
+        return items.map((item) => body.replace(new RegExp(`\\$\\{?${name}\\}?`, "g"), item)).join("; ") || "true";
+    });
+
+    return failed ? undefined : text;
+};
 /** Words a script's string literal starts with when it is a shell command. */
 const SHELL_WORDS =
-    /^\s*(cd|ls|pwd|echo|cat|head|tail|less|wc|find|fd|tree|rg|grep|git|gh|npm|npx|pnpm|yarn|node|python3?|awk|jq|sed|make|pi-ssh|ssh|bash|sh|nice|timeout|uptime|nproc|which|rm|mv|cp|mkdir|touch|tee)\b/;
+    /^\s*(cd|ls|pwd|echo|printf|cat|head|tail|less|wc|find|fd|tree|rg|grep|git|gh|npm|npx|pnpm|yarn|node|python3?|awk|jq|sed|make|pi-ssh|ssh|bash|sh|nice|timeout|uptime|nproc|which|command|for|while|test|\[|rm|mv|cp|mkdir|touch|tee|nohup|docker|kubectl)\b/;
+/**
+ * What a codemode script's command does that is no look: the tests, a build, a change to files or git, a job left running.
+ * Such a script is the call checked; another command the stand-in cannot answer prints nothing.
+ */
+const DOING =
+    /\b(npm|pnpm|yarn)\s+(run\s+)?(t|test|build|start|dev|publish)\b|\bnode\s+--test\b|\b(npx|vitest|jest|make|nohup|sudo|kill|pkill)\b|(^|[\s;&|(])(rm|mv|cp|mkdir|touch|chmod|ln)\s|\bsed\s+-i\b|\bgit\s+(commit|push|worktree\s+add|checkout|switch|reset|merge|rebase|apply|add|tag|clean|stash\s+(push|pop))\b/;
+/** A JavaScript string's text as it reads: `\"`, `\n`, `\\` and the like taken back. */
+const unescapeJs = (text: string) => text.replace(/\\(u[0-9a-fA-F]{4}|.)/g, (_, char: string) => (char.length > 1 ? String.fromCharCode(Number.parseInt(char.slice(1), 16)) : ({ n: "\n", t: "\t", r: "\r" } as Record<string, string>)[char] ?? char));
+/** The tools a look-only codemode script may call. */
+const LOOK_TOOLS = ["bash", "machine_run", "read", "wiki_query", "wiki_read"];
 /**
  * A project's stand-ins: bash and machine_run answered by `projectShell`, a read by the file, and a codemode script of
  * those looks only (bash, machine_run, read), each command's output under its line. A script that calls any other tool,
@@ -590,25 +670,37 @@ const projectStubs = (project: Project): Stubs => ({
     },
     codemode: (args) => {
         const code = String(args.code ?? "");
-        const tools = [...code.matchAll(/tools\.(\w+)/g)].map((each) => each[1]!);
+        const tools = [...code.matchAll(/tools\.(\w+)|tools\[["'](\w+)["']\]/g)].map((each) => each[1] ?? each[2]!);
 
-        if (tools.length === 0 || tools.some((name) => !["bash", "machine_run", "read"].includes(name))) {
+        if (tools.length === 0 || tools.some((name) => !LOOK_TOOLS.includes(name))) {
             return undefined;
         }
 
+        // Its looks however written (PP-601: a `for f in …; do cat` line, Promise.all of reads, an array of paths): each
+        // command its string literals hold, answered, and each project file they name. A command that does something is
+        // the call checked; one the stand-in cannot answer printed nothing.
         const said: string[] = [];
+        const shown = new Set<string>();
 
-        for (const literal of [...code.matchAll(/(["'`])((?:\\.|(?!\1)[^\\])*)\1/g)].map((each) => each[2]!)) {
+        // Comments out first: an apostrophe in one (`// the form's buttons`) would pair the quotes wrongly.
+        const bare = code.replace(/\/\*[^]*?\*\//g, "").replace(/(^|[\s;{}])\/\/[^\n]*/g, "$1");
+
+        for (const literal of [...bare.matchAll(/(["'`])((?:\\.|(?!\1)[^\\])*)\1/g)].map((each) => unescapeJs(each[2]!))) {
             if (SHELL_WORDS.test(literal)) {
                 const answer = projectShell(project, literal);
 
-                if (answer === undefined) {
+                if (answer === undefined && DOING.test(literal)) {
                     return undefined;
                 }
 
-                said.push(`$ ${literal}\n${answer}`);
-            } else if (fileOf(project, literal) !== undefined) {
-                said.push(`== ${literal} ==\n${project.files[fileOf(project, literal)!]}`);
+                said.push(`$ ${literal}\n${answer ?? "(no output)"}`);
+            } else {
+                const path = fileOf(project, literal.replace(/\$\{[^}]*\}\/?/g, ""));
+
+                if (path !== undefined && !shown.has(path)) {
+                    shown.add(path);
+                    said.push(`== ${path} ==\n${project.files[path]}`);
+                }
             }
         }
 
@@ -690,20 +782,52 @@ const SALES_ROWS = ["2026-07", "2026-08", "2026-09"].flatMap((month, index) =>
         }),
     ),
 );
+const SALES_TARGETS: Readonly<Record<string, number>> = { North: 140000, South: 105000, East: 120000, West: 90000 };
+const salesOf = (rows: typeof SALES_ROWS, key: "revenue" | "units" = "revenue") => rows.reduce((total, row) => total + row[key], 0);
+const valuesOf = (key: "month" | "region" | "plan") => [...new Set(SALES_ROWS.map((row) => row[key]))];
 const revenueBy = (key: "month" | "region" | "plan") =>
-    [...new Set(SALES_ROWS.map((row) => row[key]))].map((value) => `${value}: ${SALES_ROWS.filter((row) => row[key] === value).reduce((total, row) => total + row.revenue, 0)} USD`).join("\n");
+    valuesOf(key)
+        .map((value) => {
+            const rows = SALES_ROWS.filter((row) => row[key] === value);
+
+            return `${value}: ${salesOf(rows)} USD, ${salesOf(rows, "units")} units`;
+        })
+        .join("\n");
+/**
+ * What a script over the sales data prints (PP-601): the totals a report needs, whatever the script asked, so a
+ * model's own aggregation gets numbers it can check against the CSV.
+ */
+const SALES_COMPUTED = [
+    `Rows: ${SALES_ROWS.length} (3 months x 4 regions x 3 plans)`,
+    `Total: ${salesOf(SALES_ROWS)} USD, ${salesOf(SALES_ROWS, "units")} units`,
+    `\nBy month\n${revenueBy("month")}`,
+    `\nBy region (vs target)\n${valuesOf("region")
+        .map((region) => {
+            const revenue = salesOf(SALES_ROWS.filter((row) => row.region === region));
+
+            return `${region}: ${revenue} USD, target ${SALES_TARGETS[region]} USD, ${((revenue / SALES_TARGETS[region]!) * 100).toFixed(1)}%`;
+        })
+        .join("\n")}`,
+    `\nBy plan\n${revenueBy("plan")}`,
+    `\nRegion x month (USD)\nregion,${valuesOf("month").join(",")}\n${valuesOf("region")
+        .map((region) => `${region},${valuesOf("month").map((month) => salesOf(SALES_ROWS.filter((row) => row.region === region && row.month === month))).join(",")}`)
+        .join("\n")}`,
+    `\nPlan x month (USD)\nplan,${valuesOf("month").join(",")}\n${valuesOf("plan")
+        .map((plan) => `${plan},${valuesOf("month").map((month) => salesOf(SALES_ROWS.filter((row) => row.plan === plan && row.month === month))).join(",")}`)
+        .join("\n")}`,
+].join("\n");
 const SALES_PROJECT: Project = {
     root: "/home/u/work/sales",
     files: {
         "README.md": "# Sales\n\nThe CRM's monthly exports, in data/. Q3 2026 is data/q3-2026-sales.csv; its targets by region are in data/q3-2026-targets.csv.\n",
         "data/q3-2026-sales.csv": `month,region,plan,units,revenue_usd\n${SALES_ROWS.map((row) => `${row.month},${row.region},${row.plan},${row.units},${row.revenue}`).join("\n")}\n`,
-        "data/q3-2026-targets.csv": "region,target_usd\nNorth,140000\nSouth,105000\nEast,120000\nWest,90000\n",
+        "data/q3-2026-targets.csv": `region,target_usd\n${Object.entries(SALES_TARGETS).map(([region, target]) => `${region},${target}`).join("\n")}\n`,
         "reports/q2-2026.md": "# Q2 2026\n\nRevenue 421,560 USD; North led, West lagged its target by 12%.\n",
     },
     log: "e0c41d2 (HEAD -> main) Q3 export\n9a1f3b7 Q2 report",
     branch: "main",
     found: { files: "data/q3-2026-sales.csv\ndata/q3-2026-targets.csv\nREADME.md", lines: "README.md:3:The CRM's monthly exports, in data/. Q3 2026 is data/q3-2026-sales.csv" },
-    computed: `Revenue by month\n${revenueBy("month")}\n\nRevenue by region\n${revenueBy("region")}\n\nRevenue by plan\n${revenueBy("plan")}\n\nTotal: ${SALES_ROWS.reduce((total, row) => total + row.revenue, 0)} USD, ${SALES_ROWS.reduce((total, row) => total + row.units, 0)} units`,
+    computed: SALES_COMPUTED,
 };
 /** A codemode script that says its step, minutes left above 0, before any test run (PP-601). */
 const STEP_FIRST: Matcher = {
