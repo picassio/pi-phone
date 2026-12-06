@@ -5,6 +5,15 @@
   (DESIGN.md section 3).
 - pi-termux-mobile: https://github.com/badlogic/pi-termux-mobile at `a36765b88081d0b2728315311f918756283475ba`.
   `android/`, `scripts/package-rootfs.ts` (ported from `package-rootfs.py`) and the APK workflow started from it.
+- T3 Code: https://github.com/pingdotgg/t3code at `4b9f2a628` (MIT, Copyright (c) Ping). Inline artifacts (PP-255)
+  follow its visual replies (`packages/shared/src/htmlRender.ts`, `apps/server/src/mcp/toolkits/html/tools.ts`,
+  `apps/web/src/components/chat/HtmlRenderFrame.tsx`, `files/BrowserDocumentFrame.tsx`): the bootstrap's shape (theme
+  in a `#pi-theme=` fragment (T3's `#t3-theme=`) then in messages, a default dark and light sheet, a base sheet with an 8 px gutter, height
+  by ResizeObserver from the html element, links posted to the host), shadcn/ui's variable names, local images by
+  absolute path embedded and checked by their bytes, the 512 KB limit, zoom and full screen. Rewritten, not copied:
+  `src/server/inline-artifact.ts`, `web/page-theme.js`, `web/inline-artifact.js`. Not taken: `html_preview`'s own
+  headless Chrome (the phone's renderer checks it), the measured `heights` table and the agent's height (the frame fits
+  the live page), MCP Apps' bridge names, keyboard shortcut forwarding, `scrollIntoView` containment, the image viewer.
 
 ## Taken from pi-pocket since (PP-63)
 

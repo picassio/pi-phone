@@ -190,6 +190,8 @@ export type ArtifactVersion = {
     callId?: string;
     size: number;
     createdAt: number;
+    /** Shown in the chat above Pi's reply, in the app's theme (PP-255, `inline-artifact.ts`): an HTML version only. */
+    inline?: true;
 };
 
 export type ArtifactMeta = {

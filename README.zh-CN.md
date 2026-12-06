@@ -293,7 +293,9 @@
 - **Office 文件。** 内置 [OfficeCLI](https://github.com/iOfficeAI/OfficeCLI)：Pi 可在 bash 中创建和编辑 `.docx`、`.xlsx` 和 `.pptx`，
   并配有制作演示文稿、仪表板、财务模型、论文和表单的技能；文件查看器可以预览它们。
 - **丰富的回复。** 数学公式（KaTeX）、Mermaid 图表、在沙箱中运行的 HTML 产物（带 [effective-html](https://github.com/plannotator/effective-html)
-  的设计技能），以及 **交互式回答**：带地图的行程、计算器、检查清单等，以能保留状态、可以直接操作的界面呈现。产物查看器中的垃圾桶，
+  的设计技能），以及 **交互式回答**：带地图的行程、计算器、检查清单等，以能保留状态、可以直接操作的界面呈现。**内联产物**：小型 HTML
+  页面（图表、对比、样稿）直接显示在聊天中 Pi 回复的上方，跟随应用主题（所有主题，浅色和深色，实时切换），高度与页面一致，可缩放、全屏、
+  在查看器中打开；其中的链接在浏览器中打开，本地图片在 Pi 发布时嵌入，Pi 会收到页面的高度和错误。产物查看器中的垃圾桶，
   或“产物”中某个产物最新卡片上的垃圾桶，会把它连同所有版本以及任何人侧栏上的页面一起删除（需确认；查看者不能删除）；同一 id 的新产物
   从其最后一个版本之后开始编号。Pi 通过 `app_action artifacts.delete` 删除，需经卡片确认。
 - **设计系统。** 来自 [OpenDesign](https://github.com/nexu-io/open-design) 的 152 种外观（Stripe、Linear 等品牌的公开风格，
@@ -933,6 +935,9 @@ pi-phone 大部分是别人的成果，只是为手机把它们组合在了一�
   使用浏览器自己的连接，以及找到在 `chrome://inspect/#remote-debugging` 打开了远程调试的浏览器（仅借鉴设计，未复制代码）。
 - **[pstack](https://github.com/cursor/plugins/tree/main/pstack)**（interrogate），作者 Lauren Tan：看板规则“一项发现只有
   在一次运行证明它之后才算数”（仅借鉴措辞）。
+- **[T3 Code](https://github.com/pingdotgg/t3code)**，作者 Ping（MIT）：内联产物借鉴其可视化回复（`html_render`）：回复上方
+  跟随主题的页面、shadcn/ui 的变量名、主题先放在页面地址中再通过消息更新、框架高度适配页面报告的高度、链接交给应用打开、发布时嵌入本地
+  图片、512 KB 上限、缩放与全屏。为 pi-phone 重写（artifact 工具的 `inline`，应用自己的配色）。
 
 ## 许可证
 

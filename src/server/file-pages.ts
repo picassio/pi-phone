@@ -59,7 +59,7 @@ export function folderOf(path: string): string {
 }
 
 /** Where a tag goes first in a page: just inside its head, else after its doctype (before it, a page is in quirks mode), else first of all. */
-function headStart(html: string): number {
+export function headStart(html: string): number {
     const head = /<head(\s[^>]*)?>/i.exec(html) ?? /^\s*<!doctype[^>]*>/i.exec(html);
 
     return head === null ? 0 : head.index + head[0].length;

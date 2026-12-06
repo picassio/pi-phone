@@ -456,7 +456,10 @@ dự án thật.</sub>
   hiển thị trước chúng.
 - **Câu trả lời phong phú.** Công thức toán (KaTeX), sơ đồ và biểu đồ Mermaid, artifact HTML trong sandbox (cùng các
   skill thiết kế của [effective-html](https://github.com/plannotator/effective-html)), và **câu trả lời tương tác**:
-  một chuyến đi kèm bản đồ, một máy tính, một danh sách kiểm, được vẽ thành giao diện dùng được và giữ trạng thái. Nút
+  một chuyến đi kèm bản đồ, một máy tính, một danh sách kiểm, được vẽ thành giao diện dùng được và giữ trạng thái.
+  **Artifact inline**: một trang HTML nhỏ (biểu đồ, so sánh, mockup) hiện ngay trong chat phía trên câu trả lời của Pi,
+  theo theme của app (mọi theme, sáng và tối, đổi theo trực tiếp), cao vừa trang, có zoom, toàn màn hình và Mở trong
+  trình xem; link mở ra trình duyệt, ảnh trên máy được nhúng khi Pi xuất bản, và Pi nhận lại chiều cao và lỗi của trang. Nút
   thùng rác trong trình xem artifact, hoặc trên thẻ mới nhất của một artifact trong Artifact, xóa artifact đó cùng mọi
   phiên bản và trang của nó trên thanh bên của mọi người (sau khi xác nhận; người xem không xóa được); artifact mới cùng
   id bắt đầu sau phiên bản cuối của nó. Pi xóa bằng `app_action artifacts.delete`, qua một thẻ.
@@ -1387,6 +1390,10 @@ pi-phone phần lớn là công sức của người khác, được ghép lại
   remote debugging ở `chrome://inspect/#remote-debugging` (chỉ thiết kế, không chép mã).
 - **[pstack](https://github.com/cursor/plugins/tree/main/pstack)** (interrogate) của Lauren Tan: quy tắc của bảng việc
   rằng một phát hiện chỉ được tính khi một lần chạy chứng minh nó (chỉ lấy cách diễn đạt).
+- **[T3 Code](https://github.com/pingdotgg/t3code)** của Ping (MIT): artifact inline học theo visual reply
+  (`html_render`) của nó: trang theo theme phía trên câu trả lời, tên biến của shadcn/ui, theme trong địa chỉ trang rồi
+  qua message, khung vừa chiều cao trang báo lên, link giao cho app, ảnh local nhúng khi xuất bản, giới hạn 512 KB, zoom
+  và toàn màn hình. Viết lại cho pi-phone (`inline` của tool artifact, token của chính app).
 
 ## Giấy phép
 
