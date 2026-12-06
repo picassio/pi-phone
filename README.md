@@ -130,7 +130,7 @@ No Termux, no laptop, no cloud VM.
   subagent compacts first and the message goes once that is done. Pi's tool result says so ("Compacted researcher
   first: 182k → 58k tokens; its cache had gone cold (23 min since its last answer); about $0.76 saved over ~30
   requests"), the subagent's transcript shows the "Compacted" line, and **Spend**
-  lists it with what it saved. A warm or small subagent is sent the work as it is. `subagent status` shows each
+  lists it with what it saved, the same figure; `subagent status` then gives the context Spend records. A warm or small subagent is sent the work as it is. `subagent status` shows each
   subagent's context, its share of the window, its last answer, and whether its cache is warm or cold. On by default:
   Menu › Compact context › **Compact a cold subagent before new work** (Pi: `sessions.compactColdSubagent`).
 - **A subagent compacts when it finishes its work, while its cache is warm.** Once a subagent's report is on its way

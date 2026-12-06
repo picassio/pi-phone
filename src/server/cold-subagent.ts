@@ -45,7 +45,6 @@ import {
     recordCompaction,
     SELF_COMPACT_MARK,
     SUMMARY_PREFIX,
-    savingOf,
     summaryRequest,
     writePrice,
 } from "./self-compact.ts";
@@ -150,6 +149,17 @@ export function warmCosts(
     const compact = (tokens * prices.cacheRead + SUMMARY_TOKENS * prices.output + after * write + Math.max(0, requests - 1) * after * prices.cacheRead) / 1_000_000;
 
     return { keep, compact, after, saving: keep - compact };
+}
+
+/**
+ * What compacting before new work saved, from what it came to (PP-514): the work on the context kept, against the
+ * summarizer's real cost and the work on the compacted one, over the same `requests` as `coldCosts` reckons them. Spend
+ * records it, and the send says it: one measure. With one request it is `savingOf`'s, the first request's write alone.
+ */
+export function coldSaving(before: number, after: number, cost: number, prices: Prices, write: number, requests: number): number {
+    const later = Math.max(0, requests - 1) * prices.cacheRead;
+
+    return (before * (write + later) - after * (write + later)) / 1_000_000 - cost;
 }
 
 /**
@@ -263,6 +273,7 @@ export class ColdSubagents {
         const view = await (await app.conversation(id)).context(context);
         const usage = await app.harness.snapshot(UsageDoc, id, context);
         const stats = projectStats(usage, view.entries);
+        const tokens = stats.contextEstimated === true ? await this.#sinceCompaction(id, usage, view.entries, stats.contextTokens) : stats.contextTokens;
         const answer = view.entries.findLast((entry) => entry.kind === "pi.assistant");
         const lastAt = (answer?.model?.[0] as { timestamp?: number } | undefined)?.timestamp;
         const ref = (await app.agentState(id))?.model;
@@ -272,7 +283,7 @@ export class ColdSubagents {
 
         return {
             busy,
-            ...(stats.contextTokens === undefined ? {} : { tokens: stats.contextTokens }),
+            ...(tokens === undefined ? {} : { tokens }),
             estimated: stats.contextEstimated === true,
             ...(model === undefined ? {} : model),
             ...(lastAt === undefined ? {} : { lastAt }),
@@ -282,6 +293,25 @@ export class ColdSubagents {
             spent: usageCost(usage),
             written: writtenOf(usage),
         };
+    }
+
+    /**
+     * The context after a compaction nothing measured since (PP-514): what its record says the next request's whole prompt
+     * is (Pi's prompt and tools, the summary, the messages kept: Spend's `after`), and the messages placed since. The
+     * view's estimate alone counts only the messages, as the compaction dropped Pi's prompt from them ("about 20k" in
+     * status against Spend's 66.8k). A compaction with no record (Pi Durable's own) keeps the view's estimate.
+     */
+    async #sinceCompaction(id: ConversationId, usage: UsageState | undefined, entries: readonly EntryRecord[], estimate: number | undefined): Promise<number | undefined> {
+        const newest = entries.reduce((found, entry) => (entry.kind === "pi.compaction" && Number(entry.id) > found ? Number(entry.id) : found), 0);
+        const recorded = (await this.#app.harness.snapshot(SelfCompactDoc, id, context))?.done.find((each) => each.entry === newest);
+
+        if (recorded === undefined || estimate === undefined) {
+            return estimate;
+        }
+
+        const atRecord = projectStats(usage, entries.filter((entry) => Number(entry.id) <= newest)).contextTokens ?? estimate;
+
+        return recorded.after + Math.max(0, estimate - atRecord);
     }
 
     /** Whether to compact `id` before work goes to it now: a plan, or undefined to send at once. */
@@ -337,7 +367,8 @@ export class ColdSubagents {
         }
 
         const { prices } = catalogued(app, ref.provider, ref.modelId);
-        const saving = savingOf(plan.tokens, after, cost, writePrice(prices, app.selfCompact.timingOf(id).ttlMs));
+        // Over the requests the rule counted (PP-514): the send says this figure, as Spend records it.
+        const saving = coldSaving(plan.tokens, after, cost, prices, writePrice(prices, app.selfCompact.timingOf(id).ttlMs), plan.requests);
 
         await recordCompaction(
             app,

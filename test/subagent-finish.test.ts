@@ -271,12 +271,50 @@ test("a large subagent compacts once its report is on its way, with a summary re
     );
     assert.ok(app.spend.summary(owner(app)).selfCompactions!.recent.some((each) => each.reason === "finish" && each.entry === done[0]!.entry && each.saving === done[0]!.saving));
 
+    // Status says the context Spend recorded (PP-514): Pi's prompt and tools with the summary and the messages kept, not
+    // the messages alone ("about 20k" against Spend's 66.8k).
+    const figures = await app.coldSubagents.figures(sub);
+
+    assert.equal(figures.estimated, true, "nothing measured since the compaction");
+    assert.equal(figures.tokens, done[0]!.after);
+    await tell(id, "status big", "big", 3);
+    assert.match((await results(id)).at(-1)!, new RegExp(`^big: idle · context about ${Math.round(done[0]!.after / 1000)}k tokens`));
+
     // The next work starts on the small context.
     await tell(id, "send big next", "big", 4);
     const next = (await entries(sub)).findLast((entry) => entry.kind === "pi.assistant")!;
 
     assert.equal(textOf(next), "did next");
     assert.ok(usageOf(next).prompt < 0.7 * done[0]!.before, `next ${usageOf(next).prompt}, before ${done[0]!.before}`);
+});
+
+test("a subagent on an account: its record after the work names the account, as the cold one does (PP-514)", async () => {
+    app.accounts.add("faux", "Han");
+    await app.models.setRuntimeApiKey("faux~han", "han-key");
+    await app.models.getAvailable();
+
+    const id = await newSession(app);
+
+    await app.commands.configure(id, owner(app), { model: { provider: "faux~han", modelId: "faux-w" }, thinkingLevel: "off" });
+    await tell(id, "spawn acc work", "acc", 1);
+    await tell(id, "send acc work", "acc", 2);
+    const sub = (await agentOf(id, "acc")).conversationId;
+
+    assert.deepEqual((await app.agentState(sub))?.model, { provider: "faux~han", modelId: "faux-w" }, "the subagent runs on the account");
+    app.config.setSelfCompact("finishedSubagent", true);
+
+    try {
+        await tell(id, "send acc work", "acc", 3);
+        await until(async () => (await compactions(sub)).length === 1 && (await settled(id, "acc")), "acc's compaction", 90_000);
+    } finally {
+        app.config.setSelfCompact("finishedSubagent", false);
+    }
+
+    const done = (await app.harness.snapshot(SelfCompactDoc, sub, context))!.done;
+
+    assert.equal(done.at(-1)!.reason, "finish");
+    assert.equal(done.at(-1)!.model, "faux~han/faux-w");
+    assert.ok(app.spend.summary(owner(app)).selfCompactions!.recent.some((each) => each.entry === done.at(-1)!.entry && each.model === "faux~han/faux-w"));
 });
 
 test("a small subagent, or one whose runs make one request, stays as it is", async () => {

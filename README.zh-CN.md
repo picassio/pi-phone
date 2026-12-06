@@ -90,7 +90,7 @@
   上下文上做新工作比压缩后更贵（第一个请求重新写入上下文，之后每个请求都读取它，请求数取该子代理最近几次运行的平均；
   对比摘要器读取旧的部分、写出摘要，再写入并读取较小的上下文；不少于 50k token），子代理会先压缩，压缩完成后才
   发送消息。Pi 的工具结果会说明（“Compacted researcher first: 182k → 58k tokens; its cache had gone cold (23 min since its
-  last answer); about $0.76 saved over ~30 requests”），子代理的记录显示“已压缩”一行，**花费** 列出这次压缩及其节省。缓存仍有效或上下文较小的子代理照常接收
+  last answer); about $0.76 saved over ~30 requests”），子代理的记录显示“已压缩”一行，**花费** 列出这次压缩及同一个节省数字；之后 `subagent status` 给出与花费记录一致的上下文。缓存仍有效或上下文较小的子代理照常接收
   工作。`subagent status` 显示每个子代理的上下文、占窗口的比例、最后一次回答的时间，以及缓存是否仍有效。默认开启：
   菜单 › 压缩上下文 › **在新工作前压缩缓存已失效的子代理**（Pi：`sessions.compactColdSubagent`）。
 - **子代理完成工作时趁缓存仍有效压缩。** 子代理的报告发往 Pi 后，上下文很大的子代理会自己写摘要并被压缩，

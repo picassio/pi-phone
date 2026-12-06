@@ -129,7 +129,7 @@ dự án thật.</sub>
   mỗi request sau đọc lại nó, số request bằng trung bình các lượt gần đây của chính subagent đó; so với bộ tóm tắt đọc phần
   cũ, bản tóm tắt, rồi ghi và đọc ngữ cảnh nhỏ hơn; không bao giờ dưới 50k token), subagent được nén trước và tin nhắn
   chỉ đi khi nén xong. Kết quả công cụ của Pi nói rõ ("Compacted researcher first: 182k → 58k tokens; its cache had gone
-  cold (23 min since its last answer); about $0.76 saved over ~30 requests"), bản ghi của subagent hiện dòng "Đã nén", và **Chi tiêu** liệt kê lần nén cùng số tiết kiệm. Subagent còn ấm
+  cold (23 min since its last answer); about $0.76 saved over ~30 requests"), bản ghi của subagent hiện dòng "Đã nén", và **Chi tiêu** liệt kê lần nén cùng số tiết kiệm đó; sau đó `subagent status` cho đúng ngữ cảnh mà Chi tiêu ghi. Subagent còn ấm
   hoặc nhỏ thì nhận việc như cũ. `subagent status` hiện ngữ cảnh của từng subagent, tỉ lệ của cửa sổ, câu trả lời cuối,
   và bộ nhớ đệm còn ấm hay đã nguội. Mặc định bật: Menu › Nén ngữ cảnh › **Nén subagent đã nguội trước việc mới**
   (Pi: `sessions.compactColdSubagent`).
