@@ -253,6 +253,48 @@ test("reports waiting in the parent's queue across a restart arrive once", async
     }
 });
 
+/**
+ * A subagent's answer across a restart between its end and its delivery (PP-600: pi-pocket 0.33 rescans linked
+ * sessions' recent runs for reports a restart lost). Here the reporter and the courier are durable tasks: closed while
+ * the subagent still works, or once its report waits for the courier (the parent idle, it gathers for 2 s), the app
+ * opened again delivers it once.
+ */
+for (const when of ["while the subagent works", "once its report waits for the courier"]) {
+    test(`a subagent's report survives a restart ${when}, and arrives once`, async () => {
+        const data = join(root, `subagents-restart-${when.split(" ").at(-1)}`);
+        const name = when.includes("works") ? "busy" : "waiting";
+        let first: App | undefined = await openApp(model(), data);
+
+        // The one that waits for the courier answers after a moment, once its parent is idle.
+        slow = when.includes("works") ? { busy: 3 } : { waiting: 1 };
+        const id = await orchestrate({ spawn: [name], rounds: 0, sleep: 0 }, first);
+
+        try {
+            await until(async () => {
+                const doc = await first!.harness.snapshot(SubagentsDoc, id, context);
+                const child = doc?.agents[name]?.conversationId;
+
+                return when.includes("works")
+                    ? child !== undefined && first!.isBusy(child) && !first!.isBusy(id)
+                    : (doc?.outbox ?? []).some((report) => report.name === name) && !first!.isBusy(id);
+            }, `the moment ${when}`);
+            assert.deepEqual(await delivered(id, first), {}, "not delivered before the restart");
+            await first.close();
+            first = undefined;
+            await app.close();
+            app = await openApp(model(), data);
+            await until(async () => (await delivered(id))[name] === 1 && !app.isBusy(id), "the report after the restart", 20_000);
+            // A moment more: nothing comes twice.
+            await new Promise((resolve) => setTimeout(resolve, 2500));
+            assert.deepEqual(await delivered(id), { [name]: 1 });
+        } finally {
+            await first?.close();
+            await app.close().catch(() => {});
+            app = await openApp(model(), join(root, "subagents-data"));
+        }
+    });
+}
+
 test("a tab gets a subagent's peek, as for a session's tile; someone who cannot see the session does not", async () => {
     slow = { peeked: 3 };
     const id = await orchestrate({ spawn: ["peeked"], rounds: 0, sleep: 0 });

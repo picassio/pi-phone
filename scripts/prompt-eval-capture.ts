@@ -5,8 +5,9 @@
  * library pinned to it (`PINNED_SKILL`, PP-468), and two in a Godot project the MCP server `gopeak` serves (PP-526;
  * test/support/mcp-stub.ts with GoPeak's tool names): `mcp`, a new session there, and `mcp-loaded`, one whose first
  * turn loaded the server's scene tools with tool_search. A tree from before MCP servers captures those two without a
- * server. Writes `{ phone, machine, pinned, mcp, "mcp-loaded", files }`: each variant's request with the message
- * `message`, and the skill files the prompts list (a model may read one first).
+ * server. And `subagent` (PP-600): the first request of a subagent a session on the phone spawned with the message, as
+ * its brief. Writes `{ phone, machine, pinned, mcp, "mcp-loaded", subagent, files }`: each variant's request with the
+ * message `message`, and the skill files the prompts list (a model may read one first).
  *
  *   node scripts/prompt-eval-capture.ts <out.json>
  *
@@ -25,6 +26,8 @@ import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi
 const MESSAGE = "__PROMPT_EVAL_MESSAGE__";
 /** The `mcp-loaded` variant's first turn: the scripted model loads GoPeak's scene tools for it. */
 const LOAD_MCP = "Load GoPeak's scene tools.";
+/** The `subagent` variant's message to its session: the scripted model spawns a subagent with the message as its brief. */
+const SPAWN = "Spawn the subagent worker.";
 
 type Request = { messages: { role: string; content: unknown; sections?: Record<string, string | null> }[] };
 
@@ -51,6 +54,10 @@ const app = await openApp(
         }
 
         const last = messages.filter((message) => message.role !== "system").at(-1);
+
+        if (last?.role === "user" && last.content === SPAWN) {
+            return fauxAssistantMessage([fauxToolCall("subagent", { action: "spawn", name: "worker", message: MESSAGE })], { stopReason: "toolUse" });
+        }
 
         if (last?.role === "user" && last.content === LOAD_MCP) {
             return fauxAssistantMessage([fauxToolCall("tool_search", { query: "scene node add save list tree", limit: 8 })], { stopReason: "toolUse" });
@@ -98,6 +105,24 @@ async function capture(cwd?: string, pin = false, first?: string): Promise<Reque
 
     if (seen === undefined) {
         throw new Error(`No request carried the message (${cwd ?? "phone"})`);
+    }
+
+    return seen;
+}
+
+/** A subagent's first request: one a new session on the phone spawned, with the message as its brief (PP-600). */
+async function captureSubagent(): Promise<Request> {
+    seen = undefined;
+    const id = await newSession(app);
+
+    await say(app, id, SPAWN);
+
+    for (let tries = 0; tries < 200 && seen === undefined; tries++) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+
+    if (seen === undefined) {
+        throw new Error("No request of the subagent carried the message");
     }
 
     return seen;
@@ -184,12 +209,13 @@ const pinned = await capture(undefined, true);
 const project = await godotProject();
 const mcp = await capture(project);
 const mcpLoaded = await capture(project, false, LOAD_MCP);
+const subagent = await captureSubagent();
 const remote = await machine();
 const onMachine = await capture(remote.cwd);
 /** Every skill file a prompt lists, read now, before the temporary home goes. */
 const files: Record<string, string> = {};
 
-for (const request of [phone, onMachine, pinned, mcp, mcpLoaded]) {
+for (const request of [phone, onMachine, pinned, mcp, mcpLoaded, subagent]) {
     for (const message of request.messages) {
         for (const match of String(message.sections?.skills ?? "").matchAll(/<location>([^<]+)<\/location>/g)) {
             const path = match[1]!;
@@ -201,7 +227,7 @@ for (const request of [phone, onMachine, pinned, mcp, mcpLoaded]) {
     }
 }
 
-writeFileSync(out, JSON.stringify({ message: MESSAGE, phone, machine: onMachine, pinned, mcp, "mcp-loaded": mcpLoaded, files }));
+writeFileSync(out, JSON.stringify({ message: MESSAGE, phone, machine: onMachine, pinned, mcp, "mcp-loaded": mcpLoaded, subagent, files }));
 remote.sshd.kill();
 await app.close();
 cleanUp();

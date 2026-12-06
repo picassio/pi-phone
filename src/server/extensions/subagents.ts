@@ -14,7 +14,7 @@
  */
 import type { AssistantMessage, ModelThinkingLevel } from "@earendil-works/pi-ai";
 import { clampThinkingLevel } from "@earendil-works/pi-ai";
-import { arr, bool, obj, opt, str, union } from "@earendil-works/pi-schema";
+import { arr, bool, num, obj, opt, str, union } from "@earendil-works/pi-schema";
 import { literal } from "../tool-schema.ts";
 import type { Context } from "@earendil-works/chord/context";
 import {
@@ -38,7 +38,10 @@ import {
     type ToolExecutionApi,
     type ToolRegistration,
     type Tx,
+    type Wrap,
 } from "@earendil-works/pi-durable";
+import { posix } from "node:path";
+import { formatPlace, parsePlace } from "../places.ts";
 import { type ColdCompacted, type PendingReport, REPORT_PREFIX, SelfCompactDoc, STOPPED, type SubagentRecord, SubagentsDoc } from "../docs.ts";
 import { clock, DEFAULT_STALL, progressOf, STALL, waitingOn } from "../stall-facts.ts";
 import { describe } from "../errors.ts";
@@ -395,8 +398,11 @@ function reporterFor(Courier: CourierTask, host: Pick<PocketHost, "notice" | "co
                     const answer = (await tx.entry(AssistantEntry, settled.answer))?.model?.[0] as
                         AssistantMessage | undefined;
 
+                    // One in a worktree of its own (PP-600) names the branch its work is on.
+                    const branch = agent.worktree === undefined ? "" : `; its work is on branch ${agent.worktree.branch}`;
+
                     return next(
-                        `${REPORT_PREFIX}${name} answered, no reply needed] ${textOf(answer)}`,
+                        `${REPORT_PREFIX}${name} answered, no reply needed${branch}] ${textOf(answer)}`,
                         true,
                     );
                 }, context);
@@ -1202,6 +1208,86 @@ function activityLine(live: LiveState, asking: readonly string[], limited: boole
     return parts.map((part) => ` · ${part}`).join("");
 }
 
+/**
+ * A git worktree for a subagent spawned with `worktree: true` (PP-600, as task_run makes a task's): `subagent/<label>`
+ * from the HEAD of the repository its parent works in, at `<top>/.worktrees/subagent-<label>`, here or on a machine.
+ * One there already is refused, never reused. Never removed without a person.
+ */
+async function worktreeFor(host: Pick<PocketHost, "run">, cwd: string, label: string): Promise<{ folder: string; branch: string }> {
+    const top = await host.run(cwd, "git rev-parse --show-toplevel && git rev-parse --verify --quiet HEAD");
+
+    if (top.code !== 0) {
+        throw new Error(`${parsePlace(cwd).path} is not in a git repository with a commit, so worktree: true cannot be done. Leave it out, or ask the user.`);
+    }
+
+    const root = top.stdout.trim().split(/\r?\n/)[0]!;
+    const branch = `subagent/${label}`;
+    const path = `${root}/.worktrees/subagent-${label}`;
+    const script = [
+        "set -e",
+        `cd ${quote(root)}`,
+        // Kept out of the repository's own status, without changing a tracked file.
+        `exclude="$(git rev-parse --git-common-dir)/info/exclude"`,
+        `mkdir -p "$(dirname "$exclude")"`,
+        `grep -qxF '.worktrees/' "$exclude" 2>/dev/null || echo '.worktrees/' >> "$exclude"`,
+        `if [ -e ${quote(path)} ] || git show-ref --verify --quiet ${quote(`refs/heads/${branch}`)}; then echo "${branch} or its folder is there already: give the subagent another name." >&2; exit 3; fi`,
+        `git worktree add -q -b ${quote(branch)} ${quote(path)} HEAD`,
+    ].join("\n");
+    const made = await host.run(cwd, script, 300);
+
+    if (made.code !== 0) {
+        throw new Error(`The worktree could not be made: ${(made.stderr || made.stdout).trim().slice(0, 500)}`);
+    }
+
+    return { folder: formatPlace({ ...parsePlace(cwd), path }), branch };
+}
+
+/** How long a change counts for the same-file check (PP-600), and how many it keeps at most. */
+const CHANGED_MS = 60 * 60_000;
+const MAX_CHANGES = 2000;
+
+/** The subagents' own tool (PP-600): only a subagent is offered it, from its spawn on. */
+export const STEP_TOOL = "subagent_step";
+/** A step's line, in characters, and its minutes left, at most (pi-pocket 0.33's `MAX_STEP` and `MAX_ETA_MINUTES`). */
+const MAX_STEP = 80;
+const MAX_ETA = 24 * 60;
+
+/**
+ * A subagent's step, for status (PP-600): its line, how long ago it said it, and the time left it gave, or that it is
+ * past that.
+ */
+function stepLine(step: { text: string; at: number; eta?: number }, now: number): string {
+    const left = step.eta === undefined ? "" : step.eta > now ? `, about ${span(step.eta - now)} left` : `, ${span(now - step.eta)} past its estimate`;
+
+    return ` · step "${step.text}" ${span(now - step.at)} ago${left}`;
+}
+
+/**
+ * Offer a deferred tool in `conversationId` from its next request, as Pi Durable's `addTools` does: added to an explicit
+ * tool list (a spawn's `tools`), and loaded in `modelTools`.
+ */
+async function offerTool(tx: Tx, conversationId: ConversationId, name: string): Promise<void> {
+    const state = await tx.doc(AgentDoc, conversationId);
+
+    if (Array.isArray(state.tools) && !state.tools.includes(name)) {
+        state.tools = [...state.tools, name];
+    }
+
+    if (Array.isArray(state.modelTools)) {
+        if (!state.modelTools.includes(name)) {
+            state.modelTools = [...state.modelTools, name];
+        }
+
+        return;
+    }
+
+    const add = state.modelTools?.add ?? [];
+
+    if (!add.includes(name)) {
+        state.modelTools = { ...state.modelTools, add: [...add, name] };
+    }
+}
+
 /** The owner's stall times (PP-583), or the defaults on a host without them. */
 const stallTimes = (host: PocketHost) => host.stallTimes?.() ?? { softMs: DEFAULT_STALL.notice * 60_000, hardMs: DEFAULT_STALL.stop * 60_000 };
 
@@ -1287,7 +1373,8 @@ function stallWatchFor(Courier: CourierTask, host: PocketHost) {
                             continue;
                         }
 
-                        const since = Math.max(recent.get(name) ?? 0, seen[name]!.at);
+                        // A step it said (PP-600) is progress too.
+                        const since = Math.max(recent.get(name) ?? 0, seen[name]!.at, record.step?.at ?? 0);
                         const quiet = at - since;
 
                         if (record.stall?.since !== since) {
@@ -1434,15 +1521,17 @@ export default function createSubagents(host: PocketHost) {
                 description:
                     "spawn only, and only when the person asks for a model: provider/modelId. Leave it out for the subagents' setting. One the owner does not allow for subagents asks the owner on a card first.",
             })),
+        // Its own git worktree and branch (PP-600): the tool's description says when, which keeps the prompt's size.
+        worktree: opt(bool()),
     }, { open: true });
 
     const subagent = defineTool({
         name: "subagent",
         description:
-            "Manage persistent background subagents. Actions: spawn (name, message; it runs on the subagents' model and " +
-            "thinking level the owner set, or yours; model and thinking only when the person asks for them; tools to " +
-            "allow), send (name, message; followUp: true queues it after the current answer instead of steering; a cold, " +
-            "large one compacts first), stop (name: aborts its current work), status (one name, or all). Answers come back to you as messages at your " +
+            // What it runs on is the subagents' section's (`GUIDE`): said once, as the prompt budget holds (PP-600).
+            "Manage persistent background subagents. Actions: spawn (name, message; model and thinking only when the " +
+            "person asks for them; tools to allow; worktree: true when others edit the same files), send (name, message; " +
+            "followUp: true queues it after the current answer instead of steering; a cold, large one compacts first), stop (name: aborts its current work), status (one name, or all). Answers come back to you as messages at your " +
             "next pause.",
         parameters,
         // Run again after a crash, to its end (PP-597, from pi-pocket #513): a stop keeps what it aimed at and stops no
@@ -1517,7 +1606,10 @@ export default function createSubagents(host: PocketHost) {
                               ? ` · last work ${found.error === STOPPED ? "stopped" : `failed: ${found.error ?? "unknown"}`}`
                               : "";
 
-                    lines.push(`${each}: ${doing}${figuresLine(figures, Date.now())}${activity}`);
+                    // The step it said while at work (PP-600), with the time left it gave.
+                    const said = live?.run !== undefined && found.step !== undefined ? stepLine(found.step, api.now()) : "";
+
+                    lines.push(`${each}: ${doing}${said}${figuresLine(figures, Date.now())}${activity}`);
                 }
 
                 if (older > 0) {
@@ -1736,6 +1828,26 @@ export default function createSubagents(host: PocketHost) {
 
             // Its reporter made already: the call ran to here before a restart, and its work went.
             let made = false;
+            // Its own git worktree and branch (PP-600), made before the commit; a name taken already gets none.
+            let worktree: { folder: string; branch: string } | undefined;
+
+            if (action === "spawn" && args.worktree === true) {
+                // A worktree this call made before a restart: the run again takes it, and the commit below finds its reporter.
+                const kept = await api.memo<{ folder: string; branch: string }>("subagent.worktree", context);
+
+                if (kept === undefined && Object.hasOwn(registry.agents, name)) {
+                    return reply(`${name} already exists; use send.`);
+                }
+
+                const label = name.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "subagent";
+
+                // Kept with the call: one run again after a restart takes the worktree it made, not a refusal of it.
+                worktree =
+                    kept ??
+                    (await api.memo("subagent.worktree", await worktreeFor(host, host.cwdOf(api.conversationId), `${String(api.conversationId)}-${label}`), context));
+            }
+
+            const where = worktree === undefined ? "" : ` It works in its own git worktree: branch ${worktree.branch}, folder ${parsePlace(worktree.folder).path}.`;
             const result = await api.commit(async (tx) => {
                 const state = await tx.doc(SubagentsDoc, api.conversationId);
                 // Reads first: whether the stall watch (PP-570) is at work already.
@@ -1766,11 +1878,15 @@ export default function createSubagents(host: PocketHost) {
                         ...(model === undefined ? {} : { model }),
                         ...(thinking === undefined ? {} : { thinkingLevel: thinking }),
                         ...(tools === undefined ? {} : { tools }),
+                        ...(worktree === undefined ? {} : { cwd: worktree.folder }),
                     });
+                    // Its own tool to say its step (PP-600): offered to it alone, never to a session.
+                    await offerTool(tx, child.id, STEP_TOOL);
                     state.agents[name] = {
                         conversationId: child.id,
                         reported: [],
                         ...(chosen.approved === true && model !== undefined ? { approvedModel: keyOf(model) } : {}),
+                        ...(worktree === undefined ? {} : { worktree }),
                     };
                 }
 
@@ -1782,9 +1898,11 @@ export default function createSubagents(host: PocketHost) {
                     await configure(tx, conversationId, { thinkingLevel: lowered });
                 }
 
-                // For the subagents bar: what it works on now, and since when.
+                // For the subagents bar: what it works on now, and since when. A step of earlier work is done.
                 record.asked = sent.trim().slice(0, 300);
                 record.askedAt = Date.now();
+                delete record.step;
+                delete record.overlap;
                 const input = {
                     name,
                     conversationId,
@@ -1839,8 +1957,8 @@ export default function createSubagents(host: PocketHost) {
                 };
 
                 return notes.length === 0
-                    ? `Started ${name}${on}, thinking ${level}.`
-                    : `Started ${name}${on}, thinking at ${level}: ${notes.join(", and ")}.`;
+                    ? `Started ${name}${on}, thinking ${level}.${where}`
+                    : `Started ${name}${on}, thinking at ${level}: ${notes.join(", and ")}.${where}`;
             }, context);
             // A cold subagent's compaction is the one its reporter was given, whichever run of the call gave it.
             if (made) {
@@ -2039,6 +2157,60 @@ export default function createSubagents(host: PocketHost) {
         }),
     });
 
+    // A subagent's step (PP-600, after pi-pocket 0.33's `team step` by Tanner Middleton): one line and the minutes left,
+    // for the subagents bar, the board and status; the stall watch counts it as progress. Deferred, and loaded only in
+    // subagents (`offerTool` at spawn): no session's prompt carries it.
+    const step = defineTool({
+        name: STEP_TOOL,
+        description:
+            "Tell the person and the agent you work for what you work on now: one line (message) and, when you know it, the minutes left (eta). " +
+            "Call it at the start of each long phase (a test run, a build, a long search). It wakes no one: carry on.",
+        parameters: obj({
+            message: str({ description: "One line, such as: running the tests" }),
+            eta: opt(num({ minimum: 0, maximum: MAX_ETA, description: "Minutes left" })),
+        }, { open: true }),
+        deferred: true,
+        // It sets the step to a value: doing it again changes nothing more.
+        replay: "safe",
+        execute: async (args, api, context) => {
+            const parent = host.parentOf(Number(api.conversationId));
+
+            if (parent === undefined) {
+                throw new Error(`${STEP_TOOL} is for subagents, and this session is not one.`);
+            }
+
+            // Cut by characters, not UTF-16 units: no half of a pair is stored.
+            const text = Array.from(args.message.replace(/\s+/g, " ").trim()).slice(0, MAX_STEP).join("").trim();
+            const eta = args.eta;
+
+            if (text === "") {
+                throw new Error("A step needs one line in message.");
+            }
+
+            if (eta !== undefined && (!Number.isFinite(eta) || eta < 0 || eta > MAX_ETA)) {
+                throw new Error(`eta is the minutes left: a number from 0 to ${MAX_ETA}.`);
+            }
+
+            const at = api.now();
+            const named = await api.commit(async (tx) => {
+                const state = await tx.doc(SubagentsDoc, parent as unknown as ConversationId);
+                const found = Object.entries(state.agents).find(([, record]) => record.conversationId === api.conversationId);
+
+                if (found !== undefined) {
+                    found[1].step = { text, at, ...(eta === undefined ? {} : { eta: at + Math.round(eta * 60_000) }) };
+                }
+
+                return found?.[0];
+            }, context);
+
+            if (named === undefined) {
+                throw new Error("This subagent left its session's subagents (retired): its step shows nowhere.");
+            }
+
+            return { output: [{ type: "text" as const, text: "Step noted. It wakes no one: carry on." }] };
+        },
+    });
+
     const SubagentTools: Extension = defineExtension({
         name: "pocket-subagents",
         tasks: [Anchor, Reporter, Courier, StallWatch],
@@ -2047,5 +2219,133 @@ export default function createSubagents(host: PocketHost) {
         sections: [section("subagents", () => GUIDE)],
     });
 
-    return SubagentTools;
+    // Who changed each file last, by parent: `${parent}\0${file}` (PP-600). In memory, as upstream keeps it: a restart
+    // forgets older changes.
+    const changes = new Map<string, { conversationId: ConversationId; at: number }>();
+
+    /**
+     * After an edit or write of a subagent (PP-600, after pi-pocket 0.33's same-file note by Tanner Middleton): when
+     * another subagent of its parent, at work now, changed the same file within the hour, both records say so (the bar
+     * shows it), the parent gets one short report, and the subagent a note, which this returns. Paths count from the
+     * folder each works in, so subagents in worktrees of their own (`worktree: true`) never meet.
+     */
+    const sameFile = async (api: ToolExecutionApi, path: unknown, context: Context): Promise<string | undefined> => {
+        const above = host.parentOf(Number(api.conversationId));
+
+        if (above === undefined || typeof path !== "string" || path.trim() === "") {
+            return undefined;
+        }
+
+        const parent = above as unknown as ConversationId;
+        const place = parsePlace(host.cwdOf(api.conversationId));
+        const absolute = posix.resolve(place.path, path);
+        const within = posix.relative(place.path, absolute);
+        const shown = within !== "" && !within.startsWith("..") ? within : absolute;
+        const key = `${String(parent)}\0${formatPlace({ ...place, path: absolute })}`;
+        const now = api.now();
+        const last = changes.get(key);
+
+        // Newest last, so the oldest go first.
+        changes.delete(key);
+        changes.set(key, { conversationId: api.conversationId, at: now });
+
+        for (const [each, change] of changes) {
+            if (changes.size <= MAX_CHANGES && now - change.at <= CHANGED_MS) {
+                break;
+            }
+
+            changes.delete(each);
+        }
+
+        if (last === undefined || last.conversationId === api.conversationId || now - last.at > CHANGED_MS) {
+            return undefined;
+        }
+
+        // Only one at work now: one that ended is done with the file.
+        if ((await api.snapshot(LiveDoc, last.conversationId, context))?.run === undefined) {
+            return undefined;
+        }
+
+        const other = await api.commit(async (tx) => {
+            const state = await tx.doc(SubagentsDoc, parent);
+            // Reads first: a commit reads the tables only before it writes one.
+            const queuedBatchId = await queuedBatch(tx, parent, state.sending?.request);
+            const courierIdle = !(await working(tx, state.courier));
+            const nameOf = (id: ConversationId) => Object.entries(state.agents).find(([, record]) => record.conversationId === id)?.[0];
+            const name = nameOf(api.conversationId);
+            const theirs = nameOf(last.conversationId);
+
+            if (name === undefined || theirs === undefined) {
+                return undefined;
+            }
+
+            const mine = state.agents[name]!;
+            const them = state.agents[theirs]!;
+
+            // Told once for this file and pair.
+            if (mine.overlap?.file === shown && mine.overlap.with === theirs) {
+                return undefined;
+            }
+
+            mine.overlap = { file: shown, with: theirs, at: now };
+            them.overlap = { file: shown, with: name, at: now };
+            // As the stall watch's reports go: a batch still in the parent's queue goes again with it.
+            const taken = queuedBatchId === undefined ? [] : (state.sending?.reports ?? []);
+
+            if (queuedBatchId !== undefined) {
+                await unqueue(tx, parent, queuedBatchId);
+                delete state.sending;
+            }
+
+            state.outbox = [
+                ...taken,
+                ...(state.outbox ?? []),
+                {
+                    name,
+                    text: `${REPORT_PREFIX}${name} and ${theirs} both changed ${shown}: one may undo the other's work. Tell one to wait, or give parallel edits worktree: true]`,
+                },
+            ];
+
+            // The parent's courier: this commit is the subagent's, whose conversation a task would default to.
+            if (courierIdle) {
+                state.courier = await tx.createTask(Courier, null, { ...BACKGROUND, conversationId: parent });
+            }
+
+            return theirs;
+        }, context);
+
+        if (other === undefined) {
+            return undefined;
+        }
+
+        const ago = Math.max(1, Math.round((now - last.at) / 60_000));
+
+        return `\nNote: the subagent ${other}, at work beside you, changed this file ${ago} min ago; the agent you work for was told. Read the file again before you change more.`;
+    };
+
+    /** `edit` or `write`, with the same-file check after a change that worked. */
+    const watched = (tool: ToolRegistration): ToolRegistration => ({
+        ...tool,
+        execute: async (args, api, context) => {
+            const result = await tool.execute(args, api, context);
+
+            if (result.isError === true) {
+                return result;
+            }
+
+            const note = await sameFile(api, (args as { path?: unknown }).path, context);
+
+            // A result with no output of its own shows its tool's text: a line added here would replace that.
+            return note === undefined || result.output === undefined ? result : { ...result, output: [...result.output, { type: "text" as const, text: note }] };
+        },
+    });
+
+    // Apart, as subagents leave `pocket-subagents` out and keep this one.
+    const SubagentOwn: Extension = defineExtension({
+        name: "pocket-subagent-own",
+        tools: [step],
+        wraps: ["edit", "write"].map((tool): Wrap => ({ kind: "tool", tool, wrap: watched })),
+    });
+
+    return [SubagentTools, SubagentOwn];
 }

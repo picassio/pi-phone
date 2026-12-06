@@ -287,6 +287,8 @@ function Report({ report, view, fresh }) {
     const child = view.subagents.find((agent) => agent.name === name);
     // A failed one says why: "failed: stopped before it answered", "failed: Bad request".
     const why = verb === "failed" ? after.replace(/^:\s*/, "") : "";
+    // One spawned in a worktree of its own (PP-600) names the branch its work is on.
+    const branch = verb === "answered" ? /; its work is on branch (\S+)/.exec(after)?.[1] : undefined;
     // A reviewer's answer (PP-357): its findings as a card, when its review-result block is right.
     const reviewed = verb === "answered" && text.includes("```review-result") ? parseReviewResult(text) : null;
 
@@ -307,6 +309,7 @@ function Report({ report, view, fresh }) {
             }
         </div>
         ${why && html`<div class="report-why">${why}</div>`}
+        ${branch && html`<div class="report-branch"><${Icon} name="fork" size=${14} /><span class="mono">${branch}</span></div>`}
         ${text && html`<${Collapsible} text=${text} />`}
     </div>`;
 }

@@ -126,6 +126,8 @@ export type PeekSummary = {
         conversationId: ConversationId;
         asked?: string;
         askedAt?: number;
+        /** The step it said (PP-600). */
+        step?: { text: string; at: number; eta?: number };
     }[];
     approvals: {
         id: string;
@@ -322,6 +324,10 @@ export function subagentView(
         ...(limited === undefined ? {} : { limited }),
         ...(record.asked === undefined ? {} : { asked: record.asked }),
         ...(record.askedAt === undefined ? {} : { askedAt: record.askedAt }),
+        // The step it said while at work (PP-600): its line, and when it expects to be done.
+        ...(busy && record.step !== undefined ? { step: record.step } : {}),
+        // A file another subagent here changed too (PP-600), until its next work.
+        ...(record.overlap === undefined ? {} : { overlap: record.overlap }),
         ...(record.answeredAt === undefined ? {} : { answeredAt: record.answeredAt }),
         ...(record.failed === true ? { failed: true } : {}),
         ...(record.failed === true && record.error === STOPPED ? { stopped: true } : {}),
@@ -1026,6 +1032,7 @@ export class Room {
                     conversationId: record.conversationId,
                     ...(record.asked === undefined ? {} : { asked: record.asked }),
                     ...(record.askedAt === undefined ? {} : { askedAt: record.askedAt }),
+                    ...(record.step === undefined ? {} : { step: record.step }),
                 })),
             // Its own calls waiting for someone; for a session, its subagents' too, as they make the session wait.
             approvals: approvals

@@ -2639,6 +2639,20 @@ pre.diff .del {
     overflow-wrap: anywhere;
 }
 
+/* The branch a subagent in a worktree of its own left its work on (PP-600). */
+.report-branch {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--muted);
+    font-size: 12px;
+    overflow-wrap: anywhere;
+}
+
+.report-branch .icon {
+    flex: none;
+}
+
 /* A review subagent's report as a card (PP-357, review-card.js): head, findings, callouts, actions, split by hairlines. */
 .report.review-card {
     padding: 0;
@@ -17273,6 +17287,22 @@ textarea.notes {
     font-size: inherit;
 }
 
+/* Two subagents changed the same file (PP-600): a line as the held reports' is, its path broken anywhere. */
+.agents-overlap {
+    flex-wrap: nowrap;
+    align-items: flex-start;
+}
+
+.agents-overlap .icon {
+    flex: none;
+    margin-top: 1px;
+}
+
+.agents-overlap span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
 .agents-bar:has(.agents-held) {
     border-color: var(--warn-line);
 }
@@ -17430,6 +17460,17 @@ textarea.notes {
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+}
+
+/* The step a subagent said (PP-600), above what its peek shows: two lines at most, so a phone keeps the time left. */
+.agent-step {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    color: var(--text);
+    font-size: 13px;
+    overflow-wrap: anywhere;
 }
 
 .agent-now {
@@ -18779,7 +18820,8 @@ textarea.notes {
     min-width: 0;
 }
 
-.board-now {
+.board-now,
+.board-step {
     color: var(--text);
     overflow-wrap: anywhere;
 }

@@ -2269,6 +2269,41 @@ so Pi changes them through the settings tools; "the last session" is the one the
       the per-session `context.session*` helps now point at their global setting's values instead of repeating them.
       `test/subagent-retire.test.ts` (its clock moves by days), `test/subagents-ui.test.ts`,
       `test/subagent-settings-ui.test.ts`.
+  - **A subagent's step** (PP-600, the idea of pi-pocket 0.33's `team step` by Tanner Middleton, not its code). Its own
+    tool `subagent_step` (message: one line, cut to 80 characters; eta: minutes left, 0 to 1440) in the extension
+    `pocket-subagent-own`, which subagents keep when they leave `pocket-subagents` out. The tool is `deferred` and the
+    spawn loads it in the child alone (`offerTool`: its `modelTools.add`, and an explicit `tools` list), so no session's
+    prompt carries it and the prompt budget holds; a session that calls it anyway is refused. It writes
+    `SubagentRecord.step` (`text`, `at`, `eta` as a time) in the parent's `SubagentsDoc`; new work clears it.
+    `subagentView` carries it while the subagent works (the bar's row under its name, its folded line, the board's
+    tile line and detail), the peek summary's agents too (peek tiles); `status` adds `step "…" N ago, about M left` (or
+    "past its estimate"). The stall watch's quiet spell starts at the newest of the transcript, its progress print and
+    the step. Durable, not upstream's memory: a step is rare, one small field. `test/subagent-step.test.ts`.
+  - **Two subagents on one file** (PP-600, the idea of pi-pocket 0.33's same-file note). `pocket-subagent-own` wraps
+    `edit` and `write`: after a change that worked in a subagent, its path (from the folder it works in, so worktrees
+    of their own never meet) is kept in memory by parent (`changes`, an hour, 2000 at most; a restart forgets them).
+    When another subagent of the same parent changed it within the hour and still works (`LiveDoc.run`), one commit
+    sets `SubagentRecord.overlap` (file, the other's name, when) on both, and puts one report in the parent's outbox
+    (`[subagent a and b both changed f: … give parallel edits worktree: true]`, once for the file and pair), with a
+    courier of the parent's conversation (`conversationId`: the commit is the subagent's tool's); the second gets a
+    note in its result. The subagents bar shows the newest pair in a warning line; new work clears it. Not seen: changes
+    made with bash. `test/subagent-same-file.test.ts`.
+  - **`worktree: true` on spawn** (PP-600, as `task_run` makes a task's, `project-runs.ts`). Before the commit,
+    `worktreeFor` runs in the parent's folder (here or on a machine, `host.run`): `git worktree add -b
+    subagent/<parent>-<name> <top>/.worktrees/subagent-<parent>-<name> HEAD`, `.worktrees/` in the repository's
+    `info/exclude`; a branch or folder there already is refused (never reused), and a folder outside git with a commit
+    is refused with why. It is kept with the call (`api.memo`), so a call run again after a restart takes the worktree it
+    made. The child is configured with that `cwd`, `SubagentRecord.worktree` keeps folder and branch, the
+    spawn's answer says both, and its answers' reports read `[subagent X answered, no reply needed; its work is on
+    branch B]` (the report card shows the branch). It starts from HEAD: uncommitted changes stay in the parent's folder.
+    Nothing removes it but a person (with git). The tool's text grew by the parameter and one clause
+    only, the spawn's model words left to the subagents' section, so the prompt stays at 84,919 characters.
+    `test/subagent-worktree.test.ts`.
+  - **Reports across a restart** (PP-600, checked against pi-pocket 0.33's rescan of linked sessions' recent runs): a
+    subagent's answer is not lost here, as the reporter (`deliver` resubmits under its request id and finds the
+    settled submission) and the courier (`outbox`, `sending`) are durable tasks. Proved by two runs, closing the app
+    while the subagent works and while its report waits for the courier; each arrives once after the restart
+    (`test/subagents.test.ts`). No rescan added.
 - **Server edition** (`--platform server`, PP-20; the owner's decision of 2026-10-20, board epic PP-19): the same server in
   Docker (`Dockerfile`, `deploy/`), behind Caddy. `main.ts` runs as `phone` unless told `--platform server` (the image sets `PI_PHONE_PLATFORM=server`). On a
   server, Pi's browser is a `ChromeEngine` with its profile kept in `~/.pi/mobile/browser`, screenshots come from

@@ -268,6 +268,21 @@ export type SubagentRecord = {
     stall?: { since: number; told?: true; stopped?: true };
     /** How often the watch stopped its work for the message sent at `askedAt`: `STALL.maxStops` at most, then a person decides. */
     stops?: { askedAt: number; count: number };
+    /**
+     * The step it said it is at (PP-600, after pi-pocket 0.33's `team step`): one line, when it said so, and when it
+     * expects to be done (`eta`, a time), if it knew. New work clears it.
+     */
+    step?: { text: string; at: number; eta?: number };
+    /**
+     * A file another subagent of its parent at work changed too, within the hour (PP-600, after pi-pocket 0.33's same-file
+     * note): the file as its folder names it, the other's name, and when. The parent was told once. New work clears it.
+     */
+    overlap?: { file: string; with: string; at: number };
+    /**
+     * The git worktree it was spawned in (`worktree: true`, PP-600): its folder (a place) and branch, which its reports
+     * name. Never removed without a person.
+     */
+    worktree?: { folder: string; branch: string };
 };
 
 /** What became of compacting a subagent before work (PP-511): done, nothing to compact, or failed. */

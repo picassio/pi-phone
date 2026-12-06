@@ -531,3 +531,10 @@ is skipped on purpose.
   Test: `test/prompt-prefix.test.ts`, after upstream's (each request starts with the one before, across days). The
   same commit's idea for pi-phone's own volatile line: the machine tools' updates (PP-325) stay as the session first
   had them (`frozenUpdates`), so an install elsewhere rewrites no open session's prompt.
+- Ideas from Agent Teams (PP-600, from pi-pocket 0.33.0's `extensions/agent-teams.ts`, `linked-sessions.ts` and
+  `web/team-bar.js`, Tanner Middleton): ideas only, written anew for pi-phone's subagents, no code taken and Agent
+  Teams not ported. `team step` (one line and the minutes left) became `subagent_step`, a tool only subagents get, its
+  step in their record and the stall watch's progress; the same-file note (`sameFile` after `edit`/`write`) became a
+  wrap of those tools that warns the parent once and the subagents bar; `team start`'s `worktree: true` became a
+  spawn's, made as `task_run` makes a task's worktree. The startup sweep of recent runs for lost reports was checked
+  and not taken: a run shows subagents' reports survive a restart already (DESIGN.md).

@@ -29,6 +29,19 @@ const route: FauxResponseStep = (request) => {
     const { role, text } = lastText(request as never);
     const subagent = /You are the subagent \\"([^\\]+)\\"/.exec(all)?.[1];
 
+    // A subagent that says its step first (PP-600), then works on.
+    if (subagent === "stepping") {
+        return role === "toolResult" && text.startsWith("Step noted")
+            ? fauxAssistantMessage([fauxToolCall("bash", { command: "sleep 30" })], { stopReason: "toolUse" })
+            : role === "user"
+              ? fauxAssistantMessage([fauxToolCall("subagent_step", { message: "running the tests", eta: 10 })], { stopReason: "toolUse" })
+              : fauxAssistantMessage([fauxText("stepping: all good")]);
+    }
+
+    if (text === "orchestrate steps") {
+        return fauxAssistantMessage([fauxToolCall("subagent", { action: "spawn", name: "stepping", message: "Run the tests." })], { stopReason: "toolUse" });
+    }
+
     if (subagent?.startsWith("slow") && role !== "toolResult") {
         return fauxAssistantMessage([fauxToolCall("bash", { command: "sleep 30" })], {
             stopReason: "toolUse",
@@ -224,6 +237,26 @@ test("Retire idle subagents asks first, retires the idle ones, and lists them un
     // It keeps its name there.
     await says(".topbar .title-main", /^quick$/);
     await app.commands.abort((await app.harness.snapshot(SubagentsDoc, id, context))!.agents.slow!.conversationId, owner(app));
+});
+
+test("the bar shows a working subagent's step with the time left, and a same-file warning (PP-600)", real, async () => {
+    const id = await newSession(app);
+
+    await freshPage();
+    await page.setViewport(VIEWPORTS.mobile);
+    assert.equal((await page.navigate(`${base}/s/${id}`)).error, undefined, `the page loaded session ${id}`);
+    await see(`return JSON.stringify(document.querySelector(".composer textarea") !== null)`, "the session");
+    await app.commands.submit(id, owner(app), { text: "orchestrate steps", requestId: `steps-${id}` });
+    await until(async () => (await app.harness.snapshot(SubagentsDoc, id, context))?.agents.stepping?.step !== undefined, "its step");
+    // As the same-file check sets it, for a pair at work (test/subagent-same-file.test.ts runs the check itself).
+    await app.harness.commit(async (tx) => {
+        (await tx.doc(SubagentsDoc, id)).agents.stepping!.overlap = { file: "src/invoice.ts", with: "renamer", at: Date.now() };
+    }, context);
+    await says('[data-part="subagents-overlap"]', /^stepping and renamer both changed src\/invoice\.ts\. Pi was told\.$/);
+    await settled();
+    await page.click({ selector: ".agents-summary" });
+    await says('[data-part="subagent-step"]', /^running the tests · about (9|10) min left$/);
+    await app.commands.abort((await app.harness.snapshot(SubagentsDoc, id, context))!.agents.stepping!.conversationId, owner(app));
 });
 
 test("the board shows a sub-tile for each subagent at work, with what it does", real, async () => {

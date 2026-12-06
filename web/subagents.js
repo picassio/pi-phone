@@ -5,7 +5,7 @@
 // subagents" (PP-515), on a confirm, and the Retired list, fetched when opened: a row each, which opens its kept
 // conversation.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { nowDoing } from "./agent-now.js";
+import { nowDoing, stepText } from "./agent-now.js";
 import { formatDuration, t, tn } from "./i18n.js";
 import { useOnScreen } from "./peeks.js";
 import { fromServer } from "./seen.js";
@@ -202,6 +202,7 @@ function AgentRow({ agent }) {
                     <${SubagentModel} agent=${agent} pill=${true} />
                     ${agent.reporting && html`<span class="agent-chip">${t("report on its way to Pi")}</span>`}
                 </span>
+                ${agent.busy && stepText(agent) && html`<span class="agent-step" data-part="subagent-step">${stepText(agent)}</span>`}
                 ${agent.busy && html`<span class="agent-now">${nowDoing(agent)}</span>`}
                 ${status === "failed" && agent.error && html`<span class="agent-error">${agent.error}</span>`}
                 ${agent.asked && html`<span class="agent-asked">${agent.asked}</span>`}
@@ -237,6 +238,23 @@ function Held({ why }) {
                   </button>`
                 : html`<span>${t("They go once the owner raises it.")}</span>`
         }
+    </div>`;
+}
+
+/**
+ * Two subagents at work changed the same file (PP-600): the newest such pair, folded or not. Pi was told once; the line
+ * goes with their next work.
+ */
+function Overlap({ agents }) {
+    const found = agents.filter((agent) => agent.overlap).sort((a, b) => b.overlap.at - a.overlap.at)[0];
+
+    if (!found) {
+        return null;
+    }
+
+    return html`<div class="agents-held agents-overlap" role="status" data-part="subagents-overlap">
+        <${Icon} name="alert" size=${16} />
+        <span>${t("{a} and {b} both changed {file}. Pi was told.", { a: found.name, b: found.overlap.with, file: found.overlap.file })}</span>
     </div>`;
 }
 
@@ -375,10 +393,12 @@ function Bar({ agents, all, retiredCount, active, open, held }) {
         return () => clearInterval(timer);
     }, [working.length]);
 
+    // What the newest one does: the step it said (PP-600), else its peek.
+    const leadDoing = lead ? stepText(lead) || nowDoing(lead) : "";
     // What the button says, the newest one's work too: the label stands for everything in it.
     const label =
         lead && !open
-            ? t("Subagents: {summary}. {name}: {doing}", { summary, name: lead.name, doing: nowDoing(lead) })
+            ? t("Subagents: {summary}. {name}: {doing}", { summary, name: lead.name, doing: leadDoing })
             : t("Subagents: {summary}", { summary });
 
     return html`<div
@@ -407,7 +427,7 @@ function Bar({ agents, all, retiredCount, active, open, held }) {
                     lead &&
                     !open &&
                     html`<span class="agents-lead" data-peek=${lead.conversationId}>
-                        ${lead.name}: ${nowDoing(lead)}
+                        ${lead.name}: ${leadDoing}
                     </span>`
                 }
                 <span class="agents-chevron"><${Icon} name="chevron" size=${16} /></span>
@@ -428,6 +448,7 @@ function Bar({ agents, all, retiredCount, active, open, held }) {
             }
         </div>
         ${held && html`<${Held} why=${held} />`}
+        <${Overlap} agents=${agents} />
         ${
             open &&
             shown.length > 0 &&

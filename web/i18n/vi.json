@@ -4227,5 +4227,9 @@
     "Another model:": "Mô hình khác:",
     "Reset zoom": "Về 100%",
     "Full screen": "Toàn màn hình",
-    "Open in the viewer": "Mở trong trình xem"
+    "Open in the viewer": "Mở trong trình xem",
+    "{step} · about {n} min left": "{step} · còn khoảng {n} phút",
+    "{step} · past its estimate": "{step} · đã quá thời gian dự kiến",
+    "Step": "Bước",
+    "{a} and {b} both changed {file}. Pi was told.": "{a} và {b} cùng sửa {file}. Đã báo Pi."
 }

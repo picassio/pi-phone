@@ -6,6 +6,26 @@ import { fromServer } from "./seen.js";
 import { store } from "./store.js";
 import { formatWhen } from "./ui.js";
 
+/**
+ * The step a working subagent said it is at (PP-600), and the time left it gave: "running tests · about 10 min left",
+ * "running tests · past its estimate". Empty without one.
+ */
+export function stepText(agent, now = Date.now()) {
+    const step = agent.step;
+
+    if (!step?.text) {
+        return "";
+    }
+
+    if (step.eta === undefined) {
+        return step.text;
+    }
+
+    const left = Math.ceil((fromServer(step.eta) - now) / 60_000);
+
+    return left > 0 ? t("{step} · about {n} min left", { step: step.text, n: left }) : t("{step} · past its estimate", { step: step.text });
+}
+
 /** What a working subagent does this moment: its peek's waiting call, running call, or words. */
 export function nowDoing(agent, peek = store.state.peeks?.[agent.conversationId]) {
     // Its request waits for its provider's limit to clear: that is what it does, whatever its peek last showed.

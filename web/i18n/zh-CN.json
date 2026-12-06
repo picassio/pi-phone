@@ -4247,5 +4247,9 @@
     "Another model:": "另一个模型：",
     "Reset zoom": "恢复 100%",
     "Full screen": "全屏",
-    "Open in the viewer": "在查看器中打开"
+    "Open in the viewer": "在查看器中打开",
+    "{step} · about {n} min left": "{step} · 约剩 {n} 分钟",
+    "{step} · past its estimate": "{step} · 已超出预计时间",
+    "Step": "步骤",
+    "{a} and {b} both changed {file}. Pi was told.": "{a} 和 {b} 都改了 {file}。已告知 Pi。"
 }

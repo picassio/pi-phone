@@ -2,7 +2,7 @@
 // does this moment, from its own peek (or, until that arrives, what it was asked). Peek tiles nest these in a session's
 // tile; the subagents board shows them under a session's row.
 import { useRef } from "preact/hooks";
-import { nowDoing } from "./agent-now.js";
+import { nowDoing, stepText } from "./agent-now.js";
 import { store } from "./store.js";
 import { SubagentModel } from "./subagents.js";
 import { html } from "./ui.js";
@@ -24,6 +24,13 @@ function doingOf(agent, peek) {
 
     if (approval !== undefined) {
         return `${approval.tool} ${approval.subject}`.trim();
+    }
+
+    // The step it said, with the time left (PP-600).
+    const said = stepText(agent);
+
+    if (said) {
+        return said;
     }
 
     const doing = nowDoing(agent, peek);
