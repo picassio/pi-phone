@@ -1312,7 +1312,11 @@ so Pi changes them through the settings tools; "the last session" is the one the
   a scheduled one, a turn note) gets it alike, and the transcript the app shows is unchanged. No setting puts the date
   back in the prompt: Pi has it either way. Upstream leaves it out (`PI_POCKET_PROMPT_DATE=1` brings it back) and
   reads its runtime facts with `background` `runtime`, which pi-phone's prompt never had. `test/prompt-prefix.test.ts`
-  (upstream's idea): across days, each request of a session starts with the one before, byte for byte.
+  (upstream's idea): across days, each request of a session starts with the one before, byte for byte. Antigravity
+  numbers its requests by the messages (its trajectory by the person's messages, its step by the contents), so its
+  transport folds each note into the user message after it (`foldDateNotes`): a note of its own made agy's steps 2, 3, 4
+  where agy sends 1, 2, 3. The other transports number nothing by the messages (Copilot's `X-Initiator` reads only the
+  last one, which is never a note).
 - **A session's own system prompt** (PP-560, `system-prompt.ts`; the owner's choices of 2026-11-29): the owner replaces
   Pi's prompt for one session, with no length limit. Menu › System prompt (`web/sheets/system-prompt.js`, linked as
   `?sheet=system-prompt`) and the setting `sessions.systemPrompt` (`base: <text>`, `full: <text>` or none; target the

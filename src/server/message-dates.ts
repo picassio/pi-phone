@@ -8,7 +8,7 @@
  *
  * The date is the app's local one (its time zone, as schedules' clock times are), with the weekday.
  */
-import type { Message } from "@earendil-works/pi-ai";
+import type { Message, TextContent } from "@earendil-works/pi-ai";
 
 /** How a date note starts: what reads a request (prompt-eval, tests) tells it from a person's words by it. */
 export const DATE_NOTE = "<date>";
@@ -43,4 +43,40 @@ export function withDates(messages: readonly Message[], zone: string): Message[]
     }
 
     return dated;
+}
+
+/** A date note as `withDates` makes it: a user message of that one text. */
+const NOTE_TEXT = /^<date>Today: \w+ \d{4}-\d{2}-\d{2}, [^<]+<\/date>$/;
+
+function dateNoteOf(message: Message): TextContent | undefined {
+    const only = message.role === "user" && Array.isArray(message.content) && message.content.length === 1 ? message.content[0] : undefined;
+
+    return only?.type === "text" && NOTE_TEXT.test(only.text) ? only : undefined;
+}
+
+/**
+ * `messages` with each date note as the first part of the user message it stands before, for a transport that numbers
+ * its requests by the messages (Antigravity: its trajectory by the person's messages, its step by the contents). A note
+ * of its own would count as one more message and turn: agy's steps were 2, 3, 4 where agy sends 1, 2, 3.
+ */
+export function foldDateNotes(messages: readonly Message[]): Message[] {
+    const folded: Message[] = [];
+
+    for (let index = 0; index < messages.length; index++) {
+        const message = messages[index]!;
+        const next = messages[index + 1];
+        const note = dateNoteOf(message);
+
+        if (note !== undefined && next?.role === "user") {
+            const content = typeof next.content === "string" ? [{ type: "text" as const, text: next.content }] : next.content;
+
+            folded.push({ ...next, content: [note, ...content] });
+            index++;
+            continue;
+        }
+
+        folded.push(message);
+    }
+
+    return folded;
 }

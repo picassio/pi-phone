@@ -31,6 +31,7 @@ import { appSettings } from "../src/server/settings-registry.ts";
 import { AgyMedia } from "../src/server/antigravity-media.ts";
 import { ENTERPRISE_FULL_CATALOG } from "./support/enterprise-catalog.ts";
 import { HttpError } from "../src/server/errors.ts";
+import { withDates } from "../src/server/message-dates.ts";
 
 const UA = "antigravity/cli/1.5.15 (aidev_client; os_type=linux; arch=amd64; cl=1027820220; auth_method=consumer)";
 const NOW = Date.parse("2026-11-23T08:00:00Z");
@@ -921,6 +922,43 @@ test("a request is agy's: its headers, envelope, the effort's model and thinking
     assert.deepEqual(contents[2]!.parts[0]!.functionResponse, { name: "read", response: { output: "hello" }, id: "call_42" });
     assert.equal(next.message.stopReason, "stop");
     assert.equal(next.message.content[0]!.type === "text" && next.message.content[0]!.text, "It says hello.");
+});
+
+test("the date notes (PP-598) go inside the person's messages: agy's trajectory, step and request ids are as without them", async () => {
+    const reply = sse({ response: { candidates: [{ content: { role: "model", parts: [{ text: "Sure." }] }, finishReason: "STOP" }] } });
+    const answer: AssistantMessage = {
+        role: "assistant",
+        content: [{ type: "text", text: "Hello." }],
+        api: "google-gemini-cli",
+        provider: AGY_PROVIDER,
+        model: "gemini-3.8-flash",
+        usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+        stopReason: "stop",
+        timestamp: NOW,
+    };
+    // The second message a day later: a note before each.
+    const messages: Context["messages"] = [
+        { role: "user", content: "Hi", timestamp: NOW },
+        answer,
+        { role: "user", content: [{ type: "text", text: "And now?" }], timestamp: NOW + 86_400_000 },
+    ];
+    const dated = withDates(messages, "Asia/Saigon");
+
+    assert.equal(dated.length, 5, "two notes");
+    const plain = await turn("gemini-3.8-flash", { systemPrompt: "You are Pi.", messages }, undefined, reply, "session-9");
+    const noted = await turn("gemini-3.8-flash", { systemPrompt: "You are Pi.", messages: dated }, undefined, reply, "session-9");
+    const ids = (body: Body) => [body.requestId.split("/").slice(3), body.request.labels.last_step_index, body.request.labels.trajectory_id, body.request.labels.request_id];
+
+    assert.deepEqual(ids(noted.body!), ids(plain.body!));
+    assert.equal(noted.body!.requestId.split("/")[4], "3");
+    assert.deepEqual(
+        noted.body!.request.contents.map((content) => [content.role, content.parts.map((part) => part.text)]),
+        [
+            ["user", ["<date>Today: Monday 2026-11-23, Asia/Saigon</date>", "Hi"]],
+            ["model", ["Hello."]],
+            ["user", ["<date>Today: Tuesday 2026-11-24, Asia/Saigon</date>", "And now?"]],
+        ],
+    );
 });
 
 test("each model's thinking as agy sends it: xhigh as its number, GPT-OSS its budget, Claude low with the legacy schema; pictures go inline", async () => {

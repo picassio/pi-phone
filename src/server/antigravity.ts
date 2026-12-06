@@ -57,6 +57,7 @@ import { AgyBackground, type AgyRead, agyTransport, goHeaders, type WireRequest,
 import { APP_ROOT } from "./config.ts";
 import { ClearcutClient } from "./antigravity-clearcut.ts";
 import { HttpError } from "./errors.ts";
+import { foldDateNotes } from "./message-dates.ts";
 
 export const AGY_PROVIDER = "google-antigravity";
 export const AGY_NAME = "Google Antigravity";
@@ -1188,7 +1189,10 @@ export function antigravity(options: AgyOptions = {}): AgyRuntime {
         reasoning: ModelThinkingLevel | undefined,
     ) => {
         const events$ = createAssistantMessageEventStream();
-        const normalized = collapseSystemMessages(context);
+        const collapsed = collapseSystemMessages(context);
+        // agy numbers its trajectories by the person's messages and its steps by the contents: a date note (PP-598)
+        // goes inside the message it stands before, not as one more of each.
+        const normalized = { ...collapsed, messages: foldDateNotes(collapsed.messages) };
 
         // After the turn, agy reads the quota again (`AgyBackground.afterTurn`).
         let ended = () => {};
