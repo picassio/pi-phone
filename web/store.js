@@ -1,6 +1,7 @@
 // App state, the server connection, and API calls. Components read `store.state` and re-render on `store.subscribe`.
 import { BASE, routeOf } from "./base.js";
 import { onRoute, pushRoute, upTo } from "./back.js";
+import { forgetAsks } from "./ask-answers.js";
 import { sessionForest } from "./session-tree.js";
 import { liveMessage } from "./live.js";
 import { chooseLanguage, t, tServer } from "./i18n.js";
@@ -665,20 +666,26 @@ export function roleAllows(permission, state = store.state) {
  */
 let signedOut = false;
 
+/** Signed out: what this browser kept for the person who leaves goes, unsent answers on ask cards too (PP-487). */
+function leave() {
+    signedOut = true;
+    forgetAsks();
+}
+
 /** End this browser's sign-in, and go to the sign-in page. */
 export function signOut() {
     return attempt(async () => {
         // Behind the server edition's gateway: its sign-in is the one to end (PP-21).
         if (store.state.server?.gateway) {
             await fetch("/auth/api/sign-out", { method: "POST", headers: { "content-type": "application/json" }, body: "{}", credentials: "same-origin" });
-            signedOut = true;
+            leave();
             location.href = "/auth/sign-in";
 
             return;
         }
 
         await api("logout", {});
-        signedOut = true;
+        leave();
         location.href = "/";
     });
 }

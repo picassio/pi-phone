@@ -7,6 +7,7 @@ import { DownloadButton, MadeAudio, MadeTranscript } from "./audio-results.js";
 import { routeSliding } from "./back.js";
 import { describeCall, describersRevision } from "./calls.js";
 import { DiffBlock } from "./diff.js";
+import { askEntry, keptAsks, keptValues, toKeep } from "./ask-answers.js";
 import { fromServer } from "./seen.js";
 import { LinkedSessions } from "./linked-sessions.js";
 import { splitQuotes } from "./quote-text.js";
@@ -2543,6 +2544,13 @@ function PhoneControlLine({ conversationId }) {
 }
 
 /**
+ * The approvals waiting in `conversationId` as the server last sent them, or undefined while another session shows: only
+ * the view of that session says which asks ended.
+ */
+const waitingIn = (conversationId) =>
+    store.state.view.conversation?.id === conversationId ? (store.state.view.approvals ?? []) : undefined;
+
+/**
  * A question for the person Pi works for, from an extension (`host.ask`, ported from pi-pocket 0.22.0): its fields, sent
  * only by that person, and declined by anyone who can steer. What is typed goes to the extension that asked, never to Pi
  * or into the transcript.
@@ -2550,15 +2558,67 @@ function PhoneControlLine({ conversationId }) {
 function AskCard({ approval }) {
     const { me, users } = store.state;
     const form = approval.form;
-    const [values, setValues] = useState(() => Object.fromEntries(form.fields.map((field) => [field.name, ""])));
-    const [busy, setBusy] = useState(false);
     const owner = users?.find?.((each) => each.role === "owner")?.id;
     const mine = (approval.requestedBy ?? owner) === me?.id;
+    const person = me?.id;
+    // Unsent answers come back after a switch, a reload or a restart (`ask-answers.js`, PP-487); a secret never does.
+    const [values, setValues] = useState(() => {
+        const empty = Object.fromEntries(form.fields.map((field) => [field.name, ""]));
+
+        if (!mine) {
+            return empty;
+        }
+
+        const kept = keptAsks(person, approval, waitingIn(approval.conversationId));
+        const saved = keptValues(form, kept[askEntry(approval)]);
+
+        // What does not fit the form goes, or it would come back if the form fit it again.
+        if (saved === null && askEntry(approval) in kept) {
+            keptAsks(person, approval, undefined, null);
+        }
+
+        return saved ?? empty;
+    });
+    const [busy, setBusy] = useState(false);
     const who = users?.find?.((each) => each.id === approval.requestedBy)?.name;
     const ready = form.fields.every((field) => values[field.name] !== "");
+    const change = (next) => {
+        setValues(next);
+
+        if (mine) {
+            keptAsks(person, approval, waitingIn(approval.conversationId), toKeep(form, next));
+        }
+    };
+    // As the server's view of its session comes, answers of asks that ended there go.
+    const synced = waitingIn(approval.conversationId) !== undefined;
+
+    useEffect(() => {
+        if (mine && synced) {
+            keptAsks(person, approval, waitingIn(approval.conversationId));
+        }
+    }, [mine, synced]);
+    // The card leaving the server's view of its session (answered elsewhere, cancelled, the run stopped) drops what was
+    // typed; a switch to another session keeps it.
+    useEffect(
+        () => () => {
+            const waiting = waitingIn(approval.conversationId);
+
+            if (mine && waiting !== undefined && !waiting.some((each) => askEntry(each) === askEntry(approval))) {
+                keptAsks(person, approval, waiting, null);
+            }
+        },
+        [mine],
+    );
+    // Sent or declined: what was typed goes. Turned down by the server: it stays, to try again.
     const run = (work) => {
         setBusy(true);
-        attempt(work).finally(() => setBusy(false));
+        attempt(async () => {
+            await work();
+
+            if (mine) {
+                keptAsks(person, approval, undefined, null);
+            }
+        }).finally(() => setBusy(false));
     };
     const send = () => run(() => actions.answerAsk(approval.id, values));
     // The words an extension gives are its own; the two the app chooses when it gives none are the app's.
@@ -2596,7 +2656,7 @@ function AskCard({ approval }) {
                               autocapitalize="off"
                               spellcheck="false"
                               disabled=${busy}
-                              onInput=${(event) => setValues({ ...values, [field.name]: event.currentTarget.value })}
+                              onInput=${(event) => change({ ...values, [field.name]: event.currentTarget.value })}
                           />
                       </label>`,
                   )}
@@ -2769,7 +2829,8 @@ function ApprovalCard({ approval }) {
     }
 
     if (approval.form?.type === "ask") {
-        return html`<${AskCard} approval=${approval} />`;
+        // One card for each ask: a later one with the same id starts anew.
+        return html`<${AskCard} key=${askEntry(approval)} approval=${approval} />`;
     }
 
     if (approval.form?.type === "extension") {

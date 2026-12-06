@@ -1054,7 +1054,11 @@ so Pi changes them through the settings tools; "the last session" is the one the
   by `POST /api/asks/<id>` through `answerAsk`, which checks each field (`checkValues`) and hands the values to the
   asker in `ApprovalAnswer.values` only. The person Pi works for answers it (the owner when nobody is known;
   `cannotAllow`), anyone who can steer declines, and a plain Allow is refused. `AskCard` in `transcript.js`; the
-  decision is kept with `ask: true` (Answered / Declined). An interview's Submit and Skip are its person's or the
+  decision is kept with `ask: true` (Answered / Declined). What its person types and has not sent is kept in this
+  browser (`ask-answers.js`, PP-487 from pi-pocket 0.28.0): `pocket.ask.<person>.<session>`, by ask (`id@callId`, the
+  same when the call asks again after a restart), a secret field never; it goes on Send or Decline, when the server's
+  view of the session no longer lists the ask, and at sign-out. An interview needs none of it: its draft is saved on
+  the server as the person goes. An interview's Submit and Skip are its person's or the
   owner's too (`answerInterview`; others help with the draft), and nothing is allowed for someone who can no longer
   steer there (`canSteer`). **Access ends, work ends** (PP-577, pi-pocket 3c74dadb): `setAccess`, `removeUser` and a
   teammate's change run `#cancelRevoked`, which withdraws that person's queued messages (one scan of Pi Durable's
