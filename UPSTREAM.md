@@ -389,3 +389,7 @@ is skipped on purpose.
   (`host.classify`, ONNX); `surfaceComponent` (no Surfaces); isolated workspace providers (pi-phone has no
   `registerWorkspaceProvider`); `sessionAction`, `sessionChips` and the rest of 0.20's session-list points, and the
   upstream UI rework they sit in (the owner's choice).
+- Message times after a late hello (PP-208, from pi-pocket 0.24: #162, a419b2d0 and 78f3644c by @bketelsen):
+  `web/clock.js` (`fitClock`, `moment`) and the `helloAsked` wiring in `store.js` (the first hello of a new stream,
+  a new poll session and `GET /api/me` bound the offset from above) as upstream's. Tests: `test/clock.test.ts` and
+  `test/clock-ui.test.ts`, upstream's with pi-phone's test browser.

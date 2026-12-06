@@ -3,6 +3,7 @@ import { BASE, routeOf } from "./base.js";
 import { onRoute, pushRoute, upTo } from "./back.js";
 import { sessionForest } from "./session-tree.js";
 import { liveMessage } from "./live.js";
+import { fitClock, moment } from "./clock.js";
 import { chooseLanguage, t, tServer } from "./i18n.js";
 import { DICTATION_LANGUAGE_KEY, followVoiceLanguage } from "./android-speech.js";
 
@@ -833,18 +834,24 @@ function keptEach(had, next) {
         : items;
 }
 
-/** How far the server's clock is ahead of this browser's, from its last hello (`seen.js`). */
-let clockOffset = 0;
+/** How far the server's clock is ahead of this browser's, from its hellos (`seen.js`); undefined before the first. */
+let clockOffset;
 
-export const serverClockOffset = () => clockOffset;
+export const serverClockOffset = () => clockOffset ?? 0;
+
+/**
+ * When this tab asked for the hello its new connection brings first (`fitClock`): the server reads its clock after
+ * that. Undefined for a hello the server sends of itself, or after a stream reconnects by itself.
+ */
+let helloAsked;
 
 /**
  * The server's facts from a hello. Its clock (`now`) is new in each one and is no change to them: the clock goes to
- * `clockOffset`, and the facts keep the clock of the hello that brought them.
+ * `clockOffset`, and the facts keep the clock of the hello that brought them. `asked`: when this tab asked for it.
  */
-function keptServer(had, next) {
+function keptServer(had, next, asked) {
     if (typeof next?.now === "number") {
-        clockOffset = next.now - Date.now();
+        clockOffset = fitClock(clockOffset, next.now, moment(), asked);
     }
 
     return had && next && sameJson({ ...had, now: 0 }, { ...next, now: 0 }) ? had : next;
@@ -917,7 +924,10 @@ const handlers = {
 
         // Sent again on each connect, mostly as it was: what is the same keeps its identity (`kept`).
         const state = store.state;
+        // Only a new connection's first hello answers this tab's asking; any later one, the server sent of itself.
+        const asked = helloAsked;
 
+        helloAsked = undefined;
         followDictation(data.user.dictation);
 
         setChanged({
@@ -930,7 +940,7 @@ const handlers = {
             models: kept(state.models, data.models),
             ...(Array.isArray(data.usage) ? { usage: kept(state.usage, usageMap(data.usage)) } : {}),
             guard: kept(state.guard, data.guard),
-            server: keptServer(state.server, data.server),
+            server: keptServer(state.server, data.server, asked),
             // Every theme folder (`theme.js`): an older server lists none.
             themeList: kept(state.themeList, Array.isArray(data.themes) ? data.themes : []),
             phoneControl: kept(state.phoneControl, data.server?.phoneControl ?? []),
@@ -1110,6 +1120,7 @@ addEventListener("pageshow", (event) => {
 
 /** Server-sent events: one long response the server writes to as things change. */
 function streamEvents(query) {
+    helloAsked = moment();
     const events = new EventSource(`api/events?${query}`);
     /** The first batch arrived whole: the session's view, or the session list when no session is open. */
     let settled = false;
@@ -1222,6 +1233,7 @@ function pollEvents(query) {
 
         while (!stopped) {
             request = new AbortController();
+            const asked = moment();
 
             try {
                 const response = await fetch(
@@ -1247,9 +1259,11 @@ function pollEvents(query) {
                 }
 
                 if (data.session !== session) {
-                    // A new session (first poll, or the server restarted): it starts with hello and a full view.
+                    // A new session (first poll, or the server restarted): it starts with hello and a full view. The
+                    // server made that session, and read the hello's clock, after this request went out.
                     session = data.session;
                     ack = 0;
+                    helloAsked = asked;
                 }
 
                 failures = 0;
@@ -1436,6 +1450,7 @@ onRoute(() => {
 
 export async function start() {
     try {
+        const asked = moment();
         const hello = await api("me");
 
         store.set({
@@ -1444,7 +1459,7 @@ export async function start() {
             former: hello.former ?? {},
             models: hello.models,
             guard: hello.guard,
-            server: keptServer(store.state.server, hello.server),
+            server: keptServer(store.state.server, hello.server, asked),
             themeList: Array.isArray(hello.themes) ? hello.themes : [],
         });
         connect();
