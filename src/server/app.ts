@@ -1531,7 +1531,8 @@ export class PocketApp {
                     cache: this.mcpTools,
                     manager: this.mcp,
                     defaultCwd: () => this.defaultCwd,
-                    machineName: (id) => this.machines.get(id)?.name ?? id,
+                    // A machine since removed: its id (`get` would throw while tools are listed, PP-581).
+                    machineName: (id) => this.machines.find(id)?.name ?? id,
                 }),
             );
 
@@ -5499,6 +5500,9 @@ export class PocketApp {
                 // What its folder has checked out, for the list's third line: the HEAD file here, git's last word on a machine.
                 const head = meta.archived === true ? undefined : this.workspace.head(Number(id) as unknown as ConversationId, 10 * 60_000);
                 const branch = head === undefined ? undefined : "branch" in head ? head.branch : head.detached.slice(0, 7);
+                // On a machine removed, or a team machine no longer shared (PP-581): the list says so.
+                const machineId = isRemote(meta.cwd) ? parsePlace(meta.cwd).machineId : undefined;
+                const machineGone = machineId !== undefined && this.machines.find(machineId) === undefined;
                 const here = [...(people.get(id) ?? new Map<string, string>())].map(
                     ([userId, name]) => ({ id: userId, name }),
                 );
@@ -5535,6 +5539,7 @@ export class PocketApp {
                     busy,
                     ...(busy && busySince !== undefined ? { busySince } : {}),
                     ...(branch === undefined ? {} : { branch }),
+                    ...(machineGone ? { machineGone: true } : {}),
                     waiting: waiting.has(id),
                     ...(asks.has(id) ? { asks: asks.get(id)! } : {}),
                     ...(limited.has(id) ? { limited: limited.get(id)! } : {}),
@@ -6804,6 +6809,13 @@ export class PocketApp {
     /** The folder a conversation works in. */
     cwdOf(id: ConversationId): string {
         return this.#agents.get(id)?.cwd ?? this.#sessions[String(id)]?.cwd ?? this.defaultCwd;
+    }
+
+    /** How many sessions (archived ones left out) work in a folder on a machine: what removing it leaves behind (PP-581). */
+    sessionsOnMachine(machineId: string): number {
+        return Object.values(this.#sessions).filter(
+            (meta) => meta.pip === undefined && meta.archived !== true && isRemote(meta.cwd) && parsePlace(meta.cwd).machineId === machineId,
+        ).length;
     }
 
     /**

@@ -127,6 +127,12 @@ export class Workspace {
     }
 
     #remoteHead(id: ConversationId, cwd: string, maxAgeMs: number): Head | undefined {
+        // A machine removed, no longer shared, or not set up (its address changed) has no git to ask: no head, as for a
+        // machine that does not answer. The list and views ask from timers, where a throw stops the server (PP-581).
+        if (this.#app.machines.find(parsePlace(cwd).machineId!)?.remote === undefined) {
+            return undefined;
+        }
+
         const known = this.#remoteHeads.get(cwd) ?? { head: undefined, at: 0, asking: false };
 
         this.#remoteHeads.set(cwd, known);

@@ -2018,16 +2018,25 @@ export function appSettings(app: PocketApp): { settings: Setting[]; actions: App
             id: "machines.remove",
             area: "machines",
             title: "Remove a machine",
-            help: "Forget a machine: its sessions stay, but can no longer run there.",
+            help: "Forget a machine: its sessions stay, marked machine removed, but can no longer run there.",
             owner: true,
             args: { machine: "The machine's name or id" },
-            describe: (args) => `Remove the machine ${args.machine ?? ""}`,
+            describe: (args) => {
+                // The card says what removing it leaves behind (PP-581); a name not found fails when it runs.
+                const found = app.machines.list().find((each) => each.id === args.machine || each.name.toLowerCase() === (args.machine ?? "").trim().toLowerCase());
+                const left = found === undefined ? 0 : app.sessionsOnMachine(found.id);
+
+                return `Remove the machine ${args.machine ?? ""}${left === 0 ? "" : ` (${left === 1 ? "1 session works" : `${left} sessions work`} there: they stay, marked machine removed, and can no longer run)`}`;
+            },
             run: async (_user, args) => {
                 const found = machine(args.machine);
+                const left = app.sessionsOnMachine(found.id);
 
                 await app.machines.remove(found.id);
 
-                return `Removed ${found.name}.`;
+                return left === 0
+                    ? `Removed ${found.name}.`
+                    : `Removed ${found.name}. ${left === 1 ? "1 session worked" : `${left} sessions worked`} there: they stay, marked machine removed, and can no longer run there.`;
             },
         },
         {

@@ -58,6 +58,7 @@
     "Could not copy {1}'s {2} to {3}: {4}": "无法将 {1} 的 {2} 复制到 {3}：{4}",
     "Could not unpack {1}'s skills on {2}: {3}": "无法在 {2} 上解压 {1} 的技能：{3}",
     "There is no such machine.": "没有这台机器。",
+    "This session's machine was removed, or is no longer shared with you: the session can no longer run there.": "此会话的机器已被移除，或不再与你共享：该会话无法再在那里运行。",
     "{1} is not set up: open Settings > Machines and connect it first.": "{1} 尚未设置：请先打开 设置 > 机器 并连接它。",
     "Choose the SSH key for this machine.": "请为这台机器选择 SSH 密钥。",
     "askRun is true or false.": "askRun 的值是 true 或 false。",

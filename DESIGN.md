@@ -640,6 +640,13 @@ so Pi changes them through the settings tools; "the last session" is the one the
   The Files panel uploads into the open file's folder or the session's (`workspace.putFile`), here or on the machine,
   never over an existing file. The dock says when the session's machine does not answer (`places.reach`, the
   daemon's `hello`); its connection starts again by itself, so Retry is a look.
+  **A machine gone** (PP-581): removed, or a team machine no longer shared, its sessions stay. What runs on its own
+  (the session list's timer, a view's head timer, MCP's tool list) looks a machine up with `Machines.find`, never
+  `get`/`ready`, which throw: a session on a removed machine once threw "There is no such machine." out of the list's
+  timer and stopped the server on every start. `Workspace.head` asks git only on a machine that is there and set up;
+  the list marks such a session `machineGone` ("machine removed" in place of the machine's name), the dock says the
+  machine was removed, and its requests fail with that. Removing a machine counts its sessions
+  (`PocketApp.sessionsOnMachine`): the Machines sheet's confirm and the `machines.remove` card say how many stay.
   Attachments to a session on a machine are copied to `~/.pi/mobile/uploads/<session>/` there (out of the
   project and its git status), and the message names their paths there; images also go to the model as before.
   Branches (the top bar's chip and the branch sheet) stay phone-only: they read `.git/HEAD` from disk every few

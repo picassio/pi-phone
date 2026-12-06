@@ -56,6 +56,7 @@ import {
     WIDE,
 } from "./ui.js";
 import { WhatsNewCard } from "./guide.js";
+import { splitPlace } from "./place.js";
 
 /**
  * Back to the session list, where it is not beside the conversation: back past the sessions opened from it, as a
@@ -761,7 +762,8 @@ function SessionRow({
         shownRows.add(session.id);
     }, []);
     const title = session.title ?? t("New session");
-    const path = shortPath(session.cwd, home);
+    // On a machine removed, or a team machine no longer shared (PP-581): said in place of the machine's name.
+    const path = session.machineGone ? `${t("machine removed")}: ${splitPlace(session.cwd).path}` : shortPath(session.cwd, home);
     const where = [
         session.worktree ? `${path} ⎇ ${session.worktree.branch}` : path,
         session.model,

@@ -343,8 +343,16 @@ export class Machines {
         return [...this.#machines, ...this.#team].map((machine) => ({ ...machine }));
     }
 
+    /**
+     * The machine, or undefined when there is none by that id: removed, or a team machine no longer shared (PP-581). For
+     * what runs on its own (timers, events, the session list), which must not throw for a session left on one.
+     */
+    find(id: string): Machine | undefined {
+        return this.#machines.find((each) => each.id === id) ?? this.#team.find((each) => each.id === id);
+    }
+
     get(id: string): Machine {
-        const machine = this.#machines.find((each) => each.id === id) ?? this.#team.find((each) => each.id === id);
+        const machine = this.find(id);
 
         if (machine === undefined) {
             throw new HttpError(404, "There is no such machine.");
