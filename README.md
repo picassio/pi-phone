@@ -470,7 +470,10 @@ No Termux, no laptop, no cloud VM.
   viewer previews them.
 - **Rich replies.** Math (KaTeX), Mermaid diagrams and charts, HTML artifacts in a sandbox (with
   [effective-html](https://github.com/plannotator/effective-html)'s design skills), and **interactive answers**: a
-  trip with a map, a calculator, a checklist, drawn as a working UI that keeps its state. The bin in the artifact
+  trip with a map, a calculator, a checklist, drawn as a working UI that keeps its state. **Inline artifacts**: a small
+  HTML page (a chart, a comparison, a mockup) shows right in the chat above Pi's reply, in the app's theme (every
+  theme, light and dark, live), as tall as its page, with zoom, full screen and Open in the viewer; its links open in
+  the browser, local pictures are embedded when Pi publishes it, and Pi gets its height and errors back. The bin in the artifact
   viewer, or on an artifact's newest card in Artifacts, deletes it with all its versions and its page on anyone's rail
   (after a confirm; viewers cannot); a new artifact with that id starts after its last version. Pi deletes one with
   `app_action artifacts.delete`, on a card.
@@ -1382,6 +1385,10 @@ pi-phone is mostly other people's work, put together for a phone. Thank you to e
   whose remote debugging was turned on at `chrome://inspect/#remote-debugging` (design only, no code).
 - **[pstack](https://github.com/cursor/plugins/tree/main/pstack)**'s interrogate by Lauren Tan: the board rule that a
   finding counts only when a run proves it (wording only).
+- **[T3 Code](https://github.com/pingdotgg/t3code)** by Ping (MIT): inline artifacts follow its visual replies
+  (`html_render`): a themed page above the reply, shadcn/ui's variable names, the theme in the page's address then in
+  messages, the frame fitted to the page's reported height, links handed to the app, local images embedded at publish,
+  the 512 KB limit, zoom and full screen. Rewritten for pi-phone (the artifact tool's `inline`, the app's own tokens).
 
 ## License
 

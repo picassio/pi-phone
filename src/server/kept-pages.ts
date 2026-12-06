@@ -21,6 +21,8 @@ export type KeptPageView = KeptPage & {
     type: ArtifactType;
     /** Its artifact's newest version: the page shows it, and loads again when a newer one comes. */
     version: number;
+    /** That version shows inline in the chat (PP-255): its page takes the app's theme. */
+    inline?: true;
     /** The title of the session the artifact is in. */
     session: string;
 };
@@ -204,12 +206,12 @@ export class KeptPages {
 
         const index = await app.harness.snapshot(ArtifactsDoc, id, BACKGROUND_CONTEXT);
         const meta = index !== undefined && Object.hasOwn(index.items, page.artifact) ? index.items[page.artifact] : undefined;
-        const version = meta?.versions.at(-1)?.version;
+        const newest = meta?.versions.at(-1);
 
-        if (meta === undefined || version === undefined) {
+        if (meta === undefined || newest === undefined) {
             return undefined;
         }
 
-        return { ...page, title: meta.title, type: meta.type, version, session: session.title ?? "New session" };
+        return { ...page, title: meta.title, type: meta.type, version: newest.version, ...(newest.inline === true ? { inline: true as const } : {}), session: session.title ?? "New session" };
     }
 }

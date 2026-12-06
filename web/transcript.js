@@ -40,6 +40,7 @@ import { McpServerCard } from "./mcp-card.js";
 import { SystemPromptCard } from "./system-prompt-card.js";
 import { parseReviewResult, ReviewCard } from "./review-card.js";
 import { ScreenCard } from "./guide.js";
+import { InlineArtifact } from "./inline-artifact.js";
 import { KeepButton } from "./pages.js";
 import { levelName, openSubagent, stateOf } from "./subagents.js";
 import { prefs } from "./theme.js";
@@ -3661,6 +3662,26 @@ function Items({ items, results, slots, approvals, busy, past = false, conversat
             .map((step) => results.get(step.block.id)?.details?.module)
             .filter((module) => typeof module === "string")
             .map((module) => html`<${MadeCard} key=${`${item.key}:made:${module}`} name=${module.replace(/^made-/, "")} />`);
+        // Inline artifacts (PP-255): under the group too, so above the reply that follows whether the group is open or
+        // folded; each version as it was published, while it is there (a deleted artifact takes its frames along).
+        const artifacts = store.state.view.artifacts ?? [];
+
+        made.push(
+            ...item.steps
+                .filter((step) => step.block.type === "toolCall" && step.block.name === "artifact")
+                .map((step) => results.get(step.block.id)?.details)
+                .filter((details) => details?.inline === true && artifacts.some((each) => each.id === details.id && each.versions.some((one) => one.version === details.version)))
+                .map(
+                    (details) =>
+                        html`<${InlineArtifact}
+                            key=${`${item.key}:inline:${details.id}@${details.version}`}
+                            conversation=${conversationId}
+                            id=${details.id}
+                            version=${details.version}
+                            title=${details.title}
+                        />`,
+                ),
+        );
 
         // Stopped in a call, no answer follows to say so: the run ends here, as a stopped answer does.
         if (

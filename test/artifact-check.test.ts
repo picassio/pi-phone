@@ -18,8 +18,15 @@ const real = { skip: chrome === undefined ? "no Chromium-based browser on this m
 /** A page whose one button is 28 px tall: a phone's tap target is 40. */
 const SMALL = `<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><body style="margin:0;padding:16px;font:16px sans-serif;background:#fff;color:#111"><p>Order</p><button style="height:28px;padding:0 12px;font-size:14px">Buy now</button></body>`;
 
+/** An inline page (PP-255): 200 px of chart in the theme's colour, and a script that throws. */
+const INLINE = `<!doctype html><div style="height:200px;background:var(--chart-1)"></div><script>throw new Error("boom")</script>`;
+
 const route: FauxResponseStep = (request) => {
     const { role, text } = lastText(request as never);
+
+    if (role === "user" && text.endsWith("publish inline")) {
+        return fauxAssistantMessage([fauxToolCall("artifact", { id: "chart", title: "Chart", inline: true, content: INLINE })], { stopReason: "toolUse" });
+    }
 
     if (role === "user" && text.endsWith("publish small")) {
         return fauxAssistantMessage([fauxToolCall("artifact", { id: "shop", title: "Shop", content: SMALL })], { stopReason: "toolUse" });
@@ -112,6 +119,35 @@ function checked(told: string): void {
     assert.match(told, /Layout check at 390 px[^]*Tap targets under 40 px \(1\):\\n- button[^:]*Buy now[^:]*: [\d.]+×28 px[^]*Layout check at 1280 px/);
     assert.doesNotMatch(told.slice(told.indexOf("Layout check at 1280 px")), /Tap targets/);
 }
+
+test("an inline artifact is checked on publish: its height and what it threw, at 390 px with the hook off, at every width with it on (PP-255)", real, async () => {
+    const id = await newSession(app);
+    const on = await ask(id, "publish inline");
+
+    await withLog(() => {
+        assert.match(on, /Published \\"Chart\\" inline in the chat as artifact chart, version 1/);
+        assert.match(on, /Layout check \(the hook/);
+        // 200 px of chart and the page's 8 px gutter above and below it.
+        assert.match(on, /Height at 390 px: 216 px \(the chat's frame fits it\)\.\\nLayout check at 390 px/);
+        assert.match(on, /Height at 1280 px: 216 px/);
+        assert.match(on, /Height at 1920 px: 216 px/);
+        assert.match(on, /The page threw: Error: boom/);
+    });
+    app.setHook(owner(app), "artifactCheck", false);
+
+    try {
+        const off = (await turn(id, "publish inline")).findLast((each) => each.includes("told: Published"))!;
+
+        await withLog(() => {
+            assert.match(off, /Inline check \(an inline artifact is rendered at 390 px on publish; screenshot shows the pictures\):/);
+            assert.match(off, /Height at 390 px: 216 px/);
+            assert.match(off, /The page threw: Error: boom/);
+            assert.doesNotMatch(off, /1280 px|1920 px/);
+        });
+    } finally {
+        app.setHook(owner(app), "artifactCheck", true);
+    }
+});
 
 test("with the hook off, or for a Markdown artifact, the publish answers alone", real, async () => {
     const id = await newSession(app);

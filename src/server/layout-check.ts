@@ -198,6 +198,8 @@ export type LayoutReport = {
      * are then measured on the grid as at 100 %.
      */
     textZoom?: number;
+    /** An inline artifact's page (PP-255): its content's height in CSS pixels, which its frame in the chat takes. */
+    contentHeight?: number;
     /**
      * Animations still running when the page was measured, after the render's wait, that `FINISH_ANIMATIONS` finished
      * first (PP-521): the picture shows where they end.
@@ -1701,7 +1703,10 @@ ${PAGE_HELPERS}
     else if (Array.isArray(window.__piPageErrors) && window.__piPageErrors.some((x) => /\bdrawElementImage\b/.test(String(x)))) canvasUse = 'a call to drawElementImage';
   }
   const canvas = canvasUse ? { uses: canvasUse, chrome: (/Chrome\/(\d+)/.exec(navigator.userAgent) || [, 'unknown'])[1] } : undefined;
-  return JSON.stringify(Object.assign({ width: W, height: innerHeight, checked: Math.min(checked, 4000), issues, more, found, totals, summary }, modal ? { modal: name(modal) } : {}, TEXT_ZOOM !== 1 ? { textZoom: TEXT_ZOOM } : {}, shellBox ? { scroller: shellBox } : {}, grown ? { grown } : {}, errors.length ? { errors } : {}, logged.length ? { logged } : {}, { look: lookOut }, canvas ? { canvas } : {}, ${PASSWORD_SHOWN} ? { password: true } : {}, window.__piFinished > 0 ? { finished: window.__piFinished } : {}));
+  // An inline artifact's page (PP-255, its bootstrap says so): how tall its content is, as its frame in the chat takes it.
+  const docEl = document.documentElement;
+  const contentHeight = window.__piInline === true ? Math.ceil(docEl.scrollHeight > docEl.clientHeight + 1 ? docEl.scrollHeight : docEl.getBoundingClientRect().height) : undefined;
+  return JSON.stringify(Object.assign({ width: W, height: innerHeight, checked: Math.min(checked, 4000), issues, more, found, totals, summary }, contentHeight !== undefined ? { contentHeight } : {}, modal ? { modal: name(modal) } : {}, TEXT_ZOOM !== 1 ? { textZoom: TEXT_ZOOM } : {}, shellBox ? { scroller: shellBox } : {}, grown ? { grown } : {}, errors.length ? { errors } : {}, logged.length ? { logged } : {}, { look: lookOut }, canvas ? { canvas } : {}, ${PASSWORD_SHOWN} ? { password: true } : {}, window.__piFinished > 0 ? { finished: window.__piFinished } : {}));
 })()`;
 
 /** Each kind's heading, in the order the words give them. */
@@ -2096,6 +2101,10 @@ export function parseLayout(text: unknown, width: number): LayoutReport | undefi
 
         if (value.modal !== undefined && typeof value.modal !== "string") {
             delete value.modal;
+        }
+
+        if (value.contentHeight !== undefined && !(Number.isFinite(value.contentHeight) && value.contentHeight >= 0)) {
+            delete value.contentHeight;
         }
 
         if (value.textZoom !== undefined && !(typeof value.textZoom === "number" && value.textZoom > 0)) {

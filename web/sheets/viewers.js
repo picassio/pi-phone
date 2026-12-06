@@ -1,10 +1,11 @@
 // Artifacts and images, each in a viewer of its own. Images zoom by pinching, double-tapping, the wheel, or the bar's
 // buttons.
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { api, attempt, canSteer, closeSheet, notify, openSheet, store } from "../store.js";
 import { downloadImage } from "../download.js";
 import { OpenUiFrame } from "../openui.js";
 import { ARTIFACT_SANDBOX, KeepButton, themeQuery, useComposeBridge } from "../pages.js";
+import { themeFragment, useThemeBridge } from "../page-theme.js";
 import { modeOf, paletteOf } from "../theme.js";
 import { formatBytes, html, Icon, Sheet, timeAgo } from "../ui.js";
 import { t, tn } from "../i18n.js";
@@ -102,6 +103,11 @@ export function ArtifactViewer({ id, version }) {
     useComposeBridge(frame);
     const theme = artifact?.type === "markdown" ? themeQuery() : "";
     const src = `a/${view.conversation.id}/${encodeURIComponent(id)}/${shown ?? "latest"}${theme}`;
+    // An inline version (PP-255) takes the app's theme: in its address for the first paint, then live.
+    const inline = artifact?.versions.find((each) => each.version === (shown ?? latest))?.inline === true;
+    const frameSrc = useMemo(() => (inline ? `${src}${themeFragment()}` : src), [src, nonce, inline]);
+
+    useThemeBridge(frame, inline);
 
     return html`<div class="viewer">
         <header class="viewer-head">
@@ -149,7 +155,7 @@ export function ArtifactViewer({ id, version }) {
                 : html`<iframe
             key=${`${src}#${nonce}`}
             ref=${frame}
-            src=${src}
+            src=${frameSrc}
             sandbox=${ARTIFACT_SANDBOX}
             allow="fullscreen; clipboard-write; accelerometer; gyroscope"
             title=${artifact?.title ?? id}

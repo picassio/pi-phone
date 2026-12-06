@@ -6928,7 +6928,7 @@ export class PocketApp {
             throw new HttpError(404, "Artifact content is missing");
         }
 
-        return { meta, version: chosen.version, content: body.content };
+        return { meta, version: chosen.version, content: body.content, inline: chosen.inline === true };
     }
 
 

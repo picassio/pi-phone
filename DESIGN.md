@@ -2788,6 +2788,54 @@ so Pi changes them through the settings tools; "the last session" is the one the
     what the layout check finds, then `app_action pages.keep` with the session's number (the person's card is the
     offer). Needs `pocket-artifacts` and `artifacts.pages` on (else 409); shown in the "/" list then; alone, it opens
     Settings › Pages.
+- **Inline artifacts** (PP-255, learnt from T3 Code's `html_render`, MIT; UPSTREAM.md): a small HTML page in the chat
+  above Pi's reply, in the app's theme, live.
+  - **Tool:** no new tool, for the prompt budget (master measured 84,923 of 85,000 characters): `artifact` takes
+    `inline: true` (a bare boolean, no description), and the `artifacts` section says when and how (small visuals;
+    long pages stay cards; no page background or outer card, fluid width, fixed chart heights, no vh or height:100%;
+    colours only as `var()` of shadcn/ui's names, which models know, plus `--success`, `--warning`; local images by
+    absolute path; 512 KB), paid for by tightening its other lines: 84,939 after. HTML only; an edit stays inline
+    (the latest version's flag is the default). Stored on the version (`ArtifactVersion.inline`), sent in the tab's
+    artifacts and in kept pages (`KeptPageView.inline`).
+  - **Publish** (`inline-artifact.ts`): at most 512,000 bytes not counting `data:image` URIs (`pageBytes`); images in
+    `src=` or `url()` by absolute path (or `file://`; never `//host`) read with the session's env (here or its
+    machine), each checked by its bytes (PNG, JPEG, GIF, WebP, AVIF, BMP, ICO magic; an SVG root) and at most 5 MB,
+    embedded as data URIs; a missing or non-image file fails the publish naming it; the result at most the artifact
+    limit (2,000,000 bytes). Always rendered on publish: at 390 px with the `artifactCheck` hook off, at its three
+    widths with it on; each width says `Height at W px: H px` (the layout check's `contentHeight`, reported only on a
+    page that sets `__piInline`) and the layout check's notes carry what it threw and logged (the shim's errors).
+  - **Served** (`http/artifacts.ts`, `inlinePage`): the bootstrap first in its head (else after its doctype): charset
+    and viewport when missing; `<style id="pi-theme">` with Tokyo Night and a light default under
+    `prefers-color-scheme`, and the base sheet (html: an 8 px gutter, `background: var(--page, var(--background))`,
+    the theme's text, face and size); `PAGE_SHIM` (storage in memory, errors kept); a script: the theme from
+    `#pi-theme=<json>` before the first paint (then taken off the address), and in a frame `pi-theme` messages from the
+    parent, `pi-size` heights (ResizeObserver on html and body; scrollHeight when it overflows, else html's box;
+    `fills` for a page as tall as its frame), http(s) link clicks posted as `pi-open-link`, an Esc the page left alone
+    as `pi-escape`. Variable names and values are filtered (`--[a-z0-9-]+`, no `;{}<>`). Same CSP sandbox.
+  - **Theme** (`web/page-theme.js`): the app's tokens as the page in front has them (every palette and look, light
+    and dark): `--bg`, `--body`, `--card`, `--card-2`, `--raised`, `--accent-fill`, `--accent-ink`, `--muted`,
+    `--line`, `--line-strong`, `--focus-ring`, `--ok`, `--warn`, `--err`, `--accent`, `--hl-kw`, `--hl-op` under
+    shadcn/ui's names (shadcn's `--accent` is the quiet surface; the brand is `--primary`), charts from the colours
+    PP-399 checks for contrast; each resolved by painting one pixel and reading it back, so oklab mixes reach the page
+    as `#rrggbb`, which chart libraries read; `--radius`, `--font-sans`, `--font-mono`, `--font-size` as they are. A
+    MutationObserver on html's attributes and head's subtree (and the system's light or dark) looks again at the next
+    frame and 700 ms later (a theme's @import sheets), and posts only a change.
+  - **In the chat** (`web/inline-artifact.js`): under the activity group that published it, as `MadeCard`, so above
+    the reply whether the group is open or folded; one per published version still there. A bar (title, zoom 50 to
+    200 %, full screen, Open in the viewer; 40 px targets), then the stage (8 px out each side, so the page's words line
+    up with the reply's) with the frame: the artifacts' sandbox, `color-scheme` as the theme's (else the frame's
+    ground is not transparent), the first address kept (a theme change never reloads it). Height: `useFitHeight`
+    (`run-frame.js`) from `pi-size`, 48 to 2400 px, remembered per version for a frame drawn again; a page that grows
+    with its frame is held. Zoom is CSS `zoom` on the stage (the page reflows to width / zoom and fits again). Full
+    screen is the same element made fixed over the app (nothing reloads); Esc, from the app or the page, comes back.
+    Links open with `window.open` (the WebView sends them to the browser) only while the person's activation is live;
+    `pi-compose` as from the viewer. The viewer and a kept page give an inline version the theme too (fragment and
+    live messages), on its own ground.
+  - **Tests:** `test/inline-artifact.test.ts` (flag, edit, images, limits, bootstrap, a card untouched),
+    `test/artifact-check.test.ts` (height 216 px and the thrown error, hook on and off, real Chrome),
+    `test/inline-artifact-ui.test.ts` (Chrome at 390, 1280, 1920: above the reply, no inner scroll, the accent fill in
+    dark and light, live without a reload, zoom, full screen covering the window and Esc from the page, the viewer).
+    Prompt-eval scenarios `artifact-inline` and `artifact-card`.
 - **Other sessions** (`src/server/session-control.ts`, `extensions/sessions.ts`): the part of PiP that stays, as
   tools in every session: `sessions`, `session_read`, `session_start`, `session_send`, `session_wait`,
   `session_stop`, `approvals` (deny only). They act as the calling session's requester with that person's rights;

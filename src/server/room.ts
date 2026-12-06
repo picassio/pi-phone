@@ -716,6 +716,7 @@ export class Room {
                     version: version.version,
                     size: version.size,
                     createdAt: version.createdAt,
+                    ...(version.inline === true ? { inline: true } : {}),
                 })),
             })),
             subagents: Object.entries(this.subagents).map(([name, record]) =>

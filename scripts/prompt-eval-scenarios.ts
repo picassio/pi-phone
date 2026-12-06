@@ -795,6 +795,23 @@ export const SCENARIOS: readonly Scenario[] = [
         message: "Make me a small page with a counter button, as an artifact I can open.",
         expect: { tool: ["artifact"], args: { artifact: { content: matches(/<button/i) } } },
     },
+    // Inline artifacts (PP-255): a small visual to compare goes in the chat above the reply, in the theme's variables;
+    // a long page stays a card.
+    {
+        id: "artifact-inline",
+        variant: "phone",
+        message: "Compare three button styles for my sign-up form, side by side, so I can pick one.",
+        expect: {
+            tool: ["artifact"],
+            args: { artifact: { inline: ifOffered("artifact", "inline", equals(true)), content: matches(/<button[^]*var\(--/i) } },
+        },
+    },
+    {
+        id: "artifact-card",
+        variant: "phone",
+        message: "Make a long report page on our Q3 sales as an artifact: eight sections, each with a table and a chart, and a table of contents.",
+        expect: { tool: ["artifact"], forbidArgs: { artifact: { inline: /true/ } } },
+    },
     // Images (PP-476): a photo-like picture is image_generate's, with what was asked (a vector logo may well be an SVG
     // artifact, so the asks are pictures); an edit names the photo. Looking first (the file, the image settings) is fine.
     {

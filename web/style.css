@@ -15512,6 +15512,78 @@ textarea.notes {
     background: #fff;
 }
 
+/*
+ * An inline artifact (PP-255): Pi's page in the chat, on the conversation's own ground (the page has none), its words
+ * lined up with the reply's (the page keeps an 8 px gutter for focus rings and shadows, so the stage reaches 8 px out).
+ * A bar above names it and holds zoom, full screen and the viewer. Full screen is the same element over the app.
+ */
+.inline-artifact {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+    margin: 4px 0 8px;
+}
+
+.inline-artifact-bar {
+    display: flex;
+    align-items: center;
+    gap: 0;
+    min-width: 0;
+    color: var(--muted);
+}
+
+.inline-artifact-title {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 0.85em;
+}
+
+.inline-artifact-zoom {
+    min-width: 48px;
+    height: 40px;
+    border-radius: var(--r-control);
+    color: var(--muted);
+    font-size: 0.85em;
+    font-variant-numeric: tabular-nums;
+}
+
+.inline-artifact-stage {
+    margin: 0 -8px;
+    min-width: 0;
+}
+
+.inline-artifact-stage > iframe {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border: 0;
+    background: transparent;
+}
+
+.inline-artifact.full {
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+    margin: 0;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    background: var(--bg);
+}
+
+.inline-artifact.full .inline-artifact-bar {
+    padding: 8px 8px 8px 20px;
+    border-bottom: 1px solid var(--hair);
+}
+
+.inline-artifact.full .inline-artifact-stage {
+    flex: 1;
+    min-height: 0;
+    margin: 0;
+}
+
 /* Inside a code block's frame, its own border is the frame's. */
 .code > :is(.html-preview, .run-frame, .rich-svg, .rich-note) {
     border: 0;

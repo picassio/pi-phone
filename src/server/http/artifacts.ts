@@ -9,6 +9,7 @@ import type { PocketApp } from "../app.ts";
 import type { User } from "../config.ts";
 import { HttpError } from "../errors.ts";
 import { fileType, folderOf, withBase, withPageShim } from "../file-pages.ts";
+import { inlinePage } from "../inline-artifact.ts";
 import { wholeWorkbookPage } from "../officecli.ts";
 import { conversationId, escapeHtml, send } from "./io.ts";
 
@@ -217,7 +218,8 @@ export async function artifact(
         return send(response, 200, html, "text/html; charset=utf-8", headers);
     }
 
-    return send(response, 200, found.content, "text/html; charset=utf-8", headers);
+    // An inline version (PP-255) with its bootstrap: the app's theme, its height, links handed to the app.
+    return send(response, 200, found.inline ? inlinePage(found.content) : found.content, "text/html; charset=utf-8", headers);
 }
 
 /**

@@ -5,10 +5,11 @@
  * server says (`src/server/kept-pages.ts`): a new version loads it again. Its one way into the app is a message that
  * puts text into the message box of the session the person is in (`pi-compose`); the viewer takes the same message.
  */
-import { useEffect, useRef } from "preact/hooks";
+import { useEffect, useMemo, useRef } from "preact/hooks";
 import { useBack } from "./back.js";
 import { t } from "./i18n.js";
 import { OpenUiFrame } from "./openui.js";
+import { themeFragment, useThemeBridge } from "./page-theme.js";
 import { api, attempt, insertIntoComposer, navigate, notify, store } from "./store.js";
 import { modeOf, paletteOf, themeVars } from "./theme.js";
 import { html, Icon, railState, StateTag } from "./ui.js";
@@ -211,6 +212,11 @@ export function KeptPage({ id }) {
         page === undefined
             ? null
             : `a/${page.conversation}/${encodeURIComponent(page.artifact)}/${page.version}${page.type === "markdown" ? themeQuery() : ""}`;
+    // An inline version (PP-255) takes the app's theme: in its address for the first paint, then live.
+    const inline = page?.inline === true;
+    const frameSrc = useMemo(() => (src !== null && inline ? `${src}${themeFragment()}` : src), [src, inline]);
+
+    useThemeBridge(frame, inline);
 
     return html`<section class="ext-page kept-page" data-part="kept-page" aria-label=${page?.title ?? t("Page")}>
         <header class="board-head">
@@ -250,7 +256,7 @@ export function KeptPage({ id }) {
                         key=${src}
                         ref=${frame}
                         class="kept-page-frame"
-                        src=${src}
+                        src=${frameSrc}
                         sandbox=${ARTIFACT_SANDBOX}
                         allow="fullscreen; clipboard-write; accelerometer; gyroscope"
                         title=${page.title}
