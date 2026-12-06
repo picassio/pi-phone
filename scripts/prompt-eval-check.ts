@@ -35,6 +35,11 @@ export type Expect = {
     most?: Readonly<Record<string, number>>;
     /** A file the model reads before the call checked (a skill's SKILL.md: did it open the skill?), by its path. */
     reads?: RegExp;
+    /**
+     * A run still at its lead-ins when its rounds end passes (its forbid and forbidArgs still hold): the scenario checks
+     * what is never done, not how soon the call comes (artifact-card: a long report never inline, PP-605).
+     */
+    roundsOut?: "pass";
 };
 
 /** An earlier turn of the session, as plain text: what the person asked, what Pi said before it waited. */
@@ -76,7 +81,7 @@ export type RunState = object;
 export type Stubs = Readonly<Record<string, Stub>>;
 
 /** What the runner saw of one run: the lead-ins answered, then the call checked (none: a plain answer). */
-export type Trace = { leadIns: readonly Call[]; call: Call | undefined; text: string };
+export type Trace = { leadIns: readonly Call[]; call: Call | undefined; text: string; roundsOut?: boolean };
 
 export type Outcome = { pass: boolean; path: string; why: string };
 
@@ -179,6 +184,10 @@ export function judge(expect: Expect, trace: Trace, offered: Offered): Outcome {
     }
 
     if (trace.call === undefined) {
+        if (trace.roundsOut === true && expect.roundsOut === "pass") {
+            return { pass: true, path, why: "" };
+        }
+
         if (!expect.tool.includes("answer")) {
             return fail(`answered without a tool: ${show(trace.text)}`);
         }

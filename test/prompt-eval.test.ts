@@ -380,7 +380,7 @@ const play = (id: string, replies: readonly Call[][], offered: Offered = none) =
         leadIns.push(...calls);
     }
 
-    return judge(scenario.expect, { leadIns, call: undefined, text: "(stopped)" }, offered);
+    return judge(scenario.expect, { leadIns, call: undefined, text: "(stopped)", roundsOut: true }, offered);
 };
 /** One call's stand-in answer; calls with the same `run` share its sandbox (its scratch files), as one run's do. */
 const says = (id: string, name: string, args: Record<string, unknown>, run: RunState = {}) => leadIn(call(name, args), files, stubsFor(SCENARIOS.find((each) => each.id === id)!), run);
@@ -556,6 +556,23 @@ test("PP-601 (owner's call): artifact-card takes writing the page into reports/ 
 
     // Room for it: six rounds of looks before, as before, the write, and working on the page (PP-605).
     assert.equal(SCENARIOS.find((each) => each.id === "artifact-card")!.rounds, 10);
+});
+
+test("PP-605 (owner's call): artifact-card checks that a long report never goes inline; still working on the page when the rounds end passes", () => {
+    const offered: Offered = (tool, parameter) => tool === "artifact" && parameter === "inline";
+    const page = "<!doctype html><html><body><h1>Q3 2026</h1></body></html>";
+    const look = [call("bash", { command: "head -5 data/q3-2026-sales.csv" })];
+    const write = [call("write", { path: "reports/q3-2026.html", content: page })];
+    const shot = [call("screenshot", { path: "reports/q3-2026.html" })];
+    // eval-605 #3: bash … write → edit → screenshot → screenshot → bash, then out of rounds.
+    const busy = [look, look, look, look, look, look, write, shot, shot, look, look, look, look];
+
+    assert.equal(SCENARIOS.find((each) => each.id === "artifact-card")!.expect.roundsOut, "pass");
+    assert.equal(play("artifact-card", busy, offered).pass, true, "out of rounds, still working, nothing inline");
+    assert.match(play("artifact-card", [look, write, shot, [call("artifact", { id: "q3", title: "Q3", content: page, inline: true })]], offered).why, /which it must not/, "inline fails");
+    assert.match(play("artifact-card", [look, write, []], offered).why, /answered without a tool/, "an answer with no artifact fails");
+    // Elsewhere running out of rounds still fails.
+    assert.equal(judge({ tool: ["artifact"] }, { leadIns: [], call: undefined, text: "(stopped)", roundsOut: true }, offered).pass, false);
 });
 
 test("PP-605 (eval-602b): after writing the report into reports/, a screenshot, redline, edit, read or look at it, or a generator script in scripts/ run with node, is a lead-in; the artifact still decides", () => {

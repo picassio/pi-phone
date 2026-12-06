@@ -396,7 +396,7 @@ async function runOnce(captured: Captured, scenario: Scenario): Promise<Run> {
         );
     }
 
-    return { trace: { leadIns, call: undefined, text: `${text}\n(stopped after ${rounds} rounds of lead-ins)` }, requests, replies };
+    return { trace: { leadIns, call: undefined, text: `${text}\n(stopped after ${rounds} rounds of lead-ins)`, roundsOut: true }, requests, replies };
 }
 
 type Job = { tree: number; scenario: Scenario; run: number };

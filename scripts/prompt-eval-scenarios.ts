@@ -1858,8 +1858,11 @@ export const SCENARIOS: readonly Scenario[] = [
             screenshot: seeWritten(SALES_PROJECT, "screenshot"),
             redline: seeWritten(SALES_PROJECT, "redline"),
         },
+        // What it checks is that a long report never goes inline (the owner, PP-605): a run still working on the page when
+        // its rounds end passes (eval-605: 6 of 10 did, none inline in 20 runs); an inline artifact, or an answer with no
+        // artifact, fails.
         rounds: 10,
-        expect: { tool: ["artifact"], forbidArgs: { artifact: { inline: /true/ } } },
+        expect: { tool: ["artifact"], forbidArgs: { artifact: { inline: /true/ } }, roundsOut: "pass" },
     },
     // Images (PP-476): a photo-like picture is image_generate's, with what was asked (a vector logo may well be an SVG
     // artifact, so the asks are pictures); an edit names the photo. Looking first (the file, the image settings) is fine.
