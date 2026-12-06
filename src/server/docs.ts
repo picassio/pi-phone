@@ -491,6 +491,12 @@ export const SpendDoc = defineDoc<{
     images?: Record<string, number>;
     /** Self-compactions (PP-473, `self-compact.ts`): how many, what they cost and saved in all, and the newest ones. */
     selfCompactions?: { count: number; cost: number; saved: number; recent: SelfCompaction[] };
+    /**
+     * The cache keeper (PP-209, `cache-keeper.ts`): warm requests sent while a tool ran, what they cost, and what they
+     * saved in all (the misses they avoided less their cost, `WarmSettlement`). Their cost is in `people` and `counted`
+     * too, as the conversation's usage.
+     */
+    cacheWarms?: { count: number; cost: number; saved: number; calls: number };
 }>({
     kind: "pocket.spend",
     version: 1,

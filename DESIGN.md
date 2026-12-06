@@ -1910,6 +1910,36 @@ so Pi changes them through the settings tools; "the last session" is the one the
     spends): this session (inherit, 5 minutes, 1 hour) and every session; Pi's `sessions.cacheRetention` and
     `sessions.sessionCacheRetention`. `test/cache-retention.test.ts` holds it with the faux provider (the options each
     request carries) and pi-ai's Anthropic payload (no ttl by default, `ttl: "1h"` when long).
+  - **The cache keeper** (PP-209, from pi-pocket 0.26.0's #180 by @Haichiu; `cache-keeper.ts`). The owner's decision
+    (2026-12-06, reopening the task the triage closed): the 1-hour cache and self-compaction answer a long *idle* wait;
+    the keeper answers a long *tool call* inside a run on the 5-minute cache, and costs no 2× write. After a request
+    that ended in a tool call, it sends that request again with `maxTokens: 1`, no retries and `disableContinuation`
+    (pi-ai's `getCacheWarmingRequestOptions`, so an Anthropic thread is left alone) at 90% of the lifetime, while
+    `0.9 × missCost − warmCost ≥ $0.05` (pi-ai's `evaluateCacheWarming` and `CACHE_WARMING_MINIMUM_EXPECTED_SAVINGS`;
+    0.9 is upstream's `TOOL_HAZARD`), at most `MAX_WARMS` (6) and `MAX_AGE_MS` (30 minutes) a tool call. Never: a
+    finished answer (idle), the run's end (`runEnded`, from the `pi.live` listener), the 1-hour cache (its first refresh
+    falls past the cap), a payload whose hash (provider output caps left out, observed under every shaper by
+    `installPayloadObserver`, installed first) differs from the real request's, a payer past a spend limit, and `held`:
+    the session compacts (Pi Durable's, or `SelfCompact.keeperHold`: a self-compaction compacting or with its summary
+    ready, PP-472, whose old prefix is never read again) or a call waits for an approval. A held or capped entry is
+    dropped, not paused: once its cache lapses a later warm would only write it again. `compactBeforeExpiry` runs only
+    after a run ends, the keeper only inside one, so they never overlap. **Order:** `install` sits just inside
+    `installCacheRetention`, so it sees each request's retention, and its warms go through the image guard, the limit
+    gate (`noWait`: a warm never queues), timing and the billing patch. **Spend:** `Spend.recordWarm` commits the warm's
+    usage into the conversation's `UsageDoc` under `provider/model` (the account it went to; a `~team-` account's part
+    in `team`/`teamCounted` too) and its cost to the payer captured when the tool call's warms started, with
+    `SpendDoc.counted`, in one commit; the commit listener sees `SpendDoc` in it and owes nothing more (`alreadyPaid`),
+    so a restart neither loses nor doubles it and a run someone else starts meanwhile does not pay for it.
+    `SpendDoc.cacheWarms` keeps the count, cost and saving (`WarmSettlement`: the miss avoided less the warms when the
+    run's next request came while warm, else minus their cost: conservative), shown in Spend. On by default as
+    upstream (`config.cacheKeeper`, absent: on; upstream's env switch became the setting `sessions.cacheKeeper`, Menu ›
+    Compact context). **Subscriptions** (the owner's decision of 2026-12-06): warmed by default, and
+    `sessions.cacheKeeperSubscriptions` (`config.cacheKeeperSubscriptions`, absent: on; the switch below the keeper's,
+    disabled while it is off) leaves them out: `accountRefused(model.provider)`, asked at each warm, refuses a team account
+    whose sign-in on the team server is OAuth (`TeamAccountsClient.subscription`, from its list's `oauth`, which
+    `refresh` now compares too) and any other that `UsageLimits.limited` calls a subscription (an OAuth sign-in of
+    Claude, Codex, Copilot or Antigravity: the plan windows' own test); API-key accounts stay warmed. Tests: `test/cache-keeper.test.ts` (fake clock and streams), `test/cache-keeper-spend.test.ts`
+    (the app: spend by payer and account across a restart, the setting, a ready self-compaction, a spend limit).
   - **Room for a summary, and a run that failed says so** (PP-566, from pi-pocket #307; `compaction.ts`). Pi Durable
     writes a summary in at most 0.8 × `reserveTokens` (13,107 tokens with its default 16,384), thinking included; a long
     session's summary, which folds in the one before, outgrew it, stopped at `length`, and from then every compaction

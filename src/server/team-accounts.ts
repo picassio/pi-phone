@@ -69,6 +69,8 @@ export class TeamAccountsClient {
     readonly #flows = new Set<string>();
     /** The team accounts registered as providers here: their names, by id. */
     readonly #registered = new Map<string, string>();
+    /** Those of them signed in with a subscription (OAuth) on the team server, as its list says (`oauth`). */
+    readonly #oauth = new Set<string>();
 
     /** The person's Claude Code billing setting (`phone.json`), sent with each answer asked of the team server. */
     readonly #billing: () => { enabled: boolean; version: string };
@@ -200,6 +202,12 @@ export class TeamAccountsClient {
             models.registerNativeProvider(this.#provider(account, base, list));
             await models.setRuntimeApiKey(account.id, ON_THE_TEAM_SERVER);
             this.#registered.set(account.id, account.name);
+
+            if (account.oauth) {
+                this.#oauth.add(account.id);
+            } else {
+                this.#oauth.delete(account.id);
+            }
         }
 
         for (const id of [...this.#registered.keys()]) {
@@ -207,6 +215,7 @@ export class TeamAccountsClient {
                 await models.removeRuntimeApiKey(id).catch(() => undefined);
                 models.unregisterProvider(id);
                 this.#registered.delete(id);
+                this.#oauth.delete(id);
             }
         }
     }
@@ -223,9 +232,9 @@ export class TeamAccountsClient {
         const { accounts } = await this.list();
         const now = accounts
             .filter((account) => account.usable && account.configured && models.getProvider(account.provider) !== undefined)
-            .map((account) => `${account.id}=${account.name}`)
+            .map((account) => `${account.id}=${account.name}${account.oauth ? " oauth" : ""}`)
             .sort();
-        const was = [...this.#registered].map(([id, name]) => `${id}=${name}`).sort();
+        const was = [...this.#registered].map(([id, name]) => `${id}=${name}${this.#oauth.has(id) ? " oauth" : ""}`).sort();
 
         if (now.join("\n") === was.join("\n")) {
             return false;
@@ -234,6 +243,14 @@ export class TeamAccountsClient {
         await this.sync(models);
 
         return true;
+    }
+
+    /**
+     * Whether a team account is a subscription (signed in with OAuth on the team server, as its list says): the cache
+     * keeper's sessions.cacheKeeperSubscriptions (PP-209). Undefined: not a team account registered here.
+     */
+    subscription(id: string): boolean | undefined {
+        return this.#registered.has(id) ? this.#oauth.has(id) : undefined;
     }
 
     /** The name a team account's models show after their provider's: "Team Work" (`anthropic · Team Work account`). */

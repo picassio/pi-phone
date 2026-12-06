@@ -208,6 +208,23 @@ export function SpendSheet() {
                 <p class="muted small">${t("Saved: the cache write a wake-up after the prompt cache expired would have cost, less the compaction and the smaller context's own write. Counted in the sessions' spend above.")}</p>
             </div>`
         }
+        ${
+            // The cache keeper (PP-209, src/server/cache-keeper.ts): warm requests while a tool ran, their cost and saving.
+            data?.cacheWarms &&
+            html`<div class="group" data-part="spend-cache-warms">
+                <div class="group-title">${t("Keeping the cache warm")}</div>
+                <div class="sheet-list">
+                    <div class="spend-row">
+                        <span class="grow">
+                            ${t("Saved in all")}
+                            <small class="muted spend-sub">${tn(data.cacheWarms.count, "{n} warm request · cost {cost}", "{n} warm requests · cost {cost}", { n: count(data.cacheWarms.count), cost: money(data.cacheWarms.cost) })}</small>
+                        </span>
+                        <span class="mono">${signed(data.cacheWarms.saved)}</span>
+                    </div>
+                </div>
+                <p class="muted small">${t("Saved: the cache write the next request after a long tool call would have cost, less the warm requests; a tool call whose run went no further counts only their cost. Counted in the sessions' spend above.")}</p>
+            </div>`
+        }
         <p class="muted small">
             ${t("Spend goes to whoever asked for the work. Past a limit, Pi takes no new messages there, a run that crosses it stops, and subagents' reports wait until it is raised.")}
         </p>

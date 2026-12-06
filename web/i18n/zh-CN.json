@@ -4231,5 +4231,13 @@
     "Telegram bot token": "Telegram 机器人令牌",
     "JSON Web Token": "JSON Web Token",
     "Save this {kind} in Secrets?": "把这个{kind}保存到密钥中吗？",
-    "Pi got your message with the key hidden. Save keeps it for Pi to use by its name; Dismiss loses it.": "Pi 收到的消息中此密钥已隐藏。保存后 Pi 可按名称使用它；关闭则丢弃。"
+    "Pi got your message with the key hidden. Save keeps it for Pi to use by its name; Dismiss loses it.": "Pi 收到的消息中此密钥已隐藏。保存后 Pi 可按名称使用它；关闭则丢弃。",
+    "Keep the cache warm while a tool runs": "工具运行时保持缓存有效",
+    "With the 5-minute cache, while Pi waits on a long tool call, a one-token request just before the cache expires keeps it, when that costs less than writing the context again. At most 6 per tool call; never while idle, compacting or waiting for an approval. Its cost is in Spend. On by default.": "使用 5 分钟缓存时，Pi 等待长时间运行的工具期间，会在缓存过期前发送一个单 token 请求来保住它，前提是这比重新写入上下文更便宜。每次工具调用最多 6 次；空闲、压缩或等待批准时从不发送。其花费计入花费。默认开启。",
+    "Keeping the cache warm": "保持缓存有效",
+    "Warm subscription accounts too": "订阅账户也保温",
+    "A session on a subscription sign-in (Claude Pro or Max, Codex, Copilot) pays no money for a warm, but it uses the plan's limits. Off: only accounts paid by API key are warmed. On by default.": "使用订阅登录（Claude Pro 或 Max、Codex、Copilot）的会话保温不花钱，但会占用套餐额度。关闭：只为按 API 密钥付费的账户保温。默认开启。",
+    "{n} warm request · cost {cost}": "{n} 次保温请求 · 花费 {cost}",
+    "{n} warm requests · cost {cost}": "{n} 次保温请求 · 花费 {cost}",
+    "Saved: the cache write the next request after a long tool call would have cost, less the warm requests; a tool call whose run went no further counts only their cost. Counted in the sessions' spend above.": "节省：长时间工具调用后下一个请求原本需要的缓存写入费用，减去保温请求的费用；运行未继续的工具调用只计其费用。已计入上方各会话的花费。"
 }

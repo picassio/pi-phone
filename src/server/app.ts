@@ -110,6 +110,7 @@ import {
     type SessionGroupsOf,
     type SessionMeta,
     SessionsDoc,
+    SpendDoc,
     type RetiredSubagent,
     type SubagentRecord,
     SubagentsDoc,
@@ -127,6 +128,7 @@ import { FolderFavorites } from "./folder-favorites.ts";
 import { KeptPages } from "./kept-pages.ts";
 import { SessionGroups } from "./session-groups.ts";
 import { AutoCompact, checkCompactAt } from "./auto-compact.ts";
+import { CacheKeeper } from "./cache-keeper.ts";
 import { type CacheRetentionChoice, checkCacheRetention, installCacheRetention } from "./cache-retention.ts";
 import { SelfCompact } from "./self-compact.ts";
 import { ColdSubagents } from "./cold-subagent.ts";
@@ -684,6 +686,65 @@ export class PocketApp {
     readonly better = new BetterRuns(this);
     /** compact_self, the compact reminder, and compacting before the cache expires (PP-473, `self-compact.ts`). */
     readonly selfCompact = new SelfCompact(this);
+    /**
+     * Keeps a session's 5-minute prompt cache warm while its run waits on a tool call (PP-209, `cache-keeper.ts`): each
+     * warm's cost goes to the session and to who pays for the run, captured when the tool call's warms start.
+     */
+    readonly cacheKeeper = new CacheKeeper({
+        enabled: () => this.config.cacheKeeper,
+        log: (line) => this.#log(line),
+        conversationOf: (sessionId) => this.#conversationOfSession(sessionId),
+        isRunning: (conversationId) => this.#busy.has(conversationId as ConversationId),
+        accountFor: (conversationId) => {
+            const id = conversationId as ConversationId;
+            const payer = this.spend.payer(id);
+
+            return {
+                check: () => {
+                    const person = this.config.userById(payer);
+
+                    if (person === undefined || !this.#busy.has(id)) {
+                        return false;
+                    }
+
+                    try {
+                        this.spend.check(person, id);
+
+                        return true;
+                    } catch {
+                        return false;
+                    }
+                },
+                recordUsage: (message) => this.spend.recordWarm(id, payer, message),
+            };
+        },
+        held: async (conversationId) => {
+            const id = conversationId as ConversationId;
+
+            if (this.#compacting.has(id)) {
+                return "it compacts";
+            }
+
+            if (this.approvals.all().some((approval) => approval.conversationId === id)) {
+                return "a call waits for approval";
+            }
+
+            return await this.selfCompact.keeperHold(id);
+        },
+        // Subscriptions left out (sessions.cacheKeeperSubscriptions off): a team account as the team server signed it in,
+        // any other as `UsageLimits.limited` tells (an OAuth sign-in of Claude, Codex, Copilot or Antigravity).
+        accountRefused: async (provider) => {
+            if (this.config.cacheKeeperSubscriptions) {
+                return undefined;
+            }
+
+            const subscription = this.teamAccounts.subscription(provider) ?? (await this.usageLimits.limited(provider));
+
+            return subscription ? "a subscription account" : undefined;
+        },
+        settled: (conversationId, settlement) =>
+            void this.spend.cacheWarmed(settlement).catch((error: unknown) => this.#log(`cache keeper's saving in ${String(conversationId)} not stored: ${describe(error)}`)),
+    });
     /** Subagents whose prompt cache went cold, compacted before new work when that costs less (PP-511, `cold-subagent.ts`). */
     readonly coldSubagents = new ColdSubagents(this);
     /** Idle subagents retired from their session, their conversations kept (PP-515, `subagent-retire.ts`). */
@@ -1420,6 +1481,9 @@ export class PocketApp {
         }
 
         this.models = await ModelRuntime.create();
+        // Innermost, under every request shaper (the Claude billing patch, the image guard): the cache keeper compares the
+        // JSON that goes out (PP-209).
+        this.cacheKeeper.installPayloadObserver(this.models);
         this.providers.modelRefresh.watch(this.models);
         this.#configureModels?.(this.models);
         // Before anything reads the models: sessions on an account's models resume with it there.
@@ -1451,6 +1515,8 @@ export class PocketApp {
 
         // No image over 2000 px a side reaches a model: one would fail every request after it (`image-guard.ts`).
         installImageGuard(this.models, images, (line) => this.#log(line));
+        // Inside the prompt cache setting, so it sees each request's retention; its warms go through everything below (PP-209).
+        this.cacheKeeper.install(this.models);
         // Outermost: a session's prompt cache setting (PP-475) is read once a request, not at every try of the limit gate.
         installCacheRetention(this.models, async (sessionId) => {
             const id = await this.#conversationOfSession(sessionId);
@@ -2236,6 +2302,15 @@ export class PocketApp {
     /** Every commit, as Pi Durable publishes it: what the app keeps in memory follows it, and so do the open views. */
     #committed(publication: CommitPublication): void {
         let sessionsChanged = false;
+        let alreadyPaid = false;
+
+        // A cache keeper's warm (PP-209) stores its payer's spend in the same commit as its usage: nothing more is owed.
+        for (const change of publication.changes) {
+            if (change.type === "document" && change.record.kind === SpendDoc.definition.kind && change.kind === "change") {
+                this.spend.countedChanged(change.value as { people: Record<string, number>; team?: Record<string, number> });
+                alreadyPaid = true;
+            }
+        }
 
         // Usage in a commit is from the work that was going on before it: it is counted before a message the same
         // commit places changes whom Pi works for.
@@ -2248,6 +2323,7 @@ export class PocketApp {
                 this.spend.usageChanged(
                     change.conversationId,
                     change.kind === "change" ? (change.value as UsageState) : null,
+                    alreadyPaid,
                 );
 
                 // A team's top session with a limit shows the team's spend: it follows a linked session's too.
@@ -2409,6 +2485,8 @@ export class PocketApp {
 
                 if (!busy) {
                     this.spend.runEnded(id);
+                    // No request follows the last tool call of a run that ended or was stopped (PP-209).
+                    this.cacheKeeper.runEnded(Number(id));
                     // Pi is done: its phone control session ends soon after, unless it goes on (`runEnded`).
                     this.phoneControl.runEnded(Number(id));
                     this.computerControl.runEnded(Number(id));
@@ -5263,6 +5341,9 @@ export class PocketApp {
                 selfCompact: this.config.selfCompact,
                 // How long every session's prompt cache lasts: short or long (PP-475, `cache-retention.ts`).
                 cacheRetention: this.config.cacheRetention,
+                // Whether the cache keeper warms a 5-minute cache while a tool runs (PP-209, `cache-keeper.ts`).
+                cacheKeeper: this.config.cacheKeeper,
+                cacheKeeperSubscriptions: this.config.cacheKeeperSubscriptions,
                 // What of the wiki, secrets, and skills goes into every session's prompt (`context-policy.ts`).
                 contextPolicy: resolveContextPolicy(this.config.contextPolicy, undefined),
                 // How Pi calls its tools in every session: on, or only from codemode scripts (PP-379).
@@ -8113,6 +8194,34 @@ export class PocketApp {
         await this.#refreshClients();
     }
 
+    /** Whether the cache keeper warms a 5-minute prompt cache while a tool runs (PP-209): on or off. The owner's: it spends. */
+    async setCacheKeeper(user: User, value: unknown): Promise<void> {
+        if (user.role !== "owner") {
+            throw new HttpError(403, "Only the owner can do that");
+        }
+
+        if (typeof value !== "boolean") {
+            throw new HttpError(400, "The cache keeper is on (true) or off (false).");
+        }
+
+        this.config.cacheKeeper = value;
+        await this.#refreshClients();
+    }
+
+    /** Whether the cache keeper warms subscription (OAuth) accounts too (PP-209). The owner's: it uses their plans. */
+    async setCacheKeeperSubscriptions(user: User, value: unknown): Promise<void> {
+        if (user.role !== "owner") {
+            throw new HttpError(403, "Only the owner can do that");
+        }
+
+        if (typeof value !== "boolean") {
+            throw new HttpError(400, "Warming subscription accounts is on (true) or off (false).");
+        }
+
+        this.config.cacheKeeperSubscriptions = value;
+        await this.#refreshClients();
+    }
+
     /** One session's own prompt cache: short, long, or "inherit" (the setting for all). The owner's: it changes what Pi spends. */
     async setSessionCacheRetention(id: ConversationId, user: User, value: unknown): Promise<void> {
         if (user.role !== "owner") {
@@ -8941,6 +9050,8 @@ export class PocketApp {
             await this.voiceBridge.closeAll();
             await this.spend.voiceStored();
             this.themes.close();
+            // No warm goes out after this; one on its way is counted before the storage closes (PP-209).
+            await this.cacheKeeper.close();
             this.spend.close();
             this.limits.close();
             this.library.close();

@@ -192,7 +192,7 @@ is skipped on purpose.
   are written as they come; continuing checks the file's folder instead of reading the list.
 - Pi 1.5.2 (PP-510): 85ed5da3 (packages to 1.5.2, pi-ai reports Claude Code 2.1.322; chord's `Context` and `copyJson`
   from its subpaths) and e8d2b314 (a shaped call sends its whole request, as Pi 1.5.1 continues Anthropic conversations
-  as threads). Differs: pi-phone has no `anthropic-shape.ts`, request shapers or cache keeper; its billing patch
+  as threads). Differs: pi-phone has no `anthropic-shape.ts` or request shapers (its cache keeper came later, PP-209); its billing patch
   (`claude-billing.ts`, the team server's `team-accounts.ts`) sets `disableContinuation`, and its version is the phone
   setting, raised to 2.1.322 when older. React and react-dom go to 19.3.0, chord 1.5.2's peer.
 - Pi 1.8.0 (PP-562, from pi-pocket 0.30.0 and 0.31.0, Tanner Middleton): fbad1090 (packages to 1.6.0; a tool slot's
@@ -389,3 +389,17 @@ is skipped on purpose.
   (`host.classify`, ONNX); `surfaceComponent` (no Surfaces); isolated workspace providers (pi-phone has no
   `registerWorkspaceProvider`); `sessionAction`, `sessionChips` and the rest of 0.20's session-list points, and the
   upstream UI rework they sit in (the owner's choice).
+- The cache keeper from 0.26.0 (PP-209; #180 by @Haichiu): 53d6a31, 41fab59, ff817c4, 2c7cb55, fe38b39, 90b4e3d (not
+  its PiP part), 2c1fdf6, c4feffe, 04da353, 2b4cb9e, and e8d2b314's `disableContinuation` for warms. Taken:
+  `cache-keeper.ts` (warm after a tool call at 90% of the lifetime, the payload observer and its hash, the run's end,
+  the 30-minute cap, the spend check, warm usage counted for its captured payer in one commit, `alreadyPaid`).
+  Differs: the numbers are pi-ai 1.8's own (`evaluateCacheWarming`, `getCacheWarmingDelayMs`, `getPromptCacheTtlMs`,
+  `isCacheWarmingReplayable`, `getCacheWarmingRequestOptions`), with upstream's 0.9 hazard and pi-ai's $0.05 minimum
+  saving instead of any saving; at most 6 warms a tool call; `held` stops it while the session compacts
+  (self-compaction's ready summary too, PP-472) or a call waits for approval; the off switch is the setting
+  `sessions.cacheKeeper` (Menu › Compact context), not `PI_POCKET_CACHE_KEEPER`, and `sessions.cacheKeeperSubscriptions`
+  can leave subscription (OAuth) accounts out; Spend shows the warms' count, cost and
+  saving (`SpendDoc.cacheWarms`), and a team account's part counts in `team`. Tests: `test/cache-keeper.test.ts` (from
+  upstream's, with the long cache, a quick tool, the warm cap, held and payload cases) and
+  `test/cache-keeper-spend.test.ts` (from upstream's, with accounts, the setting and a ready self-compaction); the
+  races and payload test files are folded into these.
