@@ -2708,6 +2708,7 @@ export function ResizeHandle() {
         }
 
         event.preventDefault();
+        const { pointerId } = event;
         const root = document.documentElement;
         const sidebar = event.currentTarget.parentElement;
         const box = sidebar.getBoundingClientRect();
@@ -2721,6 +2722,15 @@ export function ResizeHandle() {
         const max = Math.min(LIST_MAX + rest, Math.max(SIDEBAR_WIDTH, innerWidth * 0.4));
 
         const move = (each) => {
+            // Let go where the page did not hear it (another window, outside the page): the drag ends (PP-488).
+            if (each.pointerId !== pointerId) {
+                return;
+            }
+
+            if ((each.buttons & 1) === 0) {
+                return stop();
+            }
+
             const across = side === "right" ? box.right - each.clientX : each.clientX - box.left;
 
             width = Math.round(Math.min(max, Math.max(LIST_MIN + rest, across)));
@@ -2732,12 +2742,15 @@ export function ResizeHandle() {
             removeEventListener("pointermove", move);
             removeEventListener("pointerup", stop);
             removeEventListener("pointercancel", stop);
+            removeEventListener("blur", stop);
             setPrefs({ sidebarWidth: width });
         };
 
         addEventListener("pointermove", move);
         addEventListener("pointerup", stop);
         addEventListener("pointercancel", stop);
+        // The window losing the focus (another window took the button's release): the drag ends.
+        addEventListener("blur", stop);
     };
 
     return html`<div

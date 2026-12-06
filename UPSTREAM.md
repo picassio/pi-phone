@@ -393,3 +393,9 @@ is skipped on purpose.
   @vitalNohj): the page kept for Back loads again. Differs: pi-phone has no account cover (#266), so the mark is its
   own `signedOut`, set by `signOut` as it leaves (for the gateway's sign-out too), and `pageshow` reloads a page it
   restores. Test: `test/port-028-ui.test.ts`.
+- A resize drag let go outside the page ends (PP-488, from pi-pocket 0.28.0: 71f52db6 by Tanner Middleton): a move
+  of the same pointer with no button down, or the window's `blur`, ends it. Differs: pi-phone has no `dragWidth`, so
+  both of its drags take it, the sidebar's edge (`ResizeHandle`) and the Files tile's (`ResizeEdge`). The list's tabs
+  keeping their scroll (1ef62f38) needed no change: pi-phone's list draws all its rows at once (no `firstRows`), so a
+  scope keeps `scrollTop`; its test guards that. Not taken: the `.kept` fallback for browsers without
+  `content-visibility` (pi-phone keeps no list during a search). Test: `test/port-028-ui.test.ts`.

@@ -1,5 +1,5 @@
-// Small fixes of the web app from pi-pocket 0.28.0, in a real Chromium: Back after a sign-out (PP-489); and the
-// list's folder scope (PP-593).
+// Small fixes of the web app from pi-pocket 0.28.0, in a real Chromium: Back after a sign-out (PP-489); a resize drag
+// let go outside the page, and the list's scopes keeping its scroll (PP-488); the list's folder scope (PP-593).
 import { type App, cleanUp, cleanUpAll, newSession, openApp, root, scriptedModel, until } from "./helpers.ts";
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
@@ -85,6 +85,103 @@ test("Back after a sign-out loads the page again, signed out, not the conversati
         `return JSON.stringify(location.pathname === "/s/${session}" && window.keptForBack !== true && (await import("/store.js")).store.state.me === null && document.querySelector(".signin") !== null)`,
         "the session's address loaded again, signed out, with the sign-in page",
     );
+});
+
+/** Where a handle is, to press it: its middle, once it stands still and nothing covers it there. */
+async function handleAt(selector: string): Promise<{ x: number; y: number }> {
+    const read = () =>
+        inPage<{ x: number; y: number; top: boolean }>(`
+            const handle = document.querySelector(${JSON.stringify(selector)});
+            const box = handle.getBoundingClientRect();
+            const x = Math.round(box.left + box.width / 2);
+            const y = Math.round(box.top + box.height / 2);
+            return JSON.stringify({ x, y, top: document.elementFromPoint(x, y) === handle });
+        `);
+    let last = await read();
+
+    await until(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        const now = await read();
+        const still = now.top && now.x === last.x && now.y === last.y;
+
+        last = now;
+
+        return still;
+    }, `${selector} still and in reach`);
+
+    return { x: last.x, y: last.y };
+}
+const resizing = () => inPage<boolean>(`return JSON.stringify(document.documentElement.classList.contains("resizing"))`);
+
+test("a resize drag let go outside the page ends at the next move with no button down (PP-488)", real, async () => {
+    await signedIn(`/s/${session}`);
+    await page.setViewport(VIEWPORTS.desktop);
+    await page.evaluate(`(await import("/files-panel.js")).setFilesOpen(true); return "null";`);
+    await see(`return JSON.stringify(document.querySelector(".sidebar .resize-handle") !== null && document.querySelector(".files-resize")?.offsetWidth > 0)`, "both handles");
+
+    for (const selector of [".sidebar .resize-handle", ".files-resize"]) {
+        const at = await handleAt(selector);
+        const toward = selector === ".files-resize" ? -30 : 30;
+
+        await page.input([
+            { type: "mouse", action: "down", ...at },
+            { type: "mouse", action: "move", x: at.x + toward, y: at.y, pressed: true },
+        ]);
+        assert.equal(await resizing(), true, `${selector}: dragging`);
+        // The button came up in another window: this page hears a move with none down.
+        await page.input([{ type: "mouse", action: "move", x: at.x + toward * 2, y: at.y }]);
+        assert.equal(await resizing(), false, `${selector}: the drag ended`);
+        // And a later move does not resize: nothing follows the mouse.
+        const width = await inPage<string>(`return JSON.stringify(document.documentElement.style.cssText)`);
+
+        await page.input([{ type: "mouse", action: "move", x: at.x + toward * 3, y: at.y }]);
+        assert.equal(await inPage<string>(`return JSON.stringify(document.documentElement.style.cssText)`), width, `${selector}: no width change after`);
+        await page.input([{ type: "mouse", action: "up", x: at.x + toward * 3, y: at.y }]);
+    }
+
+    await page.evaluate(`(await import("/files-panel.js")).setFilesOpen(false); return "null";`);
+});
+
+/** Pick a scope in the list's picker: by the words of its option, or `folder`, the first folder's. Gives its words. */
+async function chooseScope(label: string): Promise<string> {
+    const label0 = `document.querySelector('.sidebar [data-part="session-scope"] .session-scope-button .scope-label').textContent.trim()`;
+    const before = await inPage<string>(`return JSON.stringify(${label0})`);
+
+    await page.evaluate(`document.querySelector('.sidebar [data-part="session-scope"] .session-scope-button').click(); return "null";`);
+    await see(`return JSON.stringify(document.querySelector('.sidebar [data-part="session-scope"] [role="option"]') !== null)`, "the scope menu");
+    const words = await inPage<string>(`
+        const items = [...document.querySelectorAll('.sidebar .session-scope-menu > *')];
+        const option = ${JSON.stringify(label)} === "folder"
+            ? items.slice(items.findIndex((item) => item.matches(".scope-sec") && item.textContent.trim() === "Folders") + 1)[0]
+            : items.find((item) => item.querySelector(".scope-label")?.textContent.trim() === ${JSON.stringify(label)});
+        option.click();
+        return JSON.stringify(option.querySelector(".scope-label").textContent.trim());
+    `);
+
+    await see(`return JSON.stringify(${label0} !== ${JSON.stringify(before)} && document.querySelector('.sidebar .session-scope-menu') === null)`, words);
+
+    return words;
+}
+
+test("another scope of the list opens where the list was scrolled (PP-488)", real, async () => {
+    for (let count = 0; count < 30; count++) {
+        await newSession(app);
+    }
+
+    await signedIn();
+    // A short window: a screenful is a few rows, and the list scrolls past them.
+    await page.setViewport({ ...VIEWPORTS.desktop, height: 420 });
+    await see(`return JSON.stringify(document.querySelectorAll(".sidebar .session-row").length > 30)`, "the rows");
+    const scrolled = (to = "") =>
+        inPage<number>(`const list = document.querySelector(".sidebar .session-items"); ${to} return JSON.stringify(list.scrollTop)`);
+
+    await until(async () => (await scrolled("list.scrollTop = 600;")) === 600, "the list scrolled");
+    // The same rows under another scope: a folder's (Priority would fold them all under Quiet, too short to scroll).
+    const folder = await chooseScope("folder");
+
+    assert.equal(await scrolled(), 600, folder);
+    await chooseScope("All");
+    assert.equal(await scrolled(), 600, "All");
 });
 
 test("a folder picked in the list's scope picker shows that folder's sessions, with no page error (PP-593)", real, async () => {
