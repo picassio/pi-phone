@@ -32,6 +32,7 @@ function rig({
     const ended = new Set<number>();
     const calls: { at: number; maxTokens?: number; maxRetries?: number; disableContinuation?: boolean }[] = [];
     const settled: { id: number; settlement: WarmSettlement }[] = [];
+    const lines: string[] = [];
     let stopReason = "stop";
     const models = {
         streamSimple(m: Model<Api>, _c: unknown, options?: SimpleStreamOptions) {
@@ -71,6 +72,7 @@ function rig({
     const keeper = new CacheKeeper({
         enabled: () => on,
         now: () => now,
+        log: (line) => lines.push(line),
         conversationOf: async (sessionId) => ({ a: 1, b: 2, s: 3 })[sessionId],
         isRunning: (id) => !ended.has(id),
         ...(held === undefined ? {} : { held: async () => held() }),
@@ -96,13 +98,20 @@ function rig({
     keeper.install(models);
 
     const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
-    const send = async (sessionId: string | undefined, stop: string, cacheRetention: "short" | "long" | "none" = "short", signal?: AbortSignal) => {
+    const send = async (
+        sessionId: string | undefined,
+        stop: string,
+        cacheRetention: "short" | "long" | "none" = "short",
+        signal?: AbortSignal,
+        onPayload?: SimpleStreamOptions["onPayload"],
+    ) => {
         stopReason = stop;
         await models
             .streamSimple(model, { messages: [] } as never, {
                 ...(sessionId === undefined ? {} : { sessionId }),
                 cacheRetention,
                 ...(signal === undefined ? {} : { signal }),
+                ...(onPayload === undefined ? {} : { onPayload }),
             })
             .result();
         await settle();
@@ -124,6 +133,7 @@ function rig({
         calls,
         timers,
         settled,
+        lines,
         warms: () => calls.filter((call) => call.maxTokens === 1),
         setNow: (at: number) => {
             now = at;
@@ -273,6 +283,56 @@ test("an account the app refuses (a subscription, with sessions.cacheKeeperSubsc
     await r.send("s", "toolUse");
     await r.advance();
     assert.equal(r.warms().length, 1, "warms once the account is allowed");
+});
+
+test("a warm does not call the real request's own onPayload: Pi Durable's runs in the request's task, ended by then", async () => {
+    const r = rig();
+    let ended = false;
+    let called = 0;
+
+    // Pi Durable's `onPayload` runs the conversation's beforeProviderRequest hooks in the request task's invocation.
+    await r.send("s", "toolUse", "short", undefined, (payload) => {
+        called++;
+
+        if (ended) {
+            throw new Error("Task 15 invocation has ended");
+        }
+
+        return payload;
+    });
+    ended = true;
+    await r.advance();
+    assert.equal(called, 1, "only the real request called it");
+    assert.equal(r.warms().length, 1);
+    assert.equal(r.keeper.status().warms, 1, "the warm went out");
+    assert.deepEqual(r.lines, []);
+});
+
+test("each decision not to warm is one line in the log, with why; a tool that ends first says nothing", async () => {
+    let refuse: string | undefined = "a subscription account";
+    const r = rig({ accountRefused: () => refuse });
+
+    await r.send("s", "toolUse");
+    await r.advance();
+    assert.deepEqual(r.lines, ["Cache keeper: no warm for session 3 on anthropic/m: a subscription account."]);
+
+    refuse = undefined;
+    r.lines.length = 0;
+    await r.send("s", "toolUse", "long");
+    assert.deepEqual(r.lines, ["Cache keeper: no warm for session 3 on anthropic/m: its cache lasts 60 minutes, longer than the keeper's 30."]);
+
+    r.lines.length = 0;
+    await r.send("s", "toolUse");
+    r.shapeWith((payload) => ({ ...payload, system: "changed" }));
+    await r.advance();
+    assert.deepEqual(r.lines, ["Cache keeper: no warm for session 3 on anthropic/m: its payload differs from the cached request's."]);
+
+    // A tool that ends before the refresh, and an answer that ends the run: no decision, no line.
+    const quiet = rig();
+
+    await quiet.send("s", "toolUse");
+    await quiet.send("s", "stop");
+    assert.deepEqual(quiet.lines, []);
 });
 
 test("a run that ends stops the warm of its last tool call", async () => {

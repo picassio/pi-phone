@@ -28,7 +28,8 @@
  * A new real request, the run ending, an error, a payload that no longer matches the cached request, shutdown, or a cap
  * stops it. Each warm's usage goes into the conversation's usage and its payer's spend at once (`recordUsage`); when a
  * tool call's warms end, `settled` tells what they cost and saved: the miss they avoided less their cost when the run's
- * next request came while the cache was warm, else only their cost.
+ * next request came while the cache was warm, else only their cost. Each decision not to warm a tool call's cache is one
+ * line in the app's log with why (`#skip`).
  *
  * `install` wraps `models.streamSimple` in place, as `timing.ts` and `limit-gate.ts` do, inside the prompt cache setting
  * (`installCacheRetention`) so it sees each request's retention; the warm goes to the wrapped function, so it is not
@@ -311,11 +312,7 @@ export class CacheKeeper {
 
     #onSettled(key: string, model: Model<Api>, context: unknown, options: SimpleStreamOptions | undefined, message: AssistantMessage, fingerprint: string | undefined): void {
         // Only a request that ended in a tool call is followed by another one soon: a tool runs now.
-        if (message.stopReason !== "toolUse" || options === undefined || fingerprint === undefined) {
-            return;
-        }
-
-        if (this.#closed || !this.#deps.enabled() || !isCacheWarmingReplayable(model, options)) {
+        if (message.stopReason !== "toolUse" || options === undefined || this.#closed || !this.#deps.enabled()) {
             return;
         }
 
@@ -323,9 +320,22 @@ export class CacheKeeper {
         const usage = message.usage;
         const promptTokens = usage.input + usage.cacheRead + usage.cacheWrite;
         const delay = ttlMs === undefined ? undefined : getCacheWarmingDelayMs(ttlMs);
-
         // The first refresh must fall inside the cap: a longer cache (the 1-hour one) outlives any wait the cap allows.
-        if (ttlMs === undefined || delay === undefined || delay >= MAX_AGE_MS || promptTokens === 0) {
+        const skipped = !isCacheWarmingReplayable(model, options)
+            ? "its thinking budget follows max_tokens, so a one-token replay would not hit the cache"
+            : ttlMs === undefined || delay === undefined
+              ? "the model has no cache lifetime for this request"
+              : delay >= MAX_AGE_MS
+                ? `its cache lasts ${String(Math.round(ttlMs / 60_000))} minutes, longer than the keeper's ${String(MAX_AGE_MS / 60_000)}`
+                : promptTokens === 0
+                  ? "the provider reported no prompt tokens"
+                  : fingerprint === undefined
+                    ? "the request's payload was not seen"
+                    : undefined;
+
+        if (skipped !== undefined || ttlMs === undefined || delay === undefined || fingerprint === undefined) {
+            this.#skip(key, undefined, model, skipped ?? "");
+
             return;
         }
 
@@ -451,12 +461,20 @@ export class CacheKeeper {
         }
 
         if (refused !== undefined) {
+            this.#skip(key, entry.conversationId, entry.model, refused);
+
             return this.#drop(key, false);
         }
 
+        // What belonged to the real request's own call stays with it: its signal, its telemetry, and its caller's
+        // `onPayload`. Pi Durable's runs the conversation's `beforeProviderRequest` hooks in the request task's
+        // invocation, which has ended by the time a tool has run 4.5 minutes: called from a warm, it fails with "Task N
+        // invocation has ended" before anything is sent (the live check of build #559). Without it, the payload check
+        // below still makes sure the warm sends what the real request sent: a hook that changed it fails the check.
         const {
             signal: _signal,
             telemetry: _telemetry,
+            onPayload: _onPayload,
             ...rest
         } = entry.options as SimpleStreamOptions & { telemetry?: unknown };
         const abort = new AbortController();
@@ -474,6 +492,7 @@ export class CacheKeeper {
         );
 
         let rejected = true;
+        let rejection = "its request was not sent";
         const options: ObservedOptions = {
             ...getCacheWarmingRequestOptions(rest as SimpleStreamOptions, abort.signal),
             [FINAL_PAYLOAD]: (payload) => {
@@ -489,7 +508,10 @@ export class CacheKeeper {
                 }
 
                 if (!matches) {
+                    rejection = "its payload differs from the cached request's";
+
                     if (this.#entries.get(key) === entry) {
+                        this.#skip(key, entry.conversationId, entry.model, rejection);
                         this.#drop(key, false);
                     }
 
@@ -508,6 +530,7 @@ export class CacheKeeper {
 
             if (rejected) {
                 if (this.#entries.get(key) === entry) {
+                    this.#skip(key, entry.conversationId, entry.model, `${rejection}${message.errorMessage === undefined ? "" : ` (${message.errorMessage})`}`);
                     this.#drop(key, false);
                 }
 
@@ -526,6 +549,8 @@ export class CacheKeeper {
             }
 
             if (message.stopReason === "error" || message.stopReason === "aborted") {
+                this.#skip(key, entry.conversationId, entry.model, `the last warm failed${message.errorMessage === undefined ? "" : ` (${message.errorMessage})`}`);
+
                 return this.#drop(key, false);
             }
 
@@ -541,6 +566,23 @@ export class CacheKeeper {
                 this.#deps.clearTimer(entry.deadline);
             }
         }
+    }
+
+    /**
+     * One line in the app's log each time the keeper decides not to warm a tool call's cache, with why (PP-209): a
+     * real request that came first, the run's end and shutdown are not decisions, and say nothing.
+     */
+    #skip(key: string, conversationId: number | undefined, model: Model<Api>, why: string): void {
+        const say = (id: number | undefined) =>
+            this.#deps.log(`Cache keeper: no warm for ${id === undefined ? "a session" : `session ${String(id)}`} on ${model.provider}/${model.id}: ${why}.`);
+
+        if (conversationId !== undefined || this.#deps.conversationOf === undefined) {
+            say(conversationId);
+
+            return;
+        }
+
+        void this.#deps.conversationOf(key).then(say, () => say(undefined));
     }
 
     /** Stop warming `key`; `kept`: a real request replaced it, so the warm cache served it. */

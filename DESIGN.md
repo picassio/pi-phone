@@ -1960,8 +1960,19 @@ so Pi changes them through the settings tools; "the last session" is the one the
     disabled while it is off) leaves them out: `accountRefused(model.provider)`, asked at each warm, refuses a team account
     whose sign-in on the team server is OAuth (`TeamAccountsClient.subscription`, from its list's `oauth`, which
     `refresh` now compares too) and any other that `UsageLimits.limited` calls a subscription (an OAuth sign-in of
-    Claude, Codex, Copilot or Antigravity: the plan windows' own test); API-key accounts stay warmed. Tests: `test/cache-keeper.test.ts` (fake clock and streams), `test/cache-keeper-spend.test.ts`
-    (the app: spend by payer and account across a restart, the setting, a ready self-compaction, a spend limit).
+    Claude, Codex, Copilot or Antigravity: the plan windows' own test); API-key accounts stay warmed. **A warm leaves out
+    the real request's `onPayload`** with its signal and telemetry: Pi Durable's runs the `beforeProviderRequest` hooks in
+    the request task's invocation, which has ended while the tool runs, so a warm that called it failed with "Task N
+    invocation has ended" before it was sent: no warm ever went out in the app until this (live check of build #559, fixed
+    on `fix/pp-209-live`); the payload check still catches a hook that changed the request. **Each decision not to warm
+    is one log line** (`Cache keeper: no warm for session N on provider/model: why.`): at the tool call (not replayable,
+    no cache lifetime, a cache longer than the cap, no prompt tokens, payload not seen) and at the warm (`#refused`'s
+    reasons, a payload that differs, a warm not sent or failed, with the provider's error); a real request that comes
+    first, the run's end and shutdown say nothing. Tests: `test/cache-keeper.test.ts` (fake clock and streams),
+    `test/cache-keeper-spend.test.ts` (the app: spend by payer and account across a restart, the setting, a ready
+    self-compaction, a spend limit), `test/cache-keeper-live.test.ts` (the app with Pi Durable, pi-ai's Anthropic transport
+    at a fake API, claude-opus-5-5 signed in by OAuth, the billing patch and a real bash call; its cache stands in as 15
+    seconds, and as the real 5 minutes with `KEEPER_LIVE_LONG=1`).
   - **Room for a summary, and a run that failed says so** (PP-566, from pi-pocket #307; `compaction.ts`). Pi Durable
     writes a summary in at most 0.8 × `reserveTokens` (13,107 tokens with its default 16,384), thinking included; a long
     session's summary, which folds in the one before, outgrew it, stopped at `length`, and from then every compaction
