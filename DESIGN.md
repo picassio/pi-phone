@@ -931,7 +931,13 @@ so Pi changes them through the settings tools; "the last session" is the one the
   values `inherit` and `session` as before; the sheet comes back after) and thinking (a dropdown), and the
   allowed list (rows with state and plan bar, `MultiChoice` to add several, X to take one off); Settings › Providers
   keeps a row to it. A subagent's view (`conversationInfo`) carries its own spend, `Spend.conversationSpent`, with no
-  limit (PP-339, from pi-pocket 0.28.0): its session's spend and limit stay on the session's.
+  limit (PP-339, from pi-pocket 0.28.0): its session's spend and limit stay on the session's. What each subagent runs
+  on shows where it is listed (PP-492, from pi-pocket 0.28.0, #273): `subagentView`'s `runsOn` (`app.subagentModel`:
+  the model's name, its thinking level, `other` when it is not its parent's model), sent in the parent's view and the
+  board's list, and drawn by `SubagentModel` (`subagents.js`): a pill in the bar's rows, words in the board's sub-tiles
+  (in place of "working") and its detail, an `external` icon before it for another model, the level left out when
+  "off" (and on sub-tiles). A subagent's `pi.agent` change reschedules its parent's room, so a row follows a model
+  change.
 - **Secrets** (`src/server/secrets.ts`, `extensions/secrets.ts`, `web/sheets/secrets.js`): API keys and tokens Pi uses
   without seeing them, in Settings › Secrets. Each has an env-var name, a value (8+ characters, one line), a
   description, folders it may be used in (none: anywhere), whether machines may use it, and whether each use asks

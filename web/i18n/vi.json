@@ -4208,5 +4208,7 @@
     "Telegram bot token": "token bot Telegram",
     "JSON Web Token": "JSON Web Token",
     "Save this {kind} in Secrets?": "Lưu {kind} này vào Bí mật?",
-    "Pi got your message with the key hidden. Save keeps it for Pi to use by its name; Dismiss loses it.": "Pi đã nhận tin nhắn của bạn với khóa bị ẩn. Lưu để Pi dùng khóa qua tên của nó; Bỏ qua thì khóa mất."
+    "Pi got your message with the key hidden. Save keeps it for Pi to use by its name; Dismiss loses it.": "Pi đã nhận tin nhắn của bạn với khóa bị ẩn. Lưu để Pi dùng khóa qua tên của nó; Bỏ qua thì khóa mất.",
+    "{model}: not its session's model": "{model}: không phải mô hình của phiên",
+    "Another model:": "Mô hình khác:"
 }

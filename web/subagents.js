@@ -10,7 +10,7 @@ import { formatDuration, t, tn } from "./i18n.js";
 import { useOnScreen } from "./peeks.js";
 import { fromServer } from "./seen.js";
 import { api, attempt, canSteer, navigate, openSheet, store } from "./store.js";
-import { html, Icon, Spinner, timeAgo } from "./ui.js";
+import { html, Icon, shortModelName, Spinner, timeAgo } from "./ui.js";
 
 /**
  * When each session's bar was put away, in this browser, as the newest thing its subagents did then (the server's clock,
@@ -146,6 +146,41 @@ export function ordered(agents) {
     );
 }
 
+/**
+ * The model a subagent runs on, and its thinking level but "off", in words: "opus 4.5 · High" (PP-492, from pi-pocket
+ * 0.28.0, #273). Nothing before the server knows it.
+ */
+export function modelText(agent, { thinking = true } = {}) {
+    const model = agent.runsOn;
+
+    if (!model) {
+        return "";
+    }
+
+    const level = thinking && model.thinking && model.thinking !== "off" ? levelName(model.thinking) : undefined;
+
+    return `${shortModelName(model.name)}${level ? ` · ${level}` : ""}`;
+}
+
+/**
+ * The model a subagent runs on, inline: an arrow out before it when it is not its session's model, its full name in the
+ * title. `pill` draws it in a small outlined pill, as the subagents bar's rows do.
+ */
+export function SubagentModel({ agent, thinking = true, pill = false }) {
+    const text = modelText(agent, { thinking });
+
+    if (!text) {
+        return null;
+    }
+
+    const name = agent.runsOn.name;
+    const title = agent.runsOn.other ? t("{model}: not its session's model", { model: name }) : t("Model: {model}", { model: name });
+
+    return html`<span class=${pill ? "agent-model" : "agent-model-text"} data-part="subagent-model" data-other=${agent.runsOn.other ? "" : undefined} title=${title}>
+        ${agent.runsOn.other && html`<${Icon} name="external" size=${12} /><span class="sr-only">${t("Another model:")} </span>`}<span class="agent-model-name">${text}</span>
+    </span>`;
+}
+
 function AgentRow({ agent }) {
     const stop = () => attempt(() => api(`c/${agent.conversationId}/abort`, {}));
     const status = stateOf(agent);
@@ -164,6 +199,7 @@ function AgentRow({ agent }) {
                 <span class="agent-head">
                     <span class="agent-name">${agent.name}</span>
                     ${when && html`<span class="agent-when">${when}</span>`}
+                    <${SubagentModel} agent=${agent} pill=${true} />
                     ${agent.reporting && html`<span class="agent-chip">${t("report on its way to Pi")}</span>`}
                 </span>
                 ${agent.busy && html`<span class="agent-now">${nowDoing(agent)}</span>`}

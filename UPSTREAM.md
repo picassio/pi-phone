@@ -413,3 +413,10 @@ is skipped on purpose.
   the device's layouts are in `localStorage` under the person's id (no `person-storage.js`); PiP's part (97195cd5,
   7f3842e2, 46c60c21) is not taken (pi-phone has no PiP); the top bar's extension button opens the tab this page
   opened last. Tests: `test/panel-layout.test.ts` (shorter than upstream's) and `test/port-028-ui.test.ts`.
+- Subagents show their model (PP-492, from pi-pocket 0.28.0: merge a3783634, #273 by @vitalNohj, d5a71aeb; Tanner
+  Middleton's 86ef7bfd): `SubagentModel` in `room.ts`, `app.subagentModel`, the parent's room rescheduled on a
+  subagent's `pi.agent`, `shortModelName` in `ui.js`, the bar's pill, the board's detail and bar, the sub-tile's state,
+  as upstream's. Differs: the "↗" text glyph is the `external` line icon (pi-phone's rule: line icons only), with
+  words for screen readers and the full name in the title; the level is in the person's language (`levelName`).
+  Tests: upstream's lines in `test/subagent-models.test.ts` and `test/subagents-ui.test.ts`, with the sub-tile and the
+  detail too.

@@ -29,7 +29,9 @@ No Termux, no laptop, no cloud VM.
 - **Subagents at a glance.** A peek tile lists the subagents at work in its session (3 at most, 1 in the phone's
   strip; **N more** opens the board there), and the subagents board shows a sub-tile for each (6 a session, 3 on a
   phone). An approval on a tile names the subagent that asks. A subagent's own session names its model in the top bar,
-  beside "subagent of …" (on a phone the message box hides it while Pi works); a tap opens the model sheet.
+  beside "subagent of …" (on a phone the message box hides it while Pi works); a tap opens the model sheet. The
+  subagents bar's rows, the board's sub-tiles and its detail name the model each subagent runs on, with its thinking
+  level, and an arrow out when it is not its session's model.
 - **What Pi does, from any app.** The always-on pi notification is a progress board: its title counts the sessions at
   work, waiting for you, and done in the last hour; its text, with one session, what it does now; expanded, from two
   sessions on, a row per session with what it does now ("editing …",
