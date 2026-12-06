@@ -33,6 +33,7 @@ import {
     section,
     type SubmissionId,
     type SubmissionRecord,
+    type TaskId,
     type TaskRuntime,
     type ToolExecutionApi,
     type ToolRegistration,
@@ -47,7 +48,7 @@ import { levelAtMost, sameModel, THINKING_LEVELS } from "../models.ts";
 import { requestFor } from "../requests.ts";
 import { diffLines, githubReview, parseReviewResult, prepareReview, quote, type ReviewTarget, reviewGuidelines, reviewPrompt } from "../review.ts";
 import { whyUnanswered } from "../subagent-runs.ts";
-import { BetterTask, BRIEF_MARK } from "../better.ts";
+import { type BetterOutcome, BetterTask, BRIEF_MARK } from "../better.ts";
 import type { ColdOutcome, ColdPlan, FinishPlan, SubagentFigures } from "../cold-subagent.ts";
 import { retiredText } from "../subagent-retire.ts";
 
@@ -67,6 +68,58 @@ function textOf(message: AssistantMessage | undefined): string {
     return (message?.content ?? [])
         .flatMap((part) => (part.type === "text" ? [part.text] : []))
         .join("");
+}
+
+/**
+ * How much of a parent's `SubagentsDoc` stays (PP-597, from pi-pocket #513 by Tanner Middleton): the newest answers of
+ * each subagent it reported (`reported`, to report each once), and the newest reporters (`reporters`, which the stall
+ * watch reads). The document is written at each commit, so neither grows for good. Tests make them small.
+ */
+export const SUBAGENT_RECORDS = { reported: 200, reporters: 64 };
+
+/** Keeps the newest `most` of a list kept oldest first, in place. */
+function keepNewest(list: unknown[], most: number): void {
+    if (list.length > most) {
+        list.splice(0, list.length - most);
+    }
+}
+
+/** What a spawn runs on, and why (PP-281). */
+type RunsOn = { model?: string; thinking?: string; why: "asked" | "approved" | "own" | "all" | "session" };
+
+/** What a spawn or send answered (its subagent's conversation, its reporter, a cold compaction's plan), kept for a run of the call after a restart (PP-597). */
+type Sent = { text: string; conversationId?: number; reporter?: number; cold?: ColdPlan; runsOn?: RunsOn };
+
+/** What a `subagent stop` aims at (PP-597): the subagent's run at work then (its task), and the messages then queued. */
+export type StopTarget = { run: number | null; queued: number[] };
+
+/**
+ * Whether a stop still hits what it aimed at, as the subagent is `now` (`inputs`: what its run took): the same run, a
+ * queued message that has started since, or one still queued while it is idle. Newer work goes on, also when the stop
+ * runs again after a restart (from pi-pocket #513, Tanner Middleton).
+ */
+export function stopHits(target: StopTarget, now: StopTarget & { inputs: number[] }): boolean {
+    const queued = new Set(target.queued);
+
+    return (
+        (target.run !== null && now.run === target.run) ||
+        now.inputs.some((id) => queued.has(id)) ||
+        (now.run === null && now.queued.some((id) => queued.has(id)))
+    );
+}
+
+/** A subagent's run and queue, read in one commit, so a message moving from the queue into the run is seen once. */
+async function stopView(api: ToolExecutionApi, conversationId: ConversationId, context: Context): Promise<StopTarget & { inputs: number[] }> {
+    return api.commit(async (tx) => {
+        const live = await tx.doc(LiveDoc, conversationId);
+        const inbox = await tx.doc(InboxDoc, conversationId);
+
+        return {
+            run: live.run === undefined ? null : Number(live.run.taskId),
+            inputs: (live.run?.inputs ?? []).map(Number),
+            queued: inbox.items.filter((item) => item.mode !== "write").map((item) => Number(item.id)),
+        };
+    }, context);
 }
 
 /** Why a report says its subagent went idle: its run ended without taking the message, and none will. */
@@ -155,7 +208,7 @@ async function afterFinishing(runtime: TaskRuntime<ReporterInput, ReporterState,
  * the report is on its way, a subagent with a context worth compacting compacts while its cache is warm ("finish",
  * then "summarize"; PP-513): work sent meanwhile waits in its reporter (`afterFinishing`), and goes after it, once.
  */
-function reporterFor(Courier: CourierTask, host: Pick<PocketHost, "notice" | "coldSubagents">) {
+function reporterFor(Courier: CourierTask, host: Pick<PocketHost, "notice" | "coldSubagents" | "heldBack">) {
     return defineTask<ReporterInput, ReporterState, null>({
         name: "pocket.subagent-reporter",
         version: 1,
@@ -222,6 +275,34 @@ function reporterFor(Courier: CourierTask, host: Pick<PocketHost, "notice" | "co
                     requestedBy === undefined
                         ? `subagent:${reporter.id}`
                         : requestFor(requestedBy, `subagent-${reporter.id}`);
+                // Past a spend limit no new work goes (PP-597, from pi-pocket #513): the message fails, with why, and
+                // its report waits with the others until the owner raises the limit. One sent before a restart is
+                // followed to its answer.
+                const held = host.heldBack(runtime.conversationId);
+                let sentBefore = false;
+
+                if (held !== undefined) {
+                    await runtime.commit(async (tx) => {
+                        sentBefore = (await tx.submissionByRequest(conversationId, requestId)) !== undefined;
+                    }, context);
+                }
+
+                if (held !== undefined && !sentBefore) {
+                    const why = `the message was not sent: ${held}`;
+
+                    return runtime.commit(async (tx) => {
+                        const agent = (await tx.doc(SubagentsDoc, runtime.conversationId)).agents[name];
+
+                        if (agent !== undefined) {
+                            agent.answeredAt = Date.now();
+                            agent.failed = true;
+                            agent.error = why;
+                        }
+
+                        return { status: "running", checkpoint: { phase: "report", report: `${REPORT_PREFIX}${name} failed: ${why}]` } };
+                    }, context);
+                }
+
                 const submission = await subagent.submit({ ...request, requestId }, context);
                 // Pi Durable leaves a failed run's inbox alone, so a queued follow-up waits for a boundary that never
                 // comes: once the subagent is idle with it still queued, withdraw it, which ends the wait below.
@@ -307,6 +388,7 @@ function reporterFor(Courier: CourierTask, host: Pick<PocketHost, "notice" | "co
                     }
 
                     agent.reported.push(settled.answer);
+                    keepNewest(agent.reported, SUBAGENT_RECORDS.reported);
                     agent.answeredAt = Date.now();
                     agent.failed = false;
                     delete agent.error;
@@ -964,8 +1046,10 @@ async function checkedBrief(message: string, api: ToolExecutionApi, context: Con
         throw new Error("A /better subagent brief needs the brief after /better.");
     }
 
-    // The call's own: stopping the call stops the check.
-    const task = await api.createTask(BetterTask, { kind: "brief", brief }, { ownership: { kind: "task", taskId: api.taskId } }, context);
+    // The call's own: stopping the call stops the check. Kept, so the call run again after a restart waits for it.
+    const made = await api.memo<number>("subagent.brief", context);
+    const task = (made ??
+        (await api.memo("subagent.brief", Number(await api.createTask(BetterTask, { kind: "brief", brief }, { ownership: { kind: "task", taskId: api.taskId } }, context)), context))) as TaskId<BetterOutcome>;
     const outcome = (await api.waitForTask(task, context)).state.outcome;
 
     if (outcome.status === "aborted") {
@@ -1361,13 +1445,13 @@ export default function createSubagents(host: PocketHost) {
             "large one compacts first), stop (name: aborts its current work), status (one name, or all). Answers come back to you as messages at your " +
             "next pause.",
         parameters,
-        // Not rerun after a crash: repeating stop could stop newer work. The model sees the interruption and can check
-        // with status.
-        replay: "unsafe",
+        // Run again after a crash, to its end (PP-597, from pi-pocket #513): a stop keeps what it aimed at and stops no
+        // newer work, a spawn or send keeps its answer and its reporter (by the call's tool task), so neither goes twice.
+        replay: "safe",
         execute: async (args, api, context) => {
             const { action, name, message, followUp } = args;
             // A spawn's details say what it runs on and why (PP-281): the transcript's line shows them.
-            let runsOn: { model?: string; thinking?: string; why: "asked" | "approved" | "own" | "all" | "session" } | undefined;
+            let runsOn: RunsOn | undefined;
             const reply = (text: string, conversationId?: ConversationId) => ({
                 output: [{ type: "text" as const, text }],
                 ...(conversationId === undefined || name === undefined
@@ -1457,13 +1541,38 @@ export default function createSubagents(host: PocketHost) {
             }
 
             if (action === "stop") {
-                await (await api.conversation(agent!.conversationId, context))!.abort(context);
+                const child = agent!.conversationId;
+                // What it aimed at, and whether that was there, kept at the first run: one after a restart stops only that.
+                const target = (await api.memo<StopTarget>("subagent.stop.target", context)) ??
+                    (await api.memo<StopTarget>("subagent.stop.target", await stopView(api, child, context).then(({ run, queued }) => ({ run, queued })), context));
+                const now = await stopView(api, child, context);
+                const hit = await api.memo("subagent.stop.hit", stopHits(target, now), context);
 
-                return reply(`Stopped ${name}.`, agent!.conversationId);
+                if (hit && stopHits(target, now)) {
+                    await (await api.conversation(child, context))!.abort(context);
+                }
+
+                return reply(hit ? `Stopped ${name}.` : `${name} had no work to stop.`, child);
             }
 
             if (message === undefined || message.trim() === "") {
                 return reply(`${action} needs a message.`);
+            }
+
+            // Run again after a restart once its work went: the same answer, without sending it again.
+            const went = await api.memo<Sent>("subagent.sent", context);
+
+            if (went !== undefined) {
+                runsOn = went.runsOn;
+
+                return answered(went);
+            }
+
+            // Past a spend limit, no new work for a subagent (PP-597, from pi-pocket #513): before a brief's check or a card.
+            const held = host.heldBack(api.conversationId);
+
+            if (held !== undefined) {
+                throw new Error(`No ${action} now: ${held}. Stop and tell the user; the owner can raise the limit.`);
             }
 
             // A message that starts with /better (PP-506): pi-better's check of a brief, against the repository, first.
@@ -1525,8 +1634,10 @@ export default function createSubagents(host: PocketHost) {
             // Resolve spawn options before the commit, so a refused model fails without side effects. A model the owner
             // does not allow for subagents, which the person asked for, waits for the owner's card.
             const named = (args as { model?: unknown }).model;
+            // The owner's answer is kept: a call run again after a restart does not ask again.
             const approve = async (ref: ModelRef) =>
-                (
+                (await api.memo<boolean>("subagent.model.allow", context)) ??
+                api.memo("subagent.model.allow", (
                     await host.approvals.request(
                         {
                             id: `subagent-model-${String(api.conversationId)}-${String(api.callId)}`,
@@ -1540,7 +1651,7 @@ export default function createSubagents(host: PocketHost) {
                         },
                         context as never,
                     )
-                ).allow;
+                ).allow, context);
             const chosen =
                 action === "spawn" ? await chosenModel(host, named, parent.model, defaults.model, approve) : {};
             const model = chosen.ref;
@@ -1623,10 +1734,20 @@ export default function createSubagents(host: PocketHost) {
                 }
             }
 
+            // Its reporter made already: the call ran to here before a restart, and its work went.
+            let made = false;
             const result = await api.commit(async (tx) => {
                 const state = await tx.doc(SubagentsDoc, api.conversationId);
                 // Reads first: whether the stall watch (PP-570) is at work already.
                 const watched = await working(tx, state.stallWatch);
+                const before = state.reporters[String(api.taskId)];
+
+                if (before !== undefined) {
+                    made = true;
+                    reporter = Number(before);
+
+                    return action === "send" ? `Sent to ${name}.` : `Started ${name}.`;
+                }
 
                 if (action === "spawn") {
                     if (Object.hasOwn(state.agents, name)) {
@@ -1674,8 +1795,16 @@ export default function createSubagents(host: PocketHost) {
                     askedAt: record.askedAt,
                 };
 
+                // Keyed by the call's own tool task: each call of a run has its own, and a call keeps it across a restart.
                 state.reporters[api.taskId] = await tx.createTask(Reporter, input, BACKGROUND);
                 reporter = Number(state.reporters[api.taskId]);
+
+                // The newest only (task ids are integer keys, so the oldest come first): a forgotten reporter goes on.
+                const keys = Object.keys(state.reporters);
+
+                for (const old of keys.slice(0, Math.max(0, keys.length - SUBAGENT_RECORDS.reporters))) {
+                    delete state.reporters[old];
+                }
 
                 // Work for a subagent: the stall watch looks at it while it works (PP-570).
                 if (!watched) {
@@ -1713,20 +1842,42 @@ export default function createSubagents(host: PocketHost) {
                     ? `Started ${name}${on}, thinking ${level}.`
                     : `Started ${name}${on}, thinking at ${level}: ${notes.join(", and ")}.`;
             }, context);
+            // A cold subagent's compaction is the one its reporter was given, whichever run of the call gave it.
+            if (made) {
+                cold = ((await api.getTask(reporter as TaskId, context))?.input as ReporterInput | undefined)?.cold;
+            }
+
             const current = (await api.snapshot(SubagentsDoc, api.conversationId, context))?.agents[
                 name
             ];
 
-            // Awaited: the answer says what compacting came to, and a failure that the message did not go.
-            if (cold !== undefined && reporter !== undefined) {
-                const compacted = await compactedBy(api, name, reporter, context);
+            return answered(
+                await api.memo<Sent>(
+                    "subagent.sent",
+                    {
+                        text: result,
+                        ...(current === undefined ? {} : { conversationId: Number(current.conversationId) }),
+                        ...(reporter === undefined ? {} : { reporter }),
+                        ...(cold === undefined ? {} : { cold }),
+                        ...(runsOn === undefined ? {} : { runsOn }),
+                    },
+                    context,
+                ),
+            );
 
-                const said = compactedText(name, compacted, cold);
+            /** The call's answer; awaited, it says what compacting came to, and a failure that the message did not go. */
+            async function answered(sent: Sent) {
+                const conversationId = sent.conversationId as ConversationId | undefined;
 
-                return reply("error" in compacted ? said : `${said} ${result}`, current?.conversationId);
+                if (sent.cold === undefined || sent.reporter === undefined) {
+                    return reply(sent.text, conversationId);
+                }
+
+                const compacted = await compactedBy(api, name!, sent.reporter, context);
+                const said = compactedText(name!, compacted, sent.cold);
+
+                return reply("error" in compacted ? said : `${said} ${sent.text}`, conversationId);
             }
-
-            return reply(result, current?.conversationId);
         },
     });
 

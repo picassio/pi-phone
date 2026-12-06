@@ -498,3 +498,18 @@ is skipped on purpose.
   Controls Overlay (none here), session chips' cache (no chips). pi-phone's own: a new stream names the list it holds and gets none again when it is the same
   (`listHash`), and `people` is in the list only while two people are connected. Measured with `scripts/bench-list.ts`;
   tests `test/session-list-fast-ui.test.ts` and `test/list-hash.test.ts`.
+- Subagent records bounded (PP-597, from pi-pocket 0.33 #513, Tanner Middleton: c7ed30fb, 5e456394): a subagent's
+  `reported` keeps the newest 200 answers and the parent's `reporters` the newest 64 (`SUBAGENT_RECORDS`). Not taken:
+  the `taskId:callId` key, as `api.taskId` is the call's own tool task in Pi Durable (two spawns in one run keep two
+  reporters on the old code too). Test: `test/subagent-records.test.ts`.
+- Subagent `stop` stops only what it aimed at, and the `subagent` tool runs again after a restart (PP-597, from
+  pi-pocket 0.33 #513, Tanner Middleton: c7ed30fb, 5e456394, 2a98c698, 922ff7b8): the target run (its task id, not
+  upstream's `subagentRunKey`, as pi-phone's Pi Durable `LiveDoc.run` has no `first`) and queued messages read in one
+  commit and kept, `stopHits`, `replay: "safe"` with memos for spawn and send. pi-phone's own: "X had no work to
+  stop." for a stop that found nothing, the model card's answer and a `/better` brief's task kept. Not taken:
+  `stoppedBy`. Tests: `test/subagent-records.test.ts`.
+- Subagent spawn and send check the spend limit (PP-597, from pi-pocket 0.33 #513, Tanner Middleton: c7ed30fb,
+  5e456394): `spawn` and `send` refuse with `heldBack`'s reason; a reporter submits no new work past a limit and
+  still follows one already submitted. pi-phone's own: the check before the commit (and before a `/better` check or a
+  model's card), and a reporter held back fails with why instead of ending silently aborted, so its report reaches Pi
+  once the limit is raised. Tests: `test/subagent-records.test.ts`.

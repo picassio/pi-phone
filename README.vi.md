@@ -274,7 +274,8 @@ dự án thật.</sub>
   trình duyệt ghi giờ theo đồng hồ của trình duyệt đó). Việc đặt tiêu đề không bao giờ chờ. Từ pi-pocket 0.21.0
   (khoảng có tên: #128 của @piromagnus).
 - **Chi tiêu.** Pi đã chi bao nhiêu, theo người và theo phiên, với giới hạn do chủ sở hữu đặt (vượt giới hạn, Pi không
-  nhận tin nhắn mới ở đó). Tìm kiếm theo ngữ nghĩa của wiki có dòng riêng: embedding từ xa của nó (lập chỉ mục và truy
+  nhận tin nhắn mới ở đó, và không giao việc mới cho subagent: Pi nói lý do, còn báo cáo của chúng chờ đến khi giới
+  hạn được nâng). Tìm kiếm theo ngữ nghĩa của wiki có dòng riêng: embedding từ xa của nó (lập chỉ mục và truy
   vấn), kèm số yêu cầu và token, tính vào tổng và không tính vào giới hạn của ai.
 - **Chế độ kế hoạch.** Nút Kế hoạch cạnh ô nhập: Pi đọc và lên kế hoạch trước khi thay đổi bất cứ gì (nó vẫn ghi quyết
   định và phát hiện vào wiki, và dùng đầy đủ trình duyệt của nó để xem ứng dụng đang chạy hoặc một trang web), và một

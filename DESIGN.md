@@ -2201,6 +2201,30 @@ so Pi changes them through the settings tools; "the last session" is the one the
     Subagents, `config.subagentStall` (only what differs from 30 and 60; 0: off), read at each look through
     `host.stallTimes`. The quiet limit of commands (PP-569) stops a silent bash at 15 minutes before this.
     `test/subagent-stalls.test.ts`.
+  - **What a parent keeps of its subagents** (PP-597, from pi-pocket #513). `SubagentRecord.reported` (the answers
+    reported, so each goes once) keeps the newest 200, and `SubagentsDoc.reporters` the newest 64
+    (`SUBAGENT_RECORDS`): the document is written at each commit and grew with every answer. Reporters stay keyed by
+    the call's tool task (`api.taskId`): Pi Durable gives each call of a run, and each nested call, a task of its own,
+    kept across a restart, so two spawns in one run keep two reporters (pi-pocket moved to `taskId:callId`; the
+    digest's overwrite was a suspicion that `test/subagent-records.test.ts` cleared). Task ids are integer keys, which
+    an object lists in ascending order: the oldest go first, and the stall watch's newest 20 are the last.
+  - **The `subagent` tool runs again after a restart** (PP-597, from pi-pocket #513: c7ed30fb, 2a98c698, 922ff7b8;
+    `replay: "safe"`, was `unsafe`, whose cut-off call the model saw as "interrupted and may have partially run").
+    `stop` reads the subagent's run (its task) and the messages queued, in one commit, and keeps them as its target
+    (memo `subagent.stop.target`) with whether they were there (`subagent.stop.hit`); it aborts only while `stopHits`:
+    the same run, a message it saw queued that has started since, or one still queued while the subagent is idle. A
+    stop run again after the subagent took newer work stops nothing; one with nothing to aim at says "X had no work to
+    stop." `spawn` and `send` keep their answer (memo `subagent.sent`: the text, the reporter, a cold compaction's
+    plan, what it runs on), the owner's answer to a model's card (`subagent.model.allow`) and a `/better` brief's task
+    (`subagent.brief`); a run cut off after its commit finds its reporter under the call's task and sends nothing
+    again. Not taken: pi-pocket's `stoppedBy` (a report saying who stopped a subagent), part of its held follow-ups.
+  - **No new subagent work past a spend limit** (PP-597, from pi-pocket #513: c7ed30fb, 5e456394). `spawn` and `send`
+    fail with `host.heldBack`'s reason ("No spawn now: this session reached its $1.00 spend limit. Stop and tell the
+    user …") before a `/better` check or a model's card, so no subagent or reporter is made. A reporter whose message
+    waited (a cold compaction, `afterFinishing`) checks again before it submits: past a limit it sends nothing, the
+    subagent's record fails with "the message was not sent: …", and its report waits in the outbox with the others
+    (the courier's own hold) until the owner raises the limit. A message submitted before a restart
+    (`submissionByRequest`) is followed to its answer: the limit blocks new work, never collecting what went.
   - **Idle subagents retire** (PP-515, story PP-472; the owner, 2026-11-14: "Dọn đi"; `subagent-retire.ts`). A session
     kept every subagent it spawned (#993: 106, most idle for days), and `subagent status` and the subagents bar listed
     them all. `SubagentsDoc.retired` (oldest first: name, conversation, `retiredAt`, `idleSince`, what it was asked)
