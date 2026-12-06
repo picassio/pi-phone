@@ -22,6 +22,8 @@
  *   person's approval. A held entry is dropped: once its cache lapses, a later warm would only write it again.
  * - Not when the payer reached a spend limit (`accountFor().check`), and not when the owner turned it off (`enabled`,
  *   setting sessions.cacheKeeper, on by default as upstream).
+ * - Not on a subscription account (OAuth: Claude Pro/Max and the like) when the owner left them out (`accountRefused`,
+ *   setting sessions.cacheKeeperSubscriptions, on by default): a warm costs nothing there in money, but uses the plan.
  *
  * A new real request, the run ending, an error, a payload that no longer matches the cached request, shutdown, or a cap
  * stops it. Each warm's usage goes into the conversation's usage and its payer's spend at once (`recordUsage`); when a
@@ -167,6 +169,11 @@ export type KeeperDeps = {
     accountFor?: (conversationId: number) => WarmAccount | undefined;
     /** Why the app holds a conversation's warms now (it compacts, a call waits for approval); undefined: it does not. */
     held?: (conversationId: number) => Promise<string | undefined>;
+    /**
+     * Why the app warms no cache of this account (the model's provider): a subscription, with
+     * sessions.cacheKeeperSubscriptions off. Undefined: it may. Asked at each warm, as the setting can change meanwhile.
+     */
+    accountRefused?: (provider: string) => Promise<string | undefined>;
     /** One tool call's warms ended, after at least one went out. */
     settled?: (conversationId: number, settlement: WarmSettlement) => void;
 };
@@ -421,6 +428,12 @@ export class CacheKeeper {
 
         if (entry.account?.check() === false) {
             return "a spend limit";
+        }
+
+        const account = await this.#deps.accountRefused?.(entry.model.provider);
+
+        if (account !== undefined) {
+            return account;
         }
 
         return entry.conversationId === undefined ? undefined : await this.#deps.held?.(entry.conversationId);

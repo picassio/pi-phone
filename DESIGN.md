@@ -1916,7 +1916,12 @@ so Pi changes them through the settings tools; "the last session" is the one the
     `SpendDoc.cacheWarms` keeps the count, cost and saving (`WarmSettlement`: the miss avoided less the warms when the
     run's next request came while warm, else minus their cost: conservative), shown in Spend. On by default as
     upstream (`config.cacheKeeper`, absent: on; upstream's env switch became the setting `sessions.cacheKeeper`, Menu ›
-    Compact context). Tests: `test/cache-keeper.test.ts` (fake clock and streams), `test/cache-keeper-spend.test.ts`
+    Compact context). **Subscriptions** (the owner's decision of 2026-12-06): warmed by default, and
+    `sessions.cacheKeeperSubscriptions` (`config.cacheKeeperSubscriptions`, absent: on; the switch below the keeper's,
+    disabled while it is off) leaves them out: `accountRefused(model.provider)`, asked at each warm, refuses a team account
+    whose sign-in on the team server is OAuth (`TeamAccountsClient.subscription`, from its list's `oauth`, which
+    `refresh` now compares too) and any other that `UsageLimits.limited` calls a subscription (an OAuth sign-in of
+    Claude, Codex, Copilot or Antigravity: the plan windows' own test); API-key accounts stay warmed. Tests: `test/cache-keeper.test.ts` (fake clock and streams), `test/cache-keeper-spend.test.ts`
     (the app: spend by payer and account across a restart, the setting, a ready self-compaction, a spend limit).
   - **Room for a summary, and a run that failed says so** (PP-566, from pi-pocket #307; `compaction.ts`). Pi Durable
     writes a summary in at most 0.8 × `reserveTokens` (13,107 tokens with its default 16,384), thinking included; a long

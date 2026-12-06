@@ -19,7 +19,11 @@ const usage = {
 };
 
 /** A model runtime plus a clock. `timers` are the keeper's pending timers; `advance` fires the next one. */
-function rig({ enabled = true, held }: { enabled?: boolean; held?: () => string | undefined } = {}) {
+function rig({
+    enabled = true,
+    held,
+    accountRefused,
+}: { enabled?: boolean; held?: () => string | undefined; accountRefused?: (provider: string) => string | undefined } = {}) {
     let now = 1_000_000;
     let on = enabled;
     const timers: { at: number; fn: () => void }[] = [];
@@ -70,6 +74,7 @@ function rig({ enabled = true, held }: { enabled?: boolean; held?: () => string 
         conversationOf: async (sessionId) => ({ a: 1, b: 2, s: 3 })[sessionId],
         isRunning: (id) => !ended.has(id),
         ...(held === undefined ? {} : { held: async () => held() }),
+        ...(accountRefused === undefined ? {} : { accountRefused: async (provider: string) => accountRefused(provider) }),
         settled: (id, settlement) => settled.push({ id, settlement }),
         setTimer: ((fn: () => void, ms: number) => {
             const timer = { at: now + ms, fn };
@@ -245,6 +250,29 @@ test("a held session (compacting, a call waiting for approval) is not warmed, an
     await r.send("s", "toolUse");
     await r.advance();
     assert.equal(r.warms().length, 1, "warms again once nothing holds it");
+});
+
+test("an account the app refuses (a subscription, with sessions.cacheKeeperSubscriptions off) is not warmed; asked at each warm", async () => {
+    let refuse = true;
+    const asked: string[] = [];
+    const r = rig({
+        accountRefused: (provider) => {
+            asked.push(provider);
+
+            return refuse ? "a subscription account" : undefined;
+        },
+    });
+
+    await r.send("s", "toolUse");
+    await r.advance();
+    assert.equal(r.warms().length, 0);
+    assert.equal(r.timers.length, 0, "its entry ends");
+    assert.deepEqual(asked, ["anthropic"], "asked with the model's provider (the account)");
+
+    refuse = false;
+    await r.send("s", "toolUse");
+    await r.advance();
+    assert.equal(r.warms().length, 1, "warms once the account is allowed");
 });
 
 test("a run that ends stops the warm of its last tool call", async () => {

@@ -283,6 +283,8 @@ interface PocketConfig {
     cacheRetention?: "long";
     /** The cache keeper (PP-209, `cache-keeper.ts`): false, turned off. Absent: on. */
     cacheKeeper?: false;
+    /** Whether the cache keeper warms subscription (OAuth) accounts too (PP-209): false, only API-key ones. Absent: on. */
+    cacheKeeperSubscriptions?: false;
     /** How Pi calls its tools in every session (PP-379, `context-policy.ts`): "only" from codemode scripts. Absent: on. */
     codemodeMode?: CodemodeMode;
     /** Whether people may keep artifacts as pages on their rail (PP-370, `kept-pages.ts`). Absent: on. */
@@ -980,6 +982,21 @@ export class ConfigStore {
             delete this.#config.cacheKeeper;
         } else {
             this.#config.cacheKeeper = false;
+        }
+
+        this.save();
+    }
+
+    /** Whether the cache keeper warms subscription (OAuth) accounts too (PP-209): on by default. */
+    get cacheKeeperSubscriptions(): boolean {
+        return this.#config.cacheKeeperSubscriptions ?? true;
+    }
+
+    set cacheKeeperSubscriptions(on: boolean) {
+        if (on) {
+            delete this.#config.cacheKeeperSubscriptions;
+        } else {
+            this.#config.cacheKeeperSubscriptions = false;
         }
 
         this.save();

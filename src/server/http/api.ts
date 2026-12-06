@@ -2006,6 +2006,7 @@ export function createApi(options: HttpOptions, auth: Auth) {
                 selfCompact?: unknown;
                 cacheRetention?: unknown;
                 cacheKeeper?: unknown;
+                cacheKeeperSubscriptions?: unknown;
                 contextPolicy?: unknown;
                 codemodeMode?: unknown;
                 subagentDefault?: unknown;
@@ -2032,6 +2033,7 @@ export function createApi(options: HttpOptions, auth: Auth) {
                     body.selfCompact,
                     body.cacheRetention,
                     body.cacheKeeper,
+                    body.cacheKeeperSubscriptions,
                     body.contextPolicy,
                     body.codemodeMode,
                     body.subagentDefault,
@@ -2086,6 +2088,11 @@ export function createApi(options: HttpOptions, auth: Auth) {
             // Whether the cache keeper warms a 5-minute cache while a tool runs (PP-209): true or false.
             if (body.cacheKeeper !== undefined) {
                 await app.setCacheKeeper(user, body.cacheKeeper);
+            }
+
+            // Whether it warms subscription (OAuth) accounts too (PP-209): true or false.
+            if (body.cacheKeeperSubscriptions !== undefined) {
+                await app.setCacheKeeperSubscriptions(user, body.cacheKeeperSubscriptions);
             }
 
             // What of the wiki, secrets, and skills goes into every session's prompt (PP-276): { part, mode }.

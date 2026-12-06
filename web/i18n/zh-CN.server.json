@@ -916,5 +916,6 @@
     "That key is gone: dismissed, saved, or forgotten when the app restarted.": "这个密钥已不在：已关闭、已保存，或在应用重启时丢弃。",
     "A secret's name is an environment variable's: capital letters, digits, and _, not starting with a digit (NPM_TOKEN).": "密钥名称是环境变量名：大写字母、数字和 _，不以数字开头（NPM_TOKEN）。",
     "There is a secret {1} already: pick another name.": "已有密钥 {1}：请换一个名称。",
-    "The cache keeper is on (true) or off (false).": "缓存保温为开启（true）或关闭（false）。"
+    "The cache keeper is on (true) or off (false).": "缓存保温为开启（true）或关闭（false）。",
+    "Warming subscription accounts is on (true) or off (false).": "订阅账户保温为开启（true）或关闭（false）。"
 }

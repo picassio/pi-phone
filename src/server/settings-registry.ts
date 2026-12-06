@@ -575,6 +575,16 @@ export function appSettings(app: PocketApp): { settings: Setting[]; actions: App
             apply: (user, value) => app.setCacheKeeper(user, onOff(value)),
         },
         {
+            id: "sessions.cacheKeeperSubscriptions",
+            area: "sessions",
+            title: "Keep subscription accounts' caches warm too",
+            help: "on (the default) or off. With sessions.cacheKeeper on, whether it warms sessions on a subscription sign-in (OAuth: Claude Pro/Max, Codex, Copilot, Google Antigravity, or a team account signed in so): a warm costs no money there but uses the plan. Off: only accounts paid by API key are warmed. Menu › Compact context.",
+            owner: true,
+            read: () => (app.config.cacheKeeperSubscriptions ? "on" : "off"),
+            choices: () => ["on", "off"],
+            apply: (user, value) => app.setCacheKeeperSubscriptions(user, onOff(value)),
+        },
+        {
             id: "sessions.sessionCacheRetention",
             area: "sessions",
             title: "How long one session's prompt cache lasts",

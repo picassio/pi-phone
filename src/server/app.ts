@@ -731,6 +731,17 @@ export class PocketApp {
 
             return await this.selfCompact.keeperHold(id);
         },
+        // Subscriptions left out (sessions.cacheKeeperSubscriptions off): a team account as the team server signed it in,
+        // any other as `UsageLimits.limited` tells (an OAuth sign-in of Claude, Codex, Copilot or Antigravity).
+        accountRefused: async (provider) => {
+            if (this.config.cacheKeeperSubscriptions) {
+                return undefined;
+            }
+
+            const subscription = this.teamAccounts.subscription(provider) ?? (await this.usageLimits.limited(provider));
+
+            return subscription ? "a subscription account" : undefined;
+        },
         settled: (conversationId, settlement) =>
             void this.spend.cacheWarmed(settlement).catch((error: unknown) => this.#log(`cache keeper's saving in ${String(conversationId)} not stored: ${describe(error)}`)),
     });
@@ -5331,6 +5342,7 @@ export class PocketApp {
                 cacheRetention: this.config.cacheRetention,
                 // Whether the cache keeper warms a 5-minute cache while a tool runs (PP-209, `cache-keeper.ts`).
                 cacheKeeper: this.config.cacheKeeper,
+                cacheKeeperSubscriptions: this.config.cacheKeeperSubscriptions,
                 // What of the wiki, secrets, and skills goes into every session's prompt (`context-policy.ts`).
                 contextPolicy: resolveContextPolicy(this.config.contextPolicy, undefined),
                 // How Pi calls its tools in every session: on, or only from codemode scripts (PP-379).
@@ -8181,6 +8193,20 @@ export class PocketApp {
         }
 
         this.config.cacheKeeper = value;
+        await this.#refreshClients();
+    }
+
+    /** Whether the cache keeper warms subscription (OAuth) accounts too (PP-209). The owner's: it uses their plans. */
+    async setCacheKeeperSubscriptions(user: User, value: unknown): Promise<void> {
+        if (user.role !== "owner") {
+            throw new HttpError(403, "Only the owner can do that");
+        }
+
+        if (typeof value !== "boolean") {
+            throw new HttpError(400, "Warming subscription accounts is on (true) or off (false).");
+        }
+
+        this.config.cacheKeeperSubscriptions = value;
         await this.#refreshClients();
     }
 

@@ -163,7 +163,10 @@ No Termux, no laptop, no cloud VM.
   most 6 times and within 30 minutes for one tool call, and not with the 1-hour cache, while the session compacts, or
   while a call waits for your approval; nobody past a spend limit gets one. Each warm's cost goes to the session and to
   whoever pays for the run, under the account it went to, and Spend shows the warms with what they saved. On by
-  default; turn it off in Menu › Compact context (Pi: `sessions.cacheKeeper`).
+  default; turn it off in Menu › Compact context (Pi: `sessions.cacheKeeper`). A subscription sign-in (Claude Pro or
+  Max, Codex, Copilot, a team account signed in so) pays no money for a warm but uses the plan: **Warm subscription
+  accounts too**, just below, leaves them out when off, and API-key accounts are still warmed (on by default; Pi:
+  `sessions.cacheKeeperSubscriptions`).
 - **A prompt that does not fill the context.** Text in Pi's prompt that changes is sent again, and each copy stays until
   the session compacts. So by default the wiki's index stays out: a short, fixed wiki section, and Pi searches the wiki
   with `wiki_query` when it needs to (or, if you pick relevant, the pages that match each of your messages come with
@@ -1179,7 +1182,7 @@ and the new one. Ask "what can you change?" and Pi lists every setting with its 
 | When sessions compact by themselves | **Menu › Compact context**, for this session or every session | "Compact this session at 60%" |
 | Compacting while a session waits (`compact_self`, the reminder's share, before the cache expires, a cold subagent before new work) | **Menu › Compact context** | "Compact waiting sessions before their cache expires" |
 | How long the prompt cache lasts (5 minutes or 1 hour) | **Menu › Compact context**, for this session or every session | "Give this session the 1-hour prompt cache" |
-| Keeping the 5-minute cache warm while a tool runs | **Menu › Compact context** | "Turn off the cache keeper" |
+| Keeping the 5-minute cache warm while a tool runs, and for subscription accounts | **Menu › Compact context** | "Turn off the cache keeper", "Don't warm subscription accounts" |
 | What of the wiki, secrets and skills goes into the prompt | **Menu › Compact context** | "Put the wiki's index back in this session's prompt" |
 | Other devices and people | **Access** (Tailscale), **People** (devices, invites, recovery code) | Yes for listing devices, signing one or all out, or changing a person's role. The recovery code is yours |
 | Push notifications in a browser | **Notifications**: Turn on, Send a test, Remove another browser's | No: a browser asks you itself, on that device |

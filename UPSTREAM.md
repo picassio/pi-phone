@@ -397,7 +397,8 @@ is skipped on purpose.
   `isCacheWarmingReplayable`, `getCacheWarmingRequestOptions`), with upstream's 0.9 hazard and pi-ai's $0.05 minimum
   saving instead of any saving; at most 6 warms a tool call; `held` stops it while the session compacts
   (self-compaction's ready summary too, PP-472) or a call waits for approval; the off switch is the setting
-  `sessions.cacheKeeper` (Menu › Compact context), not `PI_POCKET_CACHE_KEEPER`; Spend shows the warms' count, cost and
+  `sessions.cacheKeeper` (Menu › Compact context), not `PI_POCKET_CACHE_KEEPER`, and `sessions.cacheKeeperSubscriptions`
+  can leave subscription (OAuth) accounts out; Spend shows the warms' count, cost and
   saving (`SpendDoc.cacheWarms`), and a team account's part counts in `team`. Tests: `test/cache-keeper.test.ts` (from
   upstream's, with the long cache, a quick tool, the warm cap, held and payload cases) and
   `test/cache-keeper-spend.test.ts` (from upstream's, with accounts, the setting and a ready self-compaction); the
