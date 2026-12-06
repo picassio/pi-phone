@@ -299,12 +299,14 @@ No Termux, no laptop, no cloud VM.
   A repeat can run only inside a time window (`every 30m between 8:00 and 22:00 on weekdays`), and can compact the
   session before each sending, keeping its last run (a box under the Schedules sheet's add, or the tool's
   `compact_before`). The sheet's pause icon pauses one and resumes it; Pi's tool pauses and resumes too; to resume
-  a pause of yours it asks first, on a card only you or the owner can allow (who paused it, and when).
+  a pause of yours it asks first, on a card only you or the owner can allow (who paused it, and when). A repeat that a
+  spend limit holds back skips that time, says so in the chat and counts it in the sheet, and goes out again once the
+  limit is raised; a one-time schedule is cancelled.
 - **Running now.** The rail's pulse opens everything at work across sessions: each session's model, spend, the call it
   waits on and the message it works on (a tap shows it whole), each task with how long it has been at work, and Stop;
   then every scheduled message on a timeline (the next 24 hours or 8 days, a lane per session, a mark each time one goes
-  out), with a countdown, its repeat, who set it, Cancel, and a held one saying why and that it is cancelled at its time
-  unless that changes first. Times move each second.
+  out), with a countdown, its repeat, who set it, Cancel, and a held one saying why and that it is cancelled (a repeat
+  held by a spend limit: skipped) at its time unless that changes first. Times move each second.
 - **Other sessions.** Pi can list, read, start, message, wait for, and stop the app's other sessions, as the person it
   works for. When a session's run failed, what Pi reads there says why (the provider's error, such as a spent weekly
   limit). It can also get a stuck session going again, each time after you say yes on a card: fork it before the

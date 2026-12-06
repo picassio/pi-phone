@@ -1,7 +1,7 @@
 // Archiving a session with repeating schedules (PP-338, from pi-pocket #215): a notice says how many keep running and
 // leads to them; the Schedules sheet marks each schedule of an archived session. With PHONE_SHOTS set to a folder,
 // screenshots at 390 and 1280 px go there.
-import { type App, cleanUp, cleanUpAll, context, newSession, openApp, owner, root, scriptedModel, until } from "./helpers.ts";
+import { type App, cleanUp, cleanUpAll, context, newSession, openApp, owner, recordCost, root, scriptedModel, until } from "./helpers.ts";
 import { ScheduleDoc } from "../src/server/docs.ts";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
@@ -119,6 +119,55 @@ for (const [size, viewport] of [["390", VIEWPORTS.mobile], ["1280", VIEWPORTS.de
         assert.equal(await skippedLine(), "Skipped 2 times: its last message still waited.");
         await shot(`schedules-skipped-${size}`);
         await app.commands.cancelSchedule(id, owner(app), repeat.id);
+    });
+}
+
+const LARGE = { width: 1920, height: 1080, scale: 1, mobile: false };
+
+for (const [size, viewport] of [["390", VIEWPORTS.mobile], ["1280", VIEWPORTS.desktop], ["1920", LARGE]] as const) {
+    test(`at ${size} px, a repeat a spend limit holds back says it skips, and how often it did (PP-596)`, real, async () => {
+        const id = await newSession(app);
+        const repeat = await app.commands.schedule(id, owner(app), { when: "every 20m check the deploy", zone: "UTC" });
+        const text = (selector: string) => inPage<string>(`return JSON.stringify(document.querySelector('${selector}')?.textContent.replace(/\\s+/g, " ").trim() ?? "")`);
+
+        // As the schedule's task counts a time a spend limit held back (`Schedules`, test/schedules.test.ts).
+        await app.harness.commit(async (tx) => {
+            const item = (await tx.doc(ScheduleDoc, id)).items[repeat.id]!;
+
+            item.spendSkipped = 3;
+            item.spendSkippedAt = Date.now();
+        }, context);
+        await app.spend.setSessionBudget(owner(app), id, 1);
+        await recordCost(app, id, 2);
+        await until(() => app.spend.sessionSpent(id) === 2, "the spend to be known");
+
+        try {
+            await page.setViewport(viewport);
+            await page.navigate(`${base}/s/${Number(id)}`);
+            await until(
+                async () => await inPage<boolean>(`
+                    const { store, openSheet } = await import("/store.js");
+                    if (store.state.sessions.length === 0) return JSON.stringify(false);
+                    openSheet({ type: "schedules" });
+                    return JSON.stringify(document.querySelector(".schedule") !== null);
+                `),
+                "the sheet",
+                20_000,
+            );
+            await until(async () => (await text('[data-part="schedule-spend-skipped"]')) !== "", "the skipped line");
+            assert.equal(await text('[data-part="schedule-spend-skipped"]'), "Skipped 3 times for a spend limit.");
+            await shot(`schedules-spend-skipped-${size}`);
+
+            await inPage(`(await import("/store.js")).openSheet({ type: "running" }); return "null";`);
+            await until(async () => (await text('[data-part="running-spend-skipped"]')) !== "", "the board's skipped line", 20_000);
+            assert.equal(await text('[data-part="running-spend-skipped"]'), "Skipped 3 times for a spend limit.");
+            assert.match(await text(".rb-held"), /this session reached its \$1\.00 spend limit\. At its time it is skipped, unless that changes first\./);
+            await inPage(`document.querySelector(".rb-held").scrollIntoView({ block: "center" }); return "null";`);
+            await shot(`running-spend-skipped-${size}`);
+        } finally {
+            await app.commands.cancelSchedule(id, owner(app), repeat.id);
+            await app.spend.setSessionBudget(owner(app), id, null);
+        }
     });
 }
 

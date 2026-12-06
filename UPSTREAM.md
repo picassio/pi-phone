@@ -303,6 +303,11 @@ is skipped on purpose.
   9983ea0f by Tanner Middleton): `#queued`, `#skip`, `sayWhatWasSkipped`, `sendingRequest` and the test, as upstream's;
   shown in the Schedules sheet, the Running now board and the tool's list. 81ca1479's task hand-off came with PP-574's
   pause.
+- A repeat survives a spend limit (PP-596, F2, from pi-pocket 0.33: the schedules part of c7ed30fb, #513 by Tanner
+  Middleton): a spend limit is told apart in `#stopped`, and a repeat it holds back skips that time instead of being
+  cancelled, as upstream's; its test, adapted. Differs: the skip has its own count (`spendSkipped`, not upstream's
+  `skipped`, which pi-phone shows as "its last message still waited") and goes through `sayWhatWasSkipped`'s counted
+  line; the Running now board's held line says such a repeat is skipped, not cancelled.
 - Schedules pause, run in a time window, and compact first (PP-574, T4, from pi-pocket 0.29–0.30: #303 2cca5517 and
   7546264c by nohj, @vitalNohj; 81ca1479; #324 64b30ca8, 5b1478d1, f23f6240 by Tanner Middleton; #342 0352a97d by
   @zahradil, with a0f2e896 and 65e1a5b6; 3ba2feaa's send in the commit that reads the schedule). Taken as upstream's:

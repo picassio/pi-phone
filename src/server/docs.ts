@@ -560,6 +560,9 @@ export type Schedule = {
     /** Times a repeat skipped because its last message still waited in the queue (PP-571), and the newest. */
     skipped?: number;
     skippedAt?: number;
+    /** Times a repeat skipped because a spend limit held it back (PP-596), and the newest. */
+    spendSkipped?: number;
+    spendSkippedAt?: number;
     /** Paused (PP-574): it sends nothing until resumed. When, and by whom (`pi` for Pi's tool). */
     paused?: { at: number; by: string };
     /** Summarize everything before the message it sent last, before each sending (PP-574, `schedules.ts`). */

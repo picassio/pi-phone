@@ -743,7 +743,7 @@ export class Room {
             plan: this.plan,
             schedules: Object.values(this.schedules)
                 .sort((a, b) => a.next - b.next)
-                .map(({ id, text, next, every, by, runs, skipped, skippedAt, paused, compactBefore }) => ({
+                .map(({ id, text, next, every, by, runs, skipped, skippedAt, spendSkipped, spendSkippedAt, paused, compactBefore }) => ({
                     id,
                     text,
                     next,
@@ -752,6 +752,8 @@ export class Room {
                     runs,
                     // Times skipped while its last message waited (PP-571).
                     ...(skipped === undefined ? {} : { skipped, skippedAt }),
+                    // Times a spend limit held it back (PP-596).
+                    ...(spendSkipped === undefined ? {} : { spendSkipped, spendSkippedAt }),
                     // Paused, and by whom (`pi` for Pi's tool); compacts before each sending (PP-574).
                     ...(paused === undefined ? {} : { paused: paused.at, pausedBy: paused.by }),
                     ...(compactBefore === true ? { compactBefore: true } : {}),

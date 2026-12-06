@@ -53,7 +53,7 @@ export default function createSchedules(host: PocketHost) {
                       ? describeMoment(item.next, item.zone)
                       : `${describeRepeat(item.every)}, next ${describeMoment(item.next, item.zone)}`;
             const line = (item: Schedule) =>
-                `${item.id}: ${when(item)}${item.compactBefore === true ? ", compacts first" : ""}${item.skipped === undefined ? "" : `, skipped ${item.skipped} time${item.skipped === 1 ? "" : "s"} while its last message waited`} · ${item.text}`;
+                `${item.id}: ${when(item)}${item.compactBefore === true ? ", compacts first" : ""}${item.skipped === undefined ? "" : `, skipped ${item.skipped} time${item.skipped === 1 ? "" : "s"} while its last message waited`}${item.spendSkipped === undefined ? "" : `, skipped ${item.spendSkipped} time${item.spendSkipped === 1 ? "" : "s"} for a spend limit`} · ${item.text}`;
 
             if (args.action === "pause" || args.action === "resume") {
                 if (args.id === undefined) {

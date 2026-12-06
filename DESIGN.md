@@ -3399,6 +3399,14 @@ so Pi changes them through the settings tools; "the last session" is the one the
   (`sayWhatWasSkipped`). The Schedules sheet, the Running now board and the schedule tool's list show the count. A
   one-time schedule never skips. A pause or resume hands the schedule to a new task that keeps the request id of the
   last message (`input.last`, 81ca1479). `test/schedules-queue.test.ts`, `test/schedules-ui.test.ts`.
+- **A spend limit skips a repeat** (PP-596, from pi-pocket 0.33's c7ed30fb). `#stopped` marks a spend limit
+  (`spend: true`) apart from nobody left to steer. In the commit that would send, a repeat held back by a spend limit
+  skips that time (`Schedule.spendSkipped`, `spendSkippedAt`, the next time; `runs` stays) and the chat says it in
+  `sayWhatWasSkipped`'s counted line, with the limit's words; a one-time schedule, and any schedule whose person can
+  no longer steer, is cancelled as before. A count of its own, so the Schedules sheet, the Running now board and the
+  tool's list keep saying why each skip was ("for a spend limit"); `held()` answers `skips`, and the board's held
+  line says "At its time it is skipped" for such a repeat (`heldSkips`). `test/schedules.test.ts`,
+  `test/schedules-ui.test.ts`.
 - **Pause, windows, compact first** (PP-574, from pi-pocket #303, #324, #342). `Schedules.pause(id, paused, by)`
   (`POST /api/c/<id>/schedules/<sid>/pause` `{ paused }`, and the `schedule` tool's pause/resume with `by: "pi"`)
   sets `Schedule.paused`, gives the schedule a new task (`#handOff`) and aborts the old one,

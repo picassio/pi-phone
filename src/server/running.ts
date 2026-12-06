@@ -80,12 +80,16 @@ export type BoardSchedule = {
     runs: number;
     /** Times it skipped while its last message waited in the queue (PP-571). */
     skipped?: number;
+    /** Times it skipped because a spend limit held it back (PP-596). */
+    spendSkipped?: number;
     /** Paused (PP-574): it goes out at no time until resumed, so it has no `upcoming` times. */
     paused?: true;
     /** The next times it goes out, the first being `next`: up to `UPCOMING`, within `UPCOMING_MS`. */
     upcoming: number[];
     /** Why it would not go out now (a spend limit, or nobody left to steer): at its time it is cancelled. */
     held?: string;
+    /** At its time it skips instead of being cancelled: a repeat that a spend limit holds back (PP-596). */
+    heldSkips?: true;
 };
 
 export type RunningBoard = {
@@ -450,9 +454,10 @@ export async function runningBoard(app: PocketApp, user: User): Promise<RunningB
                 createdAt: schedule.createdAt,
                 runs: schedule.runs,
                 ...(schedule.skipped === undefined ? {} : { skipped: schedule.skipped }),
+                ...(schedule.spendSkipped === undefined ? {} : { spendSkipped: schedule.spendSkipped }),
                 ...(schedule.paused === undefined ? {} : { paused: true as const }),
                 upcoming: schedule.paused === undefined ? upcomingOf(schedule.id, schedule.next, schedule.every, schedule.zone) : [],
-                ...(held === undefined ? {} : { held }),
+                ...(held === undefined ? {} : { held: held.why, ...(held.skips ? { heldSkips: true as const } : {}) }),
             });
         }
     }

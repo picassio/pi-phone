@@ -14,12 +14,12 @@ import {
 } from "./helpers.ts";
 import assert from "node:assert/strict";
 import { join } from "node:path";
-import { activity } from "../src/server/running.ts";
+import { activity, runningBoard } from "../src/server/running.ts";
 import { after, before, test } from "node:test";
 import type { FauxResponseStep } from "@earendil-works/pi-ai";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import type { ConversationId } from "@earendil-works/pi-durable";
-import { AuthorsDoc, ScheduleDoc } from "../src/server/docs.ts";
+import { AuthorsDoc, ChatDoc, ScheduleDoc } from "../src/server/docs.ts";
 import { describeRepeat, nextClockTime, parseWhen, zonedMoment } from "../src/server/when.ts";
 
 const iso = (moment: number) => new Date(moment).toISOString();
@@ -341,6 +341,39 @@ test("a schedule is cancelled once its person may not steer anymore or a limit i
         [],
         "neither went out",
     );
+});
+
+// PP-596, from pi-pocket 0.33's c7ed30fb (#513, Tanner Middleton).
+test("a repeat that a spend limit holds back skips that time and goes out again once the limit is raised", async () => {
+    const id = await newSession(app);
+
+    await app.commands.schedule(id, owner(app), { when: "every 10m repeat check", zone: "UTC" });
+    await app.spend.setSessionBudget(owner(app), id, 1);
+    await recordCost(app, id, 2);
+    await until(() => app.spend.sessionSpent(id) === 2, "the spend to be known");
+
+    const board = await runningBoard(app, owner(app));
+    const shown = board.schedules.find((each) => each.session === Number(id));
+
+    assert.equal(shown?.heldSkips, true, "the board says it skips, not that it is cancelled");
+
+    await restartLater(11);
+    await until(async () => ((await items(id))[0]?.spendSkipped ?? 0) >= 1, "the time to be skipped");
+
+    const [kept] = await items(id);
+
+    assert.equal(kept!.runs, 0);
+    assert.ok(kept!.next > app.now(), "its next time is ahead");
+    assert.deepEqual((await userTexts(id)).filter((text) => text.includes("[scheduled]")), [], "nothing went out");
+
+    const lines = ((await app.harness.snapshot(ChatDoc, id, context))?.messages ?? []).filter((each) => each.kind === "event" && each.text.includes("repeat check"));
+
+    assert.equal(lines.at(-1)?.text, "skipped \u201crepeat check\u201d: this session reached its $1.00 spend limit.");
+
+    await app.spend.setSessionBudget(owner(app), id, null);
+    await restartLater(10);
+    await until(async () => (await userTexts(id)).some((text) => text.includes("[scheduled]")), "the repeat to go out again");
+    assert.equal((await items(id))[0]?.spendSkipped, 1);
 });
 
 // PP-338, from pi-pocket #215.

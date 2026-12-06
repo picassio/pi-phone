@@ -94,6 +94,13 @@ export function SchedulesSheet() {
                                     ${tn(schedule.skipped, "Skipped {n} time: its last message still waited.", "Skipped {n} times: its last message still waited.")}
                                 </div>`
                             }
+                            ${
+                                // Times a spend limit held it back: a repeat skips them, it is not cancelled (PP-596).
+                                schedule.spendSkipped > 0 &&
+                                html`<div class="muted small" data-part="schedule-spend-skipped">
+                                    ${tn(schedule.spendSkipped, "Skipped {n} time for a spend limit.", "Skipped {n} times for a spend limit.")}
+                                </div>`
+                            }
                         </div>
                         ${
                             steer &&

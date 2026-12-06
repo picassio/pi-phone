@@ -288,11 +288,13 @@ dự án thật.</sub>
   thể nén phiên trước mỗi lần gửi, giữ lại lần chạy gần nhất (ô đánh dấu dưới ô thêm của Lịch hẹn, hoặc `compact_before` của
   tool). Biểu tượng tạm dừng trong Lịch hẹn tạm dừng và cho chạy tiếp một lịch; tool của Pi cũng tạm dừng và cho chạy tiếp
   được; muốn cho chạy tiếp lịch do bạn tạm dừng thì nó hỏi trước, trên một thẻ chỉ bạn hoặc chủ sở hữu được
-  cho phép (ghi rõ ai đã tạm dừng, lúc nào).
+  cho phép (ghi rõ ai đã tạm dừng, lúc nào). Lịch lặp bị giới hạn chi tiêu chặn thì bỏ qua lần đó, ghi vào cuộc trò chuyện
+  và đếm trong Lịch hẹn, rồi gửi lại khi giới hạn được nâng; lịch chỉ chạy một lần thì bị hủy.
 - **Đang chạy.** Biểu tượng nhịp tim trên thanh bên mở mọi việc đang làm ở các phiên: mô hình, chi phí, lệnh đang chờ và tin
   nhắn phiên đang xử lý (chạm để xem đủ), mỗi tác vụ với thời gian đã chạy, và Dừng; rồi mọi tin nhắn đã lên lịch trên một
   dòng thời gian (24 giờ hoặc 8 ngày tới, mỗi phiên một làn, mỗi lần gửi một dấu), kèm đếm ngược, lặp lại, người đặt, Hủy,
-  và tin đang giữ thì nói lý do và rằng đến giờ nó sẽ bị hủy trừ khi điều đó thay đổi trước. Thời gian chạy từng giây.
+  và tin đang giữ thì nói lý do và rằng đến giờ nó sẽ bị hủy (lịch lặp bị giới hạn chi tiêu chặn: bỏ qua lần đó) trừ khi
+  điều đó thay đổi trước. Thời gian chạy từng giây.
 - **Phiên khác.** Pi có thể liệt kê, đọc, mở, nhắn tin, chờ và dừng các phiên khác của ứng dụng, với tư cách người mà
   nó làm việc cho. Khi lượt chạy của một phiên thất bại, những gì Pi đọc ở đó cho biết vì sao (lỗi của nhà cung cấp,
   chẳng hạn hạn mức tuần đã dùng hết). Nó cũng có thể gỡ kẹt một phiên, mỗi lần sau khi bạn đồng ý trên một thẻ: rẽ nhánh phiên đó ngay
