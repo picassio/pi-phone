@@ -1390,6 +1390,75 @@ test("in the app: a Workspace account's sign-in asks for its project on the card
     await app.accounts.remove(account.id);
 });
 
+test("in the app: a sign-in's models are there when another account is added while Google lists them; the registration's refresh of every provider does not drop them (PP-604)", async () => {
+    await app?.close();
+    let held: { asked: () => void; answer: Promise<void> } | undefined;
+    const { send: answer } = google((request) =>
+        request.url.endsWith("/token")
+            ? { body: TOKENS }
+            : request.url.includes("fetchAvailableModels")
+              ? { body: JSON.stringify(CATALOG) }
+              : request.url.includes("loadCodeAssist")
+                ? { body: JSON.stringify({ cloudaicompanionProject: "aicode-consumers", currentTier: { id: "free-tier" } }) }
+                : { body: "{}" },
+    );
+    // Google lists the models when the test says, the first time a model refresh asks once held (agy's background reads
+    // ask with no signal).
+    const send: AgySend = async (url, init) => {
+        const hold = url.includes("fetchAvailableModels") && init.signal !== undefined ? held : undefined;
+
+        if (hold !== undefined) {
+            held = undefined;
+            hold.asked();
+            await hold.answer;
+        }
+
+        return answer(url, init);
+    };
+
+    app = await openApp(scriptedModel(() => fauxAssistantMessage([fauxText("ok")])), join(root, "antigravity-race-data"), undefined, { antigravity: { send, platform: PLATFORM } });
+    const user = owner(app);
+    const tab = fakeTab(undefined, user);
+
+    app.attach(tab.client);
+    const flowId = app.providers.startLogin(user, AGY_PROVIDER, "oauth");
+    const last = () => tab.last("auth");
+
+    await until(() => last()?.step === "prompt", "the sign-in method");
+    app.providers.answerLogin(user, flowId, last()!.promptId as string, "google");
+    await until(() => last()?.step === "prompt" && (last()!.prompt as AuthPrompt).type === "manual_code", "the code prompt");
+    let release!: () => void;
+    const asked = new Promise<void>((resolve) => {
+        held = { asked: resolve, answer: new Promise<void>((done) => (release = done)) };
+    });
+
+    app.providers.answerLogin(user, flowId, last()!.promptId as string, CODE);
+    // Signed in: the app asks Google for the models. Meanwhile the person adds another account (in another tab), whose
+    // registration starts a refresh of every provider that Pi does not wait for; it ends before Google answers.
+    await asked;
+    const refresh = app.models.refresh;
+    let registration: Promise<unknown> | undefined;
+
+    app.models.refresh = (...args) => (registration = refresh(...args));
+
+    try {
+        app.accounts.add(AGY_PROVIDER, "Other");
+    } finally {
+        app.models.refresh = refresh;
+    }
+
+    assert.ok(registration !== undefined, "the registration refreshed the models");
+    await registration;
+    release();
+    await until(() => last()?.step === "done", "the sign-in to finish");
+    assert.equal(last()?.ok, true, JSON.stringify(last()));
+    assert.deepEqual(
+        (await app.modelList()).filter((model) => model.provider === AGY_PROVIDER).map((model) => model.id),
+        ["gemini-4-hydrogen", "gemini-3.8-flash", "claude-sonnet-5-5", "gpt-oss-120b-medium"],
+        "the sign-in's models are listed",
+    );
+});
+
 test("a Cloud Code finish reason maps as pi-ai's did before Pi 1.7 left it out", () => {
     assert.equal(stopReasonOf("STOP"), "stop");
     assert.equal(stopReasonOf("MAX_TOKENS"), "length");

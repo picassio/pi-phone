@@ -15,6 +15,8 @@ import { after, before, test } from "node:test";
 import { createServer } from "node:http";
 import { createHandler } from "../src/server/http.ts";
 import type { Provider } from "@earendil-works/pi-ai";
+import { ModelRuntime } from "@earendil-works/pi-coding-agent";
+import { SupersededRefresh } from "../src/server/model-refresh.ts";
 
 let app: App;
 const configPath = join(root, "agent", "models.json");
@@ -105,6 +107,8 @@ test("refresh isolates failed and slow providers without blocking sessions", asy
         return providers.every(({ id }) => app.models.getModel(id, "old") !== undefined);
     }, "provider registration");
     const session = await newSession(app);
+    // A second ModelRefresh watches the app's runtime too: the app's own watch comes back after.
+    const { refresh: watched, login, logout, setRuntimeApiKey, removeRuntimeApiKey } = app.models;
     const refresh = new ModelRefresh(app, 400);
     const pending = refresh.refresh();
 
@@ -112,6 +116,8 @@ test("refresh isolates failed and slow providers without blocking sessions", asy
     await until(() => app.models.getModel("healthy", "new") !== undefined, "healthy models");
     await say(app, session, "Still working");
     const result = await pending;
+
+    Object.assign(app.models, { refresh: watched, login, logout, setRuntimeApiKey, removeRuntimeApiKey });
 
     assert.deepEqual(result.errors.map(({ provider }) => provider).sort(), ["broken", "slow"]);
     assert.doesNotMatch(JSON.stringify(result), /secret API key/);
@@ -127,65 +133,105 @@ test("refresh isolates failed and slow providers without blocking sessions", asy
     }
 });
 
-test("a refresh of every provider, as a registration starts one, begun during a provider's network refresh drops that one's models with no error; settled() waits for one under way first (PP-603)", async () => {
+/** A provider whose catalog, asked of the network, answers when the test says; its asks and cache-only passes counted. */
+function catalogProvider() {
     const base = app.models.getProvider("faux")!;
     const model = (id: string) => ({ ...base.getModels()[0]!, provider: "catalog", id });
-    let listed = [model("old")];
-    let release: (() => void) | undefined;
-    let cached = 0;
+    const state = { listed: [model("old")], asked: 0, cached: 0, release: undefined as (() => void) | undefined };
     const provider: Provider = {
         ...base,
         id: "catalog",
         name: "catalog",
-        getModels: () => listed,
+        getModels: () => state.listed,
         refreshModels: async (context) => {
             if (!context.allowNetwork) {
-                cached++;
+                state.cached++;
 
                 return;
             }
 
-            // The provider's catalog, asked of the network, answers when the test says.
+            state.asked++;
             await new Promise<void>((resolve) => {
-                release = resolve;
+                state.release = resolve;
             });
             await context.publish({
                 update: () => {
-                    listed = [model("new")];
+                    state.listed = [model("new")];
                 },
             });
         },
     };
-    const network = async (between: () => Promise<void>) => {
-        release = undefined;
-        const refreshed = app.models.refresh({ providers: ["catalog"], allowNetwork: true, force: true });
 
-        await until(() => release !== undefined, "the catalog asked");
-        await between();
-        release!();
+    return { provider, state };
+}
 
-        return refreshed;
-    };
+/** The catalog's network refresh in `models`: at each ask of the catalog, `between` runs (with the ask's number), then it answers. */
+async function network(models: ModelRuntime, state: ReturnType<typeof catalogProvider>["state"], between: (ask: number) => Promise<void>) {
+    const asked = state.asked;
+    let done = false;
+    const refreshed = models.refresh({ providers: ["catalog"], allowNetwork: true, force: true });
+
+    void refreshed.finally(() => (done = true));
+
+    for (let answered = asked; ; ) {
+        await until(() => done || state.asked > answered, "the catalog asked, or the refresh done");
+
+        if (state.asked === answered) {
+            return refreshed;
+        }
+
+        answered++;
+        await between(answered - asked);
+        state.release!();
+    }
+}
+
+test("Pi drops a provider's network refresh with no error when a refresh of every provider, as a registration starts one, begins during it (PP-603)", async () => {
+    // Pi's own runtime, not the app's: if Pi starts saying so, this test tells.
+    const models = await ModelRuntime.create({ refreshOnCreate: false });
+    const { provider, state } = catalogProvider();
+
+    models.registerNativeProvider(provider);
+    await models.refresh({ allowNetwork: false });
+    const superseded = await network(models, state, async () => {
+        await models.refresh({ allowNetwork: false });
+    });
+
+    assert.deepEqual({ aborted: superseded.aborted, errors: [...superseded.errors.keys()] }, { aborted: false, errors: [] });
+    assert.equal(models.getModel("catalog", "new"), undefined, "the catalog's models dropped");
+    assert.equal(state.asked, 1);
+});
+
+test("in the app, a provider's network refresh runs again after a refresh of every provider begun beside it, and its models land; replaced on every run, it says so; settled() waits for a refresh under way (PP-603, PP-604)", async () => {
+    const { provider, state } = catalogProvider();
 
     app.models.registerNativeProvider(provider);
     await app.providers.modelRefresh.settled();
 
-    // Begun after the network refresh, the refresh of every provider supersedes it: no models, no error, not aborted.
-    const superseded = await network(async () => {
+    // A refresh of every provider during the first run: it is waited for, and the catalog asked again.
+    const landed = await network(app.models, state, async (ask) => {
+        if (ask === 1) {
+            await app.models.refresh({ allowNetwork: false });
+        }
+    });
+
+    assert.deepEqual({ aborted: landed.aborted, errors: [...landed.errors.keys()], asked: state.asked }, { aborted: false, errors: [], asked: 2 });
+    assert.ok(app.models.getModel("catalog", "new"), "the catalog's models listed");
+
+    // One during every run: after three runs it says so, under the provider's id.
+    const replaced = await network(app.models, state, async () => {
         await app.models.refresh({ allowNetwork: false });
     });
 
-    assert.deepEqual({ aborted: superseded.aborted, errors: [...superseded.errors.keys()] }, { aborted: false, errors: [] });
-    assert.equal(app.models.getModel("catalog", "new"), undefined, "the catalog's models dropped");
+    assert.equal(state.asked, 5);
+    assert.ok(replaced.errors.get("catalog") instanceof SupersededRefresh, String(replaced.errors.get("catalog")));
 
-    // A registration's refresh, not waited for by Pi: settled() ends after it, and the network refresh then lands.
-    const before = cached;
+    // A registration's refresh, not waited for by Pi: settled() ends after it.
+    const before = state.cached;
 
     void app.models.refresh({ allowNetwork: false });
     await app.providers.modelRefresh.settled();
-    assert.equal(cached, before + 1, "settled() waited for the refresh under way");
-    await network(async () => {});
-    assert.ok(app.models.getModel("catalog", "new"), "the catalog's models listed");
+    assert.equal(state.cached, before + 1, "settled() waited for the refresh under way");
     app.models.unregisterProvider("catalog");
 });
 

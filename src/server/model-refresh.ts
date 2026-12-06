@@ -12,65 +12,182 @@ export interface ModelRefreshResult {
 
 type Bounded<T> = { value: T } | { problem: "timed out" | "failed" | "interrupted" };
 
+type Refresh = ModelRuntime["refresh"];
+
+/** The providers whose refresh in Pi an operation may replace: every one, or those it names (none for a sign-in). */
+type Touches = "all" | ReadonlySet<string>;
+
+/** How many times a provider's network refresh runs while operations beside it may replace it (PP-604). */
+const RUNS = 3;
+
+/**
+ * A provider's network refresh that operations under way beside it may have replaced each of its runs: Pi then drops
+ * what it found and says nothing (PP-603), so the refresh says so with this error under the provider's id (PP-604).
+ */
+export class SupersededRefresh extends Error {
+    constructor(provider: string) {
+        super(`Other model refreshes replaced ${provider}'s network refresh ${RUNS} times; its models may be missing until the next refresh`);
+        this.name = "SupersededRefresh";
+    }
+}
+
 /** A refresh is shared by all tabs; it never changes a session's chosen model or waits for its run. */
 export class ModelRefresh {
     readonly #app: PocketApp;
     readonly #timeoutMs: number;
     #pending: Promise<ModelRefreshResult> | undefined;
     #closed = false;
-    #epoch = 0;
-    #refreshRuntime: ModelRuntime["refresh"] | undefined;
+    #refreshRuntime: Refresh | undefined;
     readonly #controllers = new Set<AbortController>();
-    /** Refreshes and credential changes under way, Pi's fire-and-forget ones from a provider's registration included. */
-    readonly #running = new Set<Promise<unknown>>();
+    /**
+     * Refreshes and credential changes under way, Pi's fire-and-forget ones from a provider's registration included,
+     * with the providers whose refresh in Pi each may replace.
+     */
+    readonly #running = new Map<Promise<unknown>, Touches>();
+    /** Network refreshes under way, told of each operation that starts beside them. */
+    readonly #beside = new Set<(running: Promise<unknown>, touches: Touches) => void>();
+    /** Each provider's network refresh under way or waiting its turn (`#landing`). */
+    readonly #networkRefreshes = new Map<string, Promise<unknown>>();
 
     constructor(app: PocketApp, timeoutMs = 8_000) {
         this.#app = app;
         this.#timeoutMs = timeoutMs;
     }
 
-    /** Pi suppresses internally cancelled refresh errors. Track outside refreshes and credential changes so we can retry. */
+    /**
+     * Pi drops a provider's refresh, with no error, when another refresh, credential change or registration recomposes
+     * that provider while it runs (PP-603). Track them all, and run a provider's network refresh again until it ran with
+     * none beside it that could replace it (PP-604).
+     */
     watch(models: ModelRuntime): void {
-        this.#refreshRuntime = models.refresh.bind(models);
-
         const changed =
-            <Args extends unknown[], Result>(run: (...args: Args) => Promise<Result>) =>
+            <Args extends unknown[], Result>(run: (...args: Args) => Promise<Result>, touches: (...args: NoInfer<Args>) => Touches) =>
             (...args: Args): Promise<Result> => {
-                this.#epoch++;
-
                 const running: Promise<Result> = run(...args).finally(() => {
-                    this.#epoch++;
                     this.#running.delete(running);
                 });
+                const touched = touches(...args);
 
-                this.#running.add(running);
+                this.#running.set(running, touched);
+
+                for (const tell of this.#beside) {
+                    tell(running, touched);
+                }
 
                 return running;
             };
+        const none: Touches = new Set();
+        const one = (...[providerId]: [string, ...unknown[]]): Touches => new Set([providerId]);
 
-        // Registration and unregistration also call the public refresh method, including their fire-and-forget passes.
+        // Registration and unregistration also call the public refresh method, including their fire-and-forget passes:
+        // a refresh of every provider, which rebuilds them all in Pi once it has read models.json.
+        const refresh = this.#landing(changed(models.refresh.bind(models), (options?) => (options?.providers === undefined ? "all" : new Set(options.providers))));
+
+        const tracked = changed(refresh, () => none);
+
+        this.#refreshRuntime = tracked;
         // A catalog that came with it may list a family whose old ids sessions still use (`model-upgrade.ts`).
-        const refresh = changed(models.refresh.bind(models));
-
         models.refresh = (...args) =>
-            refresh(...args).finally(() => {
+            tracked(...args).finally(() => {
                 void this.#app.upgradeModels().catch((error: unknown) => this.#app.log(`models: old ids not moved: ${String(error)}`));
             });
-        models.login = changed(models.login.bind(models));
-        models.logout = changed(models.logout.bind(models));
-        models.setRuntimeApiKey = changed(models.setRuntimeApiKey.bind(models));
-        models.removeRuntimeApiKey = changed(models.removeRuntimeApiKey.bind(models));
+        // A sign-in recomposes its provider only once its person is done; it is tracked for settled() alone, so a refresh
+        // never waits for a person.
+        models.login = changed(models.login.bind(models), () => none);
+        models.logout = changed(models.logout.bind(models), one);
+        models.setRuntimeApiKey = changed(models.setRuntimeApiKey.bind(models), one);
+        models.removeRuntimeApiKey = changed(models.removeRuntimeApiKey.bind(models), one);
+    }
+
+    /**
+     * A network refresh of named providers that runs again while an operation that may replace it ran beside it: a
+     * registration's refresh of every provider, begun before it, reads models.json and only then rebuilds the providers,
+     * so which of them Pi kept is not known (PP-604). It waits for those operations, not for others (a sign-in waiting for
+     * its person), and after {@link RUNS} runs says so with {@link SupersededRefresh} under each provider. Network
+     * refreshes of the same provider take turns, so two never replace each other's runs to the last.
+     */
+    #landing(refresh: Refresh): Refresh {
+        return (options = {}) => {
+            const providers = options.providers;
+
+            if (providers === undefined || options.allowNetwork !== true) {
+                return refresh(options);
+            }
+
+            const mine = new Set(providers);
+            const before = [...mine].flatMap((id) => this.#networkRefreshes.get(id) ?? []);
+            const landing = Promise.allSettled(before).then(() => this.#runs(refresh, options, mine));
+            const turn = landing.catch(() => undefined);
+
+            for (const id of mine) {
+                this.#networkRefreshes.set(id, turn);
+            }
+
+            void turn.then(() => {
+                for (const id of mine) {
+                    if (this.#networkRefreshes.get(id) === turn) {
+                        this.#networkRefreshes.delete(id);
+                    }
+                }
+            });
+
+            return landing;
+        };
+    }
+
+    /** `#landing`'s runs, in its turn: each run and the operations that started beside it, or were under way. */
+    async #runs(refresh: Refresh, options: NonNullable<Parameters<Refresh>[0]>, mine: ReadonlySet<string>): ReturnType<Refresh> {
+        const replaces = (touches: Touches) => touches === "all" || [...touches].some((id) => mine.has(id));
+
+        for (let run = 1; ; run++) {
+            const own = refresh(options);
+            const beside = new Set(
+                [...this.#running].filter(([running, touches]) => running !== own && replaces(touches)).map(([running]) => running),
+            );
+            const tell = (running: Promise<unknown>, touches: Touches) => {
+                if (replaces(touches)) {
+                    beside.add(running);
+                }
+            };
+
+            this.#beside.add(tell);
+            let value: Awaited<ReturnType<Refresh>>;
+
+            try {
+                value = await own;
+            } finally {
+                this.#beside.delete(tell);
+            }
+
+            if (beside.size === 0 || options.signal?.aborted === true || this.#closed) {
+                return value;
+            }
+
+            if (run === RUNS) {
+                const errors = new Map(value.errors);
+
+                for (const id of mine) {
+                    if (!errors.has(id)) {
+                        errors.set(id, new SupersededRefresh(id));
+                    }
+                }
+
+                return { ...value, errors };
+            }
+
+            await Promise.allSettled(beside);
+        }
     }
 
     /**
      * Resolves once no model refresh, sign-in, sign-out or key change is under way (a sign-in waits for its person).
      * Registering a provider (an account added) starts a refresh of every provider that Pi does not wait for; when it
-     * starts reading after a provider's own network refresh began, it supersedes that one, which then ends without its
-     * models and without an error (PP-603). Wait for this before a provider's network refresh that must land.
+     * starts reading after a provider's own network refresh began, it supersedes that one (PP-603), which then runs again
+     * (`#landing`, PP-604). Tests wait for this before reading what the refreshes left.
      */
     async settled(): Promise<void> {
         while (this.#running.size > 0 || this.#pending !== undefined) {
-            await Promise.allSettled([...this.#running, ...(this.#pending === undefined ? [] : [this.#pending])]);
+            await Promise.allSettled([...this.#running.keys(), ...(this.#pending === undefined ? [] : [this.#pending])]);
         }
     }
 
@@ -182,37 +299,21 @@ export class ModelRefresh {
                 .getProviders()
                 .filter((provider) => models.hasConfiguredAuth(provider.id))
                 .map(async (provider) => {
+                    // Run again while a registration or another refresh beside it may have replaced it (`#landing`).
                     const refreshed = await this.#bounded(async (signal) => {
-                        for (let attempt = 0; attempt < 2; attempt++) {
-                            const epoch = this.#epoch;
-                            const value = await refreshRuntime({
-                                providers: [provider.id],
-                                allowNetwork: !offline,
-                                force: true,
-                                signal,
-                            });
+                        const value = await refreshRuntime({
+                            providers: [provider.id],
+                            allowNetwork: !offline,
+                            force: true,
+                            signal,
+                        });
 
-                            if (signal.aborted) {
-                                return value;
-                            }
-
-                            if (epoch !== this.#epoch) {
-                                if (attempt === 1) {
-                                    return { ...value, aborted: true };
-                                }
-
-                                continue;
-                            }
-
-                            // A sign-in fixed in Pi outside Pocket can leave an old needs-sign-in mark in Pocket.
-                            if (this.#app.providers.needsSignIn(provider.id) !== undefined) {
-                                await this.#app.providers.check(provider.id);
-                            }
-
-                            return value;
+                        // A sign-in fixed in Pi outside Pocket can leave an old needs-sign-in mark in Pocket.
+                        if (!signal.aborted && this.#app.providers.needsSignIn(provider.id) !== undefined) {
+                            await this.#app.providers.check(provider.id);
                         }
 
-                        return { aborted: true, errors: new Map<string, Error>() };
+                        return value;
                     });
 
                     if (this.#closed) {
@@ -221,7 +322,7 @@ export class ModelRefresh {
 
                     if (!("value" in refreshed)) {
                         errors.set(provider.id, `Refresh ${refreshed.problem}. Try again.`);
-                    } else if (refreshed.value.aborted) {
+                    } else if (refreshed.value.aborted || refreshed.value.errors.get(provider.id) instanceof SupersededRefresh) {
                         errors.set(provider.id, "Refresh was interrupted. Try again.");
                     } else if (refreshed.value.errors.has(provider.id)) {
                         // Provider exceptions can include request headers or keys. Do not send them to a browser.

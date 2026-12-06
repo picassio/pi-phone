@@ -366,7 +366,8 @@ export class Providers {
 
     /**
      * A sign-in that worked: Pi checks it, and a provider whose models come from its own list (Google Antigravity's,
-     * PP-555, and each more account of it) gets them now, as Pi asks only its cache at a sign-in.
+     * PP-555, and each more account of it) gets them now, as Pi asks only its cache at a sign-in. Another account added
+     * meanwhile would have Pi drop them; the refresh then runs again (`ModelRefresh`, PP-604).
      */
     async #signedIn(providerId: string): Promise<void> {
         const models = this.#app.models;
