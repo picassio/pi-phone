@@ -468,3 +468,7 @@ is skipped on purpose.
   Controls Overlay (none here), session chips' cache (no chips). pi-phone's own: a new stream names the list it holds and gets none again when it is the same
   (`listHash`), and `people` is in the list only while two people are connected. Measured with `scripts/bench-list.ts`;
   tests `test/session-list-fast-ui.test.ts` and `test/list-hash.test.ts`.
+- Subagent records bounded (PP-597, from pi-pocket 0.33 #513, Tanner Middleton: c7ed30fb, 5e456394): a subagent's
+  `reported` keeps the newest 200 answers and the parent's `reporters` the newest 64 (`SUBAGENT_RECORDS`). Not taken:
+  the `taskId:callId` key, as `api.taskId` is the call's own tool task in Pi Durable (two spawns in one run keep two
+  reporters on the old code too). Test: `test/subagent-records.test.ts`.

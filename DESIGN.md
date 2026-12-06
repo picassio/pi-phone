@@ -2192,6 +2192,13 @@ so Pi changes them through the settings tools; "the last session" is the one the
     Subagents, `config.subagentStall` (only what differs from 30 and 60; 0: off), read at each look through
     `host.stallTimes`. The quiet limit of commands (PP-569) stops a silent bash at 15 minutes before this.
     `test/subagent-stalls.test.ts`.
+  - **What a parent keeps of its subagents** (PP-597, from pi-pocket #513). `SubagentRecord.reported` (the answers
+    reported, so each goes once) keeps the newest 200, and `SubagentsDoc.reporters` the newest 64
+    (`SUBAGENT_RECORDS`): the document is written at each commit and grew with every answer. Reporters stay keyed by
+    the call's tool task (`api.taskId`): Pi Durable gives each call of a run, and each nested call, a task of its own,
+    kept across a restart, so two spawns in one run keep two reporters (pi-pocket moved to `taskId:callId`; the
+    digest's overwrite was a suspicion that `test/subagent-records.test.ts` cleared). Task ids are integer keys, which
+    an object lists in ascending order: the oldest go first, and the stall watch's newest 20 are the last.
   - **Idle subagents retire** (PP-515, story PP-472; the owner, 2026-11-14: "Dọn đi"; `subagent-retire.ts`). A session
     kept every subagent it spawned (#993: 106, most idle for days), and `subagent status` and the subagents bar listed
     them all. `SubagentsDoc.retired` (oldest first: name, conversation, `retiredAt`, `idleSince`, what it was asked)

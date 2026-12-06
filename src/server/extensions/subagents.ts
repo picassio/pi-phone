@@ -69,6 +69,20 @@ function textOf(message: AssistantMessage | undefined): string {
         .join("");
 }
 
+/**
+ * How much of a parent's `SubagentsDoc` stays (PP-597, from pi-pocket #513 by Tanner Middleton): the newest answers of
+ * each subagent it reported (`reported`, to report each once), and the newest reporters (`reporters`, which the stall
+ * watch reads). The document is written at each commit, so neither grows for good. Tests make them small.
+ */
+export const SUBAGENT_RECORDS = { reported: 200, reporters: 64 };
+
+/** Keeps the newest `most` of a list kept oldest first, in place. */
+function keepNewest(list: unknown[], most: number): void {
+    if (list.length > most) {
+        list.splice(0, list.length - most);
+    }
+}
+
 /** Why a report says its subagent went idle: its run ended without taking the message, and none will. */
 const IDLE = "went idle without taking the message; send it again";
 
@@ -307,6 +321,7 @@ function reporterFor(Courier: CourierTask, host: Pick<PocketHost, "notice" | "co
                     }
 
                     agent.reported.push(settled.answer);
+                    keepNewest(agent.reported, SUBAGENT_RECORDS.reported);
                     agent.answeredAt = Date.now();
                     agent.failed = false;
                     delete agent.error;
@@ -1674,8 +1689,16 @@ export default function createSubagents(host: PocketHost) {
                     askedAt: record.askedAt,
                 };
 
+                // Keyed by the call's own tool task: each call of a run has its own, and a call keeps it across a restart.
                 state.reporters[api.taskId] = await tx.createTask(Reporter, input, BACKGROUND);
                 reporter = Number(state.reporters[api.taskId]);
+
+                // The newest only (task ids are integer keys, so the oldest come first): a forgotten reporter goes on.
+                const keys = Object.keys(state.reporters);
+
+                for (const old of keys.slice(0, Math.max(0, keys.length - SUBAGENT_RECORDS.reporters))) {
+                    delete state.reporters[old];
+                }
 
                 // Work for a subagent: the stall watch looks at it while it works (PP-570).
                 if (!watched) {
