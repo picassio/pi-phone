@@ -389,3 +389,7 @@ is skipped on purpose.
   (`host.classify`, ONNX); `surfaceComponent` (no Surfaces); isolated workspace providers (pi-phone has no
   `registerWorkspaceProvider`); `sessionAction`, `sessionChips` and the rest of 0.20's session-list points, and the
   upstream UI rework they sit in (the owner's choice).
+- Back after a sign-out (PP-489, from pi-pocket 0.28.0: 36f94b47 by Tanner Middleton, a follow-up to #266 by
+  @vitalNohj): the page kept for Back loads again. Differs: pi-phone has no account cover (#266), so the mark is its
+  own `signedOut`, set by `signOut` as it leaves (for the gateway's sign-out too), and `pageshow` reloads a page it
+  restores. Test: `test/port-028-ui.test.ts`.

@@ -658,18 +658,27 @@ export function roleAllows(permission, state = store.state) {
     return !state.server?.policy || state.server.policy.permissions.includes(permission);
 }
 
+/**
+ * This page signed out and went on to the sign-in page. The browser keeps it for Back (the back/forward cache) as it was,
+ * signed in: Back shows it again only after loading it anew (`pageshow`), so it is the sign-in page, never the conversation
+ * of the person who left (PP-489, from pi-pocket 0.28.0).
+ */
+let signedOut = false;
+
 /** End this browser's sign-in, and go to the sign-in page. */
 export function signOut() {
     return attempt(async () => {
         // Behind the server edition's gateway: its sign-in is the one to end (PP-21).
         if (store.state.server?.gateway) {
             await fetch("/auth/api/sign-out", { method: "POST", headers: { "content-type": "application/json" }, body: "{}", credentials: "same-origin" });
+            signedOut = true;
             location.href = "/auth/sign-in";
 
             return;
         }
 
         await api("logout", {});
+        signedOut = true;
         location.href = "/";
     });
 }
@@ -1103,6 +1112,13 @@ addEventListener("pagehide", () => {
     source = null;
 });
 addEventListener("pageshow", (event) => {
+    // Back to this page after it signed out: loaded again, it is the sign-in page (the gateway's, behind one).
+    if (event.persisted && signedOut) {
+        location.reload();
+
+        return;
+    }
+
     if (event.persisted) {
         connect();
     }
