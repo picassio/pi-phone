@@ -102,6 +102,9 @@ No Termux, no laptop, no cloud VM.
   failures only, its label naming each kind, and a tap on it opens Priority (the sidebar unfolded; on a phone, the list).
   Appearance › Session list opens on picks what shows when the app
   opens: the last view used on the device, All, or Priority (`sessions.listOpens`).
+- **Each session keeps its panel.** Going back to a session shows the side panel it had when you left it: the Files tile
+  on its tab, Pi's browser, Pi's computer, an extension's tab, or People; a session you never opened shows none. A
+  reload or a new tab shows it too; it is kept per person on this device and forgotten at sign-out.
 - **Edits you can review.** Pi changes files with its edit and write tools, so every change shows as a diff; a bash
   command that writes project files by script (`sed -i`, `cat > file`, `writeFileSync`, `tee`) still runs, with a
   reminder in its result to use edit; scratch files get none (under /tmp or $TMPDIR, named `*.local.*`, or ignored by

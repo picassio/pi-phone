@@ -12,24 +12,22 @@ import { fromServer } from "./seen.js";
 import { api, attempt, closePeople, computerApi, computerState, onComputerFrame, panelsBeside, setComputer, store } from "./store.js";
 import { html, Icon } from "./ui.js";
 
-const OPEN_KEY = "pocket.piComputer";
 /** After the panel was closed, Pi's actions do not open it again for this long. */
 const QUIET_MS = 60_000;
 let closedAt = 0;
 
 export const computerAvailable = () => store.state.me?.role === "owner";
 
-/** Show or hide the panel. It takes the Files tile's, the browser's and the People panel's place. */
+/**
+ * Show or hide the panel. It takes the Files tile's, the browser's and the People panel's place. Kept for the session
+ * (`panel-layout.js`, PP-493).
+ */
 export function setComputerOpen(open) {
     if (open) {
-        sessionStorage.setItem(OPEN_KEY, "1");
-        sessionStorage.removeItem("pocket.files");
-        sessionStorage.removeItem("pocket.piBrowser");
         closePeople();
         store.set({ computerOpen: true, browserOpen: false, filesOpen: false, drawer: false });
     } else {
         closedAt = Date.now();
-        sessionStorage.removeItem(OPEN_KEY);
 
         if (document.documentElement.dataset.focus === "computer-panel") {
             document.documentElement.dataset.focus = "pane";

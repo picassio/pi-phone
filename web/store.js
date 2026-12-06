@@ -2,6 +2,7 @@
 import { BASE, routeOf } from "./base.js";
 import { onRoute, pushRoute, upTo } from "./back.js";
 import { forgetAsks } from "./ask-answers.js";
+import { keptLayout, layoutOf, layoutPairs, layoutPatch, legacyLayout, LEGACY_KEYS, NO_LAYOUT, remember, sameLayout } from "./panel-layout.js";
 import { sessionForest } from "./session-tree.js";
 import { liveMessage } from "./live.js";
 import { chooseLanguage, t, tServer } from "./i18n.js";
@@ -191,34 +192,30 @@ export const store = {
         /** Counts changes to what extensions' browser modules add (`extension-ui.js`), so what shows them draws again. */
         extensionsRev: 0,
         /**
-         * An extension's tab in the side panel (`pocket.panelTab`, PP-371): `{ module, id }`, or null; kept per tab, as
-         * the Files tile and Pi's browser are, unless one of those was open.
+         * An extension's tab in the side panel (`pocket.panelTab`, PP-371): `{ module, id }`, or null. Kept for each
+         * session, as every panel is (`panel-layout.js`, PP-493): shown once the page knows who is signed in.
          */
-        extensionPanel: (() => {
-            const kept = /^([A-Za-z0-9_-]+):([A-Za-z0-9][A-Za-z0-9_.:-]{0,63})$/.exec(sessionStorage.getItem("pocket.extensionPanel") ?? "");
-            const other = ["pocket.files", "pocket.piBrowser", "pocket.piComputer"].some((key) => sessionStorage.getItem(key) === "1");
-
-            return kept === null || other ? null : { module: kept[1], id: kept[2] };
-        })(),
+        extensionPanel: null,
         /** Counts the lists of files for @ mentions that arrived; the lists themselves are kept in `files.js`. */
         filesLoaded: 0,
         /** `!` commands this tab started that have no entry yet: `{ taskId, command, conversationId, at }`. */
         pendingShells: [],
-        /** The Files tile shows (`files-panel.js`); kept per tab, so the reload after a live edit keeps it. */
-        filesOpen: sessionStorage.getItem("pocket.files") === "1",
-        /** Pi's browser panel shows (`browser-panel.js`), and what the server last said of Pi's browser. */
-        browserOpen: sessionStorage.getItem("pocket.piBrowser") === "1" && sessionStorage.getItem("pocket.files") !== "1",
-        computerOpen: sessionStorage.getItem("pocket.piComputer") === "1" && sessionStorage.getItem("pocket.files") !== "1" && sessionStorage.getItem("pocket.piBrowser") !== "1",
+        /** The Files tile shows (`files-panel.js`); kept for each session, so going back to it, or a reload, shows it. */
+        filesOpen: false,
+        /** Pi's browser panel shows (`browser-panel.js`), and what the server last said of Pi's browser; kept so too. */
+        browserOpen: false,
+        /** Pi's computer panel shows (`computer-panel.js`); kept so too. */
+        computerOpen: false,
         // Pi's browsers by place (`phone`, `machine:<id>`): what each shows and does. The panel shows the session's own.
         piBrowsers: {},
         /** The Files tile's tab: `files` or `changes`. */
-        filesTab: sessionStorage.getItem("pocket.filesTab") === "changes" ? "changes" : "files",
+        filesTab: "files",
         /** The last file asked to open in the Files tile: `{ path, line, n }`, `n` telling requests apart. */
         filesTarget: null,
         /** When someone last asked for the Files tile, and for which tab: `{ tab, at }`. */
         filesAsk: null,
-        /** The People panel shows beside the conversation on wide screens; kept per tab, like the Files tile. */
-        peopleOpen: sessionStorage.getItem("pocket.people") === "1",
+        /** The People panel shows beside the conversation on wide screens; kept for each session, like the Files tile. */
+        peopleOpen: false,
         /** The last request to show the People panel: which tab and chat message, and a count that tells requests apart. */
         peopleAsk: { tab: null, highlight: null, n: 0 },
     },
@@ -253,6 +250,132 @@ export const store = {
 
 // The owner's dictation listens in Settings › Voice's language: one setting for Voice and dictation.
 followVoiceLanguage(() => (store.state.me?.role === "owner" ? store.state.server?.voice?.settings?.language : undefined));
+
+// ─── Each session's panel (PP-493, from pi-pocket 0.28.0) ─────────────────────────────────────────────────────────
+
+/**
+ * Where the panel each session shows is kept (`panel-layout.js`), as `[id, layout]` pairs, the one shown longest ago
+ * first: the tab's in `sessionStorage`, with whose they are, and the device's in `localStorage` under the person's id, for
+ * a tab that never showed the session. Another account in this browser sees neither. They are small: ids and names.
+ */
+const TAB_LAYOUTS = "pocket.layouts";
+const DEVICE_LAYOUTS = "pocket.layouts.";
+
+const layoutPerson = () => store.state.me?.id ?? null;
+
+function tabLayouts() {
+    try {
+        const kept = JSON.parse(sessionStorage.getItem(TAB_LAYOUTS));
+
+        return kept?.person === layoutPerson() ? layoutPairs(kept.pairs) : [];
+    } catch {
+        return [];
+    }
+}
+
+function deviceLayouts() {
+    try {
+        return layoutPairs(JSON.parse(localStorage.getItem(DEVICE_LAYOUTS + layoutPerson())));
+    } catch {
+        return [];
+    }
+}
+
+/**
+ * The panel `id` showed when it was left: in this tab, else on this device, else none. An extension's tab shows only
+ * while the server lists its module: one turned off since is kept for when it comes back.
+ */
+function layoutFor(id) {
+    if (id === null || layoutPerson() === null) {
+        return NO_LAYOUT;
+    }
+
+    const kept = keptLayout(tabLayouts(), id) ?? keptLayout(deviceLayouts(), id);
+    const listed = store.state.server?.ui;
+
+    if (kept === null || (kept.panel === "ext" && Array.isArray(listed) && !listed.some((each) => each.module === kept.ext.module))) {
+        return NO_LAYOUT;
+    }
+
+    return kept;
+}
+
+/** Keep the panel `id` shows now, for this tab and the device: the device keeps only a panel, not "none". */
+function keepLayout(id, layout) {
+    const person = layoutPerson();
+
+    if (person === null) {
+        return;
+    }
+
+    try {
+        sessionStorage.setItem(TAB_LAYOUTS, JSON.stringify({ person, pairs: remember(tabLayouts(), id, layout) }));
+
+        const device = remember(deviceLayouts(), id, layout, { keepNone: false });
+
+        if (device.length === 0) {
+            localStorage.removeItem(DEVICE_LAYOUTS + person);
+        } else {
+            localStorage.setItem(DEVICE_LAYOUTS + person, JSON.stringify(device));
+        }
+    } catch {
+        // Storage full or refused: the session shows no panel next time.
+    }
+}
+
+/**
+ * The panel the page shows once it knows who is signed in. A tab that kept one panel for every session (before layouts
+ * were a session's) gives it to the session it shows, once.
+ */
+function firstLayout() {
+    const id = store.state.conversationId;
+    const legacy = legacyLayout((key) => sessionStorage.getItem(key));
+
+    for (const key of LEGACY_KEYS) {
+        sessionStorage.removeItem(key);
+    }
+
+    if (legacy !== null && id !== null && keptLayout(tabLayouts(), id) === null) {
+        keepLayout(id, legacy);
+    }
+
+    return layoutFor(id);
+}
+
+/** The session and layout last kept: a change to either keeps the layout again. */
+let layoutShown = { id: store.state.conversationId, layout: layoutOf(store.state) };
+
+// A panel opened or closed is kept for the session at once, so a reload or a visit later shows it again. Going to another
+// session shows the layout kept for it, which is not kept again; one opened on the way there (a chat docked as People) is.
+store.subscribe((state) => {
+    const id = state.conversationId;
+    const layout = layoutOf(state);
+
+    if (id === layoutShown.id && sameLayout(layout, layoutShown.layout)) {
+        return;
+    }
+
+    const moved = id !== layoutShown.id;
+
+    layoutShown = { id, layout };
+
+    if (id !== null && state.me && !state.missing && !(moved && sameLayout(layout, layoutFor(id)))) {
+        keepLayout(id, layout);
+    }
+});
+
+/** Sign-out: the layouts of the person who leaves go, this tab's and the device's. */
+function forgetLayouts() {
+    try {
+        sessionStorage.removeItem(TAB_LAYOUTS);
+
+        if (layoutPerson() !== null) {
+            localStorage.removeItem(DEVICE_LAYOUTS + layoutPerson());
+        }
+    } catch {
+        // Refused: nothing was kept.
+    }
+}
 
 // ─── Marked-unread sessions (this browser) ──────────────────────────────────────
 
@@ -666,10 +789,14 @@ export function roleAllows(permission, state = store.state) {
  */
 let signedOut = false;
 
-/** Signed out: what this browser kept for the person who leaves goes, unsent answers on ask cards too (PP-487). */
+/**
+ * Signed out: what this browser kept for the person who leaves goes, unsent answers on ask cards (PP-487) and the panel
+ * each session showed (PP-493) too.
+ */
 function leave() {
     signedOut = true;
     forgetAsks();
+    forgetLayouts();
 }
 
 /** End this browser's sign-in, and go to the sign-in page. */
@@ -1426,6 +1553,7 @@ export function navigate(conversationId, { replace = false, sheet = null, route 
         conversationId,
         view: emptyView(),
         ...peopleFor(conversationId),
+        ...layoutPatch(layoutFor(conversationId)),
         browser: null,
         history: null,
         transcriptFrom: null,
@@ -1446,6 +1574,7 @@ onRoute(() => {
             conversationId: id,
             view: emptyView(),
             ...peopleFor(id),
+            ...layoutPatch(layoutFor(id)),
             browser: null,
             history: null,
             transcriptFrom: null,
@@ -1470,6 +1599,7 @@ export async function start() {
             server: keptServer(store.state.server, hello.server),
             themeList: Array.isArray(hello.themes) ? hello.themes : [],
         });
+        store.set(layoutPatch(firstLayout()));
         connect();
     } catch (error) {
         store.set({ me: error.status === 401 ? null : undefined });
@@ -1646,7 +1776,6 @@ export function revealEntry(entryId) {
 
 // ─── The People panel ──────────────────────────────────────────────────────────────
 
-const PEOPLE_KEY = "pocket.people";
 /** Wide enough for the session list, the conversation, and a panel beside it: where the Browser panel docks too. */
 const PEOPLE_DOCK = matchMedia("(min-width: 1100px)");
 
@@ -1675,12 +1804,6 @@ function sheetChange(sheet, state) {
     if (sheet?.type !== "chat" || !PEOPLE_DOCK.matches) {
         return { sheet };
     }
-
-    sessionStorage.setItem(PEOPLE_KEY, "1");
-    sessionStorage.removeItem("pocket.files");
-    sessionStorage.removeItem("pocket.piBrowser");
-    sessionStorage.removeItem("pocket.piComputer");
-    sessionStorage.removeItem("pocket.extensionPanel");
 
     return {
         sheet: null,
@@ -1712,8 +1835,6 @@ export function filesShown(state = store.state) {
 
 /** Hide the People panel. Showing it is `openSheet({ type: "chat" })`, which docks it on wide screens. */
 export function closePeople() {
-    sessionStorage.removeItem(PEOPLE_KEY);
-
     // Its active border goes to the conversation, not nowhere.
     if (document.documentElement.dataset.focus === "people-panel") {
         document.documentElement.dataset.focus = "pane";

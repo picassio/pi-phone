@@ -1,6 +1,6 @@
 // Small fixes of the web app from pi-pocket 0.28.0, in a real Chromium: Back after a sign-out (PP-489); a resize drag
 // let go outside the page, and the list's scopes keeping its scroll (PP-488); the list's folder scope (PP-593); an ask
-// card's unsent answers (PP-487).
+// card's unsent answers (PP-487); each session's panel (PP-493).
 import { type App, cleanUp, cleanUpAll, context, newSession, openApp, root, scriptedModel, until } from "./helpers.ts";
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
@@ -300,4 +300,65 @@ test("an ask card keeps its unsent answers through a switch, a reload and the sa
     await page.evaluate(`${store}.signOut(); return "null";`);
     await see(`return JSON.stringify(localStorage.getItem(${JSON.stringify(key)}) === null && (await import("/store.js")).store.state.me === null)`, "signed out, the answers gone");
     app.approvals.answer(`ask-${id}`, { allow: false, by: "test" });
+});
+
+test("each session shows again the panel it showed, after a reload and in a new tab too, until sign-out (PP-493)", real, async () => {
+    const a = await newSession(app);
+    const b = await newSession(app);
+    const c = await newSession(app);
+    const store = `(await import("/store.js"))`;
+    const panels = () =>
+        inPage<{ files: boolean; tab: string; browser: boolean; ext: unknown }>(`
+            const { filesOpen: files, filesTab: tab, browserOpen: browser, extensionPanel: ext } = ${store}.store.state;
+            return JSON.stringify({ files, tab, browser, ext });
+        `);
+    const go = async (to: ConversationId) => {
+        await page.evaluate(`${store}.navigate(${to}); return "null";`);
+        await see(`return JSON.stringify(${store}.store.state.conversationId === ${to})`, `session ${to}`);
+    };
+
+    await signedIn(`/s/${a}`);
+    await page.setViewport(VIEWPORTS.desktop);
+    await page.evaluate(`(await import("/files-panel.js")).setFilesOpen(true, "changes"); return "null";`);
+    await see(`return JSON.stringify(document.querySelector(".files-tile") !== null)`, "the Files tile on its Changes tab");
+    // Another session, never seen: no panel. It opens Pi's browser.
+    await go(b);
+    assert.deepEqual(await panels(), { files: false, tab: "files", browser: false, ext: null }, "a session never seen");
+    await page.evaluate(`(await import("/browser-panel.js")).setBrowserOpen(true); return "null";`);
+    await go(a);
+    assert.deepEqual(await panels(), { files: true, tab: "changes", browser: false, ext: null }, "back to the first: Files on Changes");
+    await go(b);
+    assert.deepEqual(await panels(), { files: false, tab: "files", browser: true, ext: null }, "the second: Pi's browser");
+
+    // A reload shows the session's own; so does a tab that never showed it (the device's).
+    await page.reload();
+    await see(`return JSON.stringify(${store}.store.state.me !== null && ${store}.store.state.browserOpen === true)`, "Pi's browser after a reload");
+    await page.evaluate(`sessionStorage.clear(); return "null";`);
+    await page.navigate(`${base}/s/${a}`);
+    await see(`return JSON.stringify(${store}.store.state.me !== null && ${store}.store.state.filesOpen === true && ${store}.store.state.filesTab === "changes")`, "Files in a new tab");
+
+    // Closed, it stays closed.
+    await page.evaluate(`(await import("/files-panel.js")).setFilesOpen(false); return "null";`);
+    await go(b);
+    await go(a);
+    assert.deepEqual(await panels(), { files: false, tab: "changes", browser: false, ext: null }, "closed stays closed");
+
+    // An extension's tab whose module the server no longer lists does not come back.
+    assert.equal(await inPage<boolean>(`return JSON.stringify(Array.isArray(${store}.store.state.server.ui))`), true, "the server lists its modules");
+    await go(c);
+    await page.evaluate(`${store}.store.set({ extensionPanel: { module: "gone-module", id: "tab" } }); return "null";`);
+    await go(a);
+    await go(c);
+    assert.deepEqual((await panels()).ext, null, "no panel of a module turned off");
+
+    // Sign-out: this person's layouts go, the tab's and the device's.
+    const person = String(app.config.users.find((user) => user.role === "owner")!.id);
+
+    await go(b);
+    assert.notEqual(await inPage<string | null>(`return JSON.stringify(localStorage.getItem("pocket.layouts.${person}"))`), null);
+    await page.evaluate(`${store}.signOut(); return "null";`);
+    await see(
+        `return JSON.stringify(${store}.store.state.me === null && sessionStorage.getItem("pocket.layouts") === null && localStorage.getItem("pocket.layouts.${person}") === null)`,
+        "signed out, the layouts gone",
+    );
 });

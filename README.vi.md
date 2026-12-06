@@ -105,6 +105,9 @@ dự án thật.</sub>
   cần bạn: màu cam khi có phiên chờ bạn trả lời, màu đỏ khi chỉ có lỗi, nhãn nêu từng loại, và chạm vào nó mở Ưu tiên
   (mở thanh bên đang thu gọn; trên điện thoại, về danh sách). Giao diện › Danh sách phiên mở ở chọn cái hiện khi ứng dụng mở: chế độ xem dùng lần cuối trên thiết bị, Tất cả,
   hoặc Ưu tiên (`sessions.listOpens`).
+- **Mỗi phiên giữ panel của nó.** Quay lại một phiên thì thấy panel bên mà nó đang mở lúc bạn rời đi: ô Tệp ở đúng
+  tab của nó, trình duyệt của Pi, máy tính của Pi, một tab của tiện ích, hoặc Người; phiên chưa mở bao giờ thì không có
+  panel nào. Tải lại trang hay mở tab mới cũng vậy; được giữ theo từng người trên thiết bị này và bị quên khi đăng xuất.
 - **Thay đổi có thể xem lại.** Pi sửa tệp bằng công cụ edit và write của nó, nên mọi thay đổi đều hiện thành diff; một
   lệnh bash ghi tệp dự án bằng script (`sed -i`, `cat > file`, `writeFileSync`, `tee`) vẫn chạy, kèm lời nhắc trong kết
   quả là hãy dùng edit; tệp tạm thì không có lời nhắc (dưới /tmp hoặc $TMPDIR, tên dạng `*.local.*`, hoặc bị git bỏ qua

@@ -1137,11 +1137,19 @@ so Pi changes them through the settings tools; "the last session" is the one the
     above the message box and the keyboard (`visualViewport`), again on resize, the keyboard, and the message box's own
     resizes. × hides it in that version (`record.closed`) until it is added again or a rail button's `overlay` opens it.
   - **`pocket.panelTab({ id, title, icon, component })`**: the side panel's place is Files', Pi's browser's and
-    computer's (one at a time), so a tab is a panel of the same kind: `store.extensionPanel` (`{ module, id }`, kept in
-    session storage as they are), drawn by `PanelHost` after Pi's computer in priority, beside the conversation on wide
+    computer's (one at a time), so a tab is a panel of the same kind: `store.extensionPanel` (`{ module, id }`, kept for
+    each session as they are), drawn by `PanelHost` after Pi's computer in priority, beside the conversation on wide
     screens and over it on phones (`files-tile`, back button, `useBack`). Its bar has the tabs: Pi's browser's and
     computer's when they are there (switching to them), then every module's. The top bar's panel button (`sidebar`)
     opens the last tab or the first; Files, Pi's browser or computer opening, or the People panel docking, close it.
+  - **Each session's panel** (PP-493, from pi-pocket 0.28.0, #274): which panel a session shows (Files with its tab,
+    Pi's browser, Pi's computer, an extension's tab, People, or none) is kept as its layout (`panel-layout.js`), in the
+    tab's `sessionStorage` (`pocket.layouts`, with whose they are, "none" too, so a panel closed here stays closed) and
+    the device's `localStorage` (`pocket.layouts.<person>`, panels only), 200 sessions each. A panel opened or closed
+    is kept at once (a `store.subscribe`); `navigate` and Back show the layout of the session they go to, and `start`
+    the one of the session the page opens on, once the person is known. A tab's one panel for every session from before
+    (`pocket.files` and the rest) goes to the session it shows first, once. An extension's tab whose module the server
+    no longer lists shows none. Sign-out forgets that person's layouts. The home screen shows no panel.
   - **`pocket.sessionMenu({ id, label, hint?, run })`**: rows in the menu's session part (`sheets/menu.js`) after Export,
     `run(sessionId)`; a failure is the module's notice.
   - **`pocket.theme(tokens)`**: only `THEME_TOKENS` (the palette's `--o-*` and the colours `style.css`'s `:root` makes

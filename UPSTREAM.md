@@ -407,3 +407,9 @@ is skipped on purpose.
   `viewSynced`), so the view shown is the server's; its ask cards have text fields only, so the choice fields' parts
   and the card's new spacing (for options) are not taken. An interview's draft was already saved on the server as
   the person goes (`web/sheets/interview.js`, `test/interview.test.ts`). Test: `test/port-028-ui.test.ts`.
+- Each session remembers its panel (PP-493, from pi-pocket 0.28.0: merge dba6c364, #274 by @vitalNohj, f2f3e3c4;
+  Tanner Middleton's b1cadb8a, 9f9488ab, c45fdcd0): `panel-layout.js` and the store's part as upstream's, per person.
+  Differs: pi-phone's panels are Files, Pi's browser, Pi's computer, an extension's tab (`extensionPanel`) and People;
+  the device's layouts are in `localStorage` under the person's id (no `person-storage.js`); PiP's part (97195cd5,
+  7f3842e2, 46c60c21) is not taken (pi-phone has no PiP); the top bar's extension button opens the tab this page
+  opened last. Tests: `test/panel-layout.test.ts` (shorter than upstream's) and `test/port-028-ui.test.ts`.
