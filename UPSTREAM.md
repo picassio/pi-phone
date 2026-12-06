@@ -393,3 +393,10 @@ is skipped on purpose.
   `web/clock.js` (`fitClock`, `moment`) and the `helloAsked` wiring in `store.js` (the first hello of a new stream,
   a new poll session and `GET /api/me` bound the offset from above) as upstream's. Tests: `test/clock.test.ts` and
   `test/clock-ui.test.ts`, upstream's with pi-phone's test browser.
+- Memory across switches and a switch through a restart (PP-485, from pi-pocket 0.28, Tanner Middleton): checked,
+  nothing to port. e82d5fef fixes the session list's `drawnRows` closures, which pi-phone's list never had; 583bfd26's
+  `this[0] = 3` in `html` stops a tree kept through those rows' memo bail-outs, which pi-phone's do not make (no
+  detached transcript alive after 50 switches from a session or from the list). 895fccb2 fixes the in-place switch of
+  fast switching (#199), which pi-phone skipped: each switch here opens a new stream or poll that names its session.
+  Tests kept as guards: `test/session-list-leak-ui.test.ts` (upstream's, each step its own evaluation, heap printed
+  with `LEAK_LOG`) and `test/switch-restart-ui.test.ts` (a switch while the server restarts, stream and poll).
