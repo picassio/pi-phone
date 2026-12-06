@@ -2639,6 +2639,20 @@ pre.diff .del {
     overflow-wrap: anywhere;
 }
 
+/* The branch a subagent in a worktree of its own left its work on (PP-600). */
+.report-branch {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--muted);
+    font-size: 12px;
+    overflow-wrap: anywhere;
+}
+
+.report-branch .icon {
+    flex: none;
+}
+
 /* A review subagent's report as a card (PP-357, review-card.js): head, findings, callouts, actions, split by hairlines. */
 .report.review-card {
     padding: 0;

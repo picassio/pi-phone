@@ -316,8 +316,11 @@ function reporterFor(Courier: CourierTask, host: Pick<PocketHost, "notice" | "co
                     const answer = (await tx.entry(AssistantEntry, settled.answer))?.model?.[0] as
                         AssistantMessage | undefined;
 
+                    // One in a worktree of its own (PP-600) names the branch its work is on.
+                    const branch = agent.worktree === undefined ? "" : `; its work is on branch ${agent.worktree.branch}`;
+
                     return next(
-                        `${REPORT_PREFIX}${name} answered, no reply needed] ${textOf(answer)}`,
+                        `${REPORT_PREFIX}${name} answered, no reply needed${branch}] ${textOf(answer)}`,
                         true,
                     );
                 }, context);
@@ -1121,6 +1124,40 @@ function activityLine(live: LiveState, asking: readonly string[], limited: boole
     return parts.map((part) => ` · ${part}`).join("");
 }
 
+/**
+ * A git worktree for a subagent spawned with `worktree: true` (PP-600, as task_run makes a task's): `subagent/<label>`
+ * from the HEAD of the repository its parent works in, at `<top>/.worktrees/subagent-<label>`, here or on a machine.
+ * One there already is refused, never reused. Never removed without a person.
+ */
+async function worktreeFor(host: Pick<PocketHost, "run">, cwd: string, label: string): Promise<{ folder: string; branch: string }> {
+    const top = await host.run(cwd, "git rev-parse --show-toplevel && git rev-parse --verify --quiet HEAD");
+
+    if (top.code !== 0) {
+        throw new Error(`${parsePlace(cwd).path} is not in a git repository with a commit, so worktree: true cannot be done. Leave it out, or ask the user.`);
+    }
+
+    const root = top.stdout.trim().split(/\r?\n/)[0]!;
+    const branch = `subagent/${label}`;
+    const path = `${root}/.worktrees/subagent-${label}`;
+    const script = [
+        "set -e",
+        `cd ${quote(root)}`,
+        // Kept out of the repository's own status, without changing a tracked file.
+        `exclude="$(git rev-parse --git-common-dir)/info/exclude"`,
+        `mkdir -p "$(dirname "$exclude")"`,
+        `grep -qxF '.worktrees/' "$exclude" 2>/dev/null || echo '.worktrees/' >> "$exclude"`,
+        `if [ -e ${quote(path)} ] || git show-ref --verify --quiet ${quote(`refs/heads/${branch}`)}; then echo "${branch} or its folder is there already: give the subagent another name." >&2; exit 3; fi`,
+        `git worktree add -q -b ${quote(branch)} ${quote(path)} HEAD`,
+    ].join("\n");
+    const made = await host.run(cwd, script, 300);
+
+    if (made.code !== 0) {
+        throw new Error(`The worktree could not be made: ${(made.stderr || made.stdout).trim().slice(0, 500)}`);
+    }
+
+    return { folder: formatPlace({ ...parsePlace(cwd), path }), branch };
+}
+
 /** How long a change counts for the same-file check (PP-600), and how many it keeps at most. */
 const CHANGED_MS = 60 * 60_000;
 const MAX_CHANGES = 2000;
@@ -1400,15 +1437,17 @@ export default function createSubagents(host: PocketHost) {
                 description:
                     "spawn only, and only when the person asks for a model: provider/modelId. Leave it out for the subagents' setting. One the owner does not allow for subagents asks the owner on a card first.",
             })),
+        // Its own git worktree and branch (PP-600): the tool's description says when, which keeps the prompt's size.
+        worktree: opt(bool()),
     }, { open: true });
 
     const subagent = defineTool({
         name: "subagent",
         description:
-            "Manage persistent background subagents. Actions: spawn (name, message; it runs on the subagents' model and " +
-            "thinking level the owner set, or yours; model and thinking only when the person asks for them; tools to " +
-            "allow), send (name, message; followUp: true queues it after the current answer instead of steering; a cold, " +
-            "large one compacts first), stop (name: aborts its current work), status (one name, or all). Answers come back to you as messages at your " +
+            // What it runs on is the subagents' section's (`GUIDE`): said once, as the prompt budget holds (PP-600).
+            "Manage persistent background subagents. Actions: spawn (name, message; model and thinking only when the " +
+            "person asks for them; tools to allow; worktree: true when others edit the same files), send (name, message; " +
+            "followUp: true queues it after the current answer instead of steering; a cold, large one compacts first), stop (name: aborts its current work), status (one name, or all). Answers come back to you as messages at your " +
             "next pause.",
         parameters,
         // Not rerun after a crash: repeating stop could stop newer work. The model sees the interruption and can check
@@ -1676,6 +1715,23 @@ export default function createSubagents(host: PocketHost) {
                 }
             }
 
+            // Its own git worktree and branch (PP-600), made before the commit; a name taken already gets none.
+            let worktree: { folder: string; branch: string } | undefined;
+
+            if (action === "spawn" && args.worktree === true) {
+                if (Object.hasOwn(registry.agents, name)) {
+                    return reply(`${name} already exists; use send.`);
+                }
+
+                const label = name.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "subagent";
+
+                // Kept with the call: one run again after a restart takes the worktree it made, not a refusal of it.
+                worktree =
+                    (await api.memo<{ folder: string; branch: string }>("subagent.worktree", context)) ??
+                    (await api.memo("subagent.worktree", await worktreeFor(host, host.cwdOf(api.conversationId), `${String(api.conversationId)}-${label}`), context));
+            }
+
+            const where = worktree === undefined ? "" : ` It works in its own git worktree: branch ${worktree.branch}, folder ${parsePlace(worktree.folder).path}.`;
             const result = await api.commit(async (tx) => {
                 const state = await tx.doc(SubagentsDoc, api.conversationId);
                 // Reads first: whether the stall watch (PP-570) is at work already.
@@ -1698,6 +1754,7 @@ export default function createSubagents(host: PocketHost) {
                         ...(model === undefined ? {} : { model }),
                         ...(thinking === undefined ? {} : { thinkingLevel: thinking }),
                         ...(tools === undefined ? {} : { tools }),
+                        ...(worktree === undefined ? {} : { cwd: worktree.folder }),
                     });
                     // Its own tool to say its step (PP-600): offered to it alone, never to a session.
                     await offerTool(tx, child.id, STEP_TOOL);
@@ -1705,6 +1762,7 @@ export default function createSubagents(host: PocketHost) {
                         conversationId: child.id,
                         reported: [],
                         ...(chosen.approved === true && model !== undefined ? { approvedModel: keyOf(model) } : {}),
+                        ...(worktree === undefined ? {} : { worktree }),
                     };
                 }
 
@@ -1767,8 +1825,8 @@ export default function createSubagents(host: PocketHost) {
                 };
 
                 return notes.length === 0
-                    ? `Started ${name}${on}, thinking ${level}.`
-                    : `Started ${name}${on}, thinking at ${level}: ${notes.join(", and ")}.`;
+                    ? `Started ${name}${on}, thinking ${level}.${where}`
+                    : `Started ${name}${on}, thinking at ${level}: ${notes.join(", and ")}.${where}`;
             }, context);
             const current = (await api.snapshot(SubagentsDoc, api.conversationId, context))?.agents[
                 name

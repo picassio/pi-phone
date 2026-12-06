@@ -164,6 +164,9 @@ dự án thật.</sub>
 - **Hai subagent cùng sửa một file.** Khi hai subagent của một phiên, cả hai đang chạy, cùng sửa một file (edit hoặc
   write) trong vòng một giờ, Pi nhận một báo cáo ngắn, subagent sửa sau nhận một lời nhắc, và thanh subagent hiện một
   dòng cảnh báo cho đến việc kế tiếp của chúng.
+- **Subagent trong worktree riêng.** Tạo subagent với `worktree: true` cho nó git worktree và nhánh riêng
+  (`subagent/<phiên>-<tên>`, trong `.worktrees/` của repository, trên điện thoại hay trên máy), như task_run: nó làm
+  việc ở đó, báo cáo của nó nêu tên nhánh, và không gì tự xóa nó.
 - **Bộ nhớ đệm prompt 1 giờ, khi bạn cần.** Mặc định bộ nhớ đệm prompt của Claude giữ 5 phút. Với phiên chờ lâu hơn
   (chờ subagent, lượt chạy CI, lịch hẹn), chọn 1 giờ trong Menu › Nén ngữ cảnh, cho phiên này hoặc mọi phiên: thức
   dậy trong vòng một giờ sẽ đọc lại bộ nhớ đệm thay vì ghi lại toàn bộ ngữ cảnh, còn mỗi lần ghi bộ nhớ đệm tốn 2 lần giá

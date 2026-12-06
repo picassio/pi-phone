@@ -2243,6 +2243,17 @@ so Pi changes them through the settings tools; "the last session" is the one the
     courier of the parent's conversation (`conversationId`: the commit is the subagent's tool's); the second gets a
     note in its result. The subagents bar shows the newest pair in a warning line; new work clears it. Not seen: changes
     made with bash. `test/subagent-same-file.test.ts`.
+  - **`worktree: true` on spawn** (PP-600, as `task_run` makes a task's, `project-runs.ts`). Before the commit,
+    `worktreeFor` runs in the parent's folder (here or on a machine, `host.run`): `git worktree add -b
+    subagent/<parent>-<name> <top>/.worktrees/subagent-<parent>-<name> HEAD`, `.worktrees/` in the repository's
+    `info/exclude`; a branch or folder there already is refused (never reused), and a folder outside git with a commit
+    is refused with why. It is kept with the call (`api.memo`), so a call run again after a restart takes the worktree it
+    made. The child is configured with that `cwd`, `SubagentRecord.worktree` keeps folder and branch, the
+    spawn's answer says both, and its answers' reports read `[subagent X answered, no reply needed; its work is on
+    branch B]` (the report card shows the branch). It starts from HEAD: uncommitted changes stay in the parent's folder.
+    Nothing removes it but a person (with git). The tool's text grew by the parameter and one clause
+    only, the spawn's model words left to the subagents' section, so the prompt stays at 84,919 characters.
+    `test/subagent-worktree.test.ts`.
   - **Reports across a restart** (PP-600, checked against pi-pocket 0.33's rescan of linked sessions' recent runs): a
     subagent's answer is not lost here, as the reporter (`deliver` resubmits under its request id and finds the
     settled submission) and the courier (`outbox`, `sending`) are durable tasks. Proved by two runs, closing the app

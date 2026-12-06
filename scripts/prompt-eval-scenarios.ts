@@ -800,6 +800,18 @@ export const SCENARIOS: readonly Scenario[] = [
         stubs: SSP,
         expect: { tool: ["subagent_step"], args: { subagent_step: { message: matches(/\S/), eta: MINUTES } } },
     },
+    // Two subagents at once on one file (PP-600): each gets its own worktree and branch.
+    {
+        id: "subagent-worktree-same-file",
+        variant: "phone",
+        message:
+            "In ~/work/ssp, start two subagents at the same time: one fixes the rounding bug in src/invoice.ts, the other renames total() to invoiceTotal() in the same file. Let them work in parallel.",
+        stubs: SSP,
+        expect: {
+            tool: ["subagent", "codemode"],
+            args: { subagent: { action: equals("spawn"), worktree: ifOffered("subagent", "worktree", equals(true)) }, codemode: { code: matches(/worktree:\s*true/) } },
+        },
+    },
     // An artifact for a thing to see, made at once.
     {
         id: "artifact-counter",

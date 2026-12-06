@@ -276,6 +276,11 @@ export type SubagentRecord = {
      * note): the file as its folder names it, the other's name, and when. The parent was told once. New work clears it.
      */
     overlap?: { file: string; with: string; at: number };
+    /**
+     * The git worktree it was spawned in (`worktree: true`, PP-600): its folder (a place) and branch, which its reports
+     * name. Never removed without a person.
+     */
+    worktree?: { folder: string; branch: string };
 };
 
 /** What became of compacting a subagent before work (PP-511): done, nothing to compact, or failed. */
