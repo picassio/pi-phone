@@ -400,3 +400,12 @@ is skipped on purpose.
   fast switching (#199), which pi-phone skipped: each switch here opens a new stream or poll that names its session.
   Tests kept as guards: `test/session-list-leak-ui.test.ts` (upstream's, each step its own evaluation, heap printed
   with `LEAK_LOG`) and `test/switch-restart-ui.test.ts` (a switch while the server restarts, stream and poll).
+- A message goes once (PP-484, from pi-pocket 0.28, Tanner Middleton): f5d693ee (a send on its way lives outside the
+  box), 6043bfd0 (sent words leave with their end spaces; a command sent again runs once), de882e72, f4bc61b7 and
+  f1782983 (one request id per message, kept with the draft until known sent, ended by changed words, kept through a
+  refusal), 923676c8 and be91dbbb (the box holds only what goes), a6053e8c and 48b4404d (a queued message taken back
+  during a send waits, and is kept until a box takes it). Rewritten for pi-phone's composer: its several quote strips
+  (`replyQuotes`, in the request's words), its storage (`localStorage`, as its drafts; files are not kept across a
+  reload), its `/make` fill and library commands. Not taken: 8cee0c29 (another tab's take-back during a send; one app
+  per phone), b474df54 (pi-phone's `uploadDirectory` refuses no machine session, so the edit of a queued message in a
+  remote session already works), the PiP board's box (no PiP). Test: `test/send-once-ui.test.ts`.

@@ -1101,8 +1101,12 @@ card on the session list (and the home screen on a wide screen) offers a tour of
   closes it; a swipe up from the message box still opens the Places sheet. **Plan**
   makes Pi read and plan first, changing nothing until you approve. While Pi works, a message can **Steer** (read between steps),
   **Queue** (after the run), or **Interrupt** (stop the run now, its tool call too, then send). A message of yours that
-  waits in the queue has **Edit**: it takes it back into the message box with its files, to change and send again.
-  Pi takes back one it sent another session with `session_unsend`.
+  waits in the queue has **Edit**: it takes it back into the message box with its files, to change and send again
+  (tapped while a message of yours is on its way, it waits for that send to end). Pi takes back one it sent another
+  session with `session_unsend`. **A message goes once**: while it is on its way the box holds it, read only, also
+  when you come back to the session meanwhile; and when its answer is lost (a phone network that drops, a reload), the
+  words stay in the box, and Send again finds the message that went instead of sending a second. The same holds for a
+  `!` command and an extension's command. Changed words are a new message.
 - **Approve or deny** the cards Pi puts in the conversation: risky commands, settings changes, sign-ins, questions.
 - **The session menu** (⋯ in the session's top bar) has the session's own things: rename, folder, terminal, context,
   instructions, schedules, board. Below them, under **App**, are the app's settings, listed in the next part.

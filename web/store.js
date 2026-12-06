@@ -1478,13 +1478,16 @@ export async function start() {
 const current = () => store.state.conversationId;
 
 export const actions = {
-    /** `inlineFiles`: the files the message mentions with @ go along with it. */
-    submit: (text, attachments, mode, inlineFiles = false) =>
+    /**
+     * `inlineFiles`: the files the message mentions with @ go along with it. `requestId`: the message's, which the box
+     * keeps until it is known sent, so a send again after a lost answer finds the first (PP-484).
+     */
+    submit: (text, attachments, mode, inlineFiles = false, requestId = uid()) =>
         api(`c/${current()}/submit`, {
             text,
             attachments,
             mode,
-            requestId: uid(),
+            requestId,
             ...(inlineFiles ? { inlineFiles } : {}),
         }),
     /** Run a command in the session's folder (`!`); `context: false` keeps it from Pi (`!!`). */
@@ -1524,7 +1527,7 @@ export const actions = {
     /** Send what waits in an idle session's queue: held by a Stop, or left by a failed run (PP-567). */
     sendHeld: () => api(`c/${current()}/send-held`, {}),
     /** Take one's own queued message back to change it (PP-344): `{ text, attachments }`, for the message box. */
-    editQueued: (submissionId) => api(`c/${current()}/edit-queued`, { submissionId }),
+    editQueued: (submissionId, id = current()) => api(`c/${id}/edit-queued`, { submissionId }),
     configure: (change) => api(`c/${current()}/configure`, change),
     /** The owner's model and thinking level for new sessions, `{ provider, modelId, thinkingLevel }`; null clears it. */
     setDefaultModel: (choice) => api("settings", { defaultModel: choice }),

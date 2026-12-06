@@ -3250,6 +3250,19 @@ so Pi changes them through the settings tools; "the last session" is the one the
   ` → as Markdown` part dropped. Only its sender: the request id says who (`requestPerson`), a person's own (`u:`)
   for the composer's Edit; for Pi, `session_unsend` (`SessionControl.unsend`, deferred) takes back one its session
   sent with `session_send` (`p:` and `[via session #<root> …]`, stripped), whose answer now gives the message's number.
+- **A message goes once** (PP-484, from pi-pocket 0.28: f5d693ee, 6043bfd0, de882e72, f4bc61b7, f1782983, a6053e8c,
+  48b4404d). The box keeps no send of its own: `onTheWay` (composer.js, by conversation) holds the message, `!` command
+  or extension command on its way (`beginSend`, `endSend`), so a box made again meanwhile (the composer is keyed by its
+  conversation) shows it read only with Send off. Each send has one request id for its conversation and exact message
+  (`requestFor`: its kind, words with quotes, and files), kept in `localStorage` (`pocket.sendRequest.<id>`) beside the
+  draft until it is known sent (a 2xx); a lost answer, a 5xx, a refusal or a reload keep it, so the same message sent
+  again reuses it and `Commands.submit` (`submissionByRequest`), the shell's `ShellRequestsDoc` and the extension
+  commands' `CommandRequestsDoc` give back the first. Changed words end it (`update`), also when the same are typed
+  again. Once it went, its words leave the draft (what was put in meanwhile stays), its quotes and files leave the box;
+  text sent to the box during a send ("Send to Pi") waits until it ended. Edit on a queued message waits for a send on
+  its way (`afterSend`), then names its conversation and goes to that conversation's box, or waits for one in
+  `pocket.takenBack.<id>` (`takeBack`). Not taken: upstream's cross-tab wait (`after`), as pi-phone is one app per
+  phone; b474df54 (a remote session's edit), as pi-phone's `uploadDirectory` refuses no machine session.
 - **Interrupt and Stop keep the queue** (PP-567, from pi-pocket #299 and 53f1a942). Interrupt marks every message in
   `InboxDoc` `onAbort: "keep"` (Pi Durable 1.8) before it aborts the run (`Commands.#keepQueue`), then admits its own
   message ahead of them in one commit (`#firstAhead`): the kept items leave `items` while it is admitted (an idle

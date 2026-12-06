@@ -126,6 +126,155 @@ function savePastes(id, pastes) {
 const expandPastes = (text, pastes) => text.replace(PASTED, (whole, n) => pastes[n] ?? whole);
 
 /**
+ * Each conversation's message, `!` command or command on its way, by its id: `{ text, quotes, files, requestId }`, the
+ * box's words, the quotes and the paths of the files that go (PP-484, from pi-pocket 0.28, f5d693ee). It lives here, not
+ * in the box: a box shown again meanwhile (another session and back, the list) holds it as on its way, and cannot send
+ * it twice. Its words stay in the draft until it went.
+ */
+const onTheWay = new Map();
+/** The boxes shown, each told when a message from its conversation went. */
+const sentListeners = new Set();
+/** The boxes shown, each asked to take back a queued message of its conversation (`takeBack`). */
+const backListeners = new Set();
+/** By conversation, what waits for its send on its way to end (`afterSend`). */
+const sendWaiters = new Map();
+
+/** Resolves once conversation `id` has no send on its way. */
+const afterSend = (id) =>
+    onTheWay.has(id)
+        ? new Promise((resolve) => sendWaiters.set(id, [...(sendWaiters.get(id) ?? []), resolve]))
+        : Promise.resolve();
+
+const requestKey = (id) => `pocket.sendRequest.${id ?? "home"}`;
+
+/** The request id kept for conversation `id`'s box, `{ what, requestId }`, or null. */
+function keptRequest(id) {
+    try {
+        const kept = JSON.parse(localStorage.getItem(requestKey(id)) ?? "null");
+
+        return typeof kept?.requestId === "string" ? kept : null;
+    } catch {
+        // A damaged value is no request id: a new one replaces it.
+        return null;
+    }
+}
+
+/**
+ * The request id to send `message` (its kind, words, quotes and files) with from conversation `id` (from pi-pocket 0.28,
+ * de882e72, f4bc61b7, f1782983). One per message, kept with the draft until it is known sent: a send whose answer was
+ * lost (a dropped network, a reload) leaves the words in the box, and the same message sent again goes with the same
+ * id, so the server gives back the first submission, `!` run or command run instead of making a second. A refusal keeps
+ * it too, as a refused request stores nothing. Changed words end it (`update`).
+ */
+function requestFor(id, message) {
+    const what = JSON.stringify(message);
+    const kept = keptRequest(id);
+
+    if (kept?.what === what) {
+        return kept.requestId;
+    }
+
+    const requestId = uid();
+
+    localStorage.setItem(requestKey(id), JSON.stringify({ what, requestId }));
+
+    return requestId;
+}
+
+/**
+ * Start a send of `record` from conversation `id`'s box, with the request id of `message` (null: a command that runs in
+ * the browser, with none); null while one is on its way from there.
+ */
+function beginSend(id, record, message) {
+    if (onTheWay.has(id)) {
+        return null;
+    }
+
+    record.requestId = message === null ? undefined : requestFor(id, message);
+    onTheWay.set(id, record);
+    store.set({});
+
+    return record;
+}
+
+/**
+ * The send of `record` from `id` ended. Once it went, its request id is done with, and its words, pastes, quotes and
+ * files leave, from the draft and from the box that shows; what was put in meanwhile stays. If it did not go, all of it
+ * is still there, with its request id, to send again.
+ */
+function endSend(id, record, went) {
+    onTheWay.delete(id);
+
+    if (went) {
+        if (keptRequest(id)?.requestId === record.requestId) {
+            localStorage.removeItem(requestKey(id));
+        }
+
+        // Words put in meanwhile ("Send to Pi") follow the sent ones.
+        const left = drafts.get(id).replace(record.text.trimEnd(), "").trim();
+
+        drafts.set(id, left);
+
+        if (left === "") {
+            savePastes(id, {});
+        }
+
+        // Only the quotes that went: one quoted while it went waits for the next message.
+        if (record.quotes.length > 0) {
+            dropReplyQuotes(id, record.quotes);
+        }
+
+        sentListeners.forEach((listener) => listener(id, record));
+    }
+
+    for (const resolve of sendWaiters.get(id) ?? []) {
+        resolve();
+    }
+
+    sendWaiters.delete(id);
+    store.set({});
+}
+
+const backKey = (id) => `pocket.takenBack.${id ?? "home"}`;
+
+/** The queued messages of conversation `id` taken back that no box took yet, oldest first. */
+function keptBack(id) {
+    try {
+        const list = JSON.parse(localStorage.getItem(backKey(id)) ?? "[]");
+
+        return Array.isArray(list) ? list : [];
+    } catch {
+        return [];
+    }
+}
+
+/**
+ * Put `back`, a queued message of conversation `id` taken back (`{ text, attachments }`), into that conversation's box
+ * if one shows, or else keep it until one does (from pi-pocket 0.28, a6053e8c, 48b4404d): the box that asked can go
+ * while it comes back (another session, the list, a reload).
+ */
+function takeBack(id, back) {
+    if ([...backListeners].some((listener) => listener(id, back))) {
+        return;
+    }
+
+    localStorage.setItem(
+        backKey(id),
+        JSON.stringify([...keptBack(id), { text: back.text, attachments: back.attachments }]),
+    );
+}
+
+/** The box's chip of a file uploaded before. */
+const chipOf = (attachment) => ({
+    key: uid(),
+    name: attachment.name,
+    size: attachment.size,
+    state: "done",
+    preview: attachment.mime?.startsWith("image/") ? fileUrl(attachment.path) : null,
+    attachment,
+});
+
+/**
  * The subagents a waiting message carries reports from (`extensions/subagents.ts`), as the server reads them from its
  * whole text: the queue gets only the start. Null for any other message, such as a person's, which has who sent it.
  */
@@ -518,7 +667,6 @@ export function Composer() {
     const [sendMode, setSendMode] = useState("steer");
     // The queued message tapped open, wrapped: one line each until then. The queue holds only a message's start.
     const [reading, setReading] = useState(null);
-    const [sending, setSending] = useState(false);
     // Slash command suggestions: the highlighted one, and whether Escape hid the list.
     const [pick, setPick] = useState(0);
     const [hideCommands, setHideCommands] = useState(false);
@@ -571,13 +719,10 @@ export function Composer() {
     const dock = useRef(null);
     const picker = useRef(null);
     const list = useRef(null);
-    // One per `!` command: sending it again after a lost reply runs it once. Made when the first is sent, not on each
-    // draw of the message box.
-    const requestId = useRef(null);
-    // An extension's command while its send is unresolved: sending the same text again finds the first run.
-    const commandRequest = useRef(null);
     const busy = view.live.busy;
     const agent = view.agent;
+    // The message on its way from here (`onTheWay`): the box holds it, read only, until it went.
+    const sending = onTheWay.has(conversationId);
 
     // An Interrupt is for the run it was chosen in: when Pi stops working, an unused one goes back to Steer, so it does
     // not stop the next run. Steer and Queue stay as the person chose.
@@ -586,6 +731,67 @@ export function Composer() {
             setSendMode((mode) => (mode === "interrupt" ? "steer" : mode));
         }
     }, [busy]);
+    // A message from here went (sent by this box, or by one shown before it): it leaves the box, with its files.
+    useEffect(() => {
+        const went = (id, record) => {
+            if (id !== conversationId) {
+                return;
+            }
+
+            setBrowsing(null);
+            update(drafts.get(id));
+            setPastes(loadPastes(id));
+            setFiles((current) => {
+                const gone = current.filter((file) => record.files.includes(file.attachment?.path));
+
+                forget(gone);
+
+                return current.filter((file) => !gone.includes(file));
+            });
+        };
+
+        sentListeners.add(went);
+
+        return () => sentListeners.delete(went);
+    }, [conversationId]);
+    // A queued message of this conversation taken back (`takeBack`) goes before the box's words, with its files.
+    const takeIn = (back) => {
+        const current = drafts.get(conversationId);
+        const at = back.text.length;
+
+        setReading(null);
+        update(current.trim() === "" ? back.text : `${back.text}\n${current}`, at);
+        setFiles((list) => [...back.attachments.map(chipOf), ...list]);
+        requestAnimationFrame(() => {
+            box.current?.focus();
+            box.current?.setSelectionRange(at, at);
+        });
+    };
+
+    useEffect(() => {
+        const taken = (id, back) => {
+            if (id !== conversationId || onTheWay.has(id)) {
+                return false;
+            }
+
+            takeIn(back);
+
+            return true;
+        };
+
+        backListeners.add(taken);
+
+        return () => backListeners.delete(taken);
+    }, [conversationId]);
+    // Those kept for this conversation while no box of it showed come in once no send is on its way.
+    useEffect(() => {
+        const list = sending ? [] : keptBack(conversationId);
+
+        if (list.length > 0) {
+            localStorage.removeItem(backKey(conversationId));
+            list.forEach(takeIn);
+        }
+    }, [conversationId, sending]);
     useEffect(() => {
         const draft = drafts.get(conversationId);
 
@@ -620,7 +826,8 @@ export function Composer() {
     const insert = store.state.composerInsert;
 
     useEffect(() => {
-        if (!insert || insert.n <= insertedUpTo) {
+        // While a send is on its way, the box holds only what goes: the text comes in once it ended.
+        if (!insert || insert.n <= insertedUpTo || onTheWay.has(conversationId)) {
             return;
         }
 
@@ -651,7 +858,7 @@ export function Composer() {
             element.focus();
             element.setSelectionRange(element.value.length, element.value.length);
         });
-    }, [insert?.n]);
+    }, [insert?.n, sending]);
     useEffect(() => {
         const fit = () => fitBox(box.current);
 
@@ -662,6 +869,12 @@ export function Composer() {
     }, [text]);
 
     const update = (value, at = value.length) => {
+        // Changed words are a new message, also when typed again the same: not one sent again after a lost answer. A
+        // send on its way keeps its id until it ends.
+        if (!onTheWay.has(conversationId) && value !== drafts.get(conversationId) && keptRequest(conversationId)) {
+            localStorage.removeItem(requestKey(conversationId));
+        }
+
         setText(value);
         setCaret(at);
         drafts.set(conversationId, value);
@@ -749,48 +962,30 @@ export function Composer() {
 
     /** Run a slash command. The text goes away once it worked; attached files stay for the next message. */
     const runCommand = async ({ command, arg }, sent) => {
-        let request = null;
+        // Only an extension's command runs on the server, which finds a first run by its request id.
+        const record = beginSend(
+            conversationId,
+            { text, quotes: [], files: [] },
+            command.extension ? ["command", command.id, sent] : null,
+        );
 
-        if (command.extension) {
-            const kept = commandRequest.current;
-
-            request =
-                kept?.commandId === command.id &&
-                kept.text === sent &&
-                kept.conversationId === conversationId
-                    ? kept
-                    : { requestId: uid(), commandId: command.id, text: sent, conversationId };
-            commandRequest.current = request;
+        if (!record) {
+            return;
         }
 
-        setSending(true);
         // A command that needs more stays in the box (`/make` alone, PP-428): its `fill`, with the caret at its end.
         let fill = null;
         const ok = await attempt(async () => {
-            try {
-                fill = (await command.run(arg, request?.requestId))?.fill ?? null;
-            } catch (error) {
-                // A 4xx made no run, or refused it for good: the next send is a new request. After a network error
-                // or a 5xx, the run may be there: the same send finds it.
-                if (error.status >= 400 && error.status < 500) {
-                    commandRequest.current = null;
-                }
-
-                throw error;
-            }
+            fill = (await command.run(arg, record.requestId))?.fill ?? null;
 
             return true;
         });
 
-        setSending(false);
+        endSend(conversationId, record, Boolean(ok));
 
-        if (ok) {
-            commandRequest.current = null;
-            update(fill ?? "");
-
-            if (fill !== null) {
-                focusEnd();
-            }
+        if (ok && fill !== null) {
+            update(fill);
+            focusEnd();
         }
     };
 
@@ -885,16 +1080,11 @@ export function Composer() {
         !uploading &&
         (text.trim() !== "" || store.state.replyQuotes.length > 0 || files.some((file) => file.state === "done"));
 
-    /** What went out stays for ↑; its pastes are done with. */
+    /** What went out stays for ↑; it leaves the box as it went (`endSend`). */
     const sent = (full) => {
         if (full.length <= REMEMBER_CHARS) {
             remember(full, historyScope);
         }
-
-        setPastes({});
-        savePastes(conversationId, {});
-        setBrowsing(null);
-        update("");
     };
 
     /** Run `!command` in the session's folder. Its entry shows once it is done; until then, a row says it runs. */
@@ -905,12 +1095,17 @@ export function Composer() {
             return notify("info", t("Say which command to run, such as !git status."));
         }
 
-        setSending(true);
+        const record = beginSend(conversationId, { text, quotes: [], files: [] }, ["shell", full]);
+
+        if (!record) {
+            return;
+        }
+
         const started = await attempt(() =>
-            actions.shell(command, !full.startsWith("!!"), (requestId.current ??= uid())),
+            actions.shell(command, !full.startsWith("!!"), record.requestId),
         );
 
-        setSending(false);
+        endSend(conversationId, record, Boolean(started));
 
         if (!started) {
             return;
@@ -922,7 +1117,6 @@ export function Composer() {
                 { taskId: started.taskId, command, conversationId, at: Date.now() },
             ],
         }));
-        requestId.current = null;
         sent(full);
     };
 
@@ -967,20 +1161,29 @@ export function Composer() {
             return;
         }
 
-        setSending(true);
         const attachments = files
             .filter((file) => file.state === "done")
             .map((file) => file.attachment);
+        const paths = attachments.map((attachment) => attachment.path);
+        const message = withQuotes(quotes, full);
+        const record = beginSend(conversationId, { text, quotes, files: paths }, ["message", message, paths]);
+
+        if (!record) {
+            return;
+        }
+
         const ok = await attempt(() =>
             actions.submit(
-                withQuotes(quotes, full),
+                message,
                 attachments,
                 busy ? sendMode : "followUp",
                 inlineFiles && mentionsFiles,
+                record.requestId,
             ),
         );
 
-        setSending(false);
+        // Files attached while it went stay for the next message.
+        endSend(conversationId, record, Boolean(ok));
 
         if (ok) {
             // Interrupting stops the run: do not let the next message stop one by habit.
@@ -989,10 +1192,6 @@ export function Composer() {
             }
 
             sent(full);
-            // Only the quotes that went: one quoted while it went waits for the next message.
-            dropReplyQuotes(conversationId, quotes);
-            forget(files);
-            setFiles([]);
 
             if (!coarse) {
                 box.current?.focus();
@@ -1005,32 +1204,16 @@ export function Composer() {
      * own, and its files join the ones attached.
      */
     const editQueued = async (item) => {
-        const back = await attempt(() => actions.editQueued(item.id));
+        const id = conversationId;
 
-        if (!back) {
-            return;
+        // While a send is on its way, the message waits in the queue, and comes back once it ended: the words that went
+        // leave the box then, and must not take it with them.
+        await afterSend(id);
+        const back = await attempt(() => actions.editQueued(item.id, id));
+
+        if (back) {
+            takeBack(id, back);
         }
-
-        const current = drafts.get(conversationId);
-        const at = back.text.length;
-
-        setReading(null);
-        update(current.trim() === "" ? back.text : `${back.text}\n${current}`, at);
-        setFiles((list) => [
-            ...back.attachments.map((attachment) => ({
-                key: uid(),
-                name: attachment.name,
-                size: attachment.size,
-                state: "done",
-                preview: attachment.mime.startsWith("image/") ? fileUrl(attachment.path) : null,
-                attachment,
-            })),
-            ...list,
-        ]);
-        requestAnimationFrame(() => {
-            box.current?.focus();
-            box.current?.setSelectionRange(at, at);
-        });
     };
 
     /** Put a message sent before into the box, to send again or change. */
@@ -1675,6 +1858,7 @@ export function Composer() {
                         ref=${setBox}
                         rows="1"
                         value=${text}
+                        readOnly=${sending}
                         placeholder=${placeholder}
                         onInput=${(event) => {
                             setBrowsing(null);
