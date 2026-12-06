@@ -1,7 +1,7 @@
 // App state, the server connection, and API calls. Components read `store.state` and re-render on `store.subscribe`.
 import { BASE, routeOf } from "./base.js";
 import { onRoute, pushRoute, upTo } from "./back.js";
-import { forgetAsks } from "./ask-answers.js";
+import { forgetAsks, settleAsks, sweepAsks } from "./ask-answers.js";
 import { keptLayout, layoutOf, layoutPairs, layoutPatch, legacyLayout, LEGACY_KEYS, NO_LAYOUT, remember, sameLayout } from "./panel-layout.js";
 import { sessionForest } from "./session-tree.js";
 import { liveMessage } from "./live.js";
@@ -362,6 +362,44 @@ store.subscribe((state) => {
     if (id !== null && state.me && !state.missing && !(moved && sameLayout(layout, layoutFor(id)))) {
         keepLayout(id, layout);
     }
+});
+
+/**
+ * The unsent answers of the open session's asks that surely ended go (PP-487, `ask-answers.js`): the session's decisions
+ * say its call was answered or declined, or its result is in the transcript. A view with no card says nothing.
+ */
+export function settleShownAsks(state = store.state) {
+    const { view, me } = state;
+    const id = view.conversation?.id;
+
+    if (!me || id === undefined) {
+        return;
+    }
+
+    settleAsks(me.id, id, {
+        decisions: view.decisions,
+        ended: (callId) => {
+            for (const entry of view.entries.values()) {
+                if (entry.kind === "toolResult" && entry.callId === callId) {
+                    return true;
+                }
+            }
+
+            return false;
+        },
+    });
+}
+
+let asksSettled = { view: null, me: null };
+
+// Each new view of a session (its decisions, its transcript) may end asks whose answers this browser kept.
+store.subscribe((state) => {
+    if (state.view === asksSettled.view && state.me === asksSettled.me) {
+        return;
+    }
+
+    asksSettled = { view: state.view, me: state.me };
+    settleShownAsks(state);
 });
 
 /** Sign-out: the layouts of the person who leaves go, this tab's and the device's. */
@@ -1600,6 +1638,8 @@ export async function start() {
             themeList: Array.isArray(hello.themes) ? hello.themes : [],
         });
         store.set(layoutPatch(firstLayout()));
+        // Unsent answers of asks nobody saw for a day: no sign of their end came (PP-487).
+        sweepAsks();
         connect();
     } catch (error) {
         store.set({ me: error.status === 401 ? null : undefined });

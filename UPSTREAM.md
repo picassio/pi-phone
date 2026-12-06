@@ -401,12 +401,14 @@ is skipped on purpose.
   `content-visibility` (pi-phone keeps no list during a search). Test: `test/port-028-ui.test.ts`.
 - Ask cards keep unsent answers (PP-487, from pi-pocket 0.28.0: merge a5aa30c9, #282 by @vitalNohj, b009fe46; Tanner
   Middleton's d8b7de21, e4f60668, cf44ec00, f8b1fd22): kept by person, session and ask (`id@callId`, or the time it
-  asked), a secret field never, gone on Send or Decline, when the server's view no longer lists the ask, and at
-  sign-out. Differs: pi-phone has no `person-storage.js`, so `web/ask-answers.js` keeps them under
+  asked), a secret field never, gone on Send or Decline, its call answered or declined (the session's decisions) or
+  ended (its result in the transcript), at sign-out, or unseen for a day. Differs: a view that no longer lists the ask
+  drops nothing, as a restart's first view comes before the tool asks again (`test/ask-restart-ui.test.ts`); pi-phone has no `person-storage.js`, so `web/ask-answers.js` keeps them under
   `pocket.ask.<person>.<session>` and `signOut` removes them; pi-phone keeps no view of a session it left (no
   `viewSynced`), so the view shown is the server's; its ask cards have text fields only, so the choice fields' parts
   and the card's new spacing (for options) are not taken. An interview's draft was already saved on the server as
-  the person goes (`web/sheets/interview.js`, `test/interview.test.ts`). Test: `test/port-028-ui.test.ts`.
+  the person goes (`web/sheets/interview.js`, `test/interview.test.ts`). Tests: `test/port-028-ui.test.ts`,
+  `test/ask-restart-ui.test.ts`, `test/ask-answers.test.ts`.
 - Each session remembers its panel (PP-493, from pi-pocket 0.28.0: merge dba6c364, #274 by @vitalNohj, f2f3e3c4;
   Tanner Middleton's b1cadb8a, 9f9488ab, c45fdcd0): `panel-layout.js` and the store's part as upstream's, per person.
   Differs: pi-phone's panels are Files, Pi's browser, Pi's computer, an extension's tab (`extensionPanel`) and People;

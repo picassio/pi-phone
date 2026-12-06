@@ -1,7 +1,7 @@
 // Small fixes of the web app from pi-pocket 0.28.0, in a real Chromium: Back after a sign-out (PP-489); a resize drag
 // let go outside the page, and the list's scopes keeping its scroll (PP-488); the list's folder scope (PP-593); an ask
 // card's unsent answers (PP-487); each session's panel (PP-493).
-import { type App, cleanUp, cleanUpAll, context, newSession, openApp, root, scriptedModel, until } from "./helpers.ts";
+import { type App, cleanUp, cleanUpAll, context, newSession, openApp, owner, root, scriptedModel, until } from "./helpers.ts";
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { createServer, type Server } from "node:http";
@@ -260,10 +260,20 @@ test("an ask card keeps its unsent answers through a switch, a reload and the sa
     await see(`return JSON.stringify(${store}.store.state.view.approvals[0]?.createdAt === ${at})`, "asked again");
     assert.deepEqual(await shown(), ["ann", ""], "the same call asked again");
 
-    // Answered elsewhere: the card goes, and its answers with it.
-    app.approvals.answer(`ask-${id}`, { allow: false, by: "Someone else" });
+    // The card gone with no sign that its ask ended (a restart's first view, before the tool asks again): its answers
+    // stay, and are on it when the same call asks again.
+    app.approvals.answer(`ask-${id}`, { allow: false, by: "test" });
     await cardIs(false);
-    await until(async () => (await saved()) === null, "the answers gone with the card");
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    assert.match((await saved()) ?? "", /ann/, "a view with no card says nothing");
+    ask("call-1");
+    await cardIs(true);
+    assert.deepEqual(await shown(), ["ann", ""], "back on the card");
+
+    // Answered elsewhere (declined by someone, written in the session's decisions): its answers go.
+    await app.answerApproval(`ask-${id}`, false, owner(app));
+    await cardIs(false);
+    await until(async () => (await saved()) === null, "the answers gone with the decision");
 
     // Another call's ask, with the same id, starts empty; one that ends while another session shows loses its answers once
     // the session shows again.
@@ -274,7 +284,7 @@ test("an ask card keeps its unsent answers through a switch, a reload and the sa
     await page.type({ selector: "form.approval.ask input[name=user]" }, "bob");
     await go(other);
     await cardIs(false);
-    app.approvals.answer(`ask-${id}`, { allow: false, by: "Someone else" });
+    await app.answerApproval(`ask-${id}`, false, owner(app));
     ask("call-3");
     await go(id);
     await cardIs(true);
@@ -288,6 +298,21 @@ test("an ask card keeps its unsent answers through a switch, a reload and the sa
     await page.click({ selector: "form.approval.ask .button.deny" });
     await cardIs(false);
     assert.equal(await saved(), null, "declined");
+
+    // Answers nobody saw for a day go when the app starts: no sign of their ask's end came.
+    const person = await inPage<string>(`return JSON.stringify(${store}.store.state.me.id)`);
+    const old = (at: number) => JSON.stringify({ "ask-x@call-x": { values: { user: "old" }, call: "call-x", asked: at, at } });
+
+    await page.evaluate(`
+        localStorage.setItem("pocket.ask.${person}.${other}", ${JSON.stringify(old(Date.now() - 25 * 60 * 60 * 1000))});
+        localStorage.setItem("pocket.ask.${person}.${id}", ${JSON.stringify(old(Date.now() - 60 * 60 * 1000))});
+        return "null";
+    `);
+    await page.reload();
+    await see(`return JSON.stringify(${store}.store.state.me?.role === "owner")`, "loaded again");
+    assert.equal(await inPage<string | null>(`return JSON.stringify(localStorage.getItem("pocket.ask.${person}.${other}"))`), null, "a day unseen");
+    assert.match((await saved()) ?? "", /old/, "an hour unseen stays");
+    await page.evaluate(`localStorage.removeItem("pocket.ask.${person}.${id}"); return "null";`);
 
     // Sign-out: the person's answers go from this browser.
     ask("call-4");

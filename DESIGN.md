@@ -1062,8 +1062,12 @@ so Pi changes them through the settings tools; "the last session" is the one the
   `cannotAllow`), anyone who can steer declines, and a plain Allow is refused. `AskCard` in `transcript.js`; the
   decision is kept with `ask: true` (Answered / Declined). What its person types and has not sent is kept in this
   browser (`ask-answers.js`, PP-487 from pi-pocket 0.28.0): `pocket.ask.<person>.<session>`, by ask (`id@callId`, the
-  same when the call asks again after a restart), a secret field never; it goes on Send or Decline, when the server's
-  view of the session no longer lists the ask, and at sign-out. An interview needs none of it: its draft is saved on
+  same when the call asks again after a restart), a secret field never. It goes only on a sure sign that the ask
+  ended: Send or Decline on the card, the session's decisions saying its call was answered or declined since it asked,
+  its call's result in the transcript (`settleShownAsks` in `store.js`, on each view), or sign-out. A view without the
+  card says nothing: after a restart the server's first view comes before the tool, run again (`replay: "safe"`), asks
+  again (`test/ask-restart-ui.test.ts`). What no sign ends (no call, a session not opened again) goes once unseen for
+  a day (`sweepAsks` at start). An interview needs none of it: its draft is saved on
   the server as the person goes. An interview's Submit and Skip are its person's or the
   owner's too (`answerInterview`; others help with the draft), and nothing is allowed for someone who can no longer
   steer there (`canSteer`). **Access ends, work ends** (PP-577, pi-pocket 3c74dadb): `setAccess`, `removeUser` and a
