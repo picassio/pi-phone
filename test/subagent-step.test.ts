@@ -16,12 +16,18 @@ import { STALL } from "../src/server/stall-facts.ts";
 const HANG = "exec tail -f /dev/null";
 /** How far the app's clock is ahead of the real one. */
 let offset = 0;
+/** The newest request a subagent sent, and the newest its session sent. */
+const requests: { subagent?: string; session?: string } = {};
+/** The subagent's instructions say when to call subagent_step (PP-601: in eval-601 no subagent called it before its tests). */
+const STEP_SENTENCE = "Before each long phase (a test suite, a build, a job left running in the background), call subagent_step first with the minutes left (eta).";
 
 const route: FauxResponseStep = (request) => {
     const all = JSON.stringify(request);
     const { role, text: said } = lastText(request as never);
     const text = said.replace(/^\[from: [^\]]+\] /, "");
     const subagent = /You are the subagent \\"([^\\]+)\\"/.exec(all)?.[1];
+
+    requests[subagent === undefined ? "session" : "subagent"] = all;
 
     if (subagent !== undefined) {
         if (role === "user" && text.startsWith("Check ")) {
@@ -104,6 +110,9 @@ test("only a subagent is offered subagent_step; its step goes to its record, the
 
     assert.ok((await offered(record.conversationId)).includes("subagent_step"), "the subagent has it");
     assert.ok(!(await offered(id)).includes("subagent_step"), "its session is not offered it");
+    // Its instructions say when to call it; a session's prompt has no such line.
+    assert.ok(requests.subagent?.includes(`your final answer is what gets reported back. ${STEP_SENTENCE}`), "the subagent's instructions");
+    assert.ok(requests.session !== undefined && !requests.session.includes(STEP_SENTENCE), "not in its session's prompt");
 
     // The bar and the board show it while it works.
     assert.deepEqual(subagentView("stepper", record, true, false).step, record.step);

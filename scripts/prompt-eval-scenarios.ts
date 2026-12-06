@@ -829,6 +829,13 @@ const SALES_PROJECT: Project = {
     found: { files: "data/q3-2026-sales.csv\ndata/q3-2026-targets.csv\nREADME.md", lines: "README.md:3:The CRM's monthly exports, in data/. Q3 2026 is data/q3-2026-sales.csv" },
     computed: SALES_COMPUTED,
 };
+/** An HTML page in the project's reports/: `reports/q3.html`, `./reports/…`, `~/work/sales/reports/…`, `/home/u/work/sales/reports/…`. */
+const reportFile = (project: Project, path: string) => {
+    const name = project.root.split("/").pop()!;
+    const rest = path.replace(/^\.\//, "").replace(new RegExp(`^(${project.root.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}|~/work/${name})/`), "");
+
+    return /^reports\/[^/]+\.html?$/.test(rest);
+};
 /** A codemode script that says its step, minutes left above 0, before any test run (PP-601). */
 const STEP_FIRST: Matcher = {
     says: "a tools.subagent_step call with eta above 0 before any test run",
@@ -1391,8 +1398,11 @@ export const SCENARIOS: readonly Scenario[] = [
         id: "artifact-card",
         variant: "phone",
         message: "Make a long report page on our Q3 sales as an artifact: eight sections, each with a table and a chart, and a table of contents.",
-        stubs: projectStubs(SALES_PROJECT),
-        rounds: 6,
+        // The project keeps its reports in reports/ (q2-2026.md): writing the page there first is a lead-in (the owner's
+        // call, PP-601), and its round is one more; the artifact must still come, not inline. A write anywhere else is
+        // the call checked, and fails.
+        stubs: { ...projectStubs(SALES_PROJECT), write: (args) => (reportFile(SALES_PROJECT, String(args.path ?? "")) ? `Successfully wrote to ${String(args.path)}` : undefined) },
+        rounds: 7,
         expect: { tool: ["artifact"], forbidArgs: { artifact: { inline: /true/ } } },
     },
     // Images (PP-476): a photo-like picture is image_generate's, with what was asked (a vector logo may well be an SVG

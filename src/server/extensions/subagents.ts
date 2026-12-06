@@ -1875,7 +1875,7 @@ export default function createSubagents(host: PocketHost) {
 
                     await configure(tx, child.id, {
                         extensions: { remove: [SubagentTools, AgentTeams] },
-                        instructions: `You are the subagent "${name}". You work for another agent, not directly for a person, although a person may open your conversation and talk to you. Answer requests completely but concisely: your final answer is what gets reported back.`,
+                        instructions: `You are the subagent "${name}". You work for another agent, not directly for a person, although a person may open your conversation and talk to you. Answer requests completely but concisely: your final answer is what gets reported back. Before each long phase (a test suite, a build, a job left running in the background), call subagent_step first with the minutes left (eta).`,
                         ...(model === undefined ? {} : { model }),
                         ...(thinking === undefined ? {} : { thinkingLevel: thinking }),
                         ...(tools === undefined ? {} : { tools }),

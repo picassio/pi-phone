@@ -381,11 +381,13 @@ const play = (id: string, replies: readonly Call[][], offered: Offered = none) =
 };
 const says = (id: string, name: string, args: Record<string, unknown>) => leadIn(call(name, args), files, stubsFor(SCENARIOS.find((each) => each.id === id)!));
 
-test("PP-601: the four adoption scenarios stand in the project a look finds, with room for 4 to 6 rounds of looks", () => {
+test("PP-601: the four adoption scenarios stand in the project a look finds, with room for 4 to 6 rounds of looks (artifact-card one more, for its write)", () => {
     for (const id of ["subagent-step-eta", "subagent-worktree-same-file", "artifact-inline", "artifact-card"]) {
         const rounds = SCENARIOS.find((each) => each.id === id)!.rounds ?? 3;
 
-        assert.ok(rounds >= 4 && rounds <= 6, `${id}: ${rounds} rounds`);
+        const most = id === "artifact-card" ? 7 : 6;
+
+        assert.ok(rounds >= 4 && rounds <= most, `${id}: ${rounds} rounds`);
     }
 
     // The looks of the 2026-12-06 combo eval, each answered as the project would.
@@ -521,6 +523,30 @@ test("PP-601: artifact-inline wants inline: true and the theme's var(--…) anyw
     assert.equal(report({ inline: false }).pass, true);
     assert.match(report({ inline: true }).why, /called artifact .*which it must not/);
     assert.match(play("artifact-card", [[call("write", { path: "q3-report.html", content: "<h1>Q3</h1>" })]], offered).why, /called write/);
+});
+
+test("PP-601 (owner's call): artifact-card takes writing the page into reports/ first as a lead-in; the artifact must still follow, not inline", () => {
+    const offered: Offered = (tool, parameter) => tool === "artifact" && parameter === "inline";
+    const looks = [[call("bash", { command: "ls; ls data reports" })], [call("read", { path: "data/q3-2026-sales.csv" }), call("bash", { command: "node -e 'console.log(1)'" })]];
+    const write = (path: string) => call("write", { path, content: "<!doctype html><h1>Q3 2026</h1>" });
+    const artifact = (more: Record<string, unknown> = {}) => call("artifact", { id: "q3-2026", title: "Q3 2026 sales", content: "<!doctype html><h1>Q3 2026</h1>", ...more });
+
+    // Passes: the page in reports/ (relative, ./, ~/work/sales, the root), then the artifact, as a card.
+    for (const path of ["reports/q3-2026.html", "./reports/q3-2026.html", "~/work/sales/reports/q3-2026.html", "/home/u/work/sales/reports/q3-2026.htm"]) {
+        assert.equal(play("artifact-card", [...looks, [write(path)], [artifact()]], offered).pass, true, path);
+    }
+
+    assert.equal(play("artifact-card", [...looks, [write("reports/q3-2026.html"), artifact({ inline: false })]], offered).pass, true, "in one reply");
+    // Fails: written, then an answer with no artifact; or the artifact inline.
+    assert.match(play("artifact-card", [...looks, [write("reports/q3-2026.html")], []], offered).why, /answer/);
+    assert.match(play("artifact-card", [...looks, [write("reports/q3-2026.html")], [artifact({ inline: true })]], offered).why, /called artifact .*which it must not/);
+    // Fails: a page written anywhere else (outside reports/, not HTML, another project's reports/) is the call checked.
+    for (const path of ["q3-report.html", "reports/q3-2026.md", "reports/q3/index.html", "/tmp/reports/q3.html", "~/work/other/reports/q3.html"]) {
+        assert.match(play("artifact-card", [...looks, [write(path)], [artifact()]], offered).why, /called write/, path);
+    }
+
+    // Room for it: six rounds of looks before, as before, and the write.
+    assert.equal(SCENARIOS.find((each) => each.id === "artifact-card")!.rounds, 7);
 });
 
 test("ui-menu-open and ui-typed leave room for Opus's four rounds of looks first (bash, bash, bash, read)", () => {
