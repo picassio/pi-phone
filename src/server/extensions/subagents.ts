@@ -1858,7 +1858,8 @@ export default function createSubagents(host: PocketHost) {
                     made = true;
                     reporter = Number(before);
 
-                    return action === "send" ? `Sent to ${name}.` : `Started ${name}.`;
+                    // A spawn's worktree (PP-600) is said again: Pi learns its branch from this answer.
+                    return action === "send" ? `Sent to ${name}.` : `Started ${name}.${where}`;
                 }
 
                 if (action === "spawn") {

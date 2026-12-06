@@ -1,6 +1,7 @@
 // `worktree: true` on spawn (PP-600, as task_run makes a task's worktree): the app makes a git worktree and branch from
 // the parent's repository, the subagent works there, its report names the branch, and nothing removes it. A name taken
-// already makes none; a folder outside git is refused with why.
+// already makes none; a folder outside git is refused with why. A spawn cut off by a restart after its commit runs again
+// to its start, in the worktree it made.
 import { cleanUpAll, context, lastText, newSession, openApp, owner, root, scriptedModel, until, type App } from "./helpers.ts";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -10,6 +11,7 @@ import { after, before, test } from "node:test";
 import type { FauxResponseStep } from "@earendil-works/pi-ai";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import type { ConversationId } from "@earendil-works/pi-durable";
+import { SqliteStorage } from "@earendil-works/pi-durable/storage/sqlite";
 import { SubagentsDoc } from "../src/server/docs.ts";
 
 const route: FauxResponseStep = (request) => {
@@ -34,9 +36,10 @@ const route: FauxResponseStep = (request) => {
 };
 
 let app: App;
+const open = () => openApp(scriptedModel(route), join(root, "subagent-worktree"));
 
 before(async () => {
-    app = await openApp(scriptedModel(route), join(root, "subagent-worktree"));
+    app = await open();
 });
 
 after(() => cleanUpAll(() => app?.close()));
@@ -99,6 +102,52 @@ test("spawn with worktree: true works in a worktree and branch of its own, and i
     await say(id, "spawn builder");
     assert.ok((await heard(id)).some((each) => each === "builder already exists; use send."));
     assert.equal(git(repo, "worktree", "list").split("\n").length, 2);
+});
+
+test("a spawn with worktree: true cut off by a restart after its commit runs again to its start, on the same branch", async () => {
+    const repo = repository("wt-replay");
+    const id = await newSession(app, repo);
+    const commit = SqliteStorage.prototype.commit;
+    let held = false;
+
+    // The server stops after the spawn's commit (its subagent, worktree and reporter written), before the call wrote
+    // down its answer: that write fails, and a failed write stops the storage, as a crash would.
+    SqliteStorage.prototype.commit = function (this: SqliteStorage, ...args: Parameters<typeof commit>) {
+        const answer = args[0].flat().some((write) => write.type === "task" && write.value.memos !== undefined && Object.hasOwn(write.value.memos, "subagent.sent"));
+
+        if (!answer || held) {
+            return commit.apply(this, args);
+        }
+
+        held = true;
+
+        return Promise.reject(new Error("the server stopped"));
+    };
+
+    try {
+        await app.commands.submit(id, owner(app), { text: "spawn replayer", requestId: crypto.randomUUID() });
+        await until(() => held, "the spawn's answer cut off");
+        await app.close();
+    } finally {
+        SqliteStorage.prototype.commit = commit;
+    }
+
+    app = await open();
+    const record = (await app.harness.snapshot(SubagentsDoc, id, context))!.agents.replayer!;
+    const branch = `subagent/${id}-replayer`;
+
+    assert.equal(record.worktree?.branch, branch, "the commit before the restart made it");
+    // "replayer already exists; use send." would be wrong: the agent is the one this call made.
+    const answered = async () => (await heard(id)).find((each) => each.startsWith("Started replayer") || each.startsWith("replayer already exists"));
+
+    await until(async () => (await answered()) !== undefined, "the spawn's answer after the restart", 20_000);
+    const answer = (await answered())!;
+
+    assert.match(answer, /^Started replayer\./);
+    assert.ok(answer.includes(`It works in its own git worktree: branch ${branch},`), answer);
+    // One worktree: the run again took the one it made.
+    assert.equal(git(repo, "worktree", "list").split("\n").length, 2);
+    assert.deepEqual((await app.harness.snapshot(SubagentsDoc, id, context))!.agents.replayer!.worktree, record.worktree);
 });
 
 test("worktree: true outside a git repository is refused, and starts nothing", async () => {
