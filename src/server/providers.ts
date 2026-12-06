@@ -238,6 +238,7 @@ export class Providers {
 
     /** A mark came or went: tabs get the models marked again, and sessions' views their model's state. */
     #changed(): void {
+        this.#app.knownModelsChanged();
         void this.#sendModels().catch((error: unknown) =>
             this.#app.log(`Models not sent: ${describe(error)}`),
         );

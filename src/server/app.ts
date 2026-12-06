@@ -82,7 +82,7 @@ import { Attribution, type Missing } from "./attribution.ts";
 import { inBatchOrder } from "./batch-order.ts";
 import { Collab, REACTIONS } from "./collab.ts";
 import { Commands } from "./commands.ts";
-import { compactionSettings } from "./compaction.ts";
+import { compactionReader, type ReserveModel } from "./compaction.ts";
 import { QUIET_CHOICES, withQuietLimit } from "./deadline.ts";
 import { readAvatar, removeAvatar, saveAvatar } from "./avatars.ts";
 import { APP_ROOT, APPEARANCE_DEFAULTS, type AppearanceOptions, ConfigStore, type ModelChoice, type User, type WelcomeState } from "./config.ts";
@@ -861,6 +861,11 @@ export class PocketApp {
     readonly #clients = new Set<Client>();
     readonly #rooms = new Map<ConversationId, Promise<Room>>();
     readonly #busy = new Set<ConversationId>();
+    /**
+     * The models Pi knows, kept 5 seconds for Pi Durable's many compaction reads a commit (`compactionReader`, PP-596):
+     * read again sooner when the providers change, or when a provider's models change (`knownModelsChanged`).
+     */
+    #modelCache: { models: readonly ReserveModel[]; providers: readonly unknown[]; at: number } | undefined;
     /** Conversations with a compaction going: its request may wait for a limit too. */
     readonly #compacting = new Set<ConversationId>();
     /** Conversations that were in a wait for a limit, or are now: their views and the session list show the change. */
@@ -2624,7 +2629,8 @@ export class PocketApp {
 
         const registry = () => this.#registry;
         const stream = () => this.streamSettings();
-        const models = () => this.models;
+        // Every model Pi knows gets room for its summary when Pi's settings set no reserve (`compaction.ts`, PP-566).
+        const compaction = compactionReader(settings, () => this.#knownModels());
 
         return {
             // Pi Durable 1.4 parks a task cut off 5 times in a row without a change. Android stops the app often, and a
@@ -2640,9 +2646,8 @@ export class PocketApp {
             get stream() {
                 return stream();
             },
-            // Every model Pi knows gets room for its summary when Pi's settings set no reserve (`compaction.ts`, PP-566).
             get compaction() {
-                return compactionSettings(settings, () => models().getModels());
+                return compaction();
             },
             get retry() {
                 return safe(() => settings.getRetrySettings()) ?? {};
@@ -2654,6 +2659,29 @@ export class PocketApp {
                 return safe(() => settings.getFollowUpMode());
             },
         } as HarnessSettings;
+    }
+
+    /** The models Pi knows, as `#modelCache` keeps them. */
+    #knownModels(): readonly ReserveModel[] {
+        const now = Date.now();
+        const providers = this.models.getProviders();
+        const cached = this.#modelCache;
+
+        if (
+            cached === undefined ||
+            now - cached.at >= 5_000 ||
+            providers.length !== cached.providers.length ||
+            providers.some((provider, index) => provider !== cached.providers[index])
+        ) {
+            this.#modelCache = { models: this.models.getModels(), providers, at: now };
+        }
+
+        return this.#modelCache!.models;
+    }
+
+    /** A provider's models changed (a sign-in, a catalog reload): the next compaction read reads them again. */
+    knownModelsChanged(): void {
+        this.#modelCache = undefined;
     }
 
     /** Where a conversation's commands run (its goals' checks): its folder, as its other commands run there. */

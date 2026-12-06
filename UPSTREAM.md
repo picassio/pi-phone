@@ -259,6 +259,14 @@ is skipped on purpose.
   each model's entry from Pi's own resolution for that model, not from upstream's `compactionReader`; the push part
   (alerts.ts) is not needed, as pi-phone's failed runs (`FAILED_RUN`, a failed compaction is a `model_error`) already
   send the phone's `failed` event and web push; be7d9853 is PiP's only.
+- Compaction settings worked out once (PP-596, F1, from pi-pocket 0.33: the compaction part of c09e0d31, #510 by
+  Tanner Middleton): `compactionReader` gives the same result back while Pi's general values, its `compaction`
+  settings and the model list stay the same, and the app keeps the model list 5 seconds (`#knownModels`), read again
+  when the providers change or `Providers.#changed` says their models did, as upstream's `#modelCache`. Differs:
+  pi-phone keeps `compactionSettings` (its own per-model resolution) under the reader. Measured on the devbox (1,669
+  models, 3 turns of 40 tool rounds, 2,688 reads): models walked 4,486,272 times before, 1,669 after; CPU 89 to 131
+  ms a tool round before, 33 to 46 after. Not taken: the linked-session sweep and `#readRunStart` of the same commit
+  (pi-phone has neither).
 - Interrupt and Stop keep the queue (PP-567, F2 and F2b, from pi-pocket 0.28.1–0.29: #299 a60b9594 by nohj,
   @vitalNohj, and 5da1c7e1, 53f1a942 by Tanner Middleton; #348 7db54865 by nohj). The behaviour is upstream's (the
   Interrupt answered first, the queue after it in order, reports kept; Stop holds people's messages until Send, Edit

@@ -1983,7 +1983,11 @@ so Pi changes them through the settings tools; "the last session" is the one the
     self-compaction are unchanged. A run that failed with no failed answer of its own (its compaction failed) keeps a
     "Run failed: why" line at the end of the open transcript until a run starts (`transcript.js`, from the session
     list's `failure`); the list's row and the phone's `failed` event already said it. `test/compaction-reserve.test.ts`,
-    `test/run-failure-ui.test.ts`.
+    `test/run-failure-ui.test.ts`. Pi Durable reads these settings about 22 times a tool round (each `resolveSettings`
+    spreads them), so `compactionReader` gives one result back while Pi's settings and the model list stay the same,
+    and the app keeps the model list 5 seconds, read again when the providers or their models change
+    (`#knownModels`, `knownModelsChanged`; PP-596, pi-pocket c09e0d31): with 1,669 models a tool round took about
+    half the CPU after.
   - **Self-compaction** (PP-473, story PP-472; the owner's ask of 2026-11-09: an orchestrator session that waits long
     should not pay for a cold cache when its agents report back; `self-compact.ts`, `extensions/self-compact.ts`, module
     "Compact while waiting"). Anthropic's prompt cache lasts 5 minutes: a wake-up after it writes the whole context
