@@ -157,6 +157,10 @@ dự án thật.</sub>
   rảnh nghỉ** cho các subagent đang rảnh của phiên này nghỉ ngay, sau khi bạn xác nhận. Menu › Subagent › **Cho subagent
   rảnh nghỉ sau**: từ 1 đến 30 ngày, hoặc không bao giờ (Pi: `subagents.retireAfter`, và hành động
   `subagents.retire`).
+- **Subagent đang làm gì, và còn bao lâu.** Subagent báo bước đang làm bằng `subagent_step`, tool chỉ subagent có:
+  một dòng, và số phút còn lại khi nó biết. Hàng của nó trên thanh subagent, ô con và phần chi tiết trên bảng
+  subagent, ô xem nhanh và `subagent status` đều hiện bước đó ("running the tests · còn khoảng 10 phút"), và bộ canh
+  treo tính một bước mới là có tiến triển.
 - **Bộ nhớ đệm prompt 1 giờ, khi bạn cần.** Mặc định bộ nhớ đệm prompt của Claude giữ 5 phút. Với phiên chờ lâu hơn
   (chờ subagent, lượt chạy CI, lịch hẹn), chọn 1 giờ trong Menu › Nén ngữ cảnh, cho phiên này hoặc mọi phiên: thức
   dậy trong vòng một giờ sẽ đọc lại bộ nhớ đệm thay vì ghi lại toàn bộ ngữ cảnh, còn mỗi lần ghi bộ nhớ đệm tốn 2 lần giá

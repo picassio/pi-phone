@@ -4221,5 +4221,8 @@
     "{n} warm requests · cost {cost}": "{n} request giữ ấm · chi phí {cost}",
     "Saved: the cache write the next request after a long tool call would have cost, less the warm requests; a tool call whose run went no further counts only their cost. Counted in the sessions' spend above.": "Tiết kiệm: chi phí ghi bộ nhớ đệm mà request tiếp theo sau một tool chạy lâu sẽ tốn, trừ đi các request giữ ấm; lần gọi tool mà lượt chạy không đi tiếp chỉ tính chi phí của chúng. Đã tính trong chi tiêu của các phiên ở trên.",
     "{model}: not its session's model": "{model}: không phải mô hình của phiên",
-    "Another model:": "Mô hình khác:"
+    "Another model:": "Mô hình khác:",
+    "{step} · about {n} min left": "{step} · còn khoảng {n} phút",
+    "{step} · past its estimate": "{step} · đã quá thời gian dự kiến",
+    "Step": "Bước"
 }

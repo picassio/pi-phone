@@ -4,7 +4,7 @@
 // (approvals, and failures nobody has dealt with) in a queue; and the one selected, with Open, Stop, and Dismiss. The
 // arrows move between squares and Enter opens one. Phones get one column and a bar at the bottom for the one selected.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { nowDoing } from "./agent-now.js";
+import { nowDoing, stepText } from "./agent-now.js";
 import { AgentTile } from "./agent-tile.js";
 import { folderColor } from "./avatar.js";
 import { useBack } from "./back.js";
@@ -194,8 +194,9 @@ function knownNow(agent) {
 function lineOf(agent) {
     const state = boardState(agent);
 
+    // At work: the step it said (PP-600), unless it waits for an approval or a limit.
     if (live(state)) {
-        return nowOf(agent);
+        return (state === "working" && stepText(agent)) || nowOf(agent);
     }
 
     return (state === "failed" && agent.error) || agent.asked || "";
@@ -341,6 +342,12 @@ function Detail({ agent, title }) {
                 agent.asked &&
                 html`<span>${t("Asked")}</span>
                     <span class="board-asked">${agent.asked}</span>`
+            }
+            ${
+                now &&
+                stepText(agent) &&
+                html`<span>${t("Step")}</span>
+                    <span class="board-step" data-part="subagent-step">${stepText(agent)}</span>`
             }
             ${
                 now &&

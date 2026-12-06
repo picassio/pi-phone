@@ -14,7 +14,7 @@
  */
 import type { AssistantMessage, ModelThinkingLevel } from "@earendil-works/pi-ai";
 import { clampThinkingLevel } from "@earendil-works/pi-ai";
-import { arr, bool, obj, opt, str, union } from "@earendil-works/pi-schema";
+import { arr, bool, num, obj, opt, str, union } from "@earendil-works/pi-schema";
 import { literal } from "../tool-schema.ts";
 import type { Context } from "@earendil-works/chord/context";
 import {
@@ -1118,6 +1118,48 @@ function activityLine(live: LiveState, asking: readonly string[], limited: boole
     return parts.map((part) => ` · ${part}`).join("");
 }
 
+/** The subagents' own tool (PP-600): only a subagent is offered it, from its spawn on. */
+export const STEP_TOOL = "subagent_step";
+/** A step's line, in characters, and its minutes left, at most (pi-pocket 0.33's `MAX_STEP` and `MAX_ETA_MINUTES`). */
+const MAX_STEP = 80;
+const MAX_ETA = 24 * 60;
+
+/**
+ * A subagent's step, for status (PP-600): its line, how long ago it said it, and the time left it gave, or that it is
+ * past that.
+ */
+function stepLine(step: { text: string; at: number; eta?: number }, now: number): string {
+    const left = step.eta === undefined ? "" : step.eta > now ? `, about ${span(step.eta - now)} left` : `, ${span(now - step.eta)} past its estimate`;
+
+    return ` · step "${step.text}" ${span(now - step.at)} ago${left}`;
+}
+
+/**
+ * Offer a deferred tool in `conversationId` from its next request, as Pi Durable's `addTools` does: added to an explicit
+ * tool list (a spawn's `tools`), and loaded in `modelTools`.
+ */
+async function offerTool(tx: Tx, conversationId: ConversationId, name: string): Promise<void> {
+    const state = await tx.doc(AgentDoc, conversationId);
+
+    if (Array.isArray(state.tools) && !state.tools.includes(name)) {
+        state.tools = [...state.tools, name];
+    }
+
+    if (Array.isArray(state.modelTools)) {
+        if (!state.modelTools.includes(name)) {
+            state.modelTools = [...state.modelTools, name];
+        }
+
+        return;
+    }
+
+    const add = state.modelTools?.add ?? [];
+
+    if (!add.includes(name)) {
+        state.modelTools = { ...state.modelTools, add: [...add, name] };
+    }
+}
+
 /** The owner's stall times (PP-583), or the defaults on a host without them. */
 const stallTimes = (host: PocketHost) => host.stallTimes?.() ?? { softMs: DEFAULT_STALL.notice * 60_000, hardMs: DEFAULT_STALL.stop * 60_000 };
 
@@ -1203,7 +1245,8 @@ function stallWatchFor(Courier: CourierTask, host: PocketHost) {
                             continue;
                         }
 
-                        const since = Math.max(recent.get(name) ?? 0, seen[name]!.at);
+                        // A step it said (PP-600) is progress too.
+                        const since = Math.max(recent.get(name) ?? 0, seen[name]!.at, record.step?.at ?? 0);
                         const quiet = at - since;
 
                         if (record.stall?.since !== since) {
@@ -1433,7 +1476,10 @@ export default function createSubagents(host: PocketHost) {
                               ? ` · last work ${found.error === STOPPED ? "stopped" : `failed: ${found.error ?? "unknown"}`}`
                               : "";
 
-                    lines.push(`${each}: ${doing}${figuresLine(figures, Date.now())}${activity}`);
+                    // The step it said while at work (PP-600), with the time left it gave.
+                    const said = live?.run !== undefined && found.step !== undefined ? stepLine(found.step, api.now()) : "";
+
+                    lines.push(`${each}: ${doing}${said}${figuresLine(figures, Date.now())}${activity}`);
                 }
 
                 if (older > 0) {
@@ -1646,6 +1692,8 @@ export default function createSubagents(host: PocketHost) {
                         ...(thinking === undefined ? {} : { thinkingLevel: thinking }),
                         ...(tools === undefined ? {} : { tools }),
                     });
+                    // Its own tool to say its step (PP-600): offered to it alone, never to a session.
+                    await offerTool(tx, child.id, STEP_TOOL);
                     state.agents[name] = {
                         conversationId: child.id,
                         reported: [],
@@ -1661,9 +1709,10 @@ export default function createSubagents(host: PocketHost) {
                     await configure(tx, conversationId, { thinkingLevel: lowered });
                 }
 
-                // For the subagents bar: what it works on now, and since when.
+                // For the subagents bar: what it works on now, and since when. A step of earlier work is done.
                 record.asked = sent.trim().slice(0, 300);
                 record.askedAt = Date.now();
+                delete record.step;
                 const input = {
                     name,
                     conversationId,
@@ -1888,6 +1937,60 @@ export default function createSubagents(host: PocketHost) {
         }),
     });
 
+    // A subagent's step (PP-600, after pi-pocket 0.33's `team step` by Tanner Middleton): one line and the minutes left,
+    // for the subagents bar, the board and status; the stall watch counts it as progress. Deferred, and loaded only in
+    // subagents (`offerTool` at spawn): no session's prompt carries it.
+    const step = defineTool({
+        name: STEP_TOOL,
+        description:
+            "Tell the person and the agent you work for what you work on now: one line (message) and, when you know it, the minutes left (eta). " +
+            "Call it at the start of each long phase (a test run, a build, a long search). It wakes no one: carry on.",
+        parameters: obj({
+            message: str({ description: "One line, such as: running the tests" }),
+            eta: opt(num({ minimum: 0, maximum: MAX_ETA, description: "Minutes left" })),
+        }, { open: true }),
+        deferred: true,
+        // It sets the step to a value: doing it again changes nothing more.
+        replay: "safe",
+        execute: async (args, api, context) => {
+            const parent = host.parentOf(Number(api.conversationId));
+
+            if (parent === undefined) {
+                throw new Error(`${STEP_TOOL} is for subagents, and this session is not one.`);
+            }
+
+            // Cut by characters, not UTF-16 units: no half of a pair is stored.
+            const text = Array.from(args.message.replace(/\s+/g, " ").trim()).slice(0, MAX_STEP).join("").trim();
+            const eta = args.eta;
+
+            if (text === "") {
+                throw new Error("A step needs one line in message.");
+            }
+
+            if (eta !== undefined && (!Number.isFinite(eta) || eta < 0 || eta > MAX_ETA)) {
+                throw new Error(`eta is the minutes left: a number from 0 to ${MAX_ETA}.`);
+            }
+
+            const at = api.now();
+            const named = await api.commit(async (tx) => {
+                const state = await tx.doc(SubagentsDoc, parent as unknown as ConversationId);
+                const found = Object.entries(state.agents).find(([, record]) => record.conversationId === api.conversationId);
+
+                if (found !== undefined) {
+                    found[1].step = { text, at, ...(eta === undefined ? {} : { eta: at + Math.round(eta * 60_000) }) };
+                }
+
+                return found?.[0];
+            }, context);
+
+            if (named === undefined) {
+                throw new Error("This subagent left its session's subagents (retired): its step shows nowhere.");
+            }
+
+            return { output: [{ type: "text" as const, text: "Step noted. It wakes no one: carry on." }] };
+        },
+    });
+
     const SubagentTools: Extension = defineExtension({
         name: "pocket-subagents",
         tasks: [Anchor, Reporter, Courier, StallWatch],
@@ -1896,5 +1999,11 @@ export default function createSubagents(host: PocketHost) {
         sections: [section("subagents", () => GUIDE)],
     });
 
-    return SubagentTools;
+    // Apart, as subagents leave `pocket-subagents` out and keep this one.
+    const SubagentOwn: Extension = defineExtension({
+        name: "pocket-subagent-own",
+        tools: [step],
+    });
+
+    return [SubagentTools, SubagentOwn];
 }

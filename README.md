@@ -157,6 +157,10 @@ No Termux, no laptop, no cloud VM.
   **Retired**, each opening its conversation, and **Retire idle subagents** retires this session's idle ones now, after
   you confirm. Menu › Subagents › **Retire idle subagents after**: 1 to 30 days, or never (Pi:
   `subagents.retireAfter`, and the action `subagents.retire`).
+- **What a subagent is doing, and for how long.** A subagent says its step with `subagent_step`, a tool only subagents
+  get: one line and, when it knows, the minutes left. The subagents bar's row, the board's sub-tile and detail, the
+  peek tiles and `subagent status` show it ("running the tests · about 10 min left"), and the stall watch counts a
+  fresh step as progress.
 - **A 1-hour prompt cache, when you want it.** Claude's prompt cache lasts 5 minutes by default. For a session that
   waits longer (on subagents, CI runs, schedules), pick 1 hour in Menu › Compact context, for this session or every
   session: a wake-up within the hour reads the cache instead of writing the whole context again, and each cache write

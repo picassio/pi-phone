@@ -17360,6 +17360,17 @@ textarea.notes {
     text-overflow: ellipsis;
 }
 
+/* The step a subagent said (PP-600), above what its peek shows: two lines at most, so a phone keeps the time left. */
+.agent-step {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    color: var(--text);
+    font-size: 13px;
+    overflow-wrap: anywhere;
+}
+
 .agent-now {
     font-family: var(--mono);
     font-size: 12px;
@@ -18707,7 +18718,8 @@ textarea.notes {
     min-width: 0;
 }
 
-.board-now {
+.board-now,
+.board-step {
     color: var(--text);
     overflow-wrap: anywhere;
 }

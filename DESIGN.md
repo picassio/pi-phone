@@ -2224,6 +2224,16 @@ so Pi changes them through the settings tools; "the last session" is the one the
       the per-session `context.session*` helps now point at their global setting's values instead of repeating them.
       `test/subagent-retire.test.ts` (its clock moves by days), `test/subagents-ui.test.ts`,
       `test/subagent-settings-ui.test.ts`.
+  - **A subagent's step** (PP-600, the idea of pi-pocket 0.33's `team step` by Tanner Middleton, not its code). Its own
+    tool `subagent_step` (message: one line, cut to 80 characters; eta: minutes left, 0 to 1440) in the extension
+    `pocket-subagent-own`, which subagents keep when they leave `pocket-subagents` out. The tool is `deferred` and the
+    spawn loads it in the child alone (`offerTool`: its `modelTools.add`, and an explicit `tools` list), so no session's
+    prompt carries it and the prompt budget holds; a session that calls it anyway is refused. It writes
+    `SubagentRecord.step` (`text`, `at`, `eta` as a time) in the parent's `SubagentsDoc`; new work clears it.
+    `subagentView` carries it while the subagent works (the bar's row under its name, its folded line, the board's
+    tile line and detail), the peek summary's agents too (peek tiles); `status` adds `step "…" N ago, about M left` (or
+    "past its estimate"). The stall watch's quiet spell starts at the newest of the transcript, its progress print and
+    the step. Durable, not upstream's memory: a step is rare, one small field. `test/subagent-step.test.ts`.
   - **Reports across a restart** (PP-600, checked against pi-pocket 0.33's rescan of linked sessions' recent runs): a
     subagent's answer is not lost here, as the reporter (`deliver` resubmits under its request id and finds the
     settled submission) and the courier (`outbox`, `sending`) are durable tasks. Proved by two runs, closing the app

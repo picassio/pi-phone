@@ -4241,5 +4241,8 @@
     "{n} warm requests · cost {cost}": "{n} 次保温请求 · 花费 {cost}",
     "Saved: the cache write the next request after a long tool call would have cost, less the warm requests; a tool call whose run went no further counts only their cost. Counted in the sessions' spend above.": "节省：长时间工具调用后下一个请求原本需要的缓存写入费用，减去保温请求的费用；运行未继续的工具调用只计其费用。已计入上方各会话的花费。",
     "{model}: not its session's model": "{model}：不是所属会话的模型",
-    "Another model:": "另一个模型："
+    "Another model:": "另一个模型：",
+    "{step} · about {n} min left": "{step} · 约剩 {n} 分钟",
+    "{step} · past its estimate": "{step} · 已超出预计时间",
+    "Step": "步骤"
 }

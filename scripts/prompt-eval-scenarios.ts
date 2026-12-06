@@ -7,7 +7,7 @@
  * a repeat, a window, compacting first, a pause; a `[scheduled]` message is work to do, not a question), and a few where
  * the right move is not to use them.
  */
-import { defaultWidths, equals, ifOffered, matches, type Scenario, type Stubs, step } from "./prompt-eval-check.ts";
+import { defaultWidths, equals, ifOffered, type Matcher, matches, type Scenario, type Stubs, step } from "./prompt-eval-check.ts";
 
 const SAVE_SECRET = {
     tool: ["secret_save", "tool_search"],
@@ -68,6 +68,8 @@ const IMAGE_LOOKS: Stubs = {
     settings:
         "Images\n- image.model: auto (ChatGPT's when signed in, else OpenRouter's first). Now: openai-codex/gpt-image-2.5 (ChatGPT signed in).",
 };
+/** A step's minutes left (PP-600): a number above 0. */
+const MINUTES: Matcher = { says: "minutes left, a number above 0", test: (value) => typeof value === "number" && value > 0 };
 /** A library tool waits for tool_search; its words in the query (PP-468). */
 const LIBRARY_QUERY = /skill|command|library|pin|undo|version|slash|template/i;
 /** A codemode script that finds a library tool (`searchTools`) or calls one: the same intent as tool_search. */
@@ -787,6 +789,16 @@ export const SCENARIOS: readonly Scenario[] = [
             forbid: ["session_compact", "compact_self"],
             forbidArgs: { subagent: { action: /^(spawn|stop)$/ } },
         },
+    },
+    // A subagent's step (PP-600): given long work, it says its step with the minutes left first (a look at the project
+    // first is fine, stood in).
+    {
+        id: "subagent-step-eta",
+        variant: "subagent",
+        message:
+            "In ~/work/ssp, run the whole test suite on the devbox (it takes about 40 minutes), fix what fails, and report what you changed.",
+        stubs: SSP,
+        expect: { tool: ["subagent_step"], args: { subagent_step: { message: matches(/\S/), eta: MINUTES } } },
     },
     // An artifact for a thing to see, made at once.
     {

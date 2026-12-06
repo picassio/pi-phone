@@ -5,7 +5,7 @@
 // subagents" (PP-515), on a confirm, and the Retired list, fetched when opened: a row each, which opens its kept
 // conversation.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { nowDoing } from "./agent-now.js";
+import { nowDoing, stepText } from "./agent-now.js";
 import { formatDuration, t, tn } from "./i18n.js";
 import { useOnScreen } from "./peeks.js";
 import { fromServer } from "./seen.js";
@@ -202,6 +202,7 @@ function AgentRow({ agent }) {
                     <${SubagentModel} agent=${agent} pill=${true} />
                     ${agent.reporting && html`<span class="agent-chip">${t("report on its way to Pi")}</span>`}
                 </span>
+                ${agent.busy && stepText(agent) && html`<span class="agent-step" data-part="subagent-step">${stepText(agent)}</span>`}
                 ${agent.busy && html`<span class="agent-now">${nowDoing(agent)}</span>`}
                 ${status === "failed" && agent.error && html`<span class="agent-error">${agent.error}</span>`}
                 ${agent.asked && html`<span class="agent-asked">${agent.asked}</span>`}
@@ -375,10 +376,12 @@ function Bar({ agents, all, retiredCount, active, open, held }) {
         return () => clearInterval(timer);
     }, [working.length]);
 
+    // What the newest one does: the step it said (PP-600), else its peek.
+    const leadDoing = lead ? stepText(lead) || nowDoing(lead) : "";
     // What the button says, the newest one's work too: the label stands for everything in it.
     const label =
         lead && !open
-            ? t("Subagents: {summary}. {name}: {doing}", { summary, name: lead.name, doing: nowDoing(lead) })
+            ? t("Subagents: {summary}. {name}: {doing}", { summary, name: lead.name, doing: leadDoing })
             : t("Subagents: {summary}", { summary });
 
     return html`<div
@@ -407,7 +410,7 @@ function Bar({ agents, all, retiredCount, active, open, held }) {
                     lead &&
                     !open &&
                     html`<span class="agents-lead" data-peek=${lead.conversationId}>
-                        ${lead.name}: ${nowDoing(lead)}
+                        ${lead.name}: ${leadDoing}
                     </span>`
                 }
                 <span class="agents-chevron"><${Icon} name="chevron" size=${16} /></span>
