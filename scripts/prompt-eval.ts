@@ -36,6 +36,7 @@ import type { AssistantMessage, Context, Credential, CredentialInfo, CredentialS
 import { anthropicProvider } from "@earendil-works/pi-ai/providers/anthropic";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { installClaudeCodeBilling } from "../src/server/claude-billing.ts";
+import { DATE_NOTE } from "../src/server/message-dates.ts";
 import { PhoneSettingsFile } from "../src/server/phone-settings.ts";
 
 /** The owner's Opus in Pi's catalog for Anthropic; `--model` takes other Anthropic models. */
@@ -272,7 +273,13 @@ function requestFor(captured: Captured, scenario: Scenario): Context {
     }
 
     user.content = scenario.message;
-    request.messages.splice(request.messages.indexOf(user), 0, ...(scenario.before ?? []).map(turn));
+    // The date note before the message (PP-598, `message-dates.ts`) comes before the first of the session's messages:
+    // the earlier turns go after it. A tree from before it has none.
+    const at = request.messages.indexOf(user);
+    const before = request.messages[at - 1];
+    const noted = before?.role === "user" && Array.isArray(before.content) && before.content.some((part) => part.type === "text" && part.text.startsWith(DATE_NOTE));
+
+    request.messages.splice(noted ? at - 1 : at, 0, ...(scenario.before ?? []).map(turn));
 
     return request;
 }

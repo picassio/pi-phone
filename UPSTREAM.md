@@ -513,3 +513,12 @@ is skipped on purpose.
   still follows one already submitted. pi-phone's own: the check before the commit (and before a `/better` check or a
   model's card), and a reporter held back fails with why instead of ending silently aborted, so its report reaches Pi
   once the limit is raised. Tests: `test/subagent-records.test.ts`.
+- The date with the messages, out of the system prompt (PP-598 with PP-216, from pi-pocket 0.33.0's #518 ff2b9145 by
+  Tanner Middleton, and 0.26.0's #179 b12f55a, c5e547c, 3c41a62 by @Haichiu): `Today:` leaves the environment section,
+  as upstream's date and runtime facts left its prompt, so a new day rewrites no prompt and open sessions keep their
+  prompt cache. Rewritten for pi-phone: Pi still gets the date, as a note before the first message and before the first
+  message of each day (`message-dates.ts`, from each message's own time, in the app's time zone, with the weekday),
+  not behind `PI_POCKET_PROMPT_DATE`; pi-phone's prompt had no runtime facts, so `background` `runtime` is not taken.
+  Test: `test/prompt-prefix.test.ts`, after upstream's (each request starts with the one before, across days). The
+  same commit's idea for pi-phone's own volatile line: the machine tools' updates (PP-325) stay as the session first
+  had them (`frozenUpdates`), so an install elsewhere rewrites no open session's prompt.

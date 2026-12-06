@@ -163,6 +163,9 @@ dự án thật.</sub>
   đầu vào thay vì 1,25 lần. Mặc định tắt; lựa chọn riêng của phiên được ưu tiên, và subagent theo phiên của nó. Với 1 giờ,
   lời nhắc nén và phần tiết kiệm trong Chi tiêu tính theo giá ghi 1 giờ, còn nén trước khi hết hạn sẽ chờ 55 phút. Pi đổi
   nó qua thẻ (`sessions.cacheRetention`, `sessions.sessionCacheRetention`).
+- **Bộ nhớ đệm prompt giữ được qua nửa đêm.** Ngày không nằm trong system prompt mà đi kèm tin nhắn đầu tiên của bạn và
+  tin nhắn đầu tiên của mỗi ngày mới, theo múi giờ của app, có cả thứ trong tuần. Sang ngày mới, prompt không bị ghi lại,
+  nên các phiên đang mở giữ được bộ nhớ đệm prompt, và Pi vẫn biết hôm nay là ngày nào để đặt lịch hẹn.
 - **Giữ ấm bộ nhớ đệm 5 phút trong lúc tool chạy lâu.** Khi Pi chờ một tool chạy nhiều phút (build bằng bash,
   subagent, machine_run, session_wait), phiên dùng bộ nhớ đệm 5 phút gửi một request một token ngay trước khi bộ nhớ
   đệm hết hạn, để request tiếp theo của lượt đọc lại bộ nhớ đệm thay vì ghi lại toàn bộ ngữ cảnh. Chỉ khi một tool đang
@@ -761,7 +764,8 @@ dự án thật.</sub>
   skill statechart đi kèm. Pi cũng tự làm được bằng `machine_tools`: nó cho xem công cụ trên từng máy (phiên bản đã cài,
   phiên bản hiện hành, dung lượng), và cài, cập nhật hoặc gỡ chúng sau khi bạn duyệt một thẻ ghi máy, phiên bản từ và
   đến của từng công cụ cùng dung lượng, cài giống hệt Cài công cụ; nó báo dòng phiên bản của từng công cụ, hoặc bước bị
-  lỗi, và đề nghị cập nhật khi một công cụ đã cũ.
+  lỗi, và đề nghị cập nhật khi một công cụ đã cũ (những công cụ đã cũ lúc phiên bắt đầu: cài đặt về sau không ghi lại
+  prompt của phiên đang mở, nên phiên giữ được bộ nhớ đệm prompt).
 - **Trình duyệt của Pi trên một máy.** Phiên trên máy duyệt web bằng Chrome headless ở đó (Chrome, Chromium hoặc Edge
   của máy, nếu không thì công cụ trên máy), xem trong cùng khung (“Trình duyệt của Pi trên <máy>”). Nó mở các địa
   chỉ của chính máy, nên Pi thử được ứng dụng web bạn chạy ở đó (`localhost:3000`), và việc tải lên cùng PDF dùng tệp

@@ -164,6 +164,9 @@ No Termux, no laptop, no cloud VM.
   subagents follow it. With 1 hour, the compact reminder and Spend's saving count the 1-hour write price, and compacting
   before the cache expires waits 55 minutes. Pi changes it on a card (`sessions.cacheRetention`,
   `sessions.sessionCacheRetention`).
+- **The prompt cache lasts past midnight.** The date is not in the system prompt: it comes with your first message,
+  and with the first message of each new day, in the app's time zone and with the weekday. A new day no longer rewrites
+  the prompt, so open sessions keep their prompt cache, and Pi still knows today's date for schedules.
 - **The 5-minute cache kept warm through a long tool call.** While Pi waits on a tool that runs for minutes (a build in
   bash, a subagent, machine_run, session_wait), a session on the 5-minute cache sends a one-token request just before
   the cache expires, so the run's next request reads the cache instead of writing the whole context again. It does so
@@ -775,7 +778,8 @@ No Termux, no laptop, no cloud VM.
   goes with it. Pi does it too with `machine_tools`: it shows each machine's tools (installed version, current version,
   size), and installs, updates or removes them after you approve one card with the machine and each tool's version from
   and to and its size, the same install as Install tools; it says each tool's version line, or the step that failed,
-  and offers an update when a tool is behind.
+  and offers an update when a tool is behind (those behind when the session started: a later install does not rewrite
+  an open session's prompt, so it keeps its prompt cache).
 - **Pi's browser on a machine.** A session on a machine browses in a headless Chrome there (its own Chrome, Chromium or
   Edge, else the machine tool), watched in the same panel ("Pi's browser on <machine>"). It opens the machine's own
   addresses, so Pi can try the web app you run there (`localhost:3000`), and uploads and PDFs use the machine's files.

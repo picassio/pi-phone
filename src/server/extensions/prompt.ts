@@ -17,7 +17,26 @@ import { APP_ROOT } from "../config.ts";
 import { frozenSkills, shownText } from "../context-policy.ts";
 import type { PocketHost } from "../host.ts";
 import { outdatedTools, toolsNote } from "../machine-tools.ts";
+import { withDates } from "../message-dates.ts";
 import { overrideMessages, SystemPromptDoc } from "../system-prompt.ts";
+
+/** How the environment section names the machine tools' updates (PP-325) a session had when it started (PP-598). */
+const UPDATES_AT_START = "Updates there when this session started: ";
+
+/**
+ * The machine tools' updates the environment section names (PP-325), as the session first had them (PP-598): `fresh`
+ * (the records' now, joined) for a session that has no environment section yet, else those its section named, none
+ * when it named none. An install, an update, or an app with newer versions changed this line in every open session's
+ * prompt, and on a model without system messages in mid-conversation its whole prompt cache with it. machine_tools
+ * status says what is behind now. A section of before ("Updates there now: …") keeps its list.
+ */
+export function frozenUpdates(shown: string | undefined, fresh: string): string {
+    if (shown === undefined) {
+        return fresh;
+    }
+
+    return / Updates there (?:now|when this session started): (.*): offer them\.$/m.exec(shown)?.[1] ?? "";
+}
 
 /** What every session's preamble ends with. */
 const DURABLE = `Your work is durable: if the server restarts, you continue where you left off. A tool call cut off by a restart comes back as an "interrupted" error when it was not safe to repeat; check what actually happened before you retry it.`;
@@ -318,6 +337,11 @@ export default function createPrompt(host: PocketHost) {
                     return { messages: overrideMessages(request.messages, { mode: own.mode, text: own.text }, GUARD_RULE) };
                 },
             }),
+            // The date comes with the messages, not in the system prompt (PP-598): each from its message's own time, so
+            // the same transcript always gives the same request and its prefix stays cached across days.
+            hook(GenerationTask, {
+                beforeRequest: (request) => ({ messages: withDates(request.messages, Intl.DateTimeFormat().resolvedOptions().timeZone) }),
+            }),
             // Edits made by scripts in bash show no diff: the result says so, and the command still ran (PP-100).
             // Not for scratch files: under /tmp or $TMPDIR, named *.local.*, or ignored by git there (PP-206).
             hook(ToolTask, {
@@ -381,8 +405,7 @@ export default function createPrompt(host: PocketHost) {
                 return host.contextPolicy(input.conversationId).skills === "frozen" ? frozenSkills(shownText(input.shown, "skills", false), fresh) : fresh;
             }, { tag: false }),
             section("environment", (input) => {
-                // The date only, so the prompt stays cache-friendly through the day.
-                const today = new Date().toISOString().slice(0, 10);
+                // Nothing here changes by the day: the date comes with the messages (PP-598, `message-dates.ts`).
                 const machine = host.machineOf(cwdOf(input));
 
                 // The tools pi-phone installs there (PP-325): machine_tools, and the updates their records show, to offer.
@@ -393,14 +416,16 @@ export default function createPrompt(host: PocketHost) {
                         return [];
                     }
 
-                    const updates = named.flatMap(({ id, label }) => {
+                    const fresh = named.flatMap(({ id, label }) => {
                         const found = host.machineStore.list().find((each) => each.id === id);
 
                         return found === undefined ? [] : outdatedTools(found).map((tool) => `${tool.id} ${tool.installed} → ${tool.version} on ${label}`);
                     });
+                    // As the session first had them (PP-598): an install or a new version elsewhere rewrites no prompt.
+                    const updates = frozenUpdates(shownText(input.shown, "environment"), fresh.join(", "));
 
                     return [
-                        `machine_tools shows the tools pi-phone installs on machines (status) and installs, updates or removes them after the owner approves one card; when status shows an update, offer it to the owner.${updates.length === 0 ? "" : ` Updates there now: ${updates.join(", ")}: offer them.`}`,
+                        `machine_tools shows the tools pi-phone installs on machines (status) and installs, updates or removes them after the owner approves one card; when status shows an update, offer it to the owner.${updates === "" ? "" : ` ${UPDATES_AT_START}${updates}: offer them.`}`,
                     ];
                 };
 
@@ -418,7 +443,7 @@ export default function createPrompt(host: PocketHost) {
                                   ...toolsLine(machines.map((each) => ({ id: each.id, label: each.alias }))),
                               ];
 
-                    return [`Working directory: ${cwdOf(input)}`, `Platform: ${process.platform}`, ...reach, `Today: ${today}`].join("\n");
+                    return [`Working directory: ${cwdOf(input)}`, `Platform: ${process.platform}`, ...reach].join("\n");
                 }
 
                 return [
@@ -432,7 +457,6 @@ export default function createPrompt(host: PocketHost) {
                     "A command stops about 30 seconds after the phone's connection to the machine drops, with an error; check what happened before running it again.",
                     ...[toolsNote(machine.tools)].filter((note) => note !== undefined),
                     ...toolsLine(host.machineStore.list().filter((each) => each.name === machine.name).map((each) => ({ id: each.id, label: each.name }))),
-                    `Today: ${today}`,
                 ].join("\n");
             }),
         ],
