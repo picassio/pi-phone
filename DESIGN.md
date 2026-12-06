@@ -1069,7 +1069,9 @@ so Pi changes them through the settings tools; "the last session" is the one the
   `cannotAllow`), anyone who can steer declines, and a plain Allow is refused. `AskCard` in `transcript.js`; the
   decision is kept with `ask: true` (Answered / Declined). What its person types and has not sent is kept in this
   browser (`ask-answers.js`, PP-487 from pi-pocket 0.28.0): `pocket.ask.<person>.<session>`, by ask (`id@callId`, the
-  same when the call asks again after a restart), a secret field never. It goes only on a sure sign that the ask
+  same when the call asks again after a restart; with no call `id@createdAt`, where `createdAt` is the time the task
+  first asked it, kept in a task document, `AskTimes`, by `askedAt`: PP-596, pi-pocket c7ed30fb; `askedAt` refuses a
+  task not live in the session, `test/ask-time.test.ts`), a secret field never. It goes only on a sure sign that the ask
   ended: Send or Decline on the card, the session's decisions saying its call was answered or declined since it asked,
   its call's result in the transcript (`settleShownAsks` in `store.js`, on each view), or sign-out. A view without the
   card says nothing: after a restart the server's first view comes before the tool, run again (`replay: "safe"`), asks

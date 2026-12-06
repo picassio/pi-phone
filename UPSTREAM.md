@@ -436,6 +436,12 @@ is skipped on purpose.
   and the card's new spacing (for options) are not taken. An interview's draft was already saved on the server as
   the person goes (`web/sheets/interview.js`, `test/interview.test.ts`). Tests: `test/port-028-ui.test.ts`,
   `test/ask-restart-ui.test.ts`, `test/ask-answers.test.ts`.
+- An ask's time kept across a restart (PP-596, F6, from pi-pocket 0.33: the `host.ask` part of c7ed30fb, #513 by
+  Tanner Middleton): the time a task first asks is kept in a task document and used as the card's `createdAt` when it
+  asks again. Differs: pi-phone has no `AskRequester` (its asker is fixed by `Approvals`), so the document holds only
+  the times, one per ask id (`AskTimes`, `askedAt`), and a task not live in the session is refused with an error
+  rather than answered as not answered. Not taken: the antigravity and subagent parts of the same commit (pi-phone's
+  are its own). Test: `test/ask-time.test.ts`.
 - Each session remembers its panel (PP-493, from pi-pocket 0.28.0: merge dba6c364, #274 by @vitalNohj, f2f3e3c4;
   Tanner Middleton's b1cadb8a, 9f9488ab, c45fdcd0): `panel-layout.js` and the store's part as upstream's, per person.
   Differs: pi-phone's panels are Files, Pi's browser, Pi's computer, an extension's tab (`extensionPanel`) and People;

@@ -243,10 +243,14 @@ test("a ! command that holds a hidden value is refused, so it is not stored as t
     await assert.rejects(app.shell.start(id, owner(app), { command: `echo ${SECRET}` }), /holds a hidden value/);
 });
 
+/** The time it asks: task 7 stands for a tool's task here; test/ask-time.test.ts asks from a real one (PP-596). */
+const now = async () => Date.now();
+
 /** A question from an extension in session `id`, as `host.ask` puts it (`ask(app.approvals, …)` is that member). */
 const signIn = (id: ConversationId, callId: string) =>
     ask(
         app.approvals,
+        now,
         {
             conversationId: id,
             id: `7:${callId}`,
@@ -334,10 +338,10 @@ test("an ask's fields and words are checked before a card shows", async () => {
     const id = await newSession(app);
     const base = { conversationId: id, id: "7:bad", taskId: 7 as unknown as TaskId, title: "Hi" };
 
-    await assert.rejects(ask(app.approvals, { ...base, title: "two\nlines" }, context), /title is one line/);
-    await assert.rejects(ask(app.approvals, { ...base, fields: [{ name: "1x", label: "X" }] }, context), /a field's name/);
+    await assert.rejects(ask(app.approvals, now, { ...base, title: "two\nlines" }, context), /title is one line/);
+    await assert.rejects(ask(app.approvals, now, { ...base, fields: [{ name: "1x", label: "X" }] }, context), /a field's name/);
     await assert.rejects(
-        ask(app.approvals, { ...base, fields: [{ name: "a", label: "A" }, { name: "a", label: "B" }] }, context),
+        ask(app.approvals, now, { ...base, fields: [{ name: "a", label: "A" }, { name: "a", label: "B" }] }, context),
         /same name/,
     );
     assert.equal(app.approvals.forConversation(id).length, 0);

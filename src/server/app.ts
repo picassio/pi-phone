@@ -200,7 +200,7 @@ import { SshAgent } from "./ssh-agent.ts";
 import { namesIn, Secrets } from "./secrets.ts";
 import { CommandEnvs, HiddenValues } from "./hidden.ts";
 import { CoreSecrets } from "./core-secrets.ts";
-import { ask, checkValues } from "./extension-points.ts";
+import { ask, askedAt, checkValues } from "./extension-points.ts";
 import type { Tailnet } from "./tailnet.ts";
 import { WebSearch } from "./web/access.ts";
 import { InterviewHelpers } from "./interview-helpers.ts";
@@ -1926,7 +1926,7 @@ export class PocketApp {
 
                 return user !== undefined && this.canSee(user, conversationId);
             },
-            ask: (request, askContext) => ask(this.approvals, request, askContext),
+            ask: (request, askContext) => ask(this.approvals, (asked, at) => askedAt(this.harness, asked, at), request, askContext),
             dropIns: {
                 replaces: (pkg) => this.dropInReplaces(pkg),
                 install: (userId, pkg, replace, options) => this.installDropIn(this.#person(userId), pkg, replace, options),
