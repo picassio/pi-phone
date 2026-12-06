@@ -270,6 +270,14 @@ is skipped on purpose.
   each model's entry from Pi's own resolution for that model, not from upstream's `compactionReader`; the push part
   (alerts.ts) is not needed, as pi-phone's failed runs (`FAILED_RUN`, a failed compaction is a `model_error`) already
   send the phone's `failed` event and web push; be7d9853 is PiP's only.
+- Compaction settings worked out once (PP-596, F1, from pi-pocket 0.33: the compaction part of c09e0d31, #510 by
+  Tanner Middleton): `compactionReader` gives the same result back while Pi's general values, its `compaction`
+  settings and the model list stay the same, and the app keeps the model list 5 seconds (`#knownModels`), read again
+  when the providers change or `Providers.#changed` says their models did, as upstream's `#modelCache`. Differs:
+  pi-phone keeps `compactionSettings` (its own per-model resolution) under the reader. Measured on the devbox (1,669
+  models, 3 turns of 40 tool rounds, 2,688 reads): models walked 4,486,272 times before, 1,669 after; CPU 89 to 131
+  ms a tool round before, 33 to 46 after. Not taken: the linked-session sweep and `#readRunStart` of the same commit
+  (pi-phone has neither).
 - Interrupt and Stop keep the queue (PP-567, F2 and F2b, from pi-pocket 0.28.1–0.29: #299 a60b9594 by nohj,
   @vitalNohj, and 5da1c7e1, 53f1a942 by Tanner Middleton; #348 7db54865 by nohj). The behaviour is upstream's (the
   Interrupt answered first, the queue after it in order, reports kept; Stop holds people's messages until Send, Edit
@@ -306,6 +314,11 @@ is skipped on purpose.
   9983ea0f by Tanner Middleton): `#queued`, `#skip`, `sayWhatWasSkipped`, `sendingRequest` and the test, as upstream's;
   shown in the Schedules sheet, the Running now board and the tool's list. 81ca1479's task hand-off came with PP-574's
   pause.
+- A repeat survives a spend limit (PP-596, F2, from pi-pocket 0.33: the schedules part of c7ed30fb, #513 by Tanner
+  Middleton): a spend limit is told apart in `#stopped`, and a repeat it holds back skips that time instead of being
+  cancelled, as upstream's; its test, adapted. Differs: the skip has its own count (`spendSkipped`, not upstream's
+  `skipped`, which pi-phone shows as "its last message still waited") and goes through `sayWhatWasSkipped`'s counted
+  line; the Running now board's held line says such a repeat is skipped, not cancelled.
 - Schedules pause, run in a time window, and compact first (PP-574, T4, from pi-pocket 0.29–0.30: #303 2cca5517 and
   7546264c by nohj, @vitalNohj; 81ca1479; #324 64b30ca8, 5b1478d1, f23f6240 by Tanner Middleton; #342 0352a97d by
   @zahradil, with a0f2e896 and 65e1a5b6; 3ba2feaa's send in the commit that reads the schedule). Taken as upstream's:
@@ -434,6 +447,12 @@ is skipped on purpose.
   and the card's new spacing (for options) are not taken. An interview's draft was already saved on the server as
   the person goes (`web/sheets/interview.js`, `test/interview.test.ts`). Tests: `test/port-028-ui.test.ts`,
   `test/ask-restart-ui.test.ts`, `test/ask-answers.test.ts`.
+- An ask's time kept across a restart (PP-596, F6, from pi-pocket 0.33: the `host.ask` part of c7ed30fb, #513 by
+  Tanner Middleton): the time a task first asks is kept in a task document and used as the card's `createdAt` when it
+  asks again. Differs: pi-phone has no `AskRequester` (its asker is fixed by `Approvals`), so the document holds only
+  the times, one per ask id (`AskTimes`, `askedAt`), and a task not live in the session is refused with an error
+  rather than answered as not answered. Not taken: the antigravity and subagent parts of the same commit (pi-phone's
+  are its own). Test: `test/ask-time.test.ts`.
 - Each session remembers its panel (PP-493, from pi-pocket 0.28.0: merge dba6c364, #274 by @vitalNohj, f2f3e3c4;
   Tanner Middleton's b1cadb8a, 9f9488ab, c45fdcd0): `panel-layout.js` and the store's part as upstream's, per person.
   Differs: pi-phone's panels are Files, Pi's browser, Pi's computer, an extension's tab (`extensionPanel`) and People;

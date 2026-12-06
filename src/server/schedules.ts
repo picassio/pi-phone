@@ -3,7 +3,9 @@
  * its message, and for a repeat goes back to sleep until the next time. A restart while it sleeps continues the
  * sleep, and one that comes after the time sends at once. Each sending has its own request id, so a restart in the
  * middle of one never sends twice. A schedule goes out only while its person may still steer the session and no
- * spend limit is reached; otherwise it is cancelled, with a line in the chat saying why. A repeat whose last message
+ * spend limit is reached; otherwise it is cancelled, with a line in the chat saying why. A repeat that a spend limit
+ * holds back skips that time instead (PP-596, from pi-pocket 0.33's c7ed30fb, #513 by Tanner Middleton): counted on
+ * the schedule, said in the chat, and it goes out again once the limit is raised or a new month starts. A repeat whose last message
  * still waits in the session's queue sends no other (PP-571, from pi-pocket 0.29, John Ross and Tanner Middleton): that
  * time is skipped, counted on the schedule, and said in the chat, so messages do not pile up behind a session that cannot
  * answer.
@@ -110,9 +112,9 @@ const SCHEDULER = { id: "pi", name: "Schedules" };
  * Say in the chat that a schedule skipped a time. Times are 10 minutes apart at least, so a session that cannot take its
  * messages for hours would get a line for each: while nothing else is said, the last line counts them instead.
  */
-function sayWhatWasSkipped(chat: { messages: ChatMessage[] }, text: string, now: number): void {
+function sayWhatWasSkipped(chat: { messages: ChatMessage[] }, text: string, now: number, reason: string): void {
     const what = `skipped “${snippet(text, 60)}”`;
-    const why = "its last message still waits in the queue.";
+    const why = `${reason}.`;
     const last = chat.messages.at(-1);
     const times = /^skipped “.*” (\d+) times:/s.exec(last?.text ?? "");
 
@@ -262,6 +264,18 @@ export class Schedules {
             // Run again after a crash, this phase may find a limit that the message it sent already crossed: the message
             // went out all the same, and the schedule goes on to its next time, where it is checked again.
             if (refusal !== undefined && (await tx.submissionByRequest(conversationId, requestId)) === undefined) {
+                // A spend limit ends with the month or when it is raised: a repeat skips this time and waits for its next.
+                if (refusal.spend === true && item.every !== undefined) {
+                    const now = runtime.now();
+
+                    item.spendSkipped = (item.spendSkipped ?? 0) + 1;
+                    item.spendSkippedAt = now;
+                    item.next = nextRepeat(item.every, now, item.zone);
+                    sayWhatWasSkipped(await tx.doc(ChatDoc, conversationId), item.text, now, refusal.why);
+
+                    return { status: "running", checkpoint: { phase: "wait" } };
+                }
+
                 delete doc.items[id];
                 addActivity(await tx.doc(ChatDoc, conversationId), refusal.who, `scheduled “${snippet(item.text, 60)}”, which was cancelled: ${refusal.why}.`, runtime.now());
 
@@ -454,7 +468,7 @@ export class Schedules {
             item.skipped = (item.skipped ?? 0) + 1;
             item.skippedAt = now;
             item.next = nextRepeat(item.every, now, item.zone);
-            sayWhatWasSkipped(await tx.doc(ChatDoc, conversationId), item.text, now);
+            sayWhatWasSkipped(await tx.doc(ChatDoc, conversationId), item.text, now, "its last message still waits in the queue");
 
             return { status: "running", checkpoint: { phase: "wait" } };
         }, context);
@@ -463,12 +477,12 @@ export class Schedules {
 
     /**
      * Why a schedule may not go out anymore, and who set it up: the person it is for can no longer steer here, or a
-     * spend limit is reached. Undefined when it may go out.
+     * spend limit is reached (`spend`: a repeat skips that time). Undefined when it may go out.
      */
     #stopped(
         conversationId: ConversationId,
         schedule: Schedule,
-    ): { who: { id: string; name: string }; why: string } | undefined {
+    ): { who: { id: string; name: string }; why: string; spend?: true } | undefined {
         const app = this.#app;
         const pi = { id: "pi", name: "Pi" };
         const userId = schedule.by ?? schedule.requestedBy;
@@ -476,7 +490,7 @@ export class Schedules {
         if (userId === undefined) {
             const why = app.spend.heldBack(conversationId);
 
-            return why === undefined ? undefined : { who: pi, why };
+            return why === undefined ? undefined : { who: pi, why, spend: true };
         }
 
         const person = app.config.userById(userId);
@@ -500,12 +514,17 @@ export class Schedules {
 
         const why = app.spend.heldBack(conversationId, person.id);
 
-        return why === undefined ? undefined : { who, why };
+        return why === undefined ? undefined : { who, why, spend: true };
     }
 
-    /** Why a schedule would not go out now, were it its time (a spend limit, or nobody left to steer): it is cancelled then. */
-    held(conversationId: ConversationId, schedule: Schedule): string | undefined {
-        return this.#stopped(conversationId, schedule)?.why;
+    /**
+     * Why a schedule would not go out now, were it its time (a spend limit, or nobody left to steer), and whether it
+     * skips that time (a repeat held back by a spend limit) rather than being cancelled.
+     */
+    held(conversationId: ConversationId, schedule: Schedule): { why: string; skips: boolean } | undefined {
+        const stopped = this.#stopped(conversationId, schedule);
+
+        return stopped === undefined ? undefined : { why: stopped.why, skips: stopped.spend === true && schedule.every !== undefined };
     }
 
     /** Whether schedules run now: their extension is on. */

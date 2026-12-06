@@ -5,10 +5,47 @@
  * fields, never the values, and the answer route checks them (`PocketApp.answerAsk`).
  *
  * pi-pocket's `host.browser` is not ported yet: pi-phone's browser is its own (`browser/pi-browser.ts`).
+ *
+ * The time an ask was first asked is kept with its task (PP-596, from pi-pocket 0.33's c7ed30fb, #513 by Tanner
+ * Middleton), so the same ask asked again after a restart has the same `createdAt`: the browser keeps unsent answers
+ * of an ask with no call under that time (`web/ask-answers.js`).
  */
 import type { Context } from "@earendil-works/chord/context";
+import { defineDoc, type Tx } from "@earendil-works/pi-durable";
 import { HttpError } from "./errors.ts";
 import type { Approvals, AskAnswer, AskField, AskRequest } from "./host.ts";
+
+/** When each ask of a task was first asked, by its id. It retires with the task; answers never enter it. */
+const AskTimes = defineDoc<{ at: Record<string, number> }>({
+    kind: "phone.ask-times",
+    version: 1,
+    scope: "task",
+    initial: () => ({ at: {} }),
+    checkpointWhen: () => false,
+});
+
+/** Where `askedAt` keeps its time: the app's harness. */
+export type AskTimesStore = { commit<T>(change: (tx: Tx) => T | Promise<T>, context: Context): Promise<T> };
+
+/**
+ * When this ask was first asked: now the first time, the same time when its task asks it again (after a restart).
+ * Throws when its task is not live in its conversation, as no card can wait for it then.
+ */
+export function askedAt(store: AskTimesStore, request: AskRequest, context: Context): Promise<number> {
+    return store.commit(async (tx) => {
+        const task = await tx.task(request.taskId);
+
+        if (task?.conversationId !== request.conversationId || task.state.status === "terminal" || task.state.status === "completing") {
+            throw new Error(`host.ask: task ${String(request.taskId)} is not running in session ${String(request.conversationId)}`);
+        }
+
+        const times = await tx.doc(AskTimes, request.taskId);
+
+        times.at[request.id] ??= Date.now();
+
+        return times.at[request.id]!;
+    }, context);
+}
 
 /** The most fields on one card, and the longest value each takes. */
 export const MAX_ASK_FIELDS = 6;
@@ -25,7 +62,13 @@ function line(value: unknown, what: string, max: number): string {
     return value.trim();
 }
 
-export async function ask(approvals: Approvals, request: AskRequest, context: Context): Promise<AskAnswer> {
+/** `when`: the time the ask was first asked (`askedAt`). */
+export async function ask(
+    approvals: Approvals,
+    when: (request: AskRequest, context: Context) => Promise<number>,
+    request: AskRequest,
+    context: Context,
+): Promise<AskAnswer> {
     const { conversationId, id, taskId, callId } = request ?? ({} as AskRequest);
 
     if (typeof id !== "string" || id === "" || id.length > 200) {
@@ -70,6 +113,7 @@ export async function ask(approvals: Approvals, request: AskRequest, context: Co
     }
 
     const submit = request.submit === undefined ? (fields.length === 0 ? "Done" : "Send") : line(request.submit, "submit", 30);
+    const createdAt = await when(request, context);
     const answer = await approvals.request(
         {
             id,
@@ -79,7 +123,7 @@ export async function ask(approvals: Approvals, request: AskRequest, context: Co
             tool: "ask",
             subject: title,
             reason: text ?? "",
-            createdAt: Date.now(),
+            createdAt,
             form: { type: "ask", title, ...(text ? { text } : {}), fields, submit },
         },
         context,

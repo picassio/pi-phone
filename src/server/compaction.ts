@@ -9,6 +9,11 @@
  * pi-phone's difference from upstream: it read only Pi's general values before (`getCompactionSettings()`), so the
  * models' entries are made here from Pi's own resolution per model (`getCompactionSettings(model)`), not copied field
  * by field.
+ *
+ * PP-596 (from pi-pocket 0.33's c09e0d31, #510 by Tanner Middleton): Pi Durable reads these settings many times a
+ * commit (each `resolveSettings` spreads them), and each read walked every model Pi knows. `compactionReader` keeps the
+ * result while Pi's settings and the model list stay the same; the app keeps the model list a few seconds
+ * (`PocketApp.#knownModels`). Measured on the devbox: 1,669 models, 22 reads per tool round.
  */
 import type { SettingsManager } from "@earendil-works/pi-coding-agent";
 import { type CompactionPolicy, type CompactionSettings, DEFAULT_COMPACTION_POLICY } from "@earendil-works/pi-durable";
@@ -57,14 +62,43 @@ export function compactionSettings(settings: SettingsManager, models: () => Iter
     const general: Partial<CompactionPolicy> = safe(() => settings.getCompactionSettings()) ?? {};
     const own = safe(() => settings.getSettings().compaction);
 
-    // A general reserve is the owner's choice for every model.
-    if (own?.reserveTokens !== undefined) {
-        return general;
-    }
+    return own?.reserveTokens !== undefined ? general : withModels(settings, general, own, safe(() => [...models()]) ?? []);
+}
 
+/**
+ * `compactionSettings` for a reader called many times a commit: the same object back while Pi's general values, its
+ * own `compaction` settings and the model list (the same array, of the same length) stay the same; worked out again
+ * when any of them changes.
+ */
+export function compactionReader(settings: SettingsManager, models: () => readonly ReserveModel[]): () => CompactionSettings {
+    let last: { key: string; list: readonly ReserveModel[] | undefined; count: number | undefined; result: CompactionSettings } | undefined;
+
+    return () => {
+        const general: Partial<CompactionPolicy> = safe(() => settings.getCompactionSettings()) ?? {};
+        const own = safe(() => settings.getSettings().compaction);
+        const key = JSON.stringify([general, own ?? null]);
+        // A general reserve is the owner's choice for every model: the models are not read then.
+        const list = own?.reserveTokens === undefined ? (safe(models) ?? []) : undefined;
+        const count = list?.length;
+
+        if (last !== undefined && last.key === key && last.list === list && last.count === count) {
+            return last.result;
+        }
+
+        const result = list === undefined ? general : withModels(settings, general, own, list);
+
+        last = { key, list, count, result };
+
+        return result;
+    };
+}
+
+type OwnCompaction = ReturnType<SettingsManager["getSettings"]>["compaction"];
+
+function withModels(settings: SettingsManager, general: Partial<CompactionPolicy>, own: OwnCompaction, models: Iterable<ReserveModel>): CompactionSettings {
     const modelOverrides: Record<string, Partial<CompactionPolicy>> = {};
 
-    for (const model of safe(() => [...models()]) ?? []) {
+    for (const model of models) {
         const name = `${model.provider}/${model.id}`;
         const values = safe(() => settings.getCompactionSettings(model));
         const set = own?.modelOverrides?.[name]?.reserveTokens !== undefined;

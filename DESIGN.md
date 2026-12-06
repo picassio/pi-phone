@@ -1072,7 +1072,9 @@ so Pi changes them through the settings tools; "the last session" is the one the
   `cannotAllow`), anyone who can steer declines, and a plain Allow is refused. `AskCard` in `transcript.js`; the
   decision is kept with `ask: true` (Answered / Declined). What its person types and has not sent is kept in this
   browser (`ask-answers.js`, PP-487 from pi-pocket 0.28.0): `pocket.ask.<person>.<session>`, by ask (`id@callId`, the
-  same when the call asks again after a restart), a secret field never. It goes only on a sure sign that the ask
+  same when the call asks again after a restart; with no call `id@createdAt`, where `createdAt` is the time the task
+  first asked it, kept in a task document, `AskTimes`, by `askedAt`: PP-596, pi-pocket c7ed30fb; `askedAt` refuses a
+  task not live in the session, `test/ask-time.test.ts`), a secret field never. It goes only on a sure sign that the ask
   ended: Send or Decline on the card, the session's decisions saying its call was answered or declined since it asked,
   its call's result in the transcript (`settleShownAsks` in `store.js`, on each view), or sign-out. A view without the
   card says nothing: after a restart the server's first view comes before the tool, run again (`replay: "safe"`), asks
@@ -1986,7 +1988,11 @@ so Pi changes them through the settings tools; "the last session" is the one the
     self-compaction are unchanged. A run that failed with no failed answer of its own (its compaction failed) keeps a
     "Run failed: why" line at the end of the open transcript until a run starts (`transcript.js`, from the session
     list's `failure`); the list's row and the phone's `failed` event already said it. `test/compaction-reserve.test.ts`,
-    `test/run-failure-ui.test.ts`.
+    `test/run-failure-ui.test.ts`. Pi Durable reads these settings about 22 times a tool round (each `resolveSettings`
+    spreads them), so `compactionReader` gives one result back while Pi's settings and the model list stay the same,
+    and the app keeps the model list 5 seconds, read again when the providers or their models change
+    (`#knownModels`, `knownModelsChanged`; PP-596, pi-pocket c09e0d31): with 1,669 models a tool round took about
+    half the CPU after.
   - **Self-compaction** (PP-473, story PP-472; the owner's ask of 2026-11-09: an orchestrator session that waits long
     should not pay for a cold cache when its agents report back; `self-compact.ts`, `extensions/self-compact.ts`, module
     "Compact while waiting"). Anthropic's prompt cache lasts 5 minutes: a wake-up after it writes the whole context
@@ -3398,6 +3404,14 @@ so Pi changes them through the settings tools; "the last session" is the one the
   (`sayWhatWasSkipped`). The Schedules sheet, the Running now board and the schedule tool's list show the count. A
   one-time schedule never skips. A pause or resume hands the schedule to a new task that keeps the request id of the
   last message (`input.last`, 81ca1479). `test/schedules-queue.test.ts`, `test/schedules-ui.test.ts`.
+- **A spend limit skips a repeat** (PP-596, from pi-pocket 0.33's c7ed30fb). `#stopped` marks a spend limit
+  (`spend: true`) apart from nobody left to steer. In the commit that would send, a repeat held back by a spend limit
+  skips that time (`Schedule.spendSkipped`, `spendSkippedAt`, the next time; `runs` stays) and the chat says it in
+  `sayWhatWasSkipped`'s counted line, with the limit's words; a one-time schedule, and any schedule whose person can
+  no longer steer, is cancelled as before. A count of its own, so the Schedules sheet, the Running now board and the
+  tool's list keep saying why each skip was ("for a spend limit"); `held()` answers `skips`, and the board's held
+  line says "At its time it is skipped" for such a repeat (`heldSkips`). `test/schedules.test.ts`,
+  `test/schedules-ui.test.ts`.
 - **Pause, windows, compact first** (PP-574, from pi-pocket #303, #324, #342). `Schedules.pause(id, paused, by)`
   (`POST /api/c/<id>/schedules/<sid>/pause` `{ paused }`, and the `schedule` tool's pause/resume with `by: "pi"`)
   sets `Schedule.paused`, gives the schedule a new task (`#handOff`) and aborts the old one,

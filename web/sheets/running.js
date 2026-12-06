@@ -164,10 +164,21 @@ function Scheduled({ schedules, now, steer, go }) {
                             </div>`
                         }
                         ${
+                            // Times a spend limit held it back (PP-596).
+                            schedule.spendSkipped > 0 &&
+                            html`<div class="muted small" data-part="running-spend-skipped">
+                                ${tn(schedule.spendSkipped, "Skipped {n} time for a spend limit.", "Skipped {n} times for a spend limit.")}
+                            </div>`
+                        }
+                        ${
                             schedule.held &&
                             html`<div class="rb-held small">
                                 <${StateTag} tone="warn" label=${t("Held")} />
-                                ${t("{why}. At its time it is cancelled, unless that changes first.", { why: schedule.held })}
+                                ${
+                                    schedule.heldSkips
+                                        ? t("{why}. At its time it is skipped, unless that changes first.", { why: schedule.held })
+                                        : t("{why}. At its time it is cancelled, unless that changes first.", { why: schedule.held })
+                                }
                             </div>`
                         }
                     </div>
