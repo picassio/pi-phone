@@ -224,6 +224,16 @@ export const PASSWORD_SHOWN =
     "[...document.querySelectorAll('input[type=password]')].some((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== 'hidden'; })";
 
 /** Groups the page keeps of each kind; the words show fewer (`SHOWN`). */
+/**
+ * The document's own height (PP-147), as `rootHeight()`: the root's scrollHeight, and the body's unless the body scrolls
+ * by itself (an html whose overflow is not visible keeps the body's from going to the view): then the body is a box the
+ * page scrolls in, as an app shell's main area is, and its scrollHeight is not the document's. The screenshot's
+ * `PAGE_HEIGHT` and the layout check's `scroller` and `grown` read it.
+ */
+export const ROOT_HEIGHT =
+    "const bodyBoxed = () => document.body !== null && document.compatMode !== 'BackCompat' && getComputedStyle(document.documentElement).overflowY !== 'visible' && getComputedStyle(document.body).overflowY !== 'visible'; " +
+    "const rootHeight = () => Math.max(document.documentElement.scrollHeight, document.body === null || bodyBoxed() ? 0 : document.body.scrollHeight);";
+
 const FINDS_KEPT = 20;
 /** Groups shown in words, of each kind. */
 const SHOWN = 3;
@@ -1668,13 +1678,15 @@ ${PAGE_HELPERS}
   // A page that does not scroll itself but inside a box, half a screen or more (the view is as tall as the picture now),
   // that still hides content below (an app shell, PP-440): the most hidden one.
   let shellBox;
-  for (const e of document.body && document.documentElement.scrollHeight <= innerHeight + 1 ? measuredAll : []) {
+  // A body that scrolls by itself is one such box (PP-147).
+  ${ROOT_HEIGHT}
+  for (const e of document.body && document.documentElement.scrollHeight <= innerHeight + 1 ? (bodyBoxed() && !modal ? [document.body, ...measuredAll] : measuredAll) : []) {
     if (e.clientHeight < Math.min(VH, 800) / 2 || e.clientWidth < W / 2 || e.scrollHeight <= e.clientHeight + 2 || !/^(auto|scroll|overlay)$/.test(css(e).overflowY)) continue;
     if (!shellBox || e.scrollHeight - e.clientHeight > shellBox.full - shellBox.shown) shellBox = { what: name(e), shown: e.clientHeight, full: e.scrollHeight };
   }
   // A document laid out as tall as its picture that grew past it all the same (PP-552): a script sized it again from the
   // view's new height, or a style sheet the render could not read did. Under the 4000 px a picture is cut at.
-  const rootFull = Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0);
+  const rootFull = rootHeight();
   const grown = window.__piViewKept > 0 && innerHeight > window.__piViewKept && innerHeight < 4000 && rootFull > innerHeight + 1 ? { shown: innerHeight, full: Math.ceil(rootFull) } : undefined;
   const errors = Array.isArray(window.__piPageErrors) ? window.__piPageErrors.slice(0, 5).map((x) => String(x).slice(0, 300)) : [];
   // What a file page logged as errors (PP-545, PAGE_SHIM): console.error calls, scripts and stylesheets that failed.

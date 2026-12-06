@@ -1586,6 +1586,16 @@ so Pi changes them through the settings tools; "the last session" is the one the
     linear.app, framer.com, tailwindcss.com, astro.build, supabase.com at 390 and 1280) give the same heights as before.
     Tests: `chrome-renderer.test.ts` (svh, dvh in calc, html and body at 100 %, a media query on height and
     orientation, a style attribute, an 18vh margin, at 390, 1280 and 1920; the --vh script; a shell).
+  - **A body that scrolls by itself** (PP-147; found 2026-10-25 as a picture one screen high, the rest of the page
+    missing; reproduced 2026-12-06 on the phone with html at 100 % and `overflow: hidden`, body at 100 % and `overflow:
+    auto`: a 390×2979 picture, the body's 844 px on top and white below, the layout check silent). The body's
+    scrollHeight was taken as the document's, so the page counted as one that scrolls itself and `FREEZE_VIEW` held the
+    html, and the body in it, at one screen. Now `ROOT_HEIGHT` (`layout-check.ts`) leaves the body out of the document's
+    height when it scrolls by itself (html's overflow not visible, so the body's does not go to the view; standards
+    mode), and the body is one of the boxes `PAGE_HEIGHT` and the layout check's `scroller` look at: it grows with the
+    view like a main area, and one of a fixed height is said ("The page scrolls inside body …"). The phone's renderer
+    no longer reads `getContentHeight()` since PP-440. Tests: `chrome-renderer.test.ts` (`/body-shell` at 390 and
+    1280, `/body-fixed`).
   - **Entrances at the picture** (PP-521; measured 2026-11-20 in session #317051 on auton-ui's Rail and ZeroHop's
     site: a render showed a whileInView stagger at 0.7 and 0 opacity after 2 s, and an observer-gated rail empty after
     6 s, while Playwright's Chrome showed every card within 900 ms; the layout check said nothing, as opacity 0 was

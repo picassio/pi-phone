@@ -125,7 +125,23 @@ const shellPage = (main: string) => `<!doctype html><meta name="viewport" conten
 html,body{margin:0;height:100%;overflow:hidden;font:16px/24px sans-serif}.shell{display:flex;flex-direction:column;height:100vh}
 header{height:48px;flex:none}main{${main};overflow-y:auto}.row{height:96px}</style>
 <div class="shell"><header>App</header><main id="m">${Array.from({ length: 30 }, (_, i) => `<div class="row">Row ${i + 1}</div>`).join("")}</main></div>`;
-const SHELLS: Record<string, string> = { "/shell": shellPage("flex:1"), "/fixed-shell": shellPage("height:600px;flex:none") };
+/**
+ * A body that scrolls by itself (PP-147): html's overflow hidden keeps the body's from going to the view, so the body is
+ * the box the page scrolls in, 48 px of heading and 30 rows of 96 px. `/body-shell`'s body is as tall as the view,
+ * `/body-fixed`'s 600 px whatever the view.
+ */
+const bodyPage = (body: string) => `<!doctype html><meta name="viewport" content="width=device-width"><style>
+html{height:100%;overflow:hidden}body{margin:0;${body};overflow-y:auto;font:16px/24px sans-serif}h1{margin:0;height:48px;font-size:20px}.row{height:96px}</style>
+<h1>App</h1>${Array.from({ length: 30 }, (_, i) => `<div class="row">Row ${i + 1}</div>`).join("")}`;
+const SHELLS: Record<string, string> = {
+    "/shell": shellPage("flex:1"),
+    "/fixed-shell": shellPage("height:600px;flex:none"),
+    "/body-shell": bodyPage("height:100%"),
+    "/body-fixed": bodyPage("height:600px"),
+};
+
+/** How tall the body is laid out, and where its last row is, in the picture. */
+const BODY_PLACES = `JSON.stringify({ body: document.body.clientHeight, last: Math.round(document.querySelector(".row:last-child").getBoundingClientRect().bottom) })`;
 
 /**
  * Landing pages whose first screen the view's height sizes, then a 174 px section (PP-552): laid out as tall as the
@@ -235,6 +251,25 @@ test("a whole page that scrolls in its main area is pictured whole; a file page 
 
         assert.deepEqual(fixed!.layout?.scroller, { what: 'main#m "Row 1Row 2Row 3Row 4Row 5Row 6"', shown: 600, full: 2880 });
         assert.match(describeLayout(fixed!.layout!), /The page scrolls inside main#m "Row 1[^"]*": the picture shows 600 of its 2880 px, the rest is not in it\./);
+
+        // A body that scrolls by itself, as tall as the view (PP-147): the box the page scrolls in, grown to show all of it.
+        // It was taken for the document: the view frozen at one screen, the body 844 px in a 2928 px picture, white below.
+        for (const width of [390, 1280]) {
+            const [body] = await screenshots.render(`http://127.0.0.1:${appPort}/body-shell`, { widths: [width], settleMs: 100, check: BODY_PLACES });
+
+            assert.equal(body!.height, 2928, `at ${width}`);
+            assert.deepEqual(JSON.parse(body!.check!), { body: 2928, last: 2928 }, `the body as tall as the picture at ${width}`);
+        }
+
+        const [bodyChecked] = await screenshots.render(`http://127.0.0.1:${appPort}/body-shell`, { widths: [390], settleMs: 100 });
+
+        assert.equal(bodyChecked!.layout?.scroller, undefined, "nothing left hidden");
+
+        // A body of a fixed height hides the rest whatever the view: said with its numbers, as a main area's is.
+        const [bodyFixed] = await screenshots.render(`http://127.0.0.1:${appPort}/body-fixed`, { widths: [390], settleMs: 100 });
+
+        assert.deepEqual(bodyFixed!.layout?.scroller && { shown: bodyFixed!.layout.scroller.shown, full: bodyFixed!.layout.scroller.full }, { shown: 600, full: 2928 });
+        assert.match(describeLayout(bodyFixed!.layout!), /The page scrolls inside body\b[^:]*: the picture shows 600 of its 2928 px, the rest is not in it\./);
 
         // A document that scrolls itself keeps its own height.
         const [tall] = await screenshots.render(`http://127.0.0.1:${appPort}/tall`, { widths: [390], settleMs: 100 });

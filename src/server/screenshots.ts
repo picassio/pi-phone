@@ -13,7 +13,7 @@
  */
 
 /** What the service renders: an address on the app's server, or any http(s) page. */
-import { FINISH_ANIMATIONS, layoutCheck, type LayoutReport, parseLayout } from "./layout-check.ts";
+import { FINISH_ANIMATIONS, layoutCheck, type LayoutReport, parseLayout, ROOT_HEIGHT } from "./layout-check.ts";
 import { type RenderStep, stepsScript } from "./render-steps.ts";
 
 export type RenderRequest = {
@@ -170,11 +170,15 @@ const FREEZE_VIEW = `(() => {
  * A document that scrolls itself keeps the view it was measured in (PP-552, `FREEZE_VIEW`): laid out as tall as the
  * picture, its 100svh first screen grew by as much and pushed the rest out of the picture (a 1018 px picture of the
  * first screen only).
+ *
+ * A body that scrolls itself (PP-147: html and body 100% tall, html's overflow hidden, body's auto) is such a box, not the
+ * document: its scrollHeight is what it hides, not the document's height. Taken as the document's, the view was frozen at
+ * one screen and the picture was that screen with white below it.
  */
 export const PAGE_HEIGHT =
-    "(() => { const root = Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0); let hidden = 0; " +
-    `if (root > innerHeight + 1) { ${FREEZE_VIEW}; return Math.ceil(Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0)); } ` +
-    "for (const e of document.body ? document.body.querySelectorAll('*') : []) { " +
+    `(() => { ${ROOT_HEIGHT} const root = rootHeight(); let hidden = 0; ` +
+    `if (root > innerHeight + 1) { ${FREEZE_VIEW}; return Math.ceil(rootHeight()); } ` +
+    "for (const e of document.body ? [...(bodyBoxed() ? [document.body] : []), ...document.body.querySelectorAll('*')] : []) { " +
     "if (e.clientHeight < innerHeight / 2 || e.clientWidth < innerWidth / 2 || e.scrollHeight <= e.clientHeight || !/^(auto|scroll|overlay)$/.test(getComputedStyle(e).overflowY)) continue; " +
     "hidden = Math.max(hidden, e.scrollHeight - e.clientHeight); } " +
     "return Math.ceil(Math.max(root, innerHeight + hidden)); })()";
