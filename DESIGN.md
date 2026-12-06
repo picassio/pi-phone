@@ -2224,6 +2224,11 @@ so Pi changes them through the settings tools; "the last session" is the one the
       the per-session `context.session*` helps now point at their global setting's values instead of repeating them.
       `test/subagent-retire.test.ts` (its clock moves by days), `test/subagents-ui.test.ts`,
       `test/subagent-settings-ui.test.ts`.
+  - **Reports across a restart** (PP-600, checked against pi-pocket 0.33's rescan of linked sessions' recent runs): a
+    subagent's answer is not lost here, as the reporter (`deliver` resubmits under its request id and finds the
+    settled submission) and the courier (`outbox`, `sending`) are durable tasks. Proved by two runs, closing the app
+    while the subagent works and while its report waits for the courier; each arrives once after the restart
+    (`test/subagents.test.ts`). No rescan added.
 - **Server edition** (`--platform server`, PP-20; the owner's decision of 2026-10-20, board epic PP-19): the same server in
   Docker (`Dockerfile`, `deploy/`), behind Caddy. `main.ts` runs as `phone` unless told `--platform server` (the image sets `PI_PHONE_PLATFORM=server`). On a
   server, Pi's browser is a `ChromeEngine` with its profile kept in `~/.pi/mobile/browser`, screenshots come from
