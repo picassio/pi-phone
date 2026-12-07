@@ -12,6 +12,9 @@
     <string name="downloads_no_file">Android không tạo được tệp trong Tải xuống.</string>
     <string name="starting">Đang khởi động…</string>
     <string name="starting_server">Đang khởi động máy chủ…</string>
+    <string name="connecting">Đang kết nối máy chủ…</string>
+    <string name="server_busy">Máy chủ chưa trả lời (bận %1$d giây)</string>
+    <string name="server_busy_note">Máy chủ vẫn chạy nhưng đang bận; thường nó sẽ tự trả lời lại.</string>
     <string name="unpacking">Đang giải nén runtime…</string>
     <string name="unpacking_note">Lần khởi động đầu sau khi cài hoặc cập nhật; mất khoảng một phút.</string>
     <string name="updating">Đang cập nhật…</string>

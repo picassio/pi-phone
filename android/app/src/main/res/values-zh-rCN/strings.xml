@@ -12,6 +12,9 @@
     <string name="downloads_no_file">Android 未能在“下载”中创建文件。</string>
     <string name="starting">正在启动…</string>
     <string name="starting_server">正在启动服务器…</string>
+    <string name="connecting">正在连接服务器…</string>
+    <string name="server_busy">服务器暂未响应（忙碌 %1$d 秒）</string>
+    <string name="server_busy_note">服务器仍在运行，但正忙；通常会自行恢复响应。</string>
     <string name="unpacking">正在解压运行时…</string>
     <string name="unpacking_note">安装或更新后的首次启动，需要大约一分钟。</string>
     <string name="updating">正在更新…</string>

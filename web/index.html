@@ -187,6 +187,55 @@
                 addEventListener("load", watch, true);
             })();
         </script>
+        <!--
+            Errors the app's script did not catch, and promises nobody waited on, go to the server's log (PP-606):
+            each once, at most 10 a page, cut short. A file that did not load is the boot watch's above (an Event, not
+            an ErrorEvent). The post's own failure is let go: reporting it would be one more to report.
+        -->
+        <script>
+            (function () {
+                var sent = 0;
+                var seen = {};
+                var cut = function (value, max) {
+                    var text = value === undefined || value === null ? "" : String(value);
+                    return text.length > max ? text.slice(0, max) : text;
+                };
+                var report = function (fields) {
+                    var key = fields.kind + "\n" + fields.message + "\n" + (fields.source || "") + "\n" + (fields.line || "");
+                    if (sent >= 10 || seen[key]) return;
+                    seen[key] = true;
+                    sent++;
+                    fields.page = location.pathname;
+                    try {
+                        fetch("api/client-errors", {
+                            method: "POST",
+                            keepalive: true,
+                            headers: { "X-Pocket": "1", "content-type": "application/json" },
+                            body: JSON.stringify(fields),
+                        }).catch(function () {});
+                    } catch (error) {}
+                };
+                addEventListener("error", function (event) {
+                    if (!(event instanceof ErrorEvent)) return;
+                    report({
+                        kind: "error",
+                        message: cut(event.message, 1000),
+                        source: cut(event.filename, 300),
+                        line: event.lineno,
+                        column: event.colno,
+                        stack: cut(event.error && event.error.stack, 4000),
+                    });
+                });
+                addEventListener("unhandledrejection", function (event) {
+                    var reason = event.reason;
+                    report({
+                        kind: "rejection",
+                        message: cut(reason && reason.message ? reason.message : reason, 1000),
+                        stack: cut(reason && reason.stack, 4000),
+                    });
+                });
+            })();
+        </script>
         <script type="module" src="app.js"></script>
     </body>
 </html>

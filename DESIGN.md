@@ -74,6 +74,35 @@ files/tmp/        TMPDIR
   with `HOME`, `PREFIX`, `PATH`, `LD_LIBRARY_PATH`, `TMPDIR`, `SSL_CERT_FILE`, `LANG` set. Log in
   `files/log/server.log` (appended, never cut). An exception nothing caught is written there with its stack under a
   `FATAL` line before the server exits with 1 (`fatal.ts`).
+- What server.log says when something stands still (PP-606, after a session that would not open and a reopened app that
+  showed "Starting…" over a server that had run for a day, with nothing in the log). Every line that matters has its
+  time: the server's errors and warnings (`stampConsole`), the start (`since:` under "pi-phone is running."), and the
+  app's own `pi-phone app: <time> …` lines (`PiService.note`).
+  - The loop watch (`loop-watch.ts`, `loop-watch-worker.ts`, `loop-watch-clock.ts`): the main thread beats every 0.5 s
+    into a SharedArrayBuffer, and writes a label as it starts something (`loopLabel`: each HTTP request's method and
+    path, never its query, a long path part left out; a session's first view on its event stream; each tool call, in
+    `extensions/policy.ts`'s `beforeTool`; the app's opening). A worker reads both each second and, when the beat is
+    older than 2 s, writes `pi-phone loop: <time> the server's event loop has stood still for N s (since …); last
+    started: <label> (N s before it stood still); rss N MB` itself (`writeSync(2)`: the main thread's writes wait for
+    its loop), again at 10, 30, 60, 120, 300 and 600 s, and `… runs again after about N s still` when it beats again;
+    at most 20 stalls an hour, the next line counting those left out. Cost while nothing stands still: a 0.5 s timer
+    and a 1 s one in the worker, and a copy of at most 240 bytes per label.
+  - The web app's errors nobody caught (`error` with an ErrorEvent, `unhandledrejection`): `web/index.html` posts each
+    once, at most 10 a page, to `POST /api/client-errors` (anyone signed in); `client-errors.ts` writes
+    `pi-phone web: <time> an uncaught error in <person>'s page <path>: <message> (at <file:line:col>)` and the stack's
+    first 12 lines, each field cut, through `Secrets.redact`, at most 20 a person in 10 minutes.
+  - As the app opens, `ExitReasons` logs the app process's exits Android kept since the last ones logged
+    (`ActivityManager.getHistoricalProcessExitReasons`, Android 11+): when, the reason in words, status, importance, RSS,
+    PSS and Android's description (the newest logged kept in the shared preferences `exit-reasons`).
+  - The page's renderer gone (`onRenderProcessGone`: a crash, or Android ending it for memory) is a `pi-phone app:`
+    line, then the dead WebView is removed and destroyed and the activity made again, which opens the page it showed;
+    without the handler Android ends the whole app. Only `MainActivity`'s WebView has it: Pi's browser, the screenshot
+    renderer, the progress bubble and the assistant's sheet do not yet, and they share the renderer process.
+  - Measured on the devbox (`scripts/bench-stall.ts`: a synthetic data folder, the real server, `GET /` asked every
+    100 ms while a long session opens): opening a session with 12 000 entries since its last compaction (a first view
+    of 31 MB) took 0.8 to 1.1 s and held the loop at most 0.25 s; `/s/<id>` answers in 5 ms. The app's opening holds
+    it longest: 3 s with 300 sessions, 5.2 to 5.7 s with 5000, mostly Pi Durable reading each session's documents
+    (`findDocument`, synchronous SQLite) at the start; on a phone several times that.
 - One server per data directory, also on phones that end the app's process but not its child (PP-198: the new server
   found `harness.lock` held by a live pid and exited 1). Before each start `PiService.stopEarlierServer` waits for the
   server a destroyed service stopped, and when the lock's pid is this app's `node` running this runtime's `main.ts`
@@ -89,7 +118,10 @@ files/tmp/        TMPDIR
   log (its last 4 MB as a file through the share sheet: `LogProvider`, not exported, read grant on the intent only),
   then the log's last 64 KB scrolled to its end (PP-198).
 - `MainActivity`: starts the service, waits for `GET /` to stop answering 503, reads `ownerToken` from
-  `home/.pi-pocket/config.json`, loads `http://127.0.0.1:8787/login?token=...` in a WebView.
+  `home/.pi-pocket/config.json`, loads `http://127.0.0.1:8787/login?token=...` in a WebView. `GET /` is asked with a
+  2 s read limit (`answers()`): a server that runs (the service's state RUNNING, the app reopened) and does not answer
+  in time is shown as busy, "The server isn't answering (busy N s)", the seconds from the first question it left
+  unanswered, never as starting (PP-606); the screen first says "Connecting to the server…" then.
 - Android 12+ phantom-process killer and OEM battery savers can still kill children; document the adb setting.
 
 ## 3. Server and UI: what we keep from pi-pocket

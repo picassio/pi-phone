@@ -1,0 +1,67 @@
+/**
+ * The loop watch (PP-606): a worker thread that sees the server's event loop stand still and says so in server.log,
+ * with when, for how long, and what the main thread last started (an HTTP route, a session's event stream, a tool).
+ * On 2026-12-07 a session would not open and the reopened app showed "Starting…" over a server that had run for a day:
+ * one that does not answer `GET /` in 2 s looks like one that starts, and the log had nothing.
+ *
+ * The main thread beats (a timer writes the time into a shared buffer) and writes a label as it starts something
+ * (`loopLabel`, a few bytes copied); the worker reads both each second and writes its lines itself, synchronously to
+ * stderr (server.log), as the main thread's own writes wait for its loop. What the lines say: `loop-watch-clock.ts`.
+ */
+import { Worker } from "node:worker_threads";
+import { LOOP_WATCH, loopShared, readLabel } from "./loop-watch-clock.ts";
+
+const shared = loopShared();
+const encoder = new TextEncoder();
+
+/**
+ * What the main thread starts now: one line, its secrets left out by the caller (a path, never its query). Costs a
+ * copy of at most `LABEL_BYTES` (what does not fit is left out), so it is called on every request.
+ */
+export function loopLabel(text: string, now = Date.now()): void {
+    const { times, meta, bytes } = shared;
+
+    Atomics.add(meta, 1, 1);
+    const { written } = encoder.encodeInto(text.replace(/[\r\n\t]+/g, " "), bytes);
+
+    Atomics.store(meta, 0, written);
+    Atomics.store(times, 1, BigInt(now));
+    Atomics.add(meta, 1, 1);
+}
+
+/** What `loopLabel` wrote last, as the worker reads it (for tests). */
+export const loopLabelNow = () => readLabel(shared);
+
+let running: { worker: Worker; beat: NodeJS.Timeout } | undefined;
+
+/** Start the watch: the main thread's beat and the worker. Neither holds the process open. */
+export function startLoopWatch(limits = LOOP_WATCH): void {
+    if (running !== undefined) {
+        throw new Error("The loop watch runs already.");
+    }
+
+    const beat = () => Atomics.store(shared.times, 0, BigInt(Date.now()));
+
+    beat();
+    const timer = setInterval(beat, limits.beatMs);
+
+    timer.unref();
+    const worker = new Worker(new URL("./loop-watch-worker.ts", import.meta.url), {
+        workerData: { buffer: shared.bytes.buffer, limits },
+    });
+
+    worker.unref();
+    worker.on("error", (error) => console.error("The loop watch stopped:", error));
+    running = { worker, beat: timer };
+}
+
+/** Stop it (tests). */
+export async function stopLoopWatch(): Promise<void> {
+    if (running === undefined) {
+        return;
+    }
+
+    clearInterval(running.beat);
+    await running.worker.terminate();
+    running = undefined;
+}

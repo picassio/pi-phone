@@ -13,6 +13,9 @@
     <string name="downloads_no_file">Android did not make the file in Downloads.</string>
     <string name="starting">Starting…</string>
     <string name="starting_server">Starting the server…</string>
+    <string name="connecting">Connecting to the server…</string>
+    <string name="server_busy">The server isn\'t answering (busy %1$d s)</string>
+    <string name="server_busy_note">It is running, but busy with something; it usually answers again on its own.</string>
     <string name="unpacking">Unpacking the runtime…</string>
     <string name="unpacking_note">First start after an install or update; this takes a minute.</string>
     <string name="updating">Updating…</string>

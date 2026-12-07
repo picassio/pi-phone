@@ -9,6 +9,7 @@ import type { User } from "../config.ts";
 import type { Client } from "../room.ts";
 import { accepted, streamCompressor } from "./compress.ts";
 import { conversationId, json } from "./io.ts";
+import { loopLabel } from "../loop-watch.ts";
 
 /** How long a poll waits for events before answering empty, and how long an unpolled session lives. */
 const POLL_HOLD_MS = 25_000;
@@ -169,6 +170,8 @@ export function createEventStreams(app: PocketApp) {
             compressor?.stream.destroy();
             app.detach(client);
         });
+        // Its first view is built now: for a long session, the most the server does at once (PP-606).
+        loopLabel(`the first view of ${client.conversationId === undefined ? "the session list" : `session ${client.conversationId}`} (event stream)`);
         await app.attach(client);
     };
 
@@ -347,6 +350,7 @@ export function createEventStreams(app: PocketApp) {
             keepPoller(created);
 
             try {
+                loopLabel(`the first view of ${created.client.conversationId === undefined ? "the session list" : `session ${created.client.conversationId}`} (long poll)`);
                 await app.attach(created.client);
             } catch (error) {
                 // A first view that failed to build leaves nothing behind.

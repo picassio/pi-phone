@@ -22,6 +22,21 @@ export function fatalText(error: unknown, origin: string, now = new Date()): str
     return `FATAL ${now.toISOString()}: pi-phone stopped on ${what}:\n${describe(error)}\n`;
 }
 
+/**
+ * The server's errors and warnings start with the time (PP-606): server.log is appended for months, and a line without
+ * one cannot be put on a day.
+ */
+export function stampConsole(
+    target: { error: (...args: unknown[]) => void; warn: (...args: unknown[]) => void } = console,
+    now: () => Date = () => new Date(),
+): void {
+    for (const level of ["error", "warn"] as const) {
+        const write = target[level].bind(target);
+
+        target[level] = (...args: unknown[]) => write(now().toISOString(), ...args);
+    }
+}
+
 /** Log every uncaught exception (`fatalText`) to stderr, then exit with 1. */
 export function installFatalLog(write: (text: string) => void = (text) => void writeSync(2, text), exit: (code: number) => void = (code) => process.exit(code)): void {
     process.on("uncaughtException", (error, origin) => {

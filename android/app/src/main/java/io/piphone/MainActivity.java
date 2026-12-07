@@ -97,6 +97,13 @@ public final class MainActivity extends Activity {
             (action) -> web.post(() -> web.evaluateJavascript(VoicePage.action(action), null));
     /** One automatic check per process: the activity comes and goes, the process stays. */
     private static volatile boolean checked = false;
+    /** The page to open again once the activity is made again after its renderer was gone (`onRenderProcessGone`). */
+    private static volatile String reopenPath = null;
+    /**
+     * The activity is made again after its renderer was gone: the intent it gets again (a notification's session, a call
+     * to start) was done already.
+     */
+    private static volatile boolean rendererGone = false;
 
     /** Android's installer reports here: it asks the user first, then says how the install went. */
     private final BroadcastReceiver installStatus = new BroadcastReceiver() {
@@ -379,6 +386,30 @@ public final class MainActivity extends Activity {
                 startActivity(new Intent(Intent.ACTION_VIEW, url));
                 return true;
             }
+
+            /**
+             * The page's renderer is gone (it crashed, or Android ended it for memory): without this Android ends the whole
+             * app (PP-606). The line goes to server.log; the dead WebView goes, and the activity is made again, which signs
+             * in and opens the page it showed.
+             */
+            @Override
+            public boolean onRenderProcessGone(WebView view, android.webkit.RenderProcessGoneDetail detail) {
+                String url = view.getUrl();
+                String path = url != null && url.startsWith(BASE + "/") && !url.startsWith(BASE + "/login") ? url.substring(BASE.length()) : null;
+                int priority = detail.rendererPriorityAtExit();
+                String why = detail.didCrash() ? "it crashed"
+                        : "Android ended it (priority " + (priority == WebView.RENDERER_PRIORITY_IMPORTANT ? "important"
+                                : priority == WebView.RENDERER_PRIORITY_BOUND ? "bound" : "waived") + ")";
+                PiService.note(PiService.logFile(getFilesDir()), "the app's page lost its renderer: " + why + ", on "
+                        + (path != null ? path : url == null ? "no page" : "the app's own screen") + "; the page loads again");
+                reopenPath = path;
+                rendererGone = true;
+                android.view.ViewGroup parent = (android.view.ViewGroup) view.getParent();
+                if (parent != null) parent.removeView(view);
+                view.destroy();
+                recreate();
+                return true;
+            }
         });
         web.setWebChromeClient(new WebChromeClient() {
             /**
@@ -420,12 +451,20 @@ public final class MainActivity extends Activity {
         web.addJavascriptInterface(new Bridge(), "PiPhoneApp");
         setContentView(web);
         registerReceiver(installStatus, new IntentFilter(Updater.INSTALL_STATUS));
-        status(getString(R.string.starting), null);
+        // A server that runs already (the app was closed, the service was not) is not starting (PP-606).
+        status(getString(PiService.state() == PiService.State.RUNNING ? R.string.connecting : R.string.starting), null);
+        // Why the app's process ended before, since the last ones logged (PP-606).
+        File log = PiService.logFile(getFilesDir());
+        new Thread(() -> ExitReasons.log(this, log), "pi-exit-reasons").start();
 
         startForegroundService(new Intent(this, PiService.class));
-        pendingSession = getIntent().getIntExtra(PiService.EXTRA_SESSION, -1);
-        pendingAssistantSheet = getIntent().getBooleanExtra(PiAssistantSession.EXTRA_ASSISTANT_SHEET, false);
-        voiceIntent(getIntent());
+        if (rendererGone) {
+            rendererGone = false;
+        } else {
+            pendingSession = getIntent().getIntExtra(PiService.EXTRA_SESSION, -1);
+            pendingAssistantSheet = getIntent().getBooleanExtra(PiAssistantSession.EXTRA_ASSISTANT_SHEET, false);
+            voiceIntent(getIntent());
+        }
         new Thread(this::waitForServer, "pi-wait").start();
     }
 
@@ -520,6 +559,10 @@ public final class MainActivity extends Activity {
     private void waitForServer() {
         PiService.State last = null;
         String lastStep = null;
+        // A running server that does not answer: since when (elapsed realtime, ms; -1 while it is not running), and the
+        // seconds last shown.
+        long busySince = -1;
+        long busyShown = -1;
         while (!loaded) {
             PiService.State state = PiService.state();
             if (state == PiService.State.FAILED) {
@@ -544,6 +587,7 @@ public final class MainActivity extends Activity {
                     status(getString(R.string.starting_server), null);
                 }
             }
+            long asked = android.os.SystemClock.elapsedRealtime();
             if ((state == PiService.State.STARTING || state == PiService.State.RUNNING) && answers()) {
                 PiService.markRunning();
                 try {
@@ -553,9 +597,12 @@ public final class MainActivity extends Activity {
                     pendingAssistantSheet = false;
                     int voice = pendingVoice;
                     pendingVoice = -1;
+                    // The page shown before its renderer was gone, when nothing else asks for one.
+                    String reopen = reopenPath;
+                    reopenPath = null;
                     // A call to start or show: its session, and the web app does the rest (`voice` in `web/app.js`).
                     String next = voice >= 0 ? "/s/" + voice + "?voice=" + pendingVoiceWhat
-                            : assistant ? "/?sheet=assistant" : session < 0 ? null : "/s/" + session;
+                            : assistant ? "/?sheet=assistant" : session >= 0 ? "/s/" + session : reopen;
                     String url = BASE + "/login?token=" + Uri.encode(PiService.ownerToken(this))
                             + (next == null ? "" : "&next=" + Uri.encode(next));
                     loaded = true;
@@ -569,6 +616,21 @@ public final class MainActivity extends Activity {
                     failure(getString(R.string.cannot_sign_in), e.toString(), true);
                 }
                 return;
+            }
+            // Running, and not answering within 2 s: busy, not starting (PP-606). It ran before, so this is no start;
+            // the seconds count from the first question it left unanswered.
+            if (state == PiService.State.RUNNING) {
+                if (busySince < 0) busySince = asked;
+                long seconds = (android.os.SystemClock.elapsedRealtime() - busySince) / 1000;
+                if (seconds != busyShown) {
+                    busyShown = seconds;
+                    status(getString(R.string.server_busy, seconds), getString(R.string.server_busy_note));
+                }
+            } else if (busySince >= 0) {
+                busySince = -1;
+                busyShown = -1;
+                // Shown again for the state it is in now (a restart, an update).
+                last = null;
             }
             try {
                 Thread.sleep(500);

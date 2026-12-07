@@ -454,10 +454,13 @@ public final class PiService extends Service {
         }
     }
 
-    /** A line of the app's own in server.log, beside the server's. */
-    private static void note(File log, String line) {
+    /**
+     * A line of the app's own in server.log, beside the server's, with the time (PP-606: the log is appended for months).
+     * From any thread: the service's, the activity's, the WebView's.
+     */
+    static synchronized void note(File log, String line) {
         try (java.io.FileOutputStream out = new java.io.FileOutputStream(log, true)) {
-            out.write(("pi-phone app: " + line + "\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            out.write(("pi-phone app: " + java.time.Instant.now() + " " + line + "\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
         } catch (IOException e) {
             Log.w(TAG, "server.log: " + e);
         }

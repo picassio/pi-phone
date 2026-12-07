@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
-import { fatalText } from "../src/server/fatal.ts";
+import { fatalText, stampConsole } from "../src/server/fatal.ts";
 
 const fatal = pathToFileURL(join(import.meta.dirname, "../src/server/fatal.ts")).href;
 
@@ -48,4 +48,19 @@ test("the text for a value that is not an Error", () => {
 
 test("the server installs it", () => {
     assert.match(readFileSync(join(import.meta.dirname, "../src/server/main.ts"), "utf8"), /^installFatalLog\(\);$/m);
+});
+
+// PP-606: server.log's errors had no time, so nobody could tell which day one came from.
+test("the server's errors and warnings start with the time", () => {
+    const said: unknown[][] = [];
+    const target = { error: (...args: unknown[]) => said.push(args), warn: (...args: unknown[]) => said.push(args) };
+
+    stampConsole(target, () => new Date(0));
+    target.error("Unhandled rejection:", "x");
+    target.warn("slow");
+    assert.deepEqual(said, [
+        ["1970-01-01T00:00:00.000Z", "Unhandled rejection:", "x"],
+        ["1970-01-01T00:00:00.000Z", "slow"],
+    ]);
+    assert.match(readFileSync(join(import.meta.dirname, "../src/server/main.ts"), "utf8"), /^stampConsole\(\);$/m);
 });

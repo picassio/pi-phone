@@ -5,6 +5,7 @@
  */
 import { defineExtension, hook, section, ToolTask } from "@earendil-works/pi-durable";
 import type { PocketHost } from "../host.ts";
+import { loopLabel } from "../loop-watch.ts";
 import { EXTENSIONS, TOOLS } from "../policy.ts";
 import { mayUseMachines, NOT_FOR_TEAMMATES } from "./sharing.ts";
 
@@ -29,6 +30,9 @@ export default function createPolicy(host: PocketHost) {
         hooks: [
             hook(ToolTask, {
                 beforeTool: async (call, api) => {
+                    // Every tool call comes here first, policy or not: the loop watch names it (PP-606).
+                    loopLabel(`tool ${call.name} in session ${api.conversationId}`);
+
                     // A teammate's message in a shared session (PP-57): the owner's machines only where the share allows.
                     if ((call.name === "machine_run" || call.name === "machine_copy" || host.sessionMachine(Number(api.conversationId)) !== undefined) && !mayUseMachines(host, Number(api.conversationId))) {
                         return { block: NOT_FOR_TEAMMATES };

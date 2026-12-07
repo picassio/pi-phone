@@ -26,7 +26,8 @@ import { PhoneSettingsFile } from "./phone-settings.ts";
 import { Tailnet } from "./tailnet.ts";
 import { ChromeEngine } from "./browser/pi-browser.ts";
 import { ChromeRenderer } from "./chrome-renderer.ts";
-import { installFatalLog } from "./fatal.ts";
+import { installFatalLog, stampConsole } from "./fatal.ts";
+import { loopLabel, startLoopWatch } from "./loop-watch.ts";
 import { startupNow, startupText } from "./startup-step.ts";
 
 const RESTART_CODE = 75;
@@ -155,6 +156,11 @@ process.on("SIGUSR2", () => void stop(RESTART_CODE));
 process.on("unhandledRejection", (error) => console.error("Unhandled rejection:", error));
 // An exception nothing caught: its stack in the log under a FATAL line, then exit 1 (the phone's failure screen shows it).
 installFatalLog();
+// Errors and warnings with the time they came at; the loop watch's lines have theirs (PP-606).
+stampConsole();
+// A worker that logs the event loop standing still past 2 s, and what it last started (PP-606): from here on, so a
+// slow start is in the log too.
+startLoopWatch();
 
 /**
  * Answers requests once the app is open; until then, a short "starting", and during a long first start (an upgrade of
@@ -229,6 +235,9 @@ if (options.platform === "server" && !existsSync(chrome)) {
     process.exit(CONFIG_ERROR_CODE);
 }
 
+// The longest the loop stands still at all (PP-606: 3 s with 300 sessions on the devbox, 5.7 s with 5000, most of it
+// Pi Durable reading each session's documents): named, so its stall in the log says so.
+loopLabel("opening the app (its database and sessions)");
 const opened = await App.open({
     dataDir: options.data,
     defaultCwd: options.cwd,
@@ -315,6 +324,8 @@ const token = encodeURIComponent(opened.config.ownerToken);
     }
 
     console.log("\npi-phone is running.");
+    // When it started: the log is appended across restarts (PP-606).
+    console.log(`  since:    ${new Date().toISOString()} (pid ${process.pid})`);
     console.log(`  data:     ${options.data}`);
     console.log(`  sessions: new sessions start in ${options.cwd}`);
     // Under the app (PiService), never the token: its log is a file Pi's tools can read, and the app signs itself in.

@@ -14,7 +14,18 @@ import { intelligentUiFile, katexFile, serveApp, serveFile, TYPES, VENDOR, WEB }
 import { type HttpOptions, json } from "./http/io.ts";
 import { join as joinPage, login, recover, sharePage } from "./http/sign-in.ts";
 import { themeFile } from "./http/theme-routes.ts";
+import { loopLabel } from "./loop-watch.ts";
 import type { PocketApp } from "./app.ts";
+
+/**
+ * A request as the loop watch names it (PP-606): its method and path, never its query (a sign-in's token), and a long
+ * part of the path (an invite's code, a share's key) left out.
+ */
+const requestLabel = (method: string | undefined, path: string) =>
+    `${method ?? "GET"} ${path
+        .split("/")
+        .map((part) => (part.length > 24 ? "…" : part))
+        .join("/")}`;
 
 /**
  * The one address besides its own the app page may send to (PP-189): OpenAI's realtime calls endpoint, where the page
@@ -34,6 +45,8 @@ export function createHandler(options: HttpOptions) {
 
     return async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
         const url = new URL(request.url ?? "/", "http://pocket.local");
+
+        loopLabel(requestLabel(request.method, url.pathname));
 
         try {
             let path: string;

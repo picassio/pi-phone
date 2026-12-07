@@ -46,6 +46,7 @@ import { inLanguage } from "../phone-events.ts";
 import { machinePaths } from "../machine-paths.ts";
 import { formatPlace, isRemote, parsePlace } from "../places.ts";
 import { activity, runningBoard, runningNow } from "../running.ts";
+import { ClientErrorLog } from "../client-errors.ts";
 import { conversationRoutes } from "./conversation-routes.ts";
 import { createEventStreams } from "./events.ts";
 import { extensionRoute } from "./extension-routes.ts";
@@ -88,6 +89,8 @@ function lanAddresses(): string[] {
 export function createApi(options: HttpOptions, auth: Auth) {
     const { app } = options;
     const { events, poll } = createEventStreams(app);
+    /** The web app's errors it did not catch, to server.log (PP-606). */
+    const clientErrors = new ClientErrorLog((text) => void process.stderr.write(text), (text) => app.secrets.redact(text));
 
     /** The request is the pi-phone app on this phone: its own device (its WebView, signed in here), from this phone. */
     const onThePhone = (request: IncomingMessage): boolean =>
@@ -224,6 +227,13 @@ export function createApi(options: HttpOptions, auth: Auth) {
 
         if (first === "poll" && method === "GET") {
             return poll(request, response, url, user, auth.session(request)?.device?.id);
+        }
+
+        // An error the page did not catch (`web/index.html`), from anyone signed in: to server.log (PP-606).
+        if (first === "client-errors" && second === undefined && method === "POST") {
+            clientErrors.take(user, await readJson(request));
+
+            return json(response, 200, { ok: true });
         }
 
         if (first === "me" && method === "GET") {

@@ -918,5 +918,7 @@
     "A secret's name is an environment variable's: capital letters, digits, and _, not starting with a digit (NPM_TOKEN).": "Tên bí mật là tên biến môi trường: chữ hoa, chữ số và _, không bắt đầu bằng chữ số (NPM_TOKEN).",
     "There is a secret {1} already: pick another name.": "Đã có bí mật {1}: hãy chọn tên khác.",
     "The cache keeper is on (true) or off (false).": "Giữ bộ nhớ đệm ấm là bật (true) hoặc tắt (false).",
-    "Warming subscription accounts is on (true) or off (false).": "Giữ ấm tài khoản subscription là bật (true) hoặc tắt (false)."
+    "Warming subscription accounts is on (true) or off (false).": "Giữ ấm tài khoản subscription là bật (true) hoặc tắt (false).",
+    "kind is error or rejection": "kind là error hoặc rejection",
+    "message is the error's text": "message là nội dung của lỗi"
 }
