@@ -7,6 +7,7 @@ import { t } from "./i18n.js";
 import { api, attempt, navigate, panelsBeside, store } from "./store.js";
 import { html, Icon } from "./ui.js";
 import { endVoice, hideVoice, sessionVoiceMode, setVoiceMode, setVoiceMuted, setVoiceTurns, startVoice, toggleMic, voiceAvailable, voiceLevel, voicePress } from "./voice-call.js";
+import { everySecond } from "./tick.js";
 
 const BARS = 26;
 
@@ -309,11 +310,7 @@ export function ModeChoice({ session, mode, onDone }) {
 export function CallControls({ call, onType, onShow = null }) {
     const [, tick] = useState(0);
 
-    useEffect(() => {
-        const timer = setInterval(() => tick((n) => n + 1), 1000);
-
-        return () => clearInterval(timer);
-    }, []);
+    useEffect(() => everySecond(() => tick((n) => n + 1)), []);
 
     const { view } = store.state;
     const speaking = call.status === "speaking";

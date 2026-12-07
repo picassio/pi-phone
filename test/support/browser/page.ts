@@ -310,7 +310,17 @@ export class BrowserPage {
 
     // ─── Events ─────────────────────────────────────────────────────────────
 
+    /** A test's own listener for this page's DevTools events (tracing's data, for one), besides the page's. */
+    onCdpEvent: ((method: string, params: Json) => void) | undefined;
+
+    /** A DevTools command to this page, for a test that measures what the page does (tracing, emulation). */
+    cdp(method: string, params: Record<string, unknown> = {}, timeoutMs?: number): Promise<Json> {
+        return this.#send(method, params, timeoutMs);
+    }
+
     #event(method: string, params: Json): void {
+        this.onCdpEvent?.(method, params);
+
         switch (method) {
             case "Page.frameNavigated": {
                 const frame = params.frame;

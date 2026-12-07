@@ -58,6 +58,7 @@ import {
     Spinner,
 } from "./ui.js";
 import { UsageWarning } from "./usage.js";
+import { everySecond } from "./tick.js";
 
 /** The explicit route to the parent on every layout, outside the dock and the scrolling conversation. */
 function ParentSessionButton() {
@@ -412,9 +413,7 @@ function CiWatchBar() {
             return undefined;
         }
 
-        const timer = setInterval(() => tick((count) => count + 1), 1000);
-
-        return () => clearInterval(timer);
+        return everySecond(() => tick((count) => count + 1));
     }, [watches.length]);
 
     if (watches.length === 0) {

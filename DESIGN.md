@@ -1783,7 +1783,8 @@ so Pi changes them through the settings tools; "the last session" is the one the
     50 characters and two lines, below 24 px, not headings, bold titles or code); the same words (4 to 48 characters)
     in three or more distinct spots of one card. ui-verify holds broken images, skipped headings and nested cards to
     zero; the others are fixed in what Pi made unless the design asks for them (a live state's pulse).
-    `test/layout-polish-ui.test.ts` holds pi-phone's main screens to none but the pulse.
+    `test/layout-polish-ui.test.ts` holds pi-phone's main screens to none but the pulse (which, since PP-363, steps
+    with the app's clock and loops no more, so the check finds none).
   - **auton-ui's rules** (PP-430; the owner asked through session #317051 on 2026-11-07). The owner's Auton UI library
     proved them on 17 fixtures (its `doctor-responsive.mjs` CHECK items 7 and 8, `doctor-selftest.mjs`), from
     jakubkrehel/skills' better-ui and better-typography (MIT, `third_party/jakubkrehel-skills/`) and unslop's signs;
@@ -3448,6 +3449,20 @@ so Pi changes them through the settings tools; "the last session" is the one the
   past the welcome; a new owner's welcome counts it as seen. Show me marks it seen and opens Getting started with
   `whatsNew` (Pi reads the file, the skill's What's new topic); Dismiss marks it seen; `onboarding.whatsNew` shows it
   again.
+- **No looping animations; one app clock** (PP-363; the owner, 2026-12-08, after the phone stayed hot): a running CSS
+  animation keeps the WebView drawing at the display's rate (120 Hz at a high DPI on the phone; measured 2026-12-07,
+  screen on: the app's process at 44 to 73% of a core, RenderThread 32 to 40%). So nothing in the app's stylesheets
+  loops (`test/no-looping-css.test.ts` refuses `infinite` there and in `web/` scripts). `web/tick.js` beats twice a
+  second: it steps `data-tick` (0 to 3) on <html> while something in its `TICKING` list is on the page, and style.css
+  draws each state from it (pulses and carets dim on odd steps, spinners take four positions, a listening ring widens in
+  four steps); every other beat it calls `everySecond` callbacks, the components whose times count up, so a second's
+  change shares a frame with a step. It stops while the page is hidden, and data-tick goes while motion is reduced
+  (`data-motion`) or nothing ticks: everything is then as drawn at step 0, and a MutationObserver (only while stopped)
+  starts it again. Places with nothing live stay still (the empty session's logo). One-off animations (sheets, routes,
+  rows arriving) stay. `test/heat-ui.test.ts` counts the frames in a trace: a working session open 61 → about 8 a
+  second, an empty one 61 → about 1; Chrome's CPU there 13% → 2% of a core. The Intelligent UI frame still loops in a
+  few places of its vendored libraries (an image loading, a map loading, the map's location dot, an inline spinner),
+  only while those show; left as they are.
 - **Appearance options per person** (PP-345): most of Appearance is per browser (`theme.js`, localStorage), which Pi
   cannot reach. An option ported from pi-pocket that Pi must be able to change is kept with the person instead
   (`User.appearance`, `APPEARANCE_DEFAULTS` in `config.ts`): `hello`'s `user.appearance` has every option with its

@@ -1,0 +1,58 @@
+// No CSS animation loops in the app's own stylesheets (PP-363): a running one keeps the WebView drawing at the display's
+// rate, which heated the phone while the app was on screen. What lives on the page steps with the app's ticker
+// (`web/tick.js`, data-tick on <html>) instead.
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+
+const web = new URL("../web/", import.meta.url).pathname;
+
+/** The app's stylesheets: style.css and every theme's. */
+function sheets(): string[] {
+    const themes = join(web, "themes");
+    const found = [join(web, "style.css")];
+
+    for (const theme of readdirSync(themes, { withFileTypes: true }).filter((each) => each.isDirectory())) {
+        for (const file of readdirSync(join(themes, theme.name)).filter((name) => name.endsWith(".css"))) {
+            found.push(join(themes, theme.name, file));
+        }
+    }
+
+    return found;
+}
+
+test("no stylesheet of the app has an animation that loops", () => {
+    const found: string[] = [];
+
+    for (const path of sheets()) {
+        readFileSync(path, "utf8")
+            .split("\n")
+            .forEach((line, index) => {
+                // `infinite`, or a count of rounds other than one (a count of 2 or more is a loop that ends late).
+                if (/\binfinite\b/.test(line) || /animation-iteration-count\s*:(?!\s*1\b)/.test(line)) {
+                    found.push(`${path.slice(web.length)}:${index + 1}: ${line.trim()}`);
+                }
+            });
+    }
+
+    assert.deepEqual(found, [], "step it with the ticker (web/tick.js) instead");
+});
+
+test("no script of the app starts an animation that loops", () => {
+    const found: string[] = [];
+
+    const scripts = [...readdirSync(web), ...readdirSync(join(web, "sheets")).map((each) => join("sheets", each))];
+
+    for (const name of scripts.filter((each) => each.endsWith(".js"))) {
+        readFileSync(join(web, name), "utf8")
+            .split("\n")
+            .forEach((line, index) => {
+                if (/iterations\s*:\s*Infinity|\binfinite\b/.test(line)) {
+                    found.push(`${name}:${index + 1}: ${line.trim()}`);
+                }
+            });
+    }
+
+    assert.deepEqual(found, []);
+});

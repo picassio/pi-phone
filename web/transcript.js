@@ -83,6 +83,7 @@ import {
 } from "./ui.js";
 import { LimitSwitch, windowName } from "./usage.js";
 import { t, timeAgo, tn, tServer, tx } from "./i18n.js";
+import { everySecond } from "./tick.js";
 
 const REPORT = /^\[subagent (\S+) (answered|failed)([^\]]*)\]\s?([\s\S]*)$/;
 /**
@@ -1477,9 +1478,7 @@ function GroupTime({ id, start, end, live }) {
             return;
         }
 
-        const timer = setInterval(() => tick((n) => n + 1), 1000);
-
-        return () => clearInterval(timer);
+        return everySecond(() => tick((n) => n + 1));
     }, [live]);
 
     if (start === undefined) {
@@ -3912,11 +3911,7 @@ function LiveLine({ live, approvals, start, entries, conversationId, summarizing
     /** Where the line was on screen as the thought above it opened or closed, to keep it there. */
     const was = useRef(null);
 
-    useEffect(() => {
-        const timer = setInterval(() => tick((n) => n + 1), 1000);
-
-        return () => clearInterval(timer);
-    }, []);
+    useEffect(() => everySecond(() => tick((n) => n + 1)), []);
 
     const thinking = prefs().showThinking === true;
     const open = thinking && !thinkingFolded.has(conversationId);
