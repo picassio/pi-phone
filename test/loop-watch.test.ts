@@ -75,10 +75,12 @@ const until = Date.now() + 3500;
 while (Date.now() < until) {}
 await new Promise((resolve) => setTimeout(resolve, 1600));`;
     // A file, not `-e`: a worker takes its parent's flags, and `--input-type` is for `-e` alone.
-    const file = join(mkdtempSync(join(tmpdir(), "pi-phone-loop-")), "server.mjs");
+    const folder = mkdtempSync(join(tmpdir(), "pi-phone-loop-"));
+    const file = join(folder, "server.mjs");
 
     writeFileSync(file, script);
-    const ran = spawnSync(process.execPath, [file], { encoding: "utf8", timeout: 60_000 });
+    // A HOME of its own, as every process a test starts (isolation.test.ts).
+    const ran = spawnSync(process.execPath, [file], { encoding: "utf8", timeout: 60_000, env: { ...process.env, HOME: folder } });
     const out = `${ran.stdout}${ran.stderr}`;
 
     assert.equal(ran.status, 0, out);
