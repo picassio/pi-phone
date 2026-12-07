@@ -140,6 +140,24 @@ const clock = (at) => clockTime(new Date(at));
 /** Close the sheet and scroll the transcript to a message, briefly highlighted. The docked People panel stays. */
 export function jumpToEntry(entryId) {
     closeSheet();
+    const { view } = store.state;
+
+    // A long session's view comes in parts (PP-607): a message not here yet comes with a later part, and the jump waits.
+    if (view.more > 0 && !view.entries.has(entryId)) {
+        const id = view.conversation?.id;
+        const stop = store.subscribe((state) => {
+            if (state.view.conversation?.id !== id) {
+                stop();
+            } else if (state.view.entries.has(entryId) || !(state.view.more > 0)) {
+                stop();
+                // After the transcript drew what came, and noted where its rows start (`revealEntry` reads it).
+                requestAnimationFrame(() => requestAnimationFrame(() => jumpToEntry(entryId)));
+            }
+        });
+
+        return;
+    }
+
     // A message above the rows the transcript shows: show from it down. The render runs before the next frame.
     revealEntry(entryId);
     // An answer of only tool calls is a mark in a group of Pi's calls: the group opens (transcript.js).

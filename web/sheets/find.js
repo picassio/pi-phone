@@ -80,9 +80,15 @@ export function FindSheet({ initial }) {
     const [earlier, setEarlier] = useState({ entries: [], done: false, all: true });
     const box = useRef(null);
     const first = view.order.length > 0 ? view.entries.get(view.order[0]) : undefined;
+    // A long session's view comes in parts (PP-607): until the last, its first entry is not here, nor what was before it.
+    const whole = !(view.more > 0);
 
     useEffect(() => box.current?.focus(), []);
     useEffect(() => {
+        if (!whole) {
+            return setEarlier({ entries: [], done: false, all: true });
+        }
+
         if (!first || (first.kind !== "compaction" && first.kind !== "reset")) {
             return setEarlier({ entries: [], done: true, all: true });
         }
@@ -118,7 +124,7 @@ export function FindSheet({ initial }) {
         return () => {
             live = false;
         };
-    }, []);
+    }, [whole]);
 
     /**
      * Jump to a result. One in earlier history first shows that history from a little before it, and the transcript
@@ -215,7 +221,7 @@ export function FindSheet({ initial }) {
         }
         ${
             !earlier.done &&
-            html`<p class="muted small"><${Spinner} /> ${t("Searching earlier history too…")}</p>`
+            html`<p class="muted small" data-part="find-loading"><${Spinner} /> ${whole ? t("Searching earlier history too…") : t("Loading the rest of this session…")}</p>`
         }
         ${
             earlier.done &&

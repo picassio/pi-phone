@@ -153,6 +153,8 @@ export function createEventStreams(app: PocketApp) {
         }, request, deviceId);
 
         client.close = () => (compressor === undefined ? response.end() : compressor.stream.end());
+        // What waits to go to the tab: the next part of a view in parts waits while it is much (PP-607).
+        client.backlog = () => response.writableLength + (compressor?.stream.writableLength ?? 0);
         response.writeHead(200, {
             "content-type": "text/event-stream; charset=utf-8",
             "cache-control": "no-cache, no-transform",
@@ -338,6 +340,8 @@ export function createEventStreams(app: PocketApp) {
                 }
             }, request, deviceId);
             created.client.close = () => closePoller(created);
+            // What its polls have not taken yet: the next part of a view in parts waits while it is much (PP-607).
+            created.client.backlog = () => created.bytes;
             pollers.set(created.id, created);
             // Its time runs while its first view is built, however long that takes, as long as the tab waits for it: a
             // tab that went is let go when its time is up, even if the build never ends.
