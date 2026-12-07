@@ -11,6 +11,7 @@ import { useOnScreen } from "./peeks.js";
 import { fromServer } from "./seen.js";
 import { api, attempt, canSteer, navigate, openSheet, store } from "./store.js";
 import { html, Icon, shortModelName, Spinner, timeAgo } from "./ui.js";
+import { everySecond } from "./tick.js";
 
 /**
  * When each session's bar was put away, in this browser, as the newest thing its subagents did then (the server's clock,
@@ -388,9 +389,7 @@ function Bar({ agents, all, retiredCount, active, open, held }) {
             return;
         }
 
-        const timer = setInterval(() => rerender((count) => count + 1), 1000);
-
-        return () => clearInterval(timer);
+        return everySecond(() => rerender((count) => count + 1));
     }, [working.length]);
 
     // What the newest one does: the step it said (PP-600), else its peek.

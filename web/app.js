@@ -76,6 +76,7 @@ import {
     workspaceOrder,
 } from "./store.js";
 import { prefs, setPrefs, startTheme } from "./theme.js";
+import { startTicker } from "./tick.js";
 import { Transcript } from "./transcript.js";
 import { installAndroidSpeech } from "./android-speech.js";
 import { ASSIST, AssistView, rememberLastSession } from "./assist.js";
@@ -856,6 +857,8 @@ addEventListener("blur", altUp);
 
 // The whole tree re-renders from the store; Preact's diff keeps that cheap. Batched per microtask.
 startTheme();
+// Pulses, spinners and carets step with one 2 Hz ticker, only while one is on the page (PP-363).
+startTicker();
 // Inside the Android app, dictation listens with Android's recognizer (`android-speech.js`).
 installAndroidSpeech();
 // Updates the Android app finds are offered in the app's own sheet (`sheets/update.js`).

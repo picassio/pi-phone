@@ -7,6 +7,7 @@ import { t, tn } from "./i18n.js";
 import { fromServer } from "./seen.js";
 import { api, attempt, canSteer, navigate, notify, store } from "./store.js";
 import { html, Icon } from "./ui.js";
+import { everySecond } from "./tick.js";
 
 /** One per question of helper.md, in its order: what the helper works out then. */
 const STEPS = [
@@ -147,9 +148,7 @@ export function BetterBar() {
             return undefined;
         }
 
-        const timer = setInterval(() => tick((count) => count + 1), 1000);
-
-        return () => clearInterval(timer);
+        return everySecond(() => tick((count) => count + 1));
     }, [running?.task]);
 
     if (!running) {

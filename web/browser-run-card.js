@@ -8,6 +8,7 @@ import { setBrowserOpen } from "./browser-panel.js";
 import { t, tn } from "./i18n.js";
 import { piBrowserState, store } from "./store.js";
 import { html, Icon } from "./ui.js";
+import { everySecond } from "./tick.js";
 
 /** How a finished run's report begins (`report()` in run.ts), as parts. */
 export function parseRunReport(text) {
@@ -79,9 +80,7 @@ function useLiveRun(running, conversationId) {
             return undefined;
         }
 
-        const timer = setInterval(() => tick((n) => n + 1), 1000);
-
-        return () => clearInterval(timer);
+        return everySecond(() => tick((n) => n + 1));
     }, [running]);
 
     return { doing, steps, seconds: (Date.now() - started.current) / 1000 };

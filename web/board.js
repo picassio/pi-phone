@@ -13,6 +13,7 @@ import { finishedUnseen, markSeen } from "./seen.js";
 import { Choice, html, Icon, shortPath } from "./ui.js";
 import { endVoice, sessionVoiceMode, setVoiceMuted, startVoice, toggleMic, voiceAvailable } from "./voice-call.js";
 import { CallControls, ModeChoice, Recent, VOICE_MODES, Wave } from "./voice-view.js";
+import { everySecond } from "./tick.js";
 
 /**
  * A session opened on the board (the owner: a tapped row opens it in the floating panel, not the app): its transcript,
@@ -153,11 +154,7 @@ function voiceStatus(call) {
 function useSecond() {
     const [, tick] = useState(0);
 
-    useEffect(() => {
-        const timer = setInterval(() => tick((n) => n + 1), 1000);
-
-        return () => clearInterval(timer);
-    }, []);
+    useEffect(() => everySecond(() => tick((n) => n + 1)), []);
 }
 
 /**

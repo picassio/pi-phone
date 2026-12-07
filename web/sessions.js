@@ -57,6 +57,7 @@ import {
 } from "./ui.js";
 import { WhatsNewCard } from "./guide.js";
 import { splitPlace } from "./place.js";
+import { everySecond } from "./tick.js";
 
 /**
  * Back to the session list, where it is not beside the conversation: back past the sessions opened from it, as a
@@ -71,12 +72,8 @@ const clockAt = (ms) => formatWhen(fromServer(ms));
 function LoadingSessions() {
     return html`<div role="status" aria-label=${t("Loading sessions")}>
         ${[72, 54, 64, 46, 58].map(
-            (width, index) =>
-                html`<div
-                    class="session-placeholder"
-                    aria-hidden="true"
-                    style=${`--width: ${width}%; --delay: ${index * 0.12}s`}
-                >
+            (width) =>
+                html`<div class="session-placeholder" aria-hidden="true" style=${`--width: ${width}%`}>
                     <span></span>
                 </div>`,
         )}
@@ -1520,9 +1517,7 @@ function AllSessions({ compact = false }) {
             return undefined;
         }
 
-        const timer = setInterval(() => setTick((tick) => tick + 1), 1000);
-
-        return () => clearInterval(timer);
+        return everySecond(() => setTick((tick) => tick + 1));
     }, [working]);
 
     const setScope = (next) => {

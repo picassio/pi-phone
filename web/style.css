@@ -614,13 +614,15 @@ kbd {
         "Times New Roman",
         serif;
     color: var(--brand);
-    animation: boot-breathe 2.4s var(--ease-in-out) infinite;
 }
 
-@keyframes boot-breathe {
-    50% {
-        opacity: 0.55;
-    }
+/*
+ * The app's ticker (web/tick.js, PP-363): what shows life steps with data-tick on <html> (0 to 3, twice a second), never
+ * with a looping animation, which would keep the WebView drawing every frame. Without data-tick (nothing ticks, the
+ * page is hidden, or motion is reduced) everything stays as drawn at step 0. Odd steps dim pulses and hide carets.
+ */
+:root:is([data-tick="1"], [data-tick="3"]) .boot:not(.failed) .boot-mark {
+    opacity: 0.55;
 }
 
 .boot.inline .boot-mark {
@@ -652,10 +654,6 @@ kbd {
 }
 
 /* A file of the app did not load or run (index.html, PP-342): the screen stops, and says so under the caption. */
-.boot.failed .boot-mark {
-    animation: none;
-}
-
 .boot.failed .boot-bar {
     display: none;
 }
@@ -699,26 +697,22 @@ kbd {
     width: calc(50% - 1px);
     height: calc(50% - 1px);
     background: var(--accent);
-    animation: quadrant 0.8s steps(1, end) infinite;
 }
 
-@keyframes quadrant {
-    0% {
-        transform: translate(0, calc(100% + 2px));
-        background: var(--accent);
-    }
-    25% {
-        transform: translate(0, 0);
-        background: color-mix(in oklab, var(--accent) 67%, var(--spark));
-    }
-    50% {
-        transform: translate(calc(100% + 2px), 0);
-        background: color-mix(in oklab, var(--accent) 33%, var(--spark));
-    }
-    75% {
-        transform: translate(calc(100% + 2px), calc(100% + 2px));
-        background: var(--spark);
-    }
+/* The lit quadrant steps around the square with the ticker, clockwise from the top left. */
+:root[data-tick="1"] .spinner::before {
+    transform: translate(calc(100% + 2px), 0);
+    background: color-mix(in oklab, var(--accent) 67%, var(--spark));
+}
+
+:root[data-tick="2"] .spinner::before {
+    transform: translate(calc(100% + 2px), calc(100% + 2px));
+    background: color-mix(in oklab, var(--accent) 33%, var(--spark));
+}
+
+:root[data-tick="3"] .spinner::before {
+    transform: translate(0, calc(100% + 2px));
+    background: var(--spark);
 }
 
 .loader {
@@ -728,16 +722,6 @@ kbd {
     padding: 8px 1.4000000000000001px;
     font-size: 12px;
     color: var(--muted);
-}
-
-@media (prefers-reduced-motion: reduce) {
-    :root:not([data-motion="full"]) .pulse,
-    :root:not([data-motion="full"]) .live-dot,
-    :root:not([data-motion="full"]) .agents-dot.working,
-    :root:not([data-motion="full"]) .session-working,
-    :root:not([data-motion="full"]) .session-placeholder span {
-        animation: none !important;
-    }
 }
 
 .icon {
@@ -1938,13 +1922,12 @@ kbd {
     content: "█";
     margin-left: 1px;
     color: var(--accent);
-    animation: blink 1s steps(2) infinite;
 }
 
-@keyframes blink {
-    50% {
-        opacity: 0;
-    }
+/* Carets blink with the ticker: hidden on its odd steps. */
+:root:is([data-tick="1"], [data-tick="3"]) :is(.md.streaming > :last-child:not(.md-part), .md.streaming > .md-part:last-child > :last-child, .live-thought-text.streaming)::after,
+:root:is([data-tick="1"], [data-tick="3"]) .assist-caret {
+    opacity: 0;
 }
 
 /* Chevrons turn instead of swapping: closed points right, open points down. */
@@ -3712,13 +3695,6 @@ pre.diff .del {
     margin-left: 2px;
     vertical-align: -3px;
     background: var(--accent);
-    animation: assist-blink 1s steps(1) infinite;
-}
-
-@keyframes assist-blink {
-    50% {
-        opacity: 0;
-    }
 }
 
 .assist-notice {
@@ -3845,18 +3821,22 @@ pre.diff .del {
     inset: -6px;
     border: 2px solid var(--accent-line);
     border-radius: 50%;
-    animation: assist-ring 1.6s ease-out infinite;
 }
 
-@keyframes assist-ring {
-    from {
-        transform: scale(0.9);
-        opacity: 1;
-    }
-    to {
-        transform: scale(1.25);
-        opacity: 0;
-    }
+/* Listening: the ring widens and fades with the ticker, then starts again. */
+:root[data-tick="1"] .assist-big.listening::after {
+    transform: scale(1.08);
+    opacity: 0.66;
+}
+
+:root[data-tick="2"] .assist-big.listening::after {
+    transform: scale(1.16);
+    opacity: 0.33;
+}
+
+:root[data-tick="3"] .assist-big.listening::after {
+    transform: scale(1.25);
+    opacity: 0;
 }
 
 .assist-sub {
@@ -3996,9 +3976,7 @@ pre.diff .del {
 
 @media (prefers-reduced-motion: reduce) {
     .assist-sheet,
-    .assist-backdrop,
-    .assist-caret,
-    .assist-big.listening::after {
+    .assist-backdrop {
         animation: none;
     }
 }
@@ -4446,7 +4424,6 @@ pre.diff .del {
     border-radius: 50%;
     background: var(--accent);
     box-shadow: 0 0 0 4px var(--accent-soft);
-    animation: pulse 1.4s infinite;
 }
 
 .live-line.waiting .live-dot {
@@ -4725,7 +4702,6 @@ pre.diff .del {
     margin-left: 3px;
     vertical-align: -2px;
     background: var(--accent);
-    animation: blink 1s steps(2) infinite;
 }
 
 .error-box {
@@ -4803,7 +4779,6 @@ pre.diff .del {
     border-radius: var(--radius);
     background: var(--accent);
     display: inline-block;
-    animation: pulse 1.4s infinite;
 }
 
 /* A session's subagents in its menu (PP-280): a dot for each one's state, idle ones folded into one row. */
@@ -4826,7 +4801,6 @@ pre.diff .del {
 .sa-dot.working {
     background: var(--ok);
     opacity: 1;
-    animation: pulse 1.4s infinite;
 }
 
 .sa-dot.failed {
@@ -4839,10 +4813,26 @@ pre.diff .del {
     margin-left: 16px;
 }
 
-@keyframes pulse {
-    50% {
-        opacity: 0.35;
-    }
+/*
+ * Pulses dim on the ticker's odd steps (web/tick.js), where a looping animation kept the page drawing every frame
+ * (PP-363). Subagents at work in the top bar stay marked, not blinking.
+ */
+:root:is([data-tick="1"], [data-tick="3"])
+    :is(
+        .live-dot,
+        .pulse:not(.topbar .pulse),
+        .sa-dot.working,
+        .session-working,
+        .agents-dot.working,
+        .board-cell.working .board-cell-core,
+        .pip-mark.working .icon,
+        .pip-bubble.busy .icon,
+        .rail-pip.lit .icon,
+        .ci-dot,
+        .better-cell.now,
+        .better-dot
+    ) {
+    opacity: 0.35;
 }
 
 /* The way back to the newest message. */
@@ -5697,18 +5687,23 @@ pre.diff .del {
     border: 1px solid var(--accent);
     border-radius: var(--r-control);
     pointer-events: none;
-    animation: listening 1.6s var(--ease-out) infinite;
+    opacity: 0.9;
 }
 
-@keyframes listening {
-    from {
-        opacity: 0.9;
-        transform: scale(1);
-    }
-    to {
-        opacity: 0;
-        transform: scale(1.35);
-    }
+/* Listening: the ring widens and fades with the ticker (web/tick.js), then starts again. */
+:root[data-tick="1"] .mic-button.listening::after {
+    opacity: 0.6;
+    transform: scale(1.12);
+}
+
+:root[data-tick="2"] .mic-button.listening::after {
+    opacity: 0.3;
+    transform: scale(1.24);
+}
+
+:root[data-tick="3"] .mic-button.listening::after {
+    opacity: 0;
+    transform: scale(1.35);
 }
 
 /* Still, the inset ring alone says it listens. */
@@ -6951,22 +6946,19 @@ pre.diff .del {
     width: var(--q);
     height: var(--q);
     background: currentColor;
-    animation: state-quadrant 1.6s steps(1, end) infinite;
 }
 
-@keyframes state-quadrant {
-    0% {
-        transform: translate(0, calc(var(--q) + 1px));
-    }
-    25% {
-        transform: translate(0, 0);
-    }
-    50% {
-        transform: translate(calc(var(--q) + 1px), 0);
-    }
-    75% {
-        transform: translate(calc(var(--q) + 1px), calc(var(--q) + 1px));
-    }
+/* Working, the lit quadrant steps around clockwise with the ticker (web/tick.js). */
+:root[data-tick="1"] .state-mark.working::before {
+    transform: translate(calc(var(--q) + 1px), 0);
+}
+
+:root[data-tick="2"] .state-mark.working::before {
+    transform: translate(calc(var(--q) + 1px), calc(var(--q) + 1px));
+}
+
+:root[data-tick="3"] .state-mark.working::before {
+    transform: translate(0, calc(var(--q) + 1px));
 }
 
 .state-mark.waiting {
@@ -7157,7 +7149,6 @@ pre.diff .del {
     height: 7px;
     border-radius: 50%;
     background: var(--accent);
-    animation: pulse 1.4s ease-in-out infinite;
 }
 
 .session-side .avatar {
@@ -7405,13 +7396,18 @@ pre.diff .del {
     width: var(--width);
     border-radius: var(--r-mark);
     background: var(--line);
-    animation: placeholder 1.4s ease-in-out var(--delay) infinite;
 }
 
-@keyframes placeholder {
-    50% {
-        opacity: 0.35;
-    }
+/* With the ticker (web/tick.js), one row after another stays lit while the rest dim. */
+:root[data-tick] .session-placeholder span {
+    opacity: 0.35;
+}
+
+:root[data-tick="0"] .session-placeholder:nth-child(4n + 1) span,
+:root[data-tick="1"] .session-placeholder:nth-child(4n + 2) span,
+:root[data-tick="2"] .session-placeholder:nth-child(4n + 3) span,
+:root[data-tick="3"] .session-placeholder:nth-child(4n + 4) span {
+    opacity: 1;
 }
 
 /* ─── The home screen on wide screens: a fastfetch for Pi Pocket ─── */
@@ -10588,15 +10584,10 @@ body.plain-page {
     border-radius: 50%;
 }
 
-.avatar.typing {
-    animation: avatar-typing 1.2s ease-in-out infinite;
-}
-
-@keyframes avatar-typing {
-    50% {
-        background: var(--accent-soft);
-        box-shadow: 0 0 0 2px var(--accent-soft);
-    }
+/* Typing: lit on the ticker's odd steps (web/tick.js). */
+:root:is([data-tick="1"], [data-tick="3"]) .avatar.typing {
+    background: var(--accent-soft);
+    box-shadow: 0 0 0 2px var(--accent-soft);
 }
 
 /* Your picture in the name sheet: a preview and its buttons. */
@@ -10626,26 +10617,17 @@ body.plain-page {
     height: 4px;
     border-radius: 50%;
     background: var(--accent);
-    animation: typing-dot 1.2s infinite ease-in-out;
 }
 
-.typing-dots span:nth-child(2) {
-    animation-delay: 0.15s;
+/* With the ticker (web/tick.js), the dots light one after another, then all rest for a step. */
+:root[data-tick] .typing-dots span {
+    opacity: 0.3;
 }
 
-.typing-dots span:nth-child(3) {
-    animation-delay: 0.3s;
-}
-
-@keyframes typing-dot {
-    0%,
-    60%,
-    100% {
-        opacity: 0.3;
-    }
-    30% {
-        opacity: 1;
-    }
+:root[data-tick="0"] .typing-dots span:nth-child(1),
+:root[data-tick="1"] .typing-dots span:nth-child(2),
+:root[data-tick="2"] .typing-dots span:nth-child(3) {
+    opacity: 1;
 }
 
 .chat-label {
@@ -12478,18 +12460,11 @@ textarea.notes {
     }
 }
 
-/* Subagents at work, in the top bar: marked, not blinking. */
-.topbar .pulse {
-    animation: none;
-}
-
 .unread-dot {
     animation: popin var(--t-in) var(--ease-out);
 }
 
-.empty.hint .pi {
-    animation: boot-breathe 3s var(--ease-in-out) infinite;
-}
+/* The empty session's logo stays still: nothing lives there (PP-363). */
 
 /* ─── People panel ─────────────────────────────────────────── */
 
@@ -14800,16 +14775,19 @@ textarea.notes {
     left: 0;
     width: 35%;
     background: var(--accent);
-    animation: browser-load 1.1s var(--ease-in-out) infinite;
 }
 
-@keyframes browser-load {
-    from {
-        transform: translateX(-100%);
-    }
-    to {
-        transform: translateX(300%);
-    }
+/* Loading: the bar steps across with the ticker (web/tick.js), from the left edge to the right. */
+:root[data-tick="1"] .browser-progress.on::before {
+    transform: translateX(62%);
+}
+
+:root[data-tick="2"] .browser-progress.on::before {
+    transform: translateX(124%);
+}
+
+:root[data-tick="3"] .browser-progress.on::before {
+    transform: translateX(186%);
 }
 
 .browser-stage {
@@ -15464,7 +15442,6 @@ textarea.notes {
     content: "█";
     margin-left: 1px;
     color: var(--accent);
-    animation: blink 1s steps(2) infinite;
 }
 
 /* A code block that shows more than code: its bar also has what it can show, and Run. */
@@ -17219,7 +17196,6 @@ textarea.notes {
 
 .agents-dot.working {
     background: var(--accent);
-    animation: pulse 1.4s infinite;
 }
 
 .agents-dot.failed {
@@ -18595,10 +18571,6 @@ textarea.notes {
     font: 600 8px/1 var(--mono);
 }
 
-.board-cell.working .board-cell-core {
-    animation: pulse 1.4s ease-in-out infinite;
-}
-
 /* What the square under the mouse does, or the selected one's. */
 .board-status {
     flex: none;
@@ -19293,12 +19265,6 @@ textarea.notes {
     border-radius: 50%;
     background: var(--accent-soft);
     color: var(--accent);
-}
-
-.pip-mark.working .icon,
-.pip-bubble.busy .icon,
-.rail-pip.lit .icon {
-    animation: pulse 1.4s ease-in-out infinite;
 }
 
 .pip-body {
@@ -20224,7 +20190,6 @@ pre.gallery-code {
     height: 8px;
     border-radius: 50%;
     background: var(--accent);
-    animation: pulse 1.4s infinite;
 }
 
 .ci-name {
@@ -20265,12 +20230,6 @@ pre.gallery-code {
 .ci-stop {
     width: 32px;
     height: 32px;
-}
-
-@media (prefers-reduced-motion: reduce) {
-    :root:not([data-motion="full"]) .ci-dot {
-        animation: none;
-    }
 }
 
 /* ─── /better (pi-phone, PP-506) ─────────────────────────────── */
@@ -20337,7 +20296,6 @@ pre.gallery-code {
 .better-cell.now {
     background: var(--accent);
     opacity: 1;
-    animation: pulse 1.4s infinite;
 }
 
 .better-step {
@@ -20444,19 +20402,11 @@ pre.gallery-code {
     margin: 0 4px;
     border-radius: 50%;
     background: var(--accent);
-    animation: pulse 1.4s infinite;
 }
 
 .better-count {
     flex: none;
     font-variant-numeric: tabular-nums;
-}
-
-@media (prefers-reduced-motion: reduce) {
-    :root:not([data-motion="full"]) .better-cell.now,
-    :root:not([data-motion="full"]) .better-dot {
-        animation: none;
-    }
 }
 
 /* ─── SSH keys (pi-phone) ────────────────────────────────────── */
@@ -20981,20 +20931,24 @@ pre.gallery-code {
     border-radius: 50%;
     border: 2px solid color-mix(in srgb, var(--o-cyan, var(--accent)) 28%, transparent);
     border-top-color: var(--o-cyan, var(--accent));
-    animation: session-spin 0.9s linear infinite;
 }
 
-@keyframes session-spin {
-    to {
-        transform: rotate(360deg);
-    }
+/* The arc turns a quarter on each of the ticker's steps (web/tick.js), as Pi's browser's does (.pb-spin). */
+:root[data-tick="1"] :is(.status-work, .pb-spin) {
+    transform: rotate(90deg);
 }
 
-@media (prefers-reduced-motion: reduce) {
-    .status-work {
-        animation: none;
-        border-color: var(--o-cyan, var(--accent));
-    }
+:root[data-tick="2"] :is(.status-work, .pb-spin) {
+    transform: rotate(180deg);
+}
+
+:root[data-tick="3"] :is(.status-work, .pb-spin) {
+    transform: rotate(270deg);
+}
+
+/* Still, a whole ring. */
+:root[data-motion="reduced"] .status-work {
+    border-color: var(--o-cyan, var(--accent));
 }
 
 .status-need {
@@ -21654,13 +21608,6 @@ button.rail-needs:focus-visible {
     border-radius: 50%;
     border: 2px solid color-mix(in srgb, var(--accent) 30%, transparent);
     border-top-color: var(--accent);
-    animation: pb-spin 0.9s linear infinite;
-}
-
-@keyframes pb-spin {
-    to {
-        transform: rotate(360deg);
-    }
 }
 
 .pb-body {

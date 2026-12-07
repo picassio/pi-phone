@@ -5,6 +5,7 @@ import { folderColor } from "../avatar.js";
 import { api, attempt, canSteer, closeSheet, navigate, serverClockOffset, store } from "../store.js";
 import { formatWhen, html, Icon, Loader, Sheet, Spinner, StateTag } from "../ui.js";
 import { t, tn } from "../i18n.js";
+import { everySecond } from "../tick.js";
 
 /** How often the Running now sheet asks again while it is open. */
 const RUNNING_EVERY_MS = 2000;
@@ -42,11 +43,7 @@ const dollars = (amount) => `$${amount.toFixed(amount >= 100 ? 0 : 2)}`;
 function useNow() {
     const [now, setNow] = useState(serverNow);
 
-    useEffect(() => {
-        const timer = setInterval(() => setNow(serverNow()), 1000);
-
-        return () => clearInterval(timer);
-    }, []);
+    useEffect(() => everySecond(() => setNow(serverNow())), []);
 
     return now;
 }

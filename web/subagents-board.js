@@ -14,6 +14,7 @@ import { fromServer } from "./seen.js";
 import { api, attempt, canSteer, navigate, notify, store } from "./store.js";
 import { dismiss, elapsed, ordered, seeFailure, stateOf, SubagentModel, unresolved } from "./subagents.js";
 import { formatWhen, html, Icon, timeAgo } from "./ui.js";
+import { everySecond } from "./tick.js";
 
 /** The states, most urgent first: the order of the bar, the legend, the squares, and the sessions' summaries. */
 const STATES = ["waiting", "limited", "failed", "working", "stopped", "done"];
@@ -580,9 +581,7 @@ export function SubagentsBoard() {
             return;
         }
 
-        const timer = setInterval(() => tick((count) => count + 1), 1000);
-
-        return () => clearInterval(timer);
+        return everySecond(() => tick((count) => count + 1));
     }, [working]);
 
     // The arrows move between squares, wrapping from row to row; Enter opens the one selected; Esc closes the board.
