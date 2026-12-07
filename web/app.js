@@ -945,6 +945,8 @@ const LINKED_SHEETS = new Set([
     // `/s/<id>?sheet=compact`: that session's Compact context (PP-473).
     "compact",
     "extensions",
+    // `/s/<id>?sheet=find`: Find in that session (PP-607: what it says while a long session's view still comes in parts).
+    "find",
     "github",
     "machines",
     "notifications",

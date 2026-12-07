@@ -103,6 +103,30 @@ files/tmp/        TMPDIR
     of 31 MB) took 0.8 to 1.1 s and held the loop at most 0.25 s; `/s/<id>` answers in 5 ms. The app's opening holds
     it longest: 3 s with 300 sessions, 5.2 to 5.7 s with 5000, mostly Pi Durable reading each session's documents
     (`findDocument`, synchronous SQLite) at the start; on a phone several times that.
+- A long session's first view comes in parts, newest first (PP-607). Built and sent at once, the 12 000-entry view
+  (31 MB) held the loop 0.4 to 0.7 s on the devbox (`room.push` and the stream's `JSON.stringify`, and before them
+  `Conversation.context()` reading the whole transcript from SQLite in one block, 0.2 s, and building the model's
+  messages a room does not use).
+  - A room reads its active transcript with `activeEntries` (`room.ts`): `Conversation.entries` 64 at a time, newest
+    first, down to the newest head marker's head, the loop free between pages (`setImmediate`); the same entries as
+    `context()` (`test/view-parts.test.ts`: no marker, a compaction, one that keeps entries, a fork, a reset).
+  - A tab whose code takes protocol 4 (`PROTOCOL` in `web/store.js`) gets as its full view only the newest entries
+    that fit `viewParts.bytes` (256 KB as JSON, each entry measured once), with `more`: how many older entries are
+    still to come, and an `order` of what it has. Each next part is an ordinary update (`push(client, false)`, the
+    entries from a lower place, `client.parts`), sent from a timer while what waits to go to the tab (`Client.backlog`:
+    the stream's and its compressor's buffers, or a poller's queue) is under `viewParts.waiting` (1 MB); the last names
+    no `more`. An entry that comes meanwhile goes as usual, in its place; a transcript read again (a compaction) sends
+    what it has whole. A tab of older code (protocol 3 and below) gets its first view whole, as before: the parts are
+    plain updates its code would merge, but its Find would take a half view for the whole one.
+  - The web: `view.more` while parts come. The transcript shows the newest rows as before (the place it shows from is
+    noted once there are a fresh open's rows), with "Loading earlier messages…" at its top while all it has show; the
+    earlier history's button shows only once the head marker came, last. Find waits for the parts ("Loading the rest
+    of this session…") before it searches the earlier history; a jump to a message not there yet waits for its part.
+  - Measured (`scripts/bench-stall.ts`, devbox, the 12 000-entry session, `GET /` every 50 ms): the loop's longest
+    stand-still opening it went from 417 to 720 ms to 27 ms (none over 20 ms with the room open), the probe's slowest
+    answer from 419 to 732 ms to 30 ms; the first view from 31 MB in 0.84 to 1.12 s to 254 KB in 22 to 29 ms (336 ms
+    when the room first opens), the whole transcript in 0.95 to 1.5 s. In Chromium at phone size the first rows show
+    after 141 to 173 ms instead of 1.13 to 1.19 s (716 ms instead of 1.86 s for a room not open yet).
 - One server per data directory, also on phones that end the app's process but not its child (PP-198: the new server
   found `harness.lock` held by a live pid and exited 1). Before each start `PiService.stopEarlierServer` waits for the
   server a destroyed service stopped, and when the lock's pid is this app's `node` running this runtime's `main.ts`

@@ -9,6 +9,7 @@ import type {
     ConversationId,
     ConversationView,
     ConversationWatch,
+    Cursor,
     EntryRecord,
     InboxItem,
     InboxState,
@@ -107,6 +108,13 @@ const guideOf = (doc: { items?: GuideItem[]; finished?: boolean } | null | undef
 const PEEK_ENTRIES = PEEK_LINES * 3;
 /** How often an open view looks at its folder's branch, for one switched outside the app while the session is quiet. */
 const HEAD_MS = 3000;
+/**
+ * A long session's first view goes to a tab that takes it in parts (protocol 4) one part at a time, newest first, each
+ * about `bytes` of entries as JSON: built and sent at once, a 12,000-entry view (31 MB) held the server's loop for 0.3 to
+ * 0.7 s on the devbox, longer on a phone (PP-607). The next part waits while more than `waiting` bytes of the last ones
+ * still wait to go to the tab (a slow link, or a poll not yet taken). Tests make them smaller.
+ */
+export const viewParts = { bytes: 256 * 1024, waiting: 1024 * 1024 };
 /** How much of a waiting call's command and reason a tile gets: the tile allows only short commands anyway. */
 const PEEK_SUBJECT = 500;
 const PEEK_REASON = 300;
@@ -166,6 +174,16 @@ export interface Client {
     readonly protocol?: number;
     /** The blocks of the live message this tab has, for protocol 3: undefined when it has none. */
     liveBlocks?: ClientBlock[];
+    /**
+     * How much of what went to the tab it has not taken yet, in bytes: the next part of a view in parts waits while that
+     * is more than `viewParts.waiting`. Without it, parts go one after another.
+     */
+    backlog?(): number;
+    /**
+     * The older entries this tab of protocol 4 has not been sent yet, while its view comes in parts (PP-607): the view's
+     * entries before place `from` (the entry `id` was there), and the next part's timer. Undefined once all came.
+     */
+    parts?: { from: number; id: number; timer: NodeJS.Timeout | undefined };
     /**
      * This connection, apart from others of the same tab id: a duplicated browser tab keeps the id, and a reconnect
      * briefly overlaps the old connection. Sent in `hello`; peek lists name it.
@@ -359,6 +377,50 @@ export type ActiveView = Omit<ConversationView, "entries" | "before"> & {
     readonly entries: readonly EntryRecord[];
 };
 
+/**
+ * How many entries one read of a transcript takes, before the loop serves others (`activeEntries`): a page of long
+ * answers (16 KB each) takes about 10 ms on the devbox.
+ */
+const READ_PAGE = 64;
+
+/**
+ * The active transcript, as `Conversation.context()` reads it (the newest head marker, then the entries from its head on,
+ * without older markers), read a page at a time, newest first, with the loop free for others between pages. Pi Durable
+ * reads its SQLite at once: `context()` read a 12,000-entry transcript in one block of 0.2 s on the devbox (PP-607), and
+ * built the model's messages, which a room does not need.
+ */
+export async function activeEntries(conversation: Conversation): Promise<EntryRecord[]> {
+    const newestFirst: EntryRecord[] = [];
+    let marker: EntryRecord | undefined;
+    let cursor: Cursor | undefined;
+    let done = false;
+
+    do {
+        const page = await conversation.entries({}, READ_PAGE, cursor, context);
+
+        for (const entry of page.items) {
+            // Below the newest marker's head: what it summed up.
+            if (marker !== undefined && entry.id < marker.head!) {
+                done = true;
+                break;
+            }
+
+            marker ??= entry.head === undefined ? undefined : entry;
+            newestFirst.push(entry);
+        }
+
+        cursor = page.next;
+
+        if (!done && cursor !== undefined) {
+            await new Promise((resolve) => setImmediate(resolve));
+        }
+    } while (!done && cursor !== undefined);
+
+    const range = newestFirst.reverse();
+
+    return marker === undefined ? range : [marker, ...range.filter((entry) => entry.head === undefined)];
+}
+
 /** The view of one conversation, shared by every client attached to it. */
 export class Room {
     readonly id: ConversationId;
@@ -377,6 +439,8 @@ export class Room {
     /** The branch this view last read, as JSON. */
     #head = "";
     readonly #projected = new Map<number, ClientEntry | null>();
+    /** Each projected entry's size as JSON, for the parts of a view (`viewParts`). */
+    readonly #sizes = new WeakMap<ClientEntry, number>();
     /** The live run as tabs get it, projected once for each state of it, not once for each tab. */
     #live: { from: LiveState | undefined; limit: string; projected: ClientLive } | undefined;
     /** Each waiting message's text for the queue, and the subagents it reports from: what it says does not change. */
@@ -439,7 +503,7 @@ export class Room {
         this.#view = {
             conversation: watch.value.conversation,
             docs: watch.value.docs,
-            entries: (await conversation.context(context)).entries,
+            entries: await activeEntries(conversation),
         };
         watch.start(async (call) => {
             if (call.kind === "value") {
@@ -623,7 +687,7 @@ export class Room {
             let entries = held.entries;
 
             if ((view.before !== undefined && view.before > newest) || added.some((entry) => entry.head !== undefined)) {
-                entries = (await conversation.context(context)).entries;
+                entries = await activeEntries(conversation);
             } else if (added.length > 0) {
                 entries = [...held.entries, ...added];
             }
@@ -682,13 +746,27 @@ export class Room {
             client.orderKey = "";
             sentFields.clear();
             client.liveBlocks = undefined;
+            clearTimeout(client.parts?.timer);
+            client.parts = undefined;
+
+            // A tab that takes its view in parts gets the newest entries now, and the older ones part by part after.
+            if ((client.protocol ?? 1) >= 4) {
+                const from = this.#partFrom(view.entries, view.entries.length);
+
+                if (from > 0) {
+                    client.parts = { from, id: view.entries[from]!.id as unknown as number, timer: undefined };
+                    this.#nextPart(client, 0);
+                }
+            }
         }
 
+        // The entries before `from` wait for their parts: they are neither sent nor in the order yet.
+        const from = this.#partsFrom(client, view.entries);
         const entries: ClientEntry[] = [];
         const order: number[] = [];
 
-        for (const entry of view.entries) {
-            const projected = this.#entry(entry);
+        for (let index = from; index < view.entries.length; index++) {
+            const projected = this.#entry(view.entries[index]!);
 
             if (projected === null) {
                 continue;
@@ -815,6 +893,8 @@ export class Room {
 
         client.send("view", {
             full,
+            // How many older entries are still to come, while the view comes in parts: none named, it came whole.
+            ...(from > 0 ? { more: from } : {}),
             conversation: this.#app.conversationInfo(this),
             entries,
             ...(orderChanged || full ? { order } : {}),
@@ -835,6 +915,120 @@ export class Room {
                 .map((request) => (request.form?.type === "system-prompt" && client.user.role !== "owner" ? { ...request, form: withoutTexts(request.form) } : request)),
             ...fields,
         });
+    }
+
+    /** An entry's size as JSON, measured once, for the parts of a view. */
+    #size(entry: ClientEntry): number {
+        let size = this.#sizes.get(entry);
+
+        if (size === undefined) {
+            size = JSON.stringify(entry).length;
+            this.#sizes.set(entry, size);
+        }
+
+        return size;
+    }
+
+    /**
+     * Where the part of a view that ends before place `end` starts: the entries down from there that fit
+     * `viewParts.bytes`, at least one that shows. 0 when all of them fit.
+     */
+    #partFrom(entries: readonly EntryRecord[], end: number): number {
+        let bytes = 0;
+        let shown = false;
+
+        for (let index = end - 1; index >= 0; index--) {
+            const projected = this.#entry(entries[index]!);
+
+            if (projected === null) {
+                continue;
+            }
+
+            const size = this.#size(projected);
+
+            if (shown && bytes + size > viewParts.bytes) {
+                return index + 1;
+            }
+
+            bytes += size;
+            shown = true;
+        }
+
+        return 0;
+    }
+
+    /**
+     * Where the entries this tab was sent start in the view now: 0 once its view came whole. Entries come after the last
+     * and leave places as they were; a transcript read again (a compaction, a reset) puts that entry elsewhere, or leaves
+     * it out, and then what it has now goes whole.
+     */
+    #partsFrom(client: Client, entries: readonly EntryRecord[]): number {
+        const parts = client.parts;
+
+        if (parts === undefined) {
+            return 0;
+        }
+
+        const at =
+            (entries[parts.from]?.id as unknown as number | undefined) === parts.id
+                ? parts.from
+                : entries.findIndex((entry) => (entry.id as unknown as number) === parts.id);
+
+        if (at > 0) {
+            parts.from = at;
+
+            return at;
+        }
+
+        clearTimeout(parts.timer);
+        client.parts = undefined;
+
+        return 0;
+    }
+
+    /**
+     * Send the tab the next older part of its view after `wait` ms, as an update, and so on until the view came whole: one
+     * part at a time, each while little waits to go to the tab, so the server's loop serves others between them (PP-607).
+     */
+    #nextPart(client: Client, wait: number): void {
+        const parts = client.parts;
+
+        if (parts === undefined) {
+            return;
+        }
+
+        clearTimeout(parts.timer);
+        parts.timer = setTimeout(() => {
+            parts.timer = undefined;
+            const view = this.#view;
+
+            // A tab that went, a new full view, or a room that closed: these parts are over.
+            if (client.parts !== parts || view === undefined || !this.clients.has(client)) {
+                return;
+            }
+
+            if ((client.backlog?.() ?? 0) > viewParts.waiting) {
+                return this.#nextPart(client, 5);
+            }
+
+            const from = this.#partsFrom(client, view.entries);
+
+            if (from > 0) {
+                const next = this.#partFrom(view.entries, from);
+
+                if (next === 0) {
+                    client.parts = undefined;
+                } else {
+                    parts.from = next;
+                    parts.id = view.entries[next]!.id as unknown as number;
+                }
+            }
+
+            this.push(client, false);
+            this.#nextPart(client, 0);
+        }, wait);
+        // Parts left keep nothing running: a server that stops lets its tabs go.
+        parts.timer.unref();
     }
 
     /** The live run as tabs get it, projected once for each state of it. */

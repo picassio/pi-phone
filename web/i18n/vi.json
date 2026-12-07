@@ -1199,6 +1199,8 @@
     "Words in a message, a command, a file…": "Từ trong tin nhắn, lệnh, tệp…",
     "Nothing here says “{query}”.": "Không có gì ở đây chứa “{query}”.",
     "Searching earlier history too…": "Đang tìm cả trong lịch sử cũ…",
+    "Loading the rest of this session…": "Đang tải phần còn lại của phiên…",
+    "Loading earlier messages…": "Đang tải các tin nhắn trước…",
     "The oldest history was not searched: only the newest {n} earlier entries.": "Lịch sử cũ nhất chưa được tìm: chỉ {n} mục cũ mới nhất.",
     "The newest 100 are listed.": "Liệt kê 100 kết quả mới nhất.",
     "OK": "OK",

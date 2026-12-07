@@ -4,12 +4,14 @@
  *
  * Builds a data folder once (written straight into Pi Durable, no model: many small sessions, and one long one with
  * Pi's calls, their results, pictures in some, and compactions, as a session of months is), then runs the real server
- * (`src/server/main.ts`, with its loop watch) on it and, while a probe asks `GET /` every 100 ms from this process,
+ * (`src/server/main.ts`, with its loop watch) on it and, while a probe asks `GET /` every 50 ms from this process,
  * opens the long session as the app does: `/s/<id>`, then its event stream (`/api/events?c=<id>`) until its first view
- * has come; then the session list's. Prints each step's time, the probe's slowest answers, and the loop watch's lines.
+ * has come, and with it the rest of its transcript, in parts (PP-607: a tab of protocol 4 takes its view in parts);
+ * then the session list's. Prints each step's time, the probe's slowest answers, and the loop watch's lines.
  *
  *   node scripts/bench-stall.ts --dir /scratch/stall              build (first run) and measure
  *   node scripts/bench-stall.ts --dir /scratch/stall --entries 60000 --tool-kb 12 --runs 5
+ *   node scripts/bench-stall.ts --dir /scratch/stall --protocol 3     as a tab of older code asks: one first view
  *
  * For a machine (the devbox), not the phone: building takes minutes and gigabytes.
  */
@@ -28,11 +30,17 @@ const { values } = parseArgs({
         // Other sessions in the list, each with a few entries.
         others: { type: "string", default: "300" },
         "tool-kb": { type: "string", default: "8" },
+        // Pi's answer after each call.
+        "answer-kb": { type: "string", default: "1.5" },
         // Every so many calls, its result carries a picture of this size.
         "image-every": { type: "string", default: "40" },
         "image-kb": { type: "string", default: "300" },
         "compact-every": { type: "string", default: "4000" },
         runs: { type: "string", default: "3" },
+        // What the tab's code understands (`PROTOCOL` in `web/store.js`): 4 takes its first view in parts.
+        protocol: { type: "string", default: "4" },
+        // How often the probe asks `GET /`.
+        "probe-ms": { type: "string", default: "50" },
         // A CPU profile of the server (`--cpu-prof`) into this folder.
         prof: { type: "string" },
     },
@@ -121,7 +129,7 @@ async function build(): Promise<{ big: number; others: number }> {
                     ],
                     data: { diagnostics: [] },
                 });
-                await tx.appendEntry(AssistantEntry, big, { model: [{ ...fauxAssistantMessage([fauxText(`Step ${turn}: ${output(turn, 1500)}`)]), timestamp: at + 3000 }] });
+                await tx.appendEntry(AssistantEntry, big, { model: [{ ...fauxAssistantMessage([fauxText(`Step ${turn}: ${output(turn, Number(values["answer-kb"]) * 1000)}`)]), timestamp: at + 3000 }] });
                 written += 4;
 
                 if (written % compactEvery < 4) {
@@ -161,7 +169,20 @@ const base = `http://127.0.0.1:${port}`;
 const log: string[] = [];
 const spawnedAt = Date.now();
 const profile = values.prof === undefined ? [] : ["--cpu-prof", "--cpu-prof-dir", values.prof];
-const server = spawn(process.execPath, [...profile, join(import.meta.dirname, "../src/server/main.ts"), "--port", String(port), "--data", data, "--cwd", work], {
+/**
+ * In the server, each time its loop stood still for over 20 ms: a timer every 10 ms that came late says so on stderr, with
+ * the time it ran again (PP-607: the loop watch counts only seconds).
+ */
+const gapWatch = [
+    "let last = performance.now();",
+    "setInterval(() => {",
+    "    const now = performance.now();",
+    "    const gap = now - last - 10;",
+    "    if (gap > 20) process.stderr.write(`bench gap: ${Date.now()} ${Math.round(gap)}\\n`);",
+    "    last = now;",
+    "}, 10).unref();",
+].join("\n");
+const server = spawn(process.execPath, [...profile, "--import", `data:text/javascript,${encodeURIComponent(gapWatch)}`, join(import.meta.dirname, "../src/server/main.ts"), "--port", String(port), "--data", data, "--cwd", work], {
     env: { ...process.env, HOME: home, PI_POCKET_SUPERVISED: "1", PI_CODING_AGENT_DIR: join(home, ".pi", "agent") },
     stdio: ["ignore", "pipe", "pipe"],
 });
@@ -208,7 +229,7 @@ void (async () => {
         });
 
         probes.push({ at, ms });
-        await pause(100);
+        await pause(Number(values["probe-ms"]));
     }
 })();
 
@@ -251,18 +272,119 @@ async function stream(query: string, until: string): Promise<{ firstByteMs: numb
     }
 }
 
+/**
+ * Open a session's event stream as a tab does, until its whole transcript came: its first view, and the parts after it
+ * (each a `view` event that names `more` until the last). How long the first byte, the first view and the whole took,
+ * and their sizes. Events are counted as they pass, not held.
+ */
+async function openView(query: string) {
+    const started = performance.now();
+    const response = await fetch(`${base}/api/events?${query}`, { headers: auth, signal: AbortSignal.timeout(600_000) });
+    const reader = response.body!.getReader();
+    const decoder = new TextDecoder();
+    let firstByteMs = -1;
+    // The event coming in: its start (enough for its name and `more`, which the view names first), and its size.
+    let head = "";
+    let size = 0;
+    // The last piece ended in a newline: one at the start of the next ends the event.
+    let newline = false;
+    let first: { ms: number; bytes: number } | undefined;
+    let parts = 0;
+    let bytes = 0;
+
+    const take = (text: string) => {
+        head += head.length < 400 ? text.slice(0, 400 - head.length) : "";
+        size += text.length;
+    };
+
+    /** The event ended: true when it was the view's last part. */
+    const finish = (): boolean => {
+        const name = /^event: (\S+)$/m.exec(head)?.[1];
+        const whole = name === "view" && !head.includes('"more":');
+
+        if (name === "view") {
+            parts++;
+            bytes += size;
+            first ??= { ms: performance.now() - started, bytes: size };
+        }
+
+        head = "";
+        size = 0;
+
+        return whole;
+    };
+
+    while (true) {
+        const { value, done } = await reader.read();
+
+        if (done) {
+            throw new Error("the stream ended before the whole transcript came");
+        }
+
+        firstByteMs = firstByteMs < 0 ? performance.now() - started : firstByteMs;
+        const text = decoder.decode(value, { stream: true });
+        let index = 0;
+        let whole = false;
+
+        if (newline && text.startsWith("\n")) {
+            whole = finish();
+            index = 1;
+        }
+
+        while (!whole) {
+            const end = text.indexOf("\n\n", index);
+
+            if (end < 0) {
+                take(text.slice(index));
+                newline = index < text.length && text.endsWith("\n");
+                break;
+            }
+
+            take(text.slice(index, end));
+            whole = finish();
+            index = end + 2;
+        }
+
+        if (whole) {
+            await reader.cancel();
+
+            return {
+                firstByteMs,
+                firstViewMs: first!.ms,
+                firstViewBytes: first!.bytes,
+                wholeMs: performance.now() - started,
+                parts,
+                viewBytes: bytes,
+            };
+        }
+    }
+}
+
 async function step<T>(name: string, run: () => Promise<T>) {
     await pause(1500);
     probes = [];
     stepStart = performance.now();
+    const from = Date.now();
     const result = await run();
     const ms = performance.now() - stepStart;
+    const to = Date.now();
 
     // The probe's answers asked while it ran, and the one it waited on as it ended.
     await pause(300);
     const slow = probes.map((each) => Math.round(each.ms)).sort((a, b) => b - a);
 
-    return { step: name, ms: Math.round(ms), ...result, probeSlowestMs: slow.slice(0, 3), probesOver2s: slow.filter((each) => each > 2000).length };
+    return {
+        step: name,
+        // When it ran: the server's loop gaps in it are counted after (`gaps`).
+        window: [from, to + 300] as [number, number],
+        ms: Math.round(ms),
+        ...result,
+        probes: slow.length,
+        probeSlowestMs: slow.slice(0, 3),
+        probesOver100ms: slow.filter((each) => each > 100).length,
+        probesOver150ms: slow.filter((each) => each > 150).length,
+        probesOver2s: slow.filter((each) => each > 2000).length,
+    };
 }
 
 const results = [];
@@ -275,7 +397,7 @@ for (let run = 0; run < Number(values.runs); run++) {
             return { status: response.status, bytes: (await response.arrayBuffer()).byteLength };
         }),
     );
-    results.push(await step("first view of the long session", () => stream(`tab=bench-${run}&p=3&c=${sessions.big}`, "view")));
+    results.push(await step("the long session's view", () => openView(`tab=bench-${run}&p=${values.protocol}&c=${sessions.big}`)));
     results.push(await step("session list", () => stream(`tab=bench-list-${run}&p=3`, "sessions")));
 }
 
@@ -283,6 +405,19 @@ probing = false;
 server.kill("SIGTERM");
 await new Promise((resolve) => server.once("exit", resolve));
 const lines = log.join("").split("\n");
+/** The server's loop gaps: when its loop ran again, and how long it had stood still. */
+const gaps = lines.flatMap((line) => {
+    const found = /^bench gap: (\d+) (\d+)$/.exec(line);
+
+    return found === null ? [] : [{ at: Number(found[1]), ms: Number(found[2]) }];
+});
+
+for (const result of results) {
+    const [from, to] = result.window;
+    const mine = gaps.filter((gap) => gap.at >= from && gap.at <= to).map((gap) => gap.ms).sort((a, b) => b - a);
+
+    Object.assign(result, { loopLongestMs: mine.slice(0, 5), loopGapsOver50ms: mine.filter((ms) => ms > 50).length, loopGapsOver100ms: mine.filter((ms) => ms > 100).length });
+}
 
 console.log(
     JSON.stringify(

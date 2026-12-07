@@ -4271,8 +4271,11 @@ export function Transcript() {
 
         // Fix the first row shown, so rows arriving below never push the ones being read off the top: noted without a
         // draw, as this draw began there already ("Show earlier messages" reads it). While the reader follows along at
-        // the bottom, drop the oldest once there are twice as many as a fresh open shows.
-        if (rows[start].id !== transcriptFrom) {
+        // the bottom, drop the oldest once there are twice as many as a fresh open shows. While a long session's view comes
+        // in parts (PP-607) and all its rows so far show, not yet: the next part's rows show too, up to a fresh open's.
+        if (start === 0 && view.more > 0 && transcriptFrom === null) {
+            // Nothing to note.
+        } else if (rows[start].id !== transcriptFrom) {
             store.note({ transcriptFrom: rows[start].id });
         } else if (grew && stick.current && rows.length - start > 2 * TRANSCRIPT_ROWS) {
             store.set({ transcriptFrom: rows[rows.length - TRANSCRIPT_ROWS].id });
@@ -4282,18 +4285,20 @@ export function Transcript() {
     // Once the rows a session opens with are on screen, rows that mount later are new and animate in.
     const conversationId = view.conversation?.id;
     const hasRows = rows.length > 0;
+    // The rows of a view that comes in parts (PP-607) are not new as they come: they appear.
+    const inParts = view.more > 0;
 
     useEffect(() => {
         settledFor = null;
 
-        if (conversationId === undefined) {
+        if (conversationId === undefined || inParts) {
             return;
         }
 
         const timer = setTimeout(() => (settledFor = conversationId), hasRows ? 350 : 0);
 
         return () => clearTimeout(timer);
-    }, [conversationId, hasRows]);
+    }, [conversationId, hasRows, inParts]);
 
     // The conversation gets shorter or taller as what is above the message box changes (the queue, the subagents' list,
     // a message box that grows), and its rows grow between draws (a card that draws late, a font that loads, a line
@@ -4522,7 +4527,11 @@ export function Transcript() {
                     ? html`<div class="divider">
                         <button class="link" onClick=${showEarlier}>${t("Show earlier messages")}</button>
                     </div>`
-                    : first &&
+                    : view.more > 0
+                      ? html`<div class="divider muted small" data-part="transcript-loading" role="status">
+                          <${Spinner} /> ${t("Loading earlier messages…")}
+                      </div>`
+                      : first &&
                       (first.kind === "compaction" || first.kind === "reset") &&
                       html`<${History}
                           firstId=${first.id}

@@ -84,6 +84,8 @@ const emptyView = () => ({
     conversation: null,
     entries: new Map(),
     order: [],
+    /** How many older entries the server has still to send, while a long session's view comes in parts (PP-607). */
+    more: 0,
     live: { busy: false },
     inbox: [],
     agent: null,
@@ -893,6 +895,8 @@ function mergeView(current, data) {
         conversation: data.conversation,
         entries,
         order,
+        // Named while the view comes in parts: none named, it came whole.
+        more: data.more ?? 0,
         live: mergeLive(base.live, data.live),
         agent: data.agent,
         stats: data.stats,
@@ -1264,8 +1268,10 @@ const handlers = {
  * What this code understands of the server's updates, sent with each connection. 2: it keeps the queue when an update
  * leaves it out. 3: it takes the message being written as what changed (`mergeLive`). The server sends a tab below 3 the
  * whole message with each update, and one whose code names none (as a tab asleep through an update keeps) the queue too.
+ * 4: it takes a long session's first view in parts, newest first (`more` says how many older entries are still to come,
+ * PP-607); the server sends a tab below 4 its first view whole.
  */
-const PROTOCOL = 3;
+const PROTOCOL = 4;
 const TRANSPORT_KEY = "pocket.transport";
 const local = /^(localhost|127\.\d+\.\d+\.\d+|\[::1\])$/.test(location.hostname);
 /** After an event stream stalls on this address, poll for a day, then try the stream again: one slow start is not forever. */
