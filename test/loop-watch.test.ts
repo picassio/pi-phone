@@ -226,8 +226,9 @@ while (Date.now() < until) {}`);
     assert.match(out, /^pi-phone loop: .* runs again after about (3\.[5-9]|4\.\d) s still .*last started: GET \/s\/42 \(0\.\d s before it stood still\)/m);
     const { line, cpu, of } = stallEnd(out, "GET /s/42");
 
-    // Measured from the worker's last probe before the stall (up to a second of idling) to its first after.
-    assert.ok(cpu >= 3 && cpu >= of * 0.65, line);
+    // Measured from the worker's last probe before the stall (up to a second of idling) to its first after. A shared CI
+    // runner gives a 3.5 s busy wait less than all of a core (build #573: 2.8 s of 4.0).
+    assert.ok(cpu >= 2.5 && cpu >= of * 0.65, line);
     // No call was timed in it (PP-612): a busy loop is not blamed on one.
     assert.match(line, /, state R \d+(, |\s).*; likely synchronous work; sync calls in it: none; no call over 200 ms$/, line);
 });
