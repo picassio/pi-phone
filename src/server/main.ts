@@ -159,7 +159,8 @@ installFatalLog();
 // Errors and warnings with the time they came at; the loop watch's lines have theirs (PP-606).
 stampConsole();
 // A worker that logs the event loop standing still past 2 s, and what it last started (PP-606): from here on, so a
-// slow start is in the log too.
+// slow start is in the log too. It times the main thread's synchronous calls into the kernel (PP-612): before the app's
+// code loads, so a module that copies a function out of `node:fs` at its start gets the timed one.
 startLoopWatch();
 
 /**

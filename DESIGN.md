@@ -95,6 +95,25 @@ files/tmp/        TMPDIR
     clock beyond monotonic: the phone suspended) and `watch late N s` (the worker's own probes late: the whole
     process stood), then `stallCause`'s likeliest cause. Cost while nothing stands still: a 0.5 s timer, a 1 s one in
     the worker reading two /proc files, a copy of at most 240 bytes per label, and one shared-buffer add per GC.
+  - Which call a stall was in (PP-612): on the phone (build #572) 26 of 40 stalls were the main thread in system calls
+    (2.4 to 2.8 s of kernel time in 3.5 s). V8's sampling profiler could name the code, but it can deadlock Node 26.12
+    (`fix/pp-612`, not merged: a full GC's parallel evacuation and the profiler's code events want the same mutex), so
+    the owner chose this instead (2026-12-08): `startLoopWatch` times, once, every synchronous call the main thread
+    makes into the kernel (`slow-calls.ts`), replaced where every caller finds it: `DatabaseSync.prototype.exec` and
+    `prepare`, `StatementSync.prototype.run`, `get`, `all`, `iterate` and each step of an iteration (its iterator's
+    `next`), so Pi Durable's, pi-para's and qmd's SQLite too; `fs`'s and `zlib`'s `*Sync` functions; `child_process`'s
+    `spawn`, `exec`, `execFile`, `fork` (their synchronous part, the fork) and `*Sync` forms. `syncBuiltinESMExports`
+    passes them to named imports; a module that copied one out before the watch started keeps the untimed one, so the
+    server starts it before loading the app. A timed call made inside another (`exec` → `execFile` → `spawn`) counts
+    once. Each call reads the clock twice and adds to its kind's total; only one over 200 ms builds its text and its
+    stack (`Error.captureStackTrace` after the call, without the timing's frame) and writes `pi-phone slow: <when it
+    began> N ms <kind> <method> <what>; from <caller> < …` (6 frames; what: the SQL's first words with its literals as
+    `?`, never `expandedSQL`; the path or fd; a command's first two words; zlib's input size), at most 200 an hour.
+    Each also goes in a ring of the newest 16 in a SharedArrayBuffer (`slow-calls-shared.ts`), and each beat writes the
+    totals by kind there, so the stall's `runs again` line ends with `; sync calls in it N s: sqlite N s in N, fs …;
+    slow calls: N ms <what>; from … | …` (the 4 longest that ran between its last beat and its first after) or `no call
+    over 200 ms`. Cost (`scripts/bench-slow-calls.ts`, devbox): see PP-612; on a 1.7 µs SQLite `get` about 0.35 µs,
+    most of it the two clock reads (0.1 µs each with the devbox's kvm-clock).
   - The web app's errors nobody caught (`error` with an ErrorEvent, `unhandledrejection`): `web/index.html` posts each
     once, at most 10 a page, to `POST /api/client-errors` (anyone signed in); `client-errors.ts` writes
     `pi-phone web: <time> an uncaught error in <person>'s page <path>: <message> (at <file:line:col>)` and the stack's

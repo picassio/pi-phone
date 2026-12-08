@@ -14,8 +14,12 @@
  * against monotonic) or the worker itself did not run (the whole process stood), and the garbage collector's time,
  * which the main thread reports only once its loop runs again (`PerformanceObserver`), so the last line waits a beat
  * for it. `stallCause` names the likeliest of these.
+ *
+ * With the main thread's synchronous calls timed (PP-612, `slow-calls.ts`), the last line also says how long the stall
+ * spent in them by kind, as the beats before and after it wrote, and names the slow ones that ran in it.
  */
 import { constants } from "node:perf_hooks";
+import { describeCalls, type CallTotals, type SlowCall } from "./slow-calls-shared.ts";
 
 /** What the worker reads of the main thread and the process at one moment (`loop-watch-worker.ts`). */
 export type LoopProbe = {
@@ -50,6 +54,8 @@ export type LoopReading = {
     memory: () => { rss: number; swap: number };
     probe: LoopProbe;
     gc: GcTotals;
+    /** The main thread's timed calls (`slow-calls.ts`): the totals its last beat wrote, and the newest slow ones. */
+    calls?: { totals: CallTotals; slow: () => SlowCall[] };
 };
 
 /** The most of a label kept, in bytes. */
@@ -252,8 +258,10 @@ type Stall = {
     base: LoopProbe;
     probes: LoopProbe[];
     gcBase: GcTotals;
-    /** The main thread's first beat after it, and the probe then. */
-    resumed: { beat: number; probe: LoopProbe } | undefined;
+    /** The timed calls' totals as of its last beat. */
+    callsBase: CallTotals | undefined;
+    /** The main thread's first beat after it, the probe then, and the timed calls' totals that beat wrote. */
+    resumed: { beat: number; probe: LoopProbe; calls: CallTotals | undefined } | undefined;
 };
 
 export class LoopClock {
@@ -317,13 +325,13 @@ export class LoopClock {
     /** The lines to log now, each with its newline. */
     look(now: number, reading: LoopReading): string[] {
         const stamp = (at: number) => new Date(at).toISOString();
-        const line = (text: string, stall: Stall, end: LoopProbe, gc: GcTotals | undefined) => {
+        const line = (text: string, stall: Stall, end: LoopProbe, gc: GcTotals | undefined, calls = "") => {
             const { since, label, labelAt } = stall;
             const doing = label === "" ? "nothing labelled had started" : `last started: ${label} (${seconds(Math.max(0, since - labelAt))} before it stood still)`;
             const { rss, swap } = reading.memory();
             const measures = this.measures(stall, end, gc);
 
-            return `pi-phone loop: ${stamp(now)} ${text}; ${doing}; rss ${megabytes(rss)}, swap ${megabytes(swap)}; while still: ${describeStall(measures)}; likely ${stallCause(measures)}\n`;
+            return `pi-phone loop: ${stamp(now)} ${text}; ${doing}; rss ${megabytes(rss)}, swap ${megabytes(swap)}; while still: ${describeStall(measures)}; likely ${stallCause(measures)}${calls}\n`;
         };
         const out: string[] = [];
 
@@ -340,7 +348,7 @@ export class LoopClock {
         if (this.stall !== undefined && reading.beat > this.stall.since) {
             const stall = this.stall;
 
-            stall.resumed ??= { beat: reading.beat, probe: reading.probe };
+            stall.resumed ??= { beat: reading.beat, probe: reading.probe, calls: reading.calls?.totals };
 
             // The loop runs again: the line waits for the main thread's next beat, by when it has reported the
             // collections of the stall; or, should it stand again first, goes without them.
@@ -355,12 +363,18 @@ export class LoopClock {
             // The time it stood still, from its last beat before to its first after (at most `beatMs` more than it
             // was). What had started is as read during the stall: the main thread may have started something else since.
             if (stall.logged) {
+                const { callsBase } = stall;
+                const { beat, calls } = stall.resumed;
+
                 out.push(
                     line(
-                        `the server's event loop runs again after about ${seconds(stall.resumed.beat - stall.since)} still (since ${stamp(stall.since)})`,
+                        `the server's event loop runs again after about ${seconds(beat - stall.since)} still (since ${stamp(stall.since)})`,
                         stall,
                         stall.resumed.probe,
                         reported ? reading.gc : undefined,
+                        callsBase === undefined || calls === undefined || reading.calls === undefined
+                            ? ""
+                            : `; ${describeCalls(callsBase, calls, reading.calls.slow(), stall.since, beat)}`,
                     ),
                 );
             }
@@ -390,6 +404,7 @@ export class LoopClock {
                 base,
                 probes: this.probes.filter((probe) => probe.at > base.at),
                 gcBase: reading.gc,
+                callsBase: reading.calls?.totals,
                 resumed: undefined,
             };
 

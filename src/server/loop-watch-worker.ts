@@ -1,13 +1,17 @@
 // The loop watch's worker (PP-606, `loop-watch.ts`): each `lookMs` it reads the main thread's beat and label from the
 // shared buffer and writes what `LoopClock` says to stderr (server.log) itself, synchronously: the main thread, whose
 // loop stands still, would never pass its lines on. At each look it probes the main thread and the process in /proc
-// (PP-611), every `sampleMs` while the beat is late, so the lines say what the main thread did while it stood.
+// (PP-611), every `sampleMs` while the beat is late, so the lines say what the main thread did while it stood. It also
+// reads the main thread's timed synchronous calls (PP-612, `slow-calls.ts`): their totals and the newest slow ones.
 import { readFileSync, writeSync } from "node:fs";
 import { workerData } from "node:worker_threads";
 import { clearLongestGc, LoopClock, loopShared, readGc, readLabel, type LOOP_WATCH, type LoopProbe } from "./loop-watch-clock.ts";
+import { readSlowCalls, readTotals, slowShared } from "./slow-calls-shared.ts";
 
-const { buffer, limits, tid } = workerData as { buffer: SharedArrayBuffer; limits: typeof LOOP_WATCH; tid: number };
+const { buffer, slowBuffer, limits, tid } = workerData as { buffer: SharedArrayBuffer; slowBuffer: SharedArrayBuffer; limits: typeof LOOP_WATCH; tid: number };
 const view = loopShared(buffer);
+const slowView = slowShared(slowBuffer);
+const slow = () => readSlowCalls(slowView);
 const clock = new LoopClock(limits);
 /** The label as last read whole (one being written is read at the next look). */
 let label = { label: "", labelAt: 0 };
@@ -71,7 +75,7 @@ function look(): void {
     last = mono;
     label = readLabel(view) ?? label;
 
-    for (const line of clock.look(now, { beat, ...label, memory, probe, gc: readGc(view) })) {
+    for (const line of clock.look(now, { beat, ...label, memory, probe, gc: readGc(view), calls: { totals: readTotals(slowView), slow } })) {
         writeSync(2, line);
     }
 

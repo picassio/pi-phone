@@ -228,7 +228,8 @@ while (Date.now() < until) {}`);
 
     // Measured from the worker's last probe before the stall (up to a second of idling) to its first after.
     assert.ok(cpu >= 3 && cpu >= of * 0.65, line);
-    assert.match(line, /, state R \d+(, |\s).*; likely synchronous work$/, line);
+    // No call was timed in it (PP-612): a busy loop is not blamed on one.
+    assert.match(line, /, state R \d+(, |\s).*; likely synchronous work; sync calls in it: none; no call over 200 ms$/, line);
 });
 
 test("a main thread asleep in a synchronous wait: no CPU time, state S", () => {
@@ -239,7 +240,7 @@ Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 3500);`);
     const { line, cpu, of } = stallEnd(out, "waiting");
 
     assert.ok(of >= 3 && cpu <= 0.3, line);
-    assert.match(line, /, state S \d+, GC [\d.]+ s in \d+.*; likely a synchronous wait \(asleep\)$/, line);
+    assert.match(line, /, state S \d+, GC [\d.]+ s in \d+.*; likely a synchronous wait \(asleep\); sync calls in it: none; no call over 200 ms$/, line);
 });
 
 test("a main thread that collects garbage: the collector's time, reported once the loop runs again", () => {
@@ -257,7 +258,7 @@ heap.length = 0;`,
     const [, gc] = /, GC ([\d.]+) s in \d+ \(longest [\d.]+ s, major\), /.exec(line) ?? [];
 
     assert.ok(gc !== undefined && Number(gc) >= of / 2, line);
-    assert.match(line, /; likely garbage collection$/, line);
+    assert.match(line, /; likely garbage collection; sync calls in it: none; no call over 200 ms$/, line);
 });
 
 test("the server starts the watch", () => {

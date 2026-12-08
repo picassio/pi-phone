@@ -10,10 +10,15 @@
  *
  * So the lines can say what a stall was (PP-611), the main thread also adds each garbage collection it is told of to the
  * shared buffer, and gives the worker its thread id, to read its CPU time, faults and state in /proc.
+ *
+ * So they can name the code behind a stall (PP-612), starting the watch also times the main thread's synchronous calls
+ * into the kernel (`slow-calls.ts`): each beat writes the time spent in them, and the worker reads the slow ones.
  */
 import { PerformanceObserver, type PerformanceNodeEntry } from "node:perf_hooks";
 import { Worker } from "node:worker_threads";
 import { addGc, LOOP_WATCH, loopShared, readLabel } from "./loop-watch-clock.ts";
+import { shareSlowCallTotals, timeSlowCalls } from "./slow-calls.ts";
+import { SLOW_CALLS } from "./slow-calls-shared.ts";
 
 const shared = loopShared();
 const encoder = new TextEncoder();
@@ -38,13 +43,21 @@ export const loopLabelNow = () => readLabel(shared);
 
 let running: { worker: Worker; beat: NodeJS.Timeout; gc: PerformanceObserver } | undefined;
 
-/** Start the watch: the main thread's beat and the worker. Neither holds the process open. */
-export function startLoopWatch(limits = LOOP_WATCH): void {
+/**
+ * Start the watch: time the main thread's synchronous calls (once a process), then its beat and the worker. Neither
+ * holds the process open.
+ */
+export function startLoopWatch(limits = LOOP_WATCH, slowLimits = SLOW_CALLS): void {
     if (running !== undefined) {
         throw new Error("The loop watch runs already.");
     }
 
-    const beat = () => Atomics.store(shared.times, 0, BigInt(Date.now()));
+    const slow = timeSlowCalls(slowLimits);
+    // The calls' totals before the beat's time: a worker that sees the beat sees the totals as of it.
+    const beat = () => {
+        shareSlowCallTotals();
+        Atomics.store(shared.times, 0, BigInt(Date.now()));
+    };
 
     beat();
     const timer = setInterval(beat, limits.beatMs);
@@ -60,7 +73,7 @@ export function startLoopWatch(limits = LOOP_WATCH): void {
     gc.observe({ entryTypes: ["gc"] });
     // On Linux the main thread's id is the process's.
     const worker = new Worker(new URL("./loop-watch-worker.ts", import.meta.url), {
-        workerData: { buffer: shared.bytes.buffer, limits, tid: process.pid },
+        workerData: { buffer: shared.bytes.buffer, slowBuffer: slow.head.buffer, limits, tid: process.pid },
     });
 
     worker.unref();
