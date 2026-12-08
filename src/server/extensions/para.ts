@@ -26,14 +26,12 @@ import { CAPTURE_EXTENSION } from "../para-capture.ts";
 import { shownText } from "../context-policy.ts";
 import type { JsonValue } from "@earendil-works/chord/json";
 import { buildWikiToolGuidanceSection, WIKI_TOOL_DESCRIPTIONS, type WikiToolName } from "pi-para/wiki-tool-guidance";
-import { createEditExecute, createReadExecute } from "pi-para/tools/edit-read";
+import { createReadExecute } from "pi-para/tools/edit-read";
+import { createSummarizeExecute } from "pi-para/tools/summarize";
 import { createIngestExecute } from "pi-para/tools/ingest";
 import { detectSourceType } from "pi-para/ingest";
 import { saveRawSource } from "pi-para/raw";
 import { parsePlace } from "../places.ts";
-import { createLintExecute } from "pi-para/tools/lint";
-import { createMigrateExecute } from "pi-para/tools/migrate";
-import { createMoveExecute } from "pi-para/tools/move";
 import {
     WikiEditParams,
     WikiIngestParams,
@@ -45,8 +43,6 @@ import {
     WikiSummarizeParams,
     WikiWriteParams,
 } from "pi-para/tools/schemas";
-import { createSummarizeExecute } from "pi-para/tools/summarize";
-import { createWriteExecute } from "pi-para/tools/write";
 import type { ExtensionWeb, PocketHost } from "../host.ts";
 import type { Para } from "../para.ts";
 
@@ -286,23 +282,18 @@ export default function createPara(host: PocketHost, web: ExtensionWeb) {
     const tools = [
         query,
         tool("wiki_read", WikiReadParams, (wiki, args) => createReadExecute(wiki.wikiDir)(args as never)),
-        tool("wiki_edit", WikiEditParams, (wiki, args) =>
-            createEditExecute(wiki.wikiDir, wiki.store, wiki.markDirty)(args as never),
-        ),
-        tool("wiki_write", WikiWriteParams, (wiki, args) =>
-            createWriteExecute(wiki.wikiDir, wiki.store, scoped(wiki), wiki.markDirty)(args as never),
-        ),
-        tool("wiki_move", WikiMoveParams, (wiki, args) =>
-            createMoveExecute(wiki.wikiDir, wiki.store, wiki.markDirty)(args as never),
-        ),
+        // The tools that take qmd's store run in the wiki's worker thread (PP-615, `Para.tool`).
+        tool("wiki_edit", WikiEditParams, (wiki, args) => para.tool("wiki_edit", args, wiki.scope)),
+        tool("wiki_write", WikiWriteParams, (wiki, args) => para.tool("wiki_write", args, wiki.scope)),
+        tool("wiki_move", WikiMoveParams, (wiki, args) => para.tool("wiki_move", args, wiki.scope)),
         tool("wiki_ingest", WikiIngestParams, async (wiki, args, session) => fencedIngest(await ingest(wiki, args, session))),
-        tool("wiki_lint", WikiLintParams, (wiki, args) =>
-            createLintExecute(wiki.wikiDir, wiki.store, wiki.markDirty, () => wiki.config.lint)(args as never),
-        ),
+        tool("wiki_lint", WikiLintParams, (wiki, args) => para.tool("wiki_lint", args, wiki.scope)),
+        // wiki_summarize stays here: its module loads pi's coding agent, which the worker would load again (+110 MB).
         tool("wiki_summarize", WikiSummarizeParams, (wiki, args) =>
             createSummarizeExecute(wiki.wikiDir, scoped(wiki))(args as never),
         ),
-        tool("wiki_migrate", WikiMigrateParams, (wiki) => createMigrateExecute(wiki.wikiDir)()),
+        // It rewrites every page: in the worker too.
+        tool("wiki_migrate", WikiMigrateParams, (wiki) => para.tool("wiki_migrate", {}, wiki.scope)),
     ];
 
     // A capture adds to the wiki, never takes from it: its wiki_write may create pages and append to them, and wiki_edit
@@ -327,7 +318,7 @@ export default function createPara(host: PocketHost, web: ExtensionWeb) {
             };
         }
 
-        return createWriteExecute(wiki.wikiDir, wiki.store, scoped(wiki), wiki.markDirty)(args as never);
+        return para.tool("wiki_write", args, wiki.scope);
     });
 
     // The capture session's own extension (`para-capture.ts`), selected there alone: the wiki tools (its wiki_write

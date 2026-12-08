@@ -13,7 +13,8 @@
  *   their `*Sync` forms;
  * - `zlib`'s `*Sync` functions.
  * The modules' named exports are updated too (`syncBuiltinESMExports`), so `import { readFileSync } from "node:fs"`
- * calls the timed one. Only the main thread's: a worker has modules of its own.
+ * calls the timed one. Only the thread's that calls `timeSlowCalls`: a worker has modules of its own, and times its calls
+ * itself (the wiki's worker, PP-615), its lines saying which thread they were in.
  *
  * What a call costs when it is not slow: two reads of the clock and two additions. Only one found slow builds its
  * text and stack (`Error.captureStackTrace` after the call, still in the frame that called it).
@@ -44,7 +45,7 @@ const totals = new Float64Array(CALL_KINDS.length * 2);
 /** Calls under way: one timed call made inside another (exec calls execFile, which calls spawn) counts once. */
 let depth = 0;
 
-let installed: { view: SlowShared; limits: typeof SLOW_CALLS; logged: number[]; skipped: number } | undefined;
+let installed: { view: SlowShared; limits: typeof SLOW_CALLS; logged: number[]; skipped: number; thread: string } | undefined;
 
 /** The shared buffer the loop watch's worker reads; throws before `timeSlowCalls`. */
 export function slowCallsShared(): SlowShared {
@@ -97,7 +98,7 @@ function slow(wrapper: Callable, kind: CallKind, method: string, ms: number, wha
     const more = state.skipped === 0 ? "" : ` (${state.skipped} slow call${state.skipped === 1 ? "" : "s"} before this one not logged: more than ${state.limits.perHour} an hour)`;
 
     state.skipped = 0;
-    process.stderr.write(`pi-phone slow: ${new Date(end - ms).toISOString()} ${Math.round(ms)} ms ${text}${more}\n`);
+    process.stderr.write(`pi-phone slow: ${new Date(end - ms).toISOString()} ${Math.round(ms)} ms ${state.thread === "" ? "" : `in ${state.thread}: `}${text}${more}\n`);
 }
 
 /** `original`, timed: calls over `slowMs` are logged. Its own properties go along (`exec`'s promisified form). */
@@ -187,9 +188,10 @@ const statementSql = (statement: unknown) => quoted(sqlWords((statement as State
 
 /**
  * Time the main thread's synchronous calls into the kernel, once, before the code that calls them is loaded (main.ts,
- * by `startLoopWatch`): a module that copied a function out before keeps the untimed one.
+ * by `startLoopWatch`): a module that copied a function out before keeps the untimed one. A worker thread times its
+ * own, naming itself in its lines (`thread`: "the wiki's worker" writes `… ms in the wiki's worker: sqlite …`).
  */
-export function timeSlowCalls(limits = SLOW_CALLS): SlowShared {
+export function timeSlowCalls(limits = SLOW_CALLS, thread = ""): SlowShared {
     if (installed !== undefined) {
         throw new Error("The synchronous calls are timed already.");
     }
@@ -199,7 +201,7 @@ export function timeSlowCalls(limits = SLOW_CALLS): SlowShared {
     const iterator: object = probe.prepare("SELECT 1").iterate();
 
     probe.close();
-    installed = { view: slowShared(), limits, logged: [], skipped: 0 };
+    installed = { view: slowShared(), limits, logged: [], skipped: 0, thread };
 
     const sqlArgument: Subject = (_self, args) => quoted(sqlWords(String(args[0])));
 

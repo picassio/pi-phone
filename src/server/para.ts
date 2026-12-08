@@ -11,6 +11,11 @@
  * pi-para and qmd-engine are imported when the wiki opens, not with the app: they load their SQLite driver with a
  * top-level await, which in the app's module graph (whose modules import each other) would let `app.ts` be read before
  * it finished loading.
+ *
+ * qmd's store and pi-para's scheduler run in a worker thread (PP-615, `wiki-thread.ts`, `wiki-worker.ts`), with pi-para's
+ * search and the tools that write or search through the store: qmd's SQL held the server's loop about 460 s in 9 hours
+ * on the phone (PP-612). This thread reads pages (async) and ranks with Jev; `open().store` stands in for qmd's store,
+ * its methods the worker's.
  */
 import "./para-env.ts";
 import { readFile } from "node:fs/promises";
@@ -18,42 +23,35 @@ import { basename } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import type { LoadedParaConfig } from "pi-para/config";
-import type { WikiScheduler } from "pi-para/scheduler";
 import type { ProjectScope } from "pi-para/scope";
 import type { QMDStore, WikiSearchResult } from "pi-para/store";
 import { JEV_RERANK_DEFAULT, jevRelevance, type JevModel } from "./jev.ts";
+import { WikiThread } from "./wiki-thread.ts";
+import type { WikiWorkerTool } from "./wiki-worker.ts";
 
-/** pi-para's modules, loaded when the wiki opens. */
+/** pi-para's modules this thread uses, loaded when the wiki opens: the store's are the worker's (`wiki-worker.ts`). */
 const load = async () => {
-    const [config, context, scheduler, scope, store, wiki, frontmatter, links, query, write, questions, queryTool, prompts] = await Promise.all([
+    const [config, context, scope, wiki, frontmatter, links, query, questions, prompts] = await Promise.all([
         import("pi-para/config"),
         import("pi-para/context"),
-        import("pi-para/scheduler"),
         import("pi-para/scope"),
-        import("pi-para/store"),
         import("pi-para/wiki"),
         import("pi-para/frontmatter"),
         import("pi-para/link-utils"),
         import("pi-para/query"),
-        import("pi-para/tools/write"),
         import("pi-para/questions"),
-        import("pi-para/tools/query"),
         import("pi-para/templates/prompts"),
     ]);
 
     return {
         ...config,
         ...context,
-        ...scheduler,
         ...scope,
-        ...store,
         ...wiki,
         ...frontmatter,
         ...links,
         ...query,
-        ...write,
         ...questions,
-        createQueryExecute: queryTool.createQueryExecute,
         QUERY_PROMPT: prompts.QUERY_PROMPT,
     };
 };
@@ -82,6 +80,9 @@ const EMBEDDING_MODELS_MS = 60 * 60_000;
 
 /** A page as the Wiki page lists it. */
 export type PageSummary = { path: string; category: string; slug: string; title: string; updated: string; scope: string[]; tags: string[] };
+
+/** A page as the Wiki page shows it: its summary, body, file, freshness, and the pages that link to it. */
+export type WikiPage = PageSummary & { body: string; raw: string; freshness: string; backlinks: PageSummary[] };
 
 const PATH = /^(projects|areas|resources|archives)\/([a-z0-9][a-z0-9-]*)$/;
 
@@ -168,14 +169,14 @@ export class Para {
     #ready: Promise<void> | undefined;
     #pi: ParaModules | undefined;
     #config: LoadedParaConfig | undefined;
+    /** qmd's store, its methods run in the worker (`WikiThread.store`). */
     #store: QMDStore | undefined;
-    #scheduler: WikiScheduler | undefined;
+    /** The wiki's worker thread: qmd's store, the scheduler, pi-para's search and its tools that take the store. */
+    #thread: WikiThread | undefined;
     readonly #scopes = new Map<string, { scope: Promise<ProjectScope>; at: number }>();
     /** The prompt context of each scope, until the wiki changes. */
     readonly #contexts = new Map<string, Promise<string>>();
     #embeddingModels: { at: number; list: Promise<EmbeddingModel[]> } | undefined;
-    /** Stops hearing what embedding requests cost; set once, the first time the wiki opens. */
-    #stopUsage: (() => void) | undefined;
     /** The wiki's tool calls and page saves, one at a time (`exclusive`). */
     #turn: Promise<unknown> = Promise.resolve();
     /** How the last search went with Jev; undefined until one ran with it. */
@@ -199,7 +200,7 @@ export class Para {
         return next;
     }
 
-    /** Open the wiki (once): its config, its folder, its index, and its scheduler. */
+    /** Open the wiki (once): its config, its folder, and its worker (its index and scheduler). */
     ready(): Promise<void> {
         this.#ready ??= this.#open();
 
@@ -208,35 +209,54 @@ export class Para {
 
     async #open(): Promise<void> {
         const pi = await load();
-        const { loadParaConfig, initWiki, openStore, startWikiScheduler } = pi;
+        const { loadParaConfig, initWiki } = pi;
 
         this.#pi = pi;
-        // What search by meaning costs: every embedding request qmd sends, indexing and queries, goes to Spend.
-        this.#stopUsage ??= pi.onApiUsage((usage) => {
-            void this.#spent(usage).catch((error: unknown) => this.#host.log(`wiki embedding not counted: ${error instanceof Error ? error.message : String(error)}`));
-        });
         const config = await loadParaConfig({ homeDir: this.#host.home, migrate: true });
 
         this.#config = config;
         await initWiki(config.paths.wikiDir);
-        this.#store = await openStore(config.paths.wikiDir, {
-            paraConfig: config.config,
-            secretsPath: config.paths.secretsPath,
-            authStorage: { getApiKey: (provider) => this.#host.apiKey(provider) },
-            backgroundEmbed: false,
-        });
-
-        if (config.config.scheduler.enabled) {
-            this.#scheduler = startWikiScheduler({
-                wikiDir: config.paths.wikiDir,
-                enabled: true,
-                intervalMs: config.config.scheduler.intervalMinutes * 60_000,
-                storeProvider: () => this.#store ?? null,
+        const thread = new WikiThread(
+            {
+                apiKey: (provider) => this.#host.apiKey(provider),
+                // What search by meaning costs: every embedding request qmd sends, indexing and queries, goes to Spend.
+                usage: (usage) => {
+                    void this.#spent(usage).catch((error: unknown) => this.#host.log(`wiki embedding not counted: ${error instanceof Error ? error.message : String(error)}`));
+                },
                 markDirty: () => this.markDirty(),
-                handlers: {},
-                embedEnabled: config.config.qmd.embedEnabled && config.config.qmd.embedding !== undefined,
-            });
-        }
+                log: (message) => this.#host.log(message),
+            },
+            {
+                wikiDir: config.paths.wikiDir,
+                paraConfig: config.config,
+                secretsPath: config.paths.secretsPath,
+                scheduler: config.config.scheduler.enabled
+                    ? {
+                          intervalMs: config.config.scheduler.intervalMinutes * 60_000,
+                          embedEnabled: config.config.qmd.embedEnabled && config.config.qmd.embedding !== undefined,
+                      }
+                    : null,
+            },
+        );
+
+        this.#thread = thread;
+        await thread.start();
+        this.#store = thread.store();
+    }
+
+    /**
+     * One of pi-para's tools that take the store (wiki_query's own, wiki_write, wiki_edit, wiki_move, wiki_lint) or
+     * rewrite every page (wiki_migrate), run in the wiki's worker for a session's scope. Not in turn with other
+     * wiki calls by itself: callers use `exclusive`.
+     */
+    async tool(name: WikiWorkerTool, args: unknown, scope: ProjectScope, graphBoost?: boolean): Promise<WikiToolResult> {
+        await this.ready();
+
+        return this.#thread!.tool<WikiToolResult>(name, args, {
+            scope,
+            lint: this.#config!.config.lint,
+            ...(graphBoost === undefined ? {} : { graphBoost }),
+        });
     }
 
     /** The open wiki, for the tools: its folder, config, and store. Rejects with why it could not open. */
@@ -284,17 +304,17 @@ export class Para {
 
     /** The wiki's context for a session's prompt: pi-para's, for its scope, within the config's budget. */
     async context(cwd: string): Promise<string> {
-        const { wikiDir, config, store } = await this.open();
+        const { config } = await this.open();
         const scope = await this.scope(cwd);
         const key = JSON.stringify([scope.name, scope.include, scope.exclude]);
         let built = this.#contexts.get(key);
 
         if (built === undefined) {
-            built = this.#pi!.buildContext(wikiDir, store, scope, {
-                maxTokens: config.context.maxTokens,
-                includeSchema: config.context.includeSchema,
-                includeIndex: config.context.includeIndex,
-            });
+            // Built in the worker: it reads every page in the scope.
+            built = this.#thread!.call<string>("context", [
+                scope,
+                { maxTokens: config.context.maxTokens, includeSchema: config.context.includeSchema, includeIndex: config.context.includeIndex },
+            ]);
             this.#contexts.set(key, built);
             built.catch(() => this.#contexts.get(key) === built && this.#contexts.delete(key));
         }
@@ -304,66 +324,26 @@ export class Para {
 
     // ─── For the Wiki page (`extensions/para.ts`'s routes) ───────────────────────
 
-    /** Every page, by category, newest first, with what the list shows of it. */
+    /** Every page, by category, newest first, with what the list shows of it: read in the worker (every page). */
     async tree(): Promise<{ wikiDir: string; categories: Record<string, PageSummary[]> }> {
         const { wikiDir } = await this.open();
-        const { PARA_CATEGORIES, listPages, readPage } = this.#pi!;
-        const categories: Record<string, PageSummary[]> = {};
 
-        for (const category of PARA_CATEGORIES) {
-            const pages: PageSummary[] = [];
-
-            for (const ref of await listPages(wikiDir, category)) {
-                const page = await readPage(wikiDir, ref.category, ref.slug);
-
-                if (page !== null) {
-                    pages.push(summaryOf(page));
-                }
-            }
-
-            categories[category] = pages.sort((a, b) => b.updated.localeCompare(a.updated));
-        }
-
-        return { wikiDir, categories };
+        return { wikiDir, categories: await this.#thread!.call<Record<string, PageSummary[]>>("tree", []) };
     }
 
-    /** One page: its frontmatter, body, the file as it is, how fresh it is, and the pages that link to it. */
-    async page(path: string) {
-        const { wikiDir } = await this.open();
-        const { readPage, listPages, extractWikilinks, serializeFrontmatter, formatFreshness } = this.#pi!;
+    /**
+     * One page: its frontmatter, body, the file as it is, how fresh it is, and the pages that link to it: read in the
+     * worker (every page, for the links).
+     */
+    async page(path: string): Promise<WikiPage | null> {
+        await this.open();
         const [, category, slug] = PATH.exec(path) ?? [];
 
         if (category === undefined || slug === undefined) {
             throw new Error(`${path} is not a wiki page's path (category/slug).`);
         }
 
-        const page = await readPage(wikiDir, category as never, slug);
-
-        if (page === null) {
-            return null;
-        }
-
-        const backlinks: PageSummary[] = [];
-
-        for (const ref of await listPages(wikiDir)) {
-            if (ref.slug === slug) {
-                continue;
-            }
-
-            const other = await readPage(wikiDir, ref.category, ref.slug);
-
-            if (other !== null && (extractWikilinks(other.body).includes(slug) || other.frontmatter.links.includes(slug))) {
-                backlinks.push(summaryOf(other));
-            }
-        }
-
-        return {
-            ...summaryOf(page),
-            body: page.body,
-            raw: serializeFrontmatter(page.frontmatter, page.body),
-            freshness: formatFreshness(page.frontmatter.updated, Date.now()),
-            backlinks,
-        };
+        return this.#thread!.call<WikiPage | null>("page", [category, slug]);
     }
 
     /**
@@ -393,8 +373,8 @@ export class Para {
 
     /** Pages for words: qmd's search across every scope, archives too. */
     async search(query: string): Promise<{ path: string; title: string; snippet: string; score: number }[]> {
-        const { store } = await this.open();
-        const found = await this.#pi!.searchWiki(store, query, { limit: 30, includeArchives: true, graphBoost: true });
+        await this.open();
+        const found = await this.#thread!.searchWiki(query, { limit: 30, includeArchives: true, graphBoost: true });
 
         return found.map((each) => ({
             path: each.page.path.replace(/\.md$/, ""),
@@ -467,7 +447,7 @@ export class Para {
         const { wikiDir, store } = await this.open();
         const scope = await this.scope(cwd);
         const pi = this.#pi!;
-        const own = () => this.exclusive(() => pi.createQueryExecute(wikiDir, store, () => scope, () => graphBoost)(args as never)) as Promise<WikiToolResult>;
+        const own = () => this.exclusive(() => this.tool("wiki_query", args, scope, graphBoost));
         const ranker = await this.#ranker();
 
         if ("off" in ranker) {
@@ -597,7 +577,7 @@ export class Para {
     ): Promise<Candidate[]> {
         const { store, wikiDir } = await this.open();
         const pi = this.#pi!;
-        const found = await pi.searchWiki(store, query, {
+        const found = await this.#thread!.searchWiki(query, {
             limit: options.deep === true ? (this.#host.queryTuning?.candidates ?? QUERY_CANDIDATES) : JEV_CANDIDATES,
             graphBoost: false,
             includeArchives: options.includeArchives,
@@ -770,8 +750,8 @@ export class Para {
     }
 
     async #save(path: string, raw: string, create: boolean): Promise<string> {
-        const { wikiDir, store } = await this.open();
-        const { parseFrontmatter, validateFrontmatter, createWriteExecute } = this.#pi!;
+        await this.open();
+        const { parseFrontmatter, validateFrontmatter } = this.#pi!;
         const [, category, slug] = PATH.exec(path) ?? [];
 
         if (category === undefined || slug === undefined) {
@@ -781,7 +761,7 @@ export class Para {
         const parsed = parseFrontmatter(raw);
         const frontmatter = validateFrontmatter({ ...parsed.frontmatter, para: category });
         const scope = { name: frontmatter.scope[0] ?? "global", include: frontmatter.scope, exclude: [], source: "config" as const };
-        const result = await createWriteExecute(wikiDir, store, () => scope, () => this.markDirty())({
+        const result = await this.tool("wiki_write", {
             pages: [
                 {
                     category: category as never,
@@ -794,7 +774,7 @@ export class Para {
                 },
             ],
             logSummary: `${create ? "created" : "edited"} ${path} in pi-phone`,
-        } as never);
+        }, scope);
         const text = result.content.map((part) => (part.type === "text" ? part.text : "")).join("\n");
 
         if ((result.details as { pagesSkipped?: unknown[] } | undefined)?.pagesSkipped?.length) {
@@ -807,13 +787,13 @@ export class Para {
     /** What the Wiki page says of the wiki: where it is, its pages, the end of its log, and its search. */
     async status() {
         const { wikiDir, config, store } = await this.open();
-        const { listPages } = this.#pi!;
         const log = await readFile(`${wikiDir}/log.md`, "utf8").catch(() => "");
         const qmd = await store.getStatus();
 
         return {
             wikiDir,
-            pages: (await listPages(wikiDir)).length,
+            // Counted in the worker: pi-para reads every page for it.
+            pages: await this.#thread!.call<number>("pageCount", []),
             log: log.split("\n").filter((line) => line.startsWith("## ")).slice(-8).reverse().map((line) => line.slice(3)),
             search: { documents: qmd.totalDocuments, vectors: qmd.hasVectorIndex, needsEmbedding: qmd.needsEmbedding },
             embedding: config.qmd.embedEnabled && config.qmd.embedding !== undefined ? `${config.qmd.embedding.provider}/${config.qmd.embedding.model ?? ""}` : null,
@@ -845,11 +825,10 @@ export class Para {
      * answer any of them. Empty when there are none.
      */
     async openQuestionsText(max: number): Promise<string> {
-        const { wikiDir } = await this.open();
-        const { collectOpenQuestions, formatOpenQuestions } = this.#pi!;
-        const open = await collectOpenQuestions(wikiDir);
+        await this.open();
 
-        return open.length === 0 ? "" : formatOpenQuestions(open, { max });
+        // Read in the worker: every page.
+        return this.#thread!.call<string>("openQuestions", [max]);
     }
 
     /**
@@ -1030,28 +1009,19 @@ export class Para {
             return;
         }
 
+        // Before its worker starts, the wiki's config and folder are read: that is waited for. Once it started, it is
+        // closed at once, also while its store still opens: the worker ends, and what waited for it fails saying so.
+        if (this.#thread === undefined) {
+            await this.#ready.catch(() => {});
+        }
+
+        const thread = this.#thread;
+
+        this.#thread = undefined;
+        this.#store = undefined;
+        await thread?.close();
         await this.#ready.catch(() => {});
-
-        if (this.#scheduler !== undefined) {
-            await this.#pi!.stopWikiScheduler(this.#config!.paths.wikiDir);
-        }
-
-        if (this.#store !== undefined) {
-            await this.#pi!.closeStore(this.#store);
-        }
     }
-}
-
-function summaryOf(page: { category: string; slug: string; frontmatter: { title: string; updated: string; scope: string[]; tags: string[] } }): PageSummary {
-    return {
-        path: `${page.category}/${page.slug}`,
-        category: page.category,
-        slug: page.slug,
-        title: page.frontmatter.title || page.slug,
-        updated: page.frontmatter.updated,
-        scope: page.frontmatter.scope,
-        tags: page.frontmatter.tags,
-    };
 }
 
 /**

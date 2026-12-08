@@ -114,6 +114,8 @@ files/tmp/        TMPDIR
     slow calls: N ms <what>; from … | …` (the 4 longest that ran between its last beat and its first after) or `no call
     over 200 ms`. Cost (`scripts/bench-slow-calls.ts`, devbox): see PP-612; on a 1.7 µs SQLite `get` about 0.35 µs,
     most of it the two clock reads (0.1 µs each with the devbox's kvm-clock).
+    The wiki's worker thread (PP-615) times its own calls the same way: its lines read `pi-phone slow: <when> N ms in
+    the wiki's worker: <kind> …`; they do not go in the main thread's ring, as they never hold its loop.
   - The web app's errors nobody caught (`error` with an ErrorEvent, `unhandledrejection`): `web/index.html` posts each
     once, at most 10 a page, to `POST /api/client-errors` (anyone signed in); `client-errors.ts` writes
     `pi-phone web: <time> an uncaught error in <person>'s page <path>: <message> (at <file:line:col>)` and the stack's
@@ -852,6 +854,23 @@ so Pi changes them through the settings tools; "the last session" is the one the
   A session's scope is found as pi-para finds it, in its folder here or, for a session on a machine, asked there.
   qmd-engine and pi-para run on `node:sqlite` (`QMD_SQLITE_DRIVER=node`, set by `para-env.ts` before they load);
   the runtime package leaves out their bundled better-sqlite3 and qmd's tree-sitter grammars.
+  The wiki runs in a worker thread (PP-615, `wiki-worker.ts`): qmd's store with its own SQLite connection, pi-para's
+  scheduler, pi-para's search (`searchWiki`), the tools that take the store (wiki_query's own search, wiki_write,
+  wiki_edit, wiki_move, wiki_lint, and the maintenance they queue), and what reads every page (wiki_migrate, the Wiki
+  page's tree, a page's backlinks, the page count, the prompt's context, the open questions). wiki_summarize stays on
+  the main thread: its module loads pi's coding agent, which in the worker cost about 110 MB more (measured). On the phone qmd's SQL on the main
+  thread held the server's loop about 460 s in 9 hours (PP-612: the embedding check reading every page, a 68 s vector
+  cleanup, vector searches up to 5.5 s). The main thread (`Para`) loads the config, makes the folder, reads a few
+  pages, ranks with Jev, and asks the worker through `WikiThread` (`wiki-thread.ts`) over its port (`wiki-rpc.ts`:
+  calls with an id and a time limit, errors carried back with their name, message and stack; notes for what needs no
+  answer). `open().store` stands in for qmd's store, its methods the worker's; its `internal` throws rather than a
+  search quietly leaving out what it could not reach. The worker asks back for a provider's key, and tells an
+  embedding's cost (Spend), that the wiki changed (`markDirty`), and log lines. A worker that stops is started again
+  and the store reopened (1 s, doubling while it stops within a minute of its start, at most 60 s), each said in the
+  log, its unanswered calls failing with why; `close` stops the scheduler and closes the store there, then ends it.
+  It holds the process open only while a call waits for it. Cost (devbox, 1,000 pages of about 8 KB): RSS +15 MB
+  once open, +25 MB at the most; `GET /` every 50 ms answered within 65 ms through opening, refresh, wiki_query and
+  the tree, against stalls of 3.9 s before (`test/wiki-worker.test.ts`).
   What of it goes into the prompt is `context-policy.ts`'s choice (PP-276), as are the secrets' and skills': Pi Durable
   keeps the prompt as system messages in the transcript and sends a changed section again, each copy staying until
   compaction (the index changed with every write anywhere: 12 copies of 21k characters in one session in 3 days).
