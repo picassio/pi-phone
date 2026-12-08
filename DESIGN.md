@@ -83,10 +83,18 @@ files/tmp/        TMPDIR
     path, never its query, a long path part left out; a session's first view on its event stream; each tool call, in
     `extensions/policy.ts`'s `beforeTool`; the app's opening). A worker reads both each second and, when the beat is
     older than 2 s, writes `pi-phone loop: <time> the server's event loop has stood still for N s (since …); last
-    started: <label> (N s before it stood still); rss N MB` itself (`writeSync(2)`: the main thread's writes wait for
-    its loop), again at 10, 30, 60, 120, 300 and 600 s, and `… runs again after about N s still` when it beats again;
-    at most 20 stalls an hour, the next line counting those left out. Cost while nothing stands still: a 0.5 s timer
-    and a 1 s one in the worker, and a copy of at most 240 bytes per label.
+    started: <label> (N s before it stood still); rss N MB, swap N MB; while still: …; likely <cause>` itself
+    (`writeSync(2)`: the main thread's writes wait for its loop), again at 10, 30, 60, 120, 300 and 600 s, and `… runs
+    again after about N s still` when it beats again; at most 20 stalls an hour, the next line counting those left out.
+  - What a stall was (PP-611): at each look the worker probes the main thread (`/proc/self/task/<pid>/stat`: state,
+    utime, stime, majflt) and the process (`/proc/self/stat`), every 0.25 s while the beat is late. Each line says,
+    from its last probe before the stall to the newest, `cpu <main's> of <monotonic time> (sys …; process …), majflt N
+    (main N), state R n S n D n` (sampled while it stood), `GC N s in N (longest N s, <kind>)` (the main thread's
+    `PerformanceObserver` 'gc' adds each collection to the shared buffer; it is told only once its loop runs again,
+    so the last line waits for its next beat, and lines during a stall say `GC not known yet`), `slept N s` (wall
+    clock beyond monotonic: the phone suspended) and `watch late N s` (the worker's own probes late: the whole
+    process stood), then `stallCause`'s likeliest cause. Cost while nothing stands still: a 0.5 s timer, a 1 s one in
+    the worker reading two /proc files, a copy of at most 240 bytes per label, and one shared-buffer add per GC.
   - The web app's errors nobody caught (`error` with an ErrorEvent, `unhandledrejection`): `web/index.html` posts each
     once, at most 10 a page, to `POST /api/client-errors` (anyone signed in); `client-errors.ts` writes
     `pi-phone web: <time> an uncaught error in <person>'s page <path>: <message> (at <file:line:col>)` and the stack's

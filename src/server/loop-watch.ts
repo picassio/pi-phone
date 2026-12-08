@@ -7,9 +7,13 @@
  * The main thread beats (a timer writes the time into a shared buffer) and writes a label as it starts something
  * (`loopLabel`, a few bytes copied); the worker reads both each second and writes its lines itself, synchronously to
  * stderr (server.log), as the main thread's own writes wait for its loop. What the lines say: `loop-watch-clock.ts`.
+ *
+ * So the lines can say what a stall was (PP-611), the main thread also adds each garbage collection it is told of to the
+ * shared buffer, and gives the worker its thread id, to read its CPU time, faults and state in /proc.
  */
+import { PerformanceObserver, type PerformanceNodeEntry } from "node:perf_hooks";
 import { Worker } from "node:worker_threads";
-import { LOOP_WATCH, loopShared, readLabel } from "./loop-watch-clock.ts";
+import { addGc, LOOP_WATCH, loopShared, readLabel } from "./loop-watch-clock.ts";
 
 const shared = loopShared();
 const encoder = new TextEncoder();
@@ -32,7 +36,7 @@ export function loopLabel(text: string, now = Date.now()): void {
 /** What `loopLabel` wrote last, as the worker reads it (for tests). */
 export const loopLabelNow = () => readLabel(shared);
 
-let running: { worker: Worker; beat: NodeJS.Timeout } | undefined;
+let running: { worker: Worker; beat: NodeJS.Timeout; gc: PerformanceObserver } | undefined;
 
 /** Start the watch: the main thread's beat and the worker. Neither holds the process open. */
 export function startLoopWatch(limits = LOOP_WATCH): void {
@@ -46,13 +50,22 @@ export function startLoopWatch(limits = LOOP_WATCH): void {
     const timer = setInterval(beat, limits.beatMs);
 
     timer.unref();
+    // Told after the loop runs again: the worker's last line of a stall waits a beat for it.
+    const gc = new PerformanceObserver((list) => {
+        for (const entry of list.getEntries()) {
+            addGc(shared, entry.duration, ((entry as PerformanceNodeEntry).detail as { kind: number }).kind);
+        }
+    });
+
+    gc.observe({ entryTypes: ["gc"] });
+    // On Linux the main thread's id is the process's.
     const worker = new Worker(new URL("./loop-watch-worker.ts", import.meta.url), {
-        workerData: { buffer: shared.bytes.buffer, limits },
+        workerData: { buffer: shared.bytes.buffer, limits, tid: process.pid },
     });
 
     worker.unref();
     worker.on("error", (error) => console.error("The loop watch stopped:", error));
-    running = { worker, beat: timer };
+    running = { worker, beat: timer, gc };
 }
 
 /** Stop it (tests). */
@@ -62,6 +75,7 @@ export async function stopLoopWatch(): Promise<void> {
     }
 
     clearInterval(running.beat);
+    running.gc.disconnect();
     await running.worker.terminate();
     running = undefined;
 }
