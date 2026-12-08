@@ -25,9 +25,10 @@ const real = { skip: chromium === undefined ? "no Chromium-based browser on this
 /** The ticker's beats a second (web/tick.js `RATE`), and the frames a second Chrome shows while something moves. */
 const RATE = 30;
 const LIVE_FEWEST = 24;
-// Above the ticker's 30: a working session's own frames (its clock's second, a line that streams in) come on top (CI
-// saw 36.5, build #570); still well below the 60 a looping CSS animation makes headless.
-const LIVE_MOST = 45;
+// Above the ticker's 30 for a working session's own frames (a line that streams in); well below the 60 a looping CSS
+// animation makes headless. Counted as drawn frames, every case shows 29.8 to 30.0 (PP-614: the 36.5 of build #570 and
+// the 59.75 of build #575 were Chrome's frame reporters counting one frame twice).
+const LIVE_MOST = 36;
 /** Where nothing moves. */
 const STILL_MOST = 3;
 /** Where only times count up, once a second, in the clock's frames (`everySecond`). */
@@ -128,16 +129,16 @@ interface TraceEvent {
     ph: string;
     ts: number;
     dur?: number;
-    args?: { elementCount?: number; data?: { elementCount?: number }; frame_reporter?: { state?: string; frame_sequence?: number } };
+    args?: { elementCount?: number; data?: { elementCount?: number } };
 }
 
-/** The frames Chrome drew and showed (a reporter for each; one with no update desired drew nothing), each once. */
-const presented = (events: TraceEvent[]) =>
-    new Set(
-        events
-            .filter((each) => each.name === "PipelineReporter" && each.ph === "b" && /PRESENTED/.test(each.args?.frame_reporter?.state ?? ""))
-            .map((each) => each.args?.frame_reporter?.frame_sequence),
-    ).size;
+/**
+ * The frames the page's compositor drew (DrawFrame, one for each frame it submits). Not the presented PipelineReporters
+ * (PP-614): Chrome keeps a reporter for each BeginFrame, and a beat whose main frame runs over a vsync (its timer fired
+ * in the last few ms before it) is reported by two, the main frame's and the next BeginFrame's, for one frame drawn. As
+ * the 30 Hz timer drifts against the 60 Hz vsync, the reporters went from 30 to 60 a second while Chrome drew 30.
+ */
+const drawn = (events: TraceEvent[]) => events.filter((each) => each.name === "DrawFrame").length;
 
 /** Frames Chrome made a second over `seconds`, and its style recalculations, layouts and paints, from a trace. */
 async function measure(what: string, seconds = 4): Promise<Measured> {
@@ -171,7 +172,7 @@ async function measure(what: string, seconds = 4): Promise<Measured> {
     const recalcs = events.filter((each) => each.name === "UpdateLayoutTree" && each.ph === "X");
     const touched = recalcs.reduce((sum, each) => sum + (each.args?.elementCount ?? each.args?.data?.elementCount ?? 0), 0);
     const measured: Measured = {
-        frames: presented(events) / seconds,
+        frames: drawn(events) / seconds,
         recalcs: recalcs.length / seconds,
         recalcMs: recalcs.reduce((sum, each) => sum + (each.dur ?? 0), 0) / 1000 / seconds,
         recalcElements: recalcs.length === 0 ? 0 : touched / recalcs.length,
