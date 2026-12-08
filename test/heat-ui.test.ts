@@ -1,8 +1,9 @@
-// The app's page makes few frames while things live on it (PP-363), in a real Chromium at a phone's 390 px. A looping
-// CSS animation keeps Chrome drawing at the display's rate (on the phone, 120 Hz at a high DPI: the WebView's
-// RenderThread at 32 to 74% of a core while a session worked). So nothing loops: one app ticker at 2 Hz (`web/tick.js`)
-// sets data-tick on <html>, and pulses, spinners and carets step with it; it stops while the page is hidden, while
-// motion is reduced, and while nothing on the page ticks. Each case counts the frames Chrome makes in a trace.
+// The app's page draws only what moves, and only as often as it must (PP-363, PP-610), in a real Chromium at a phone's
+// 390 px. A looping CSS animation keeps Chrome drawing at the display's rate (on the phone, 120 Hz at a high DPI: the
+// WebView's RenderThread at 32 to 74% of a core while a session worked). So nothing loops: one app ticker
+// (`web/tick.js`) beats 30 times a second while something moves, and sets each moving element's variables on that
+// element alone, so a beat restyles a few elements, never the page; it stops while the page is hidden, while motion is
+// reduced, and while nothing moves. Each case counts the frames Chrome makes, and its style recalculations, in a trace.
 import { type App, cleanUp, cleanUpAll, newSession, openApp, owner, pastWelcome, root, scriptedModel, until } from "./helpers.ts";
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
@@ -21,15 +22,26 @@ import { VIEWPORTS } from "./support/browser/viewport.ts";
 const chromium = findBrowser();
 const real = { skip: chromium === undefined ? "no Chromium-based browser on this machine" : false } as const;
 
-/** Frames a second Chrome may make where something lives: the ticker's two steps, and the odd redraw besides. */
-const LIVE_MOST = 12;
-/** Where nothing lives. */
+/** The ticker's beats a second (web/tick.js `RATE`), and the frames a second Chrome shows while something moves. */
+const RATE = 30;
+const LIVE_FEWEST = 24;
+const LIVE_MOST = 36;
+/** Where nothing moves. */
 const STILL_MOST = 3;
 /** Where only times count up, once a second, in the clock's frames (`everySecond`). */
 const COUNTING_MOST = 6;
+/**
+ * Elements a beat's style recalculation may touch on average for each moving one: itself, and its child or its
+ * ::before or ::after that shows the move. The 2 Hz ticker's data-tick on <html> touched 100 to 140 of a page's 280.
+ */
+const RECALC_ELEMENTS_EACH = 3;
+/** Of an app page's elements, the share a beat may restyle. */
+const RECALC_PAGE_SHARE = 0.1;
+/** Milliseconds of style recalculation a beat may take on an app page (about 0.2 on the devbox). */
+const RECALC_MS_EACH = 1;
 
 /**
- * What used to loop, as the app draws it: each must leave no animation running and keep the ticker going while it is
+ * What used to loop, as the app draws it: each must leave no animation running and keep the ticker beating while it is
  * on the page (`.empty.hint .pi`, the empty session's logo, stays still and starts nothing).
  */
 const LIVING: [string, string][] = [
@@ -81,11 +93,53 @@ const looping = () =>
         `return JSON.stringify(document.getAnimations().filter((each) => each.playState === "running" && each.effect?.getComputedTiming().iterations === Infinity).map((each) => \`\${each.animationName ?? "?"} on \${each.effect?.target?.className ?? "?"}\`))`,
     );
 
-const tick = () => inPage<string | null>(`return JSON.stringify(document.documentElement.dataset.tick ?? null)`);
+/** Every animation or transition running, by name and target: a beat must not start one (a transition on a variable's property would). */
+const running = () =>
+    inPage<string[]>(
+        `return JSON.stringify(document.getAnimations().filter((each) => each.playState === "running").map((each) => \`\${each.animationName ?? each.transitionProperty ?? "?"} on \${each.effect?.target?.className ?? "?"}\`))`,
+    );
 
-/** Frames Chrome made a second over `seconds`, counted from a trace of the compositor's frames. */
-async function framesPerSecond(what: string, seconds = 4): Promise<number> {
-    let frames = 0;
+interface Ticker {
+    rate: number;
+    moving: string[];
+    inView: string[];
+    beats: number;
+    writes: number;
+}
+
+const ticker = () => inPage<Ticker>(`return JSON.stringify(window.piTicker())`);
+
+interface Measured {
+    frames: number;
+    /** Style recalculations a second, their milliseconds a second, and the elements each touched on average. */
+    recalcs: number;
+    recalcMs: number;
+    recalcElements: number;
+    layouts: number;
+    paints: number;
+    /** The page's elements, to compare with. */
+    elements: number;
+}
+
+interface TraceEvent {
+    name: string;
+    ph: string;
+    ts: number;
+    dur?: number;
+    args?: { elementCount?: number; data?: { elementCount?: number }; frame_reporter?: { state?: string; frame_sequence?: number } };
+}
+
+/** The frames Chrome drew and showed (a reporter for each; one with no update desired drew nothing), each once. */
+const presented = (events: TraceEvent[]) =>
+    new Set(
+        events
+            .filter((each) => each.name === "PipelineReporter" && each.ph === "b" && /PRESENTED/.test(each.args?.frame_reporter?.state ?? ""))
+            .map((each) => each.args?.frame_reporter?.frame_sequence),
+    ).size;
+
+/** Frames Chrome made a second over `seconds`, and its style recalculations, layouts and paints, from a trace. */
+async function measure(what: string, seconds = 4): Promise<Measured> {
+    const collected: TraceEvent[] = [];
     let done = () => {};
     const complete = new Promise<void>((resolve) => {
         done = resolve;
@@ -93,34 +147,72 @@ async function framesPerSecond(what: string, seconds = 4): Promise<number> {
 
     page.onCdpEvent = (method, params) => {
         if (method === "Tracing.dataCollected") {
-            frames += (params.value as { name: string; ph: string }[]).filter((each) => each.name === "PipelineReporter" && each.ph === "b").length;
+            collected.push(...(params.value as TraceEvent[]));
         } else if (method === "Tracing.tracingComplete") {
             done();
         }
     };
-    // Whatever was moving (a sheet, the page arriving) settles first.
-    await new Promise((resolve) => setTimeout(resolve, 1500));
-    await page.cdp("Tracing.start", { categories: "disabled-by-default-devtools.timeline.frame", transferMode: "ReportEvents" });
-    await new Promise((resolve) => setTimeout(resolve, seconds * 1000));
+    // Whatever was moving (a sheet, the page arriving) settles first; headless Chrome draws a page it just opened in
+    // fewer frames than it asks for, for some seconds (18 a second for 30 Hz in the first 1.5 s, 30 after 6).
+    await new Promise((resolve) => setTimeout(resolve, 6000));
+    const first = await ticker();
+
+    await page.cdp("Tracing.start", { categories: "devtools.timeline,disabled-by-default-devtools.timeline.frame", transferMode: "ReportEvents" });
+    await new Promise((resolve) => setTimeout(resolve, seconds * 1000 + 300));
     await page.cdp("Tracing.end");
+    const last = await ticker();
     await complete;
     page.onCdpEvent = undefined;
-    const rate = frames / seconds;
+    // The events of the `seconds` from the trace's start, by its own clock (microseconds): ending the trace takes a while.
+    const start = Math.min(...collected.filter((each) => each.ts > 0).map((each) => each.ts));
+    const events = collected.filter((each) => each.ts >= start && each.ts < start + seconds * 1_000_000);
+    const recalcs = events.filter((each) => each.name === "UpdateLayoutTree" && each.ph === "X");
+    const touched = recalcs.reduce((sum, each) => sum + (each.args?.elementCount ?? each.args?.data?.elementCount ?? 0), 0);
+    const measured: Measured = {
+        frames: presented(events) / seconds,
+        recalcs: recalcs.length / seconds,
+        recalcMs: recalcs.reduce((sum, each) => sum + (each.dur ?? 0), 0) / 1000 / seconds,
+        recalcElements: recalcs.length === 0 ? 0 : touched / recalcs.length,
+        layouts: events.filter((each) => each.name === "Layout" && each.ph === "X").length / seconds,
+        paints: events.filter((each) => each.name === "Paint" && each.ph === "X").length / seconds,
+        elements: await inPage<number>(`return JSON.stringify(document.getElementsByTagName("*").length)`),
+    };
 
-    console.log(`PP-363 frames: ${what}: ${rate.toFixed(1)} a second`);
+    console.log(
+        `PP-610 ${what}: ticker ${((last.beats - first.beats) / (seconds + 0.3)).toFixed(1)} beats/s; ${measured.frames.toFixed(1)} frames/s; style ${measured.recalcs.toFixed(1)}/s, ${measured.recalcMs.toFixed(2)} ms/s, ${measured.recalcElements.toFixed(1)} of ${measured.elements} elements each; layout ${measured.layouts.toFixed(1)}/s; paint ${measured.paints.toFixed(1)}/s`,
+    );
 
-    return rate;
+    return measured;
 }
 
-/** The ticker steps on: data-tick there, and changing. */
+/**
+ * About the ticker's rate in frames, each beat restyling what moves and not the page: on an app page (`page`), a small
+ * share of it, quickly.
+ */
+async function moving(measured: Measured, page: boolean): Promise<void> {
+    const count = (await ticker()).inView.length;
+
+    assert.ok(measured.frames >= LIVE_FEWEST && measured.frames <= LIVE_MOST, `${measured.frames} frames a second`);
+    assert.ok(measured.recalcs <= LIVE_MOST, `${measured.recalcs} style recalculations a second`);
+    assert.ok(measured.recalcElements <= count * RECALC_ELEMENTS_EACH + 1, `${measured.recalcElements} elements a recalculation, for ${count} moving`);
+
+    if (page) {
+        assert.ok(measured.recalcElements <= measured.elements * RECALC_PAGE_SHARE, `${measured.recalcElements} elements a recalculation of ${measured.elements}`);
+        assert.ok(measured.recalcMs / measured.recalcs <= RECALC_MS_EACH, `${measured.recalcMs / measured.recalcs} ms a recalculation`);
+    }
+}
+
+/** The ticker beats 30 times a second for `what`, and sets the moving elements' variables. */
 async function ticking(what: string): Promise<void> {
-    await until(async () => (await tick()) !== null, `the ticker running for ${what}`, 3000);
-    const first = await tick();
+    await until(async () => (await ticker()).rate === RATE, `the ticker beating for ${what}`, 3000);
+    const first = await ticker();
 
-    await until(async () => (await tick()) !== first, `the ticker stepping for ${what}`, 3000);
+    assert.ok(first.inView.length > 0, what);
+    await until(async () => (await ticker()).writes > first.writes, `the ticker moving ${what}`, 3000);
 }
 
-const stopped = (what: string) => until(async () => (await tick()) === null, `the ticker stopped (${what})`, 3000);
+/** The ticker stopped, or (`counting`, 1) beating only once a second for the times that count up. */
+const stopped = (what: string, counting = 0) => until(async () => (await ticker()).rate <= counting, `the ticker stopped (${what})`, 3000);
 
 before(async () => {
     if (chromium === undefined) {
@@ -167,31 +259,44 @@ after(() =>
 test("an empty session with nothing working is still: no animation runs, no ticker, next to no frames", real, async () => {
     await page.navigate(`${base}/login?token=${encodeURIComponent(app.config.ownerToken)}&next=${encodeURIComponent(`/s/${Number(idle)}`)}`);
     await until(() => inPage<boolean>(`return JSON.stringify(document.querySelector(".empty.hint .pi") !== null)`), "the empty session's hint");
-    const rate = await framesPerSecond("an empty session, nothing working");
+    const still = await measure("an empty session, nothing working");
 
     assert.deepEqual(await looping(), []);
-    assert.equal(await tick(), null);
-    assert.ok(rate <= STILL_MOST, `${rate} frames a second`);
+    const clock = await ticker();
+
+    assert.equal(clock.rate, 0);
+    assert.deepEqual(clock.moving, []);
+    assert.ok(still.frames <= STILL_MOST, `${still.frames} frames a second`);
 });
 
-test("a working session open, and the list with it: no looping animation, the ticker steps, few frames", real, async () => {
+test("a working session open, and the list with it: no looping animation, the ticker at 30 a second, a beat restyles only what moves", real, async () => {
     await app.commands.submit(working, owner(app), { text: "work", requestId: crypto.randomUUID() });
     await until(() => app.isBusy(working as never), "the session working", 20_000);
     await page.navigate(`${base}/s/${Number(working)}`);
     await until(() => inPage<boolean>(`return JSON.stringify(document.querySelector(".live-dot") !== null)`), "the working session's dot", 20_000);
-    const open = await framesPerSecond("the working session open");
+    await ticking("the working session");
+    const open = await measure("the working session open");
 
     assert.deepEqual(await looping(), []);
-    await ticking("the working session");
-    assert.ok(open <= LIVE_MOST, `${open} frames a second`);
+    assert.ok((await ticker()).inView.includes("pulse"));
+    await moving(open, true);
 
     await page.navigate(`${base}/`);
     await until(() => inPage<boolean>(`return JSON.stringify(document.querySelector(".status-work") !== null)`), "the working row's mark", 20_000);
-    const list = await framesPerSecond("the session list, one working");
+    await ticking("the session list");
+    const list = await measure("the session list, one working");
 
     assert.deepEqual(await looping(), []);
-    await ticking("the session list");
-    assert.ok(list <= LIVE_MOST, `${list} frames a second`);
+    assert.ok((await ticker()).inView.includes("spin"));
+    await moving(list, true);
+    // The spinner turns in small steps: about 27 places a turn of 0.9 s, so some 18 in 0.6 s, each about 1/27 of a turn.
+    const turns = await inPage<number[]>(
+        `const at = []; const mark = document.querySelector(".status-work"); const t0 = performance.now(); while (performance.now() - t0 < 600) { const turn = Number(mark.style.getPropertyValue("--turn")); if (at.at(-1) !== turn) at.push(turn); await new Promise((resolve) => setTimeout(resolve, 8)); } return JSON.stringify(at);`,
+    );
+    const steps = turns.slice(1).map((each, index) => (each - turns[index]! + 1) % 1);
+
+    assert.ok(steps.length >= 14 && steps.length <= 22, `turns ${turns.join(", ")}`);
+    assert.ok(steps.every((each) => each > 0.02 && each < 0.08), `turns ${turns.join(", ")}`);
 });
 
 test("the ticker stops while the page is hidden, and while motion is reduced", real, async () => {
@@ -208,12 +313,13 @@ test("the ticker stops while the page is hidden, and while motion is reduced", r
     await page.cdp("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
 
     try {
-        await stopped("reduced motion");
+        // Only the times counting up, once a second; the moving elements as style.css draws them still.
+        await stopped("reduced motion", 1);
         assert.deepEqual(await looping(), []);
-        // Only the times counting up, once a second.
-        const reduced = await framesPerSecond("the working session open, reduced motion");
+        assert.equal(await inPage<string>(`return JSON.stringify(document.querySelector(".live-dot").style.getPropertyValue("--pulse"))`), "");
+        const reduced = await measure("the working session open, reduced motion");
 
-        assert.ok(reduced <= COUNTING_MOST, `${reduced} frames a second`);
+        assert.ok(reduced.frames <= COUNTING_MOST, `${reduced.frames} frames a second`);
     } finally {
         await page.cdp("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
     }
@@ -221,7 +327,7 @@ test("the ticker stops while the page is hidden, and while motion is reduced", r
     await ticking("motion back");
 });
 
-test("everything that used to loop steps with the ticker instead, and the ticker stops once it goes", real, async () => {
+test("everything that used to loop moves with the ticker instead, restyling only itself, and the ticker stops once it goes", real, async () => {
     // A page with nothing working: the session list's working row would keep the ticker going.
     busy = false;
     await app.commands.abort(working, owner(app));
@@ -230,12 +336,15 @@ test("everything that used to loop steps with the ticker instead, and the ticker
     await until(() => inPage<boolean>(`return JSON.stringify(document.querySelector(".empty.hint .pi") !== null)`), "the empty session's hint");
     await stopped("nothing working");
 
-    // Voice, Pi's browser, the progress bubble and the rest all at once: still few frames.
+    // Voice, Pi's browser, the progress bubble and the rest all at once: about 30 frames, each restyling a few elements.
     await page.evaluate(`const box = document.createElement("div"); box.id = "heat-living"; box.style.cssText = "position: fixed; left: 24px; top: 120px; display: flex; flex-wrap: wrap; gap: 16px; z-index: 9999"; box.innerHTML = ${JSON.stringify(LIVING.map(([, markup]) => markup).join(""))}; document.body.append(box); return "null";`);
-    const all = await framesPerSecond("everything that used to loop, at once");
+    await ticking("everything at once");
+    const all = await measure("everything that used to loop, at once");
 
     assert.deepEqual(await looping(), []);
-    assert.ok(all <= LIVE_MOST, `${all} frames a second`);
+    // No beat starts a transition either: the variables' properties change at once.
+    assert.deepEqual(await running(), []);
+    await moving(all, false);
     await page.evaluate(`document.getElementById("heat-living").remove(); return "null";`);
     await stopped("all gone");
 
@@ -247,4 +356,25 @@ test("everything that used to loop steps with the ticker instead, and the ticker
         await page.evaluate(`document.getElementById("heat-living").remove(); return "null";`);
         await stopped(`${what} gone`);
     }
+
+    // What stops moving by a class (a dot whose session waits on a limit, a session that stops) stops the ticker.
+    await page.evaluate(`const box = document.createElement("div"); box.id = "heat-living"; box.style.cssText = "position: fixed; left: 24px; top: 120px"; box.innerHTML = '<span class="live-line"><span class="live-dot"></span></span><span class="sa-dot working"></span>'; document.body.append(box); return "null";`);
+    await ticking("a dot and a subagent");
+    await page.evaluate(`document.querySelector("#heat-living .live-line").classList.add("limited"); document.querySelector("#heat-living .sa-dot").classList.remove("working"); return "null";`);
+    await stopped("a waiting dot, a subagent done");
+    assert.equal(await inPage<string>(`return JSON.stringify(document.querySelector("#heat-living .live-dot").style.cssText)`), "");
+    await page.evaluate(`document.getElementById("heat-living").remove(); return "null";`);
+
+    // What is not in view waits: in a part of the page not shown, or scrolled away; it moves again once in view.
+    await page.evaluate(`const box = document.createElement("div"); box.id = "heat-living"; box.style.display = "none"; box.innerHTML = '<span class="spinner"></span>'; document.body.append(box); return "null";`);
+    await until(async () => (await ticker()).moving.includes("quadrant"), "the hidden spinner known");
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    assert.equal((await ticker()).rate, 0);
+    await page.evaluate(`document.getElementById("heat-living").style.cssText = "position: fixed; top: -200px"; return "null";`);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    assert.equal((await ticker()).rate, 0);
+    await page.evaluate(`document.getElementById("heat-living").style.cssText = "position: fixed; top: 120px"; return "null";`);
+    await ticking("the spinner in view");
+    await page.evaluate(`document.getElementById("heat-living").remove(); return "null";`);
+    await stopped("the spinner gone");
 });

@@ -617,12 +617,16 @@ kbd {
 }
 
 /*
- * The app's ticker (web/tick.js, PP-363): what shows life steps with data-tick on <html> (0 to 3, twice a second), never
- * with a looping animation, which would keep the WebView drawing every frame. Without data-tick (nothing ticks, the
- * page is hidden, or motion is reduced) everything stays as drawn at step 0. Odd steps dim pulses and hide carets.
+ * The app's ticker (web/tick.js, PP-363, PP-610): what shows life moves with variables the ticker sets 30 times a second
+ * on the moving elements alone (their inline style), never with a looping animation, which would keep the WebView
+ * drawing at the display's rate, nor with a value on <html>, which would restyle the whole page on each tick. Without
+ * them (nothing ticks, the page is hidden, or motion is reduced) everything stays as the fallbacks draw it:
+ * --pulse 0 (lit) to 1 (dimmed), along a sine; --turn, a spinner's turn from 0 to 1; --qx and --qy, a quadrant's
+ * column and row (0 or 1) and --step its place (0 to 3); --caret 1 shown or 0 hidden; --ring, a listening ring's
+ * spread from 0 to 1; --sweep, a loading bar's way across; --glow 0 (rest) to 1 (lit).
  */
-:root:is([data-tick="1"], [data-tick="3"]) .boot:not(.failed) .boot-mark {
-    opacity: 0.55;
+.boot-mark {
+    opacity: calc(1 - 0.45 * var(--pulse, 0));
 }
 
 .boot.inline .boot-mark {
@@ -696,23 +700,9 @@ kbd {
     top: 0;
     width: calc(50% - 1px);
     height: calc(50% - 1px);
-    background: var(--accent);
-}
-
-/* The lit quadrant steps around the square with the ticker, clockwise from the top left. */
-:root[data-tick="1"] .spinner::before {
-    transform: translate(calc(100% + 2px), 0);
-    background: color-mix(in oklab, var(--accent) 67%, var(--spark));
-}
-
-:root[data-tick="2"] .spinner::before {
-    transform: translate(calc(100% + 2px), calc(100% + 2px));
-    background: color-mix(in oklab, var(--accent) 33%, var(--spark));
-}
-
-:root[data-tick="3"] .spinner::before {
-    transform: translate(0, calc(100% + 2px));
-    background: var(--spark);
+    /* The lit quadrant steps around the square with the ticker, clockwise from the top left, from the accent to the spark. */
+    transform: translate(calc(var(--qx, 0) * (100% + 2px)), calc(var(--qy, 0) * (100% + 2px)));
+    background: color-mix(in oklab, var(--accent) calc(100% - var(--step, 0) * 33.4%), var(--spark));
 }
 
 .loader {
@@ -1924,10 +1914,10 @@ kbd {
     color: var(--accent);
 }
 
-/* Carets blink with the ticker: hidden on its odd steps. */
-:root:is([data-tick="1"], [data-tick="3"]) :is(.md.streaming > :last-child:not(.md-part), .md.streaming > .md-part:last-child > :last-child, .live-thought-text.streaming)::after,
-:root:is([data-tick="1"], [data-tick="3"]) .assist-caret {
-    opacity: 0;
+/* Carets blink once a second with the ticker (--caret on the streaming text, web/tick.js). */
+:is(.md.streaming > :last-child:not(.md-part), .md.streaming > .md-part:last-child > :last-child, .live-thought-text.streaming)::after,
+.assist-caret {
+    opacity: var(--caret, 1);
 }
 
 /* Chevrons turn instead of swapping: closed points right, open points down. */
@@ -3823,20 +3813,10 @@ pre.diff .del {
     border-radius: 50%;
 }
 
-/* Listening: the ring widens and fades with the ticker, then starts again. */
-:root[data-tick="1"] .assist-big.listening::after {
-    transform: scale(1.08);
-    opacity: 0.66;
-}
-
-:root[data-tick="2"] .assist-big.listening::after {
-    transform: scale(1.16);
-    opacity: 0.33;
-}
-
-:root[data-tick="3"] .assist-big.listening::after {
-    transform: scale(1.25);
-    opacity: 0;
+/* Listening: the ring widens and fades with the ticker (--ring), then starts again. */
+.assist-big.listening::after {
+    transform: scale(calc(0.9 + 0.35 * var(--ring, 0)));
+    opacity: calc(1 - var(--ring, 0));
 }
 
 .assist-sub {
@@ -4814,11 +4794,10 @@ pre.diff .del {
 }
 
 /*
- * Pulses dim on the ticker's odd steps (web/tick.js), where a looping animation kept the page drawing every frame
- * (PP-363). Subagents at work in the top bar stay marked, not blinking.
+ * Pulses fade and come back with the ticker (--pulse, web/tick.js), where a looping animation kept the page drawing
+ * every frame (PP-363). Subagents at work in the top bar stay marked, not pulsing (the ticker leaves them out).
  */
-:root:is([data-tick="1"], [data-tick="3"])
-    :is(
+:is(
         .live-dot,
         .pulse:not(.topbar .pulse),
         .sa-dot.working,
@@ -4832,7 +4811,7 @@ pre.diff .del {
         .better-cell.now,
         .better-dot
     ) {
-    opacity: 0.35;
+    opacity: calc(1 - 0.65 * var(--pulse, 0));
 }
 
 /* The way back to the newest message. */
@@ -5687,23 +5666,9 @@ pre.diff .del {
     border: 1px solid var(--accent);
     border-radius: var(--r-control);
     pointer-events: none;
-    opacity: 0.9;
-}
-
-/* Listening: the ring widens and fades with the ticker (web/tick.js), then starts again. */
-:root[data-tick="1"] .mic-button.listening::after {
-    opacity: 0.6;
-    transform: scale(1.12);
-}
-
-:root[data-tick="2"] .mic-button.listening::after {
-    opacity: 0.3;
-    transform: scale(1.24);
-}
-
-:root[data-tick="3"] .mic-button.listening::after {
-    opacity: 0;
-    transform: scale(1.35);
+    /* Listening: the ring widens and fades with the ticker (--ring, web/tick.js), then starts again. */
+    opacity: calc(0.9 * (1 - var(--ring, 0)));
+    transform: scale(calc(1 + 0.35 * var(--ring, 0)));
 }
 
 /* Still, the inset ring alone says it listens. */
@@ -6946,19 +6911,8 @@ pre.diff .del {
     width: var(--q);
     height: var(--q);
     background: currentColor;
-}
-
-/* Working, the lit quadrant steps around clockwise with the ticker (web/tick.js). */
-:root[data-tick="1"] .state-mark.working::before {
-    transform: translate(calc(var(--q) + 1px), 0);
-}
-
-:root[data-tick="2"] .state-mark.working::before {
-    transform: translate(calc(var(--q) + 1px), calc(var(--q) + 1px));
-}
-
-:root[data-tick="3"] .state-mark.working::before {
-    transform: translate(0, calc(var(--q) + 1px));
+    /* Working, the lit quadrant steps around clockwise with the ticker (--qx, --qy, web/tick.js). */
+    transform: translate(calc(var(--qx, 0) * (var(--q) + 1px)), calc(var(--qy, 0) * (var(--q) + 1px)));
 }
 
 .state-mark.waiting {
@@ -7398,16 +7352,9 @@ pre.diff .del {
     background: var(--line);
 }
 
-/* With the ticker (web/tick.js), one row after another stays lit while the rest dim. */
-:root[data-tick] .session-placeholder span {
-    opacity: 0.35;
-}
-
-:root[data-tick="0"] .session-placeholder:nth-child(4n + 1) span,
-:root[data-tick="1"] .session-placeholder:nth-child(4n + 2) span,
-:root[data-tick="2"] .session-placeholder:nth-child(4n + 3) span,
-:root[data-tick="3"] .session-placeholder:nth-child(4n + 4) span {
-    opacity: 1;
+/* With the ticker (--pulse on each row, web/tick.js), the rows fade and come back one after another. */
+.session-placeholder span {
+    opacity: calc(1 - 0.65 * var(--pulse, 0));
 }
 
 /* ─── The home screen on wide screens: a fastfetch for Pi Pocket ─── */
@@ -10584,10 +10531,14 @@ body.plain-page {
     border-radius: 50%;
 }
 
-/* Typing: lit on the ticker's odd steps (web/tick.js). */
-:root:is([data-tick="1"], [data-tick="3"]) .avatar.typing {
-    background: var(--accent-soft);
-    box-shadow: 0 0 0 2px var(--accent-soft);
+/* Typing: the circle lights and rests with the ticker (--glow, web/tick.js). */
+.avatar.typing {
+    background: color-mix(
+        in srgb,
+        var(--accent-soft) calc(var(--glow, 0) * 100%),
+        color-mix(in srgb, var(--who, var(--accent)) 20%, transparent)
+    );
+    box-shadow: 0 0 0 calc(var(--glow, 0) * 2px) var(--accent-soft);
 }
 
 /* Your picture in the name sheet: a preview and its buttons. */
@@ -10619,15 +10570,9 @@ body.plain-page {
     background: var(--accent);
 }
 
-/* With the ticker (web/tick.js), the dots light one after another, then all rest for a step. */
-:root[data-tick] .typing-dots span {
-    opacity: 0.3;
-}
-
-:root[data-tick="0"] .typing-dots span:nth-child(1),
-:root[data-tick="1"] .typing-dots span:nth-child(2),
-:root[data-tick="2"] .typing-dots span:nth-child(3) {
-    opacity: 1;
+/* With the ticker (--glow on each dot, web/tick.js), the dots light one after another as a wave, then rest. */
+.typing-dots span {
+    opacity: calc(0.3 + 0.7 * var(--glow, 1));
 }
 
 .chat-label {
@@ -14777,17 +14722,9 @@ textarea.notes {
     background: var(--accent);
 }
 
-/* Loading: the bar steps across with the ticker (web/tick.js), from the left edge to the right. */
-:root[data-tick="1"] .browser-progress.on::before {
-    transform: translateX(62%);
-}
-
-:root[data-tick="2"] .browser-progress.on::before {
-    transform: translateX(124%);
-}
-
-:root[data-tick="3"] .browser-progress.on::before {
-    transform: translateX(186%);
+/* Loading: the bar sweeps across with the ticker (--sweep, web/tick.js), from past the left edge to past the right. */
+.browser-progress.on::before {
+    transform: translateX(calc((var(--sweep, 0.25) * 4 - 1) * 100%));
 }
 
 .browser-stage {
@@ -20933,17 +20870,9 @@ pre.gallery-code {
     border-top-color: var(--o-cyan, var(--accent));
 }
 
-/* The arc turns a quarter on each of the ticker's steps (web/tick.js), as Pi's browser's does (.pb-spin). */
-:root[data-tick="1"] :is(.status-work, .pb-spin) {
-    transform: rotate(90deg);
-}
-
-:root[data-tick="2"] :is(.status-work, .pb-spin) {
-    transform: rotate(180deg);
-}
-
-:root[data-tick="3"] :is(.status-work, .pb-spin) {
-    transform: rotate(270deg);
+/* The arc turns with the ticker (--turn, web/tick.js), a turn in 0.9 s, as Pi's browser's does (.pb-spin). */
+:is(.status-work, .pb-spin) {
+    transform: rotate(calc(var(--turn, 0) * 1turn));
 }
 
 /* Still, a whole ring. */
