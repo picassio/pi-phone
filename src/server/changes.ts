@@ -120,27 +120,53 @@ function realpathWithMissingTail(path: string): string {
     }
 }
 
-/** Resolve a recorded tool path lexically, canonicalizing it only for repository-backed sessions. */
-function piEditPath(cwd: string, path: string, canonicalize: boolean): string {
-    const absolute = resolve(cwd, path);
+/**
+ * How long Changes works on the loop before it lets others in (PP-608): a long session's history has thousands of edits,
+ * and each path resolved through its links is a few file system calls, which held the loop 275 ms for 5,000 edits of 250
+ * files on the devbox, when each edit's path was resolved.
+ */
+const SLICE_MS = 20;
 
-    if (!canonicalize) {
-        return absolute;
-    }
+const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
 
-    return realpathWithMissingTail(absolute);
+/** The turn of the loop the last git count waits for (`spawnTurn`). */
+let spawning = Promise.resolve();
+
+/**
+ * Wait for a turn of the loop of its own to start a process in: starting one takes about 14 ms on the owner's phone (a
+ * server of 350 MB), and the counts' 8 at once, started together, held its loop 110 ms (PP-608).
+ */
+function spawnTurn(): Promise<void> {
+    spawning = spawning.then(turn);
+
+    return spawning;
 }
 
 /**
- * The files Pi wrote or edited, by absolute path, with the newest of its replies that did: its own calls that did not
- * fail, and the ones its codemode scripts made, which their results list.
+ * The files Pi wrote or edited, by absolute path (`canonicalize`: through symbolic links, for repository-backed
+ * sessions on this phone), with the newest of its replies that did: its own calls that did not fail, and the ones its
+ * codemode scripts made, which their results list. In the order Pi first wrote each.
  */
-function piEdits(
+async function piEdits(
     entries: readonly ClientEntry[],
     cwd: string,
     canonicalize = false,
-): Map<string, number> {
-    const edits = new Map<string, number>();
+): Promise<Map<string, number>> {
+    /**
+     * Each path as Pi wrote it, resolved lexically: the reply of its newest write, and when Pi first and last wrote it.
+     * Each is resolved through its links once, not once for each write.
+     */
+    const written = new Map<string, { entryId: number; first: number; last: number }>();
+    /** Each path as Pi wrote it, resolved: it writes the same few again and again. */
+    const absolutes = new Map<string, string>();
+    let order = 0;
+    const note = (path: string, entryId: number) => {
+        const absolute = absolutes.get(path) ?? resolve(cwd, path);
+
+        absolutes.set(path, absolute);
+        written.set(absolute, { entryId, first: written.get(absolute)?.first ?? order, last: order });
+        order++;
+    };
     /** The reply that made each tool call, by call id. */
     const callers = new Map<string, number>();
     /** Calls whose results are errors: an edit that could not find its text changed nothing. */
@@ -150,7 +176,14 @@ function piEdits(
         ),
     );
 
+    let since = performance.now();
+
     for (const entry of entries) {
+        if (performance.now() - since > SLICE_MS) {
+            await turn();
+            since = performance.now();
+        }
+
         if (entry.kind === "assistant") {
             for (const block of entry.blocks) {
                 if (block.type !== "toolCall") {
@@ -166,7 +199,7 @@ function piEdits(
                     typeof path === "string" &&
                     path !== ""
                 ) {
-                    edits.set(piEditPath(cwd, path, canonicalize), entry.id);
+                    note(path, entry.id);
                 }
             }
         } else if (entry.kind === "toolResult" && entry.name === CODEMODE) {
@@ -189,15 +222,37 @@ function piEdits(
                     continue;
                 }
 
-                edits.set(
-                    piEditPath(cwd, path, canonicalize),
-                    callers.get(entry.callId) ?? entry.id,
-                );
+                note(path, callers.get(entry.callId) ?? entry.id);
             }
         }
     }
 
-    return edits;
+    if (!canonicalize) {
+        return new Map([...written].map(([path, { entryId }]) => [path, entryId]));
+    }
+
+    // Paths that are one file through links are one: listed where Pi first wrote any of them, at its newest write.
+    const files = new Map<string, { entryId: number; first: number; last: number }>();
+
+    for (const [path, write] of written) {
+        const file = realpathWithMissingTail(path);
+        const known = files.get(file);
+
+        files.set(file, {
+            entryId: known === undefined || write.last > known.last ? write.entryId : known.entryId,
+            first: Math.min(known?.first ?? write.first, write.first),
+            last: Math.max(known?.last ?? write.last, write.last),
+        });
+
+        if (performance.now() - since > SLICE_MS) {
+            await turn();
+            since = performance.now();
+        }
+    }
+
+    return new Map(
+        [...files].sort(([, a], [, b]) => a.first - b.first).map(([file, { entryId }]) => [file, entryId]),
+    );
 }
 
 /**
@@ -348,7 +403,7 @@ export async function changesIn(
     try {
         root = (await git(cwd, ["rev-parse", "--show-toplevel"])).trim();
     } catch {
-        const edits = piEdits(entries, cwd);
+        const edits = await piEdits(entries, cwd);
 
         return {
             files: [],
@@ -358,7 +413,7 @@ export async function changesIn(
     }
 
     // Through symbolic links only on this phone; a machine's paths are taken as Pi wrote them.
-    const edits = piEdits(entries, cwd, access.local);
+    const edits = await piEdits(entries, cwd, access.local);
     const branch = await git(cwd, ["rev-parse", "--abbrev-ref", "HEAD"]).then(
         (name) => name.trim(),
         () => undefined,
@@ -388,6 +443,7 @@ export async function changesIn(
                 return;
             }
 
+            await spawnTurn();
             const added = parseNumstat(
                 await git(
                     root,

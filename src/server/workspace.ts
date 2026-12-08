@@ -979,18 +979,16 @@ export class Workspace {
 
     /** A session's history as far as Changes reads it, oldest first, read from storage since the last look. */
     async #editEntries(id: ConversationId): Promise<ClientEntry[]> {
+        // Only what Changes reads of each entry is kept as it reads, not the whole history (PP-608).
         const read = await this.#app.transcripts.entriesAfter(
             id,
             this.#edits.get(id)?.last ?? 0,
             false,
+            editFacts,
         );
         // Another look may have read some of them meanwhile: keep each entry once, in order.
         const known = this.#edits.get(id) ?? { last: 0, entries: [] };
-        const added = read.entries.flatMap((entry) => {
-            const facts = entry.id > known.last ? editFacts(entry) : undefined;
-
-            return facts === undefined ? [] : [facts];
-        });
+        const added = read.entries.filter((entry) => entry.id > known.last);
         const next = {
             last: Math.max(known.last, read.last),
             entries: added.length === 0 ? known.entries : [...known.entries, ...added],

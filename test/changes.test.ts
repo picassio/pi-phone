@@ -2,6 +2,7 @@
 import {
     type App,
     cleanUp,
+    context,
     lastText,
     newSession,
     openApp,
@@ -12,12 +13,12 @@ import {
 } from "./helpers.ts";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import type { FauxResponseStep } from "@earendil-works/pi-ai";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
-import type { ConversationId } from "@earendil-works/pi-durable";
+import { AssistantEntry, type ConversationId, ToolResultEntry } from "@earendil-works/pi-durable";
 
 /** The model edits one file and writes another, as asked. */
 const route: FauxResponseStep = (request) => {
@@ -278,4 +279,33 @@ test("each look finds Pi's edits since the last one, in a fork too", async () =>
     assert.deepEqual(await byPi(fork), ["keep.txt", "notes/todo.md"]);
     await say(app, fork, "write outside");
     assert.deepEqual(await byPi(fork), ["keep.txt", "notes/todo.md", "../outside.txt"]);
+});
+
+test("paths that are one file through a link are listed once, where Pi first wrote it, at its newest write", async () => {
+    const folder = repository("linked", { "README.md": "x\n" });
+    const link = join(root, "linked-alias");
+
+    symlinkSync(folder, link);
+    // The session works in the link; Pi writes some files by its real path too.
+    const id = await newSession(app, link);
+    const replies: number[] = [];
+
+    await app.harness.commit(async (tx) => {
+        for (const [n, path] of ["a.txt", join(realpathSync(folder), "b.txt"), join(folder, "a.txt"), "b.txt", "c.txt"].entries()) {
+            const call = fauxToolCall("write", { path, content: "x" }, { id: `linked-${n}` });
+            const reply = await tx.appendEntry(AssistantEntry, id, { model: [fauxAssistantMessage([call], { stopReason: "toolUse" })] });
+
+            replies.push(reply.id as unknown as number);
+            await tx.appendEntry(ToolResultEntry, id, {
+                model: [{ role: "toolResult", toolCallId: call.id, toolName: "write", content: [{ type: "text", text: "done" }], isError: false, timestamp: Date.now() }],
+                data: { diagnostics: [] },
+            });
+        }
+    }, context);
+
+    assert.deepEqual((await app.workspace.changes(id, owner(app))).piOnly, [
+        { path: "a.txt", entryId: replies[2] },
+        { path: "b.txt", entryId: replies[3] },
+        { path: "c.txt", entryId: replies[4] },
+    ]);
 });

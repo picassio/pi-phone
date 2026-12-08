@@ -7,7 +7,9 @@
  * (`src/server/main.ts`, with its loop watch) on it and, while a probe asks `GET /` every 50 ms from this process,
  * opens the long session as the app does: `/s/<id>`, then its event stream (`/api/events?c=<id>`) until its first view
  * has come, and with it the rest of its transcript, in parts (PP-607: a tab of protocol 4 takes its view in parts);
- * then the session list's. Prints each step's time, the probe's slowest answers, and the loop watch's lines.
+ * then the session list's, and its Changes (`/api/c/<id>/changes`, PP-608: the first look since the server started
+ * reads the whole history, not only the active part). Prints each step's time, the probe's slowest answers, and the loop
+ * watch's lines.
  *
  *   node scripts/bench-stall.ts --dir /scratch/stall              build (first run) and measure
  *   node scripts/bench-stall.ts --dir /scratch/stall --entries 60000 --tool-kb 12 --runs 5
@@ -15,7 +17,7 @@
  *
  * For a machine (the devbox), not the phone: building takes minutes and gigabytes.
  */
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
@@ -36,6 +38,8 @@ const { values } = parseArgs({
         "image-every": { type: "string", default: "40" },
         "image-kb": { type: "string", default: "300" },
         "compact-every": { type: "string", default: "4000" },
+        // Every so many calls is a `write` of a whole file (`tool-kb` long), and the next an `edit`, as Changes reads.
+        "edit-every": { type: "string", default: "4" },
         runs: { type: "string", default: "3" },
         // What the tab's code understands (`PROTOCOL` in `web/store.js`): 4 takes its first view in parts.
         protocol: { type: "string", default: "4" },
@@ -101,7 +105,24 @@ async function build(): Promise<{ big: number; others: number }> {
         }, context);
     }
 
-    const big = await newSession(app);
+    // The long session works in a repository, as the owner's do: Changes runs git there too. Its files are a source
+    // tree of a few thousand files, some of them changed.
+    for (let n = 0; n < 3000; n++) {
+        mkdirSync(join(work, "src", `dir-${n % 30}`), { recursive: true });
+        writeFileSync(join(work, "src", `dir-${n % 30}`, `file-${n}.ts`), output(n, 2000));
+    }
+
+    const git = (...args: string[]) => execFileSync("git", ["-c", "user.email=b@example.com", "-c", "user.name=B", ...args], { cwd: work });
+
+    git("init", "-q");
+    git("add", "-A");
+    git("commit", "-qm", "init");
+
+    for (let n = 0; n < 3000; n += 100) {
+        writeFileSync(join(work, "src", `dir-${n % 30}`, `file-${n}.ts`), output(n + 1, 2000));
+    }
+
+    const big = await newSession(app, work);
     let written = 0;
     let turn = 0;
 
@@ -109,7 +130,15 @@ async function build(): Promise<{ big: number; others: number }> {
         await app.harness.commit(async (tx) => {
             for (let batch = 0; batch < 100 && written < entries; batch++, turn++) {
                 const at = started - (entries - written) * 30_000;
-                const call = fauxToolCall("bash", { command: `npm run check -- --step ${turn}` }, { id: `call-${turn}` });
+                const editEvery = Number(values["edit-every"]);
+                const path = `src/module-${turn % 500}.ts`;
+                const call =
+                    turn % editEvery === 0
+                        ? fauxToolCall("write", { path, content: output(turn, toolBytes) }, { id: `call-${turn}` })
+                        : turn % editEvery === 1
+                          ? fauxToolCall("edit", { path, edits: [{ oldText: `step ${turn - 1}`, newText: `step ${turn}` }] }, { id: `call-${turn}` })
+                          : fauxToolCall("bash", { command: `npm run check -- --step ${turn}` }, { id: `call-${turn}` });
+                const name = call.name;
 
                 await tx.appendEntry(UserEntry, big, { model: [user(`Question ${turn}: what does step ${turn} change?`, at)] });
                 await tx.appendEntry(AssistantEntry, big, { model: [{ ...fauxAssistantMessage([call], { stopReason: "toolUse" }), timestamp: at + 1000 }] });
@@ -118,9 +147,9 @@ async function build(): Promise<{ big: number; others: number }> {
                         {
                             role: "toolResult",
                             toolCallId: call.id,
-                            toolName: "bash",
+                            toolName: name,
                             content: [
-                                { type: "text", text: output(turn, toolBytes) },
+                                { type: "text", text: name === "bash" ? output(turn, toolBytes) : `Successfully wrote ${path}` },
                                 ...(turn % imageEvery === imageEvery - 1 ? [{ type: "image" as const, data: image, mimeType: "image/png" }] : []),
                             ],
                             isError: false,
@@ -390,6 +419,15 @@ async function step<T>(name: string, run: () => Promise<T>) {
 const results = [];
 
 for (let run = 0; run < Number(values.runs); run++) {
+    // First, as a session's page asks for it when it opens: the first look since the server started reads it all.
+    results.push(
+        await step("the long session's Changes", async () => {
+            const response = await fetch(`${base}/api/c/${sessions.big}/changes`, { headers: auth, signal: AbortSignal.timeout(600_000) });
+            const body = (await response.json()) as { piOnly?: unknown[]; files?: unknown[] };
+
+            return { status: response.status, piOnly: body.piOnly?.length, files: body.files?.length };
+        }),
+    );
     results.push(
         await step("GET /s/<long>", async () => {
             const response = await fetch(`${base}/s/${sessions.big}`);
@@ -399,6 +437,38 @@ for (let run = 0; run < Number(values.runs); run++) {
     );
     results.push(await step("the long session's view", () => openView(`tab=bench-${run}&p=${values.protocol}&c=${sessions.big}`)));
     results.push(await step("session list", () => stream(`tab=bench-list-${run}&p=3`, "sessions")));
+    // Other routes of a session that read its history (PP-608): earlier history a page at a time, as Find reads it
+    // (`web/sheets/find.js`: 5 pages), the System prompt editor's sections, and the Markdown export.
+    results.push(
+        await step("history, 5 pages (Find)", async () => {
+            let before = Number.MAX_SAFE_INTEGER;
+            let entries = 0;
+
+            for (let page = 0; page < 5; page++) {
+                const response = await fetch(`${base}/api/c/${sessions.big}/history?before=${before}`, { headers: auth });
+                const read = (await response.json()) as { id: number }[];
+
+                entries += read.length;
+                before = read[0]?.id ?? 0;
+            }
+
+            return { entries };
+        }),
+    );
+    results.push(
+        await step("system prompt", async () => {
+            const response = await fetch(`${base}/api/c/${sessions.big}/system-prompt`, { headers: auth });
+
+            return { status: response.status, bytes: (await response.arrayBuffer()).byteLength };
+        }),
+    );
+    results.push(
+        await step("export", async () => {
+            const response = await fetch(`${base}/api/c/${sessions.big}/export`, { headers: auth, signal: AbortSignal.timeout(600_000) });
+
+            return { status: response.status, bytes: (await response.arrayBuffer()).byteLength };
+        }),
+    );
 }
 
 probing = false;

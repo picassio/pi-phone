@@ -122,6 +122,23 @@ files/tmp/        TMPDIR
     noted once there are a fresh open's rows), with "Loading earlier messages…" at its top while all it has show; the
     earlier history's button shows only once the head marker came, last. Find waits for the parts ("Loading the rest
     of this session…") before it searches the earlier history; a jump to a message not there yet waits for its part.
+- Changes reads a long session's whole history without holding the loop (PP-608). On the owner's phone (build #569)
+  `GET /api/c/993/changes` held it 7.5 s (#993: 40 000 entries, 150 MB), as the session's page asks for it on opening
+  and the first look since a start read the whole history in one block; on the devbox (bench-stall, 40 000 entries,
+  190 MB) 0.72-0.76 s, of which Pi Durable's SQLite read (its `parseJson`) about 0.7 s, then `piEdits` 0.24-0.28 s
+  (each edit's path resolved through its links, 5 000 of them), and a warm look 0.24 s.
+  - `Transcripts.entriesAfter` reads 64 entries a page, the loop free between pages (`setImmediate`), and keeps only
+    what `keep` keeps of each (Changes: `editFacts`), not the whole projected history. Export and `forkBefore` read
+    through it too.
+  - `piEdits` resolves each path Pi wrote once (not once per write), lets the loop in every 20 ms (`SLICE_MS`), and
+    gives the same list as before (merged through links: where Pi first wrote any of the names, at its newest write).
+  - The counts of untracked files start one git a loop turn (`spawnTurn`): a process start takes about 14 ms on the
+    phone, and 8 started together held its loop 110 ms.
+  - Measured after: the devbox's loop never stood still over 24 ms for Changes (cold look 0.9-1.0 s in all, warm 0.08-
+    0.11 s); the result is byte for byte the same (`test/changes-long-session.test.ts`, and the bench's data).
+  - Still holding the loop (devbox, same data): the Markdown export 1.06-1.27 s (`transcriptMarkdown` about 0.3 s and
+    `send`'s synchronous brotli of 47 MB about 0.67 s; 1.7-1.9 s before), the System prompt editor's first read 63 ms
+    (`Conversation.context()`), Find's earlier history 20-23 ms a page.
   - Measured (`scripts/bench-stall.ts`, devbox, the 12 000-entry session, `GET /` every 50 ms): the loop's longest
     stand-still opening it went from 417 to 720 ms to 27 ms (none over 20 ms with the room open), the probe's slowest
     answer from 419 to 732 ms to 30 ms; the first view from 31 MB in 0.84 to 1.12 s to 254 KB in 22 to 29 ms (336 ms
