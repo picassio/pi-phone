@@ -25,7 +25,9 @@ const real = { skip: chromium === undefined ? "no Chromium-based browser on this
 /** The ticker's beats a second (web/tick.js `RATE`), and the frames a second Chrome shows while something moves. */
 const RATE = 30;
 const LIVE_FEWEST = 24;
-const LIVE_MOST = 36;
+// Above the ticker's 30: a working session's own frames (its clock's second, a line that streams in) come on top (CI
+// saw 36.5, build #570); still well below the 60 a looping CSS animation makes headless.
+const LIVE_MOST = 45;
 /** Where nothing moves. */
 const STILL_MOST = 3;
 /** Where only times count up, once a second, in the clock's frames (`everySecond`). */
