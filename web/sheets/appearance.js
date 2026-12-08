@@ -460,13 +460,14 @@ export function AppearanceSheet() {
             <//>
             <${SettingRow}
                 title=${t("Session list opens on")}
-                detail=${t("When the app opens: the view you last used on this device, all sessions, or Priority (what needs you first). On all your devices")}
+                detail=${t("When the app opens: the view you last used on this device, all sessions, Priority (what needs you first), or Recent (by last update, running ones first). On all your devices")}
             >
                 <div class="segmented">
                     ${[
                         ["last", t("Last used")],
                         ["all", t("All")],
                         ["priority", t("Priority")],
+                        ["recent", t("Recent")],
                     ].map(
                         ([value, label]) =>
                             html`<button

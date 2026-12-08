@@ -1,6 +1,6 @@
 // The sidebar: the rail (Pi, the tools, and you; folded, numbered sessions too) and the session list beside it, in the
 // sidebar, the drawer, and a phone's home screen; and the order and archiving of sessions.
-import { t, tn } from "./i18n.js";
+import { t, tn, updatedWhen } from "./i18n.js";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Avatar, folderColor, initials } from "./avatar.js";
 import { goHome, useBack } from "./back.js";
@@ -777,17 +777,20 @@ const shownRows = new Set();
 const RISING_ROWS = 30;
 
 /**
- * What a row says of time: that it waits for you, a limit's next try, how long it works, or how long ago. A row gets the
- * words, not the clock, so the minute and the working second draw again only the rows whose words change.
+ * What a row says of time: that it waits for you, a limit's next try, how long it works, or how long ago (in Recent,
+ * PP-613: "3h", "yesterday 21:30", a date). A row gets the words, not the clock, so the minute and the working second
+ * draw again only the rows whose words change.
  */
-const whenOf = (session) =>
+const whenOf = (session, recent = false) =>
     session.waiting
         ? "waits"
         : session.limited !== undefined
           ? clockAt(session.limited)
           : session.busy && session.busySince
             ? workingFor(session.busySince)
-            : timeAgo(session.updatedAt);
+            : recent
+              ? updatedWhen(session.updatedAt)
+              : timeAgo(session.updatedAt);
 
 /** A session's square, as its row in the list draws it (the home screen's Jump back in too). */
 export function sessionMark(session) {
@@ -1130,14 +1133,17 @@ const readScope = () => localStorage.getItem(SCOPE_KEY) ?? "all";
 /** Whether this page has shown the list yet: the first time, it shows what the person chose to open on (PP-346). */
 let listShown = false;
 
+/** The scopes `sessions.listOpens` may name; "last" is none of them. */
+const LIST_OPENS = ["all", "priority", "recent"];
+
 /**
- * The scope the list starts on: as the app opens, what the person chose (`sessions.listOpens`: all or priority, or the
- * last one this device used); after that, the last one used here.
+ * The scope the list starts on: as the app opens, what the person chose (`sessions.listOpens`: all, priority or recent,
+ * or the last one this device used); after that, the last one used here.
  */
 function firstScope() {
     const opens = store.state.me?.listOpens;
 
-    if (listShown || (opens !== "all" && opens !== "priority")) {
+    if (listShown || !LIST_OPENS.includes(opens)) {
         // Not yet known who this is: the next list to show asks again.
         listShown ||= store.state.me != null;
 
@@ -1151,6 +1157,59 @@ function firstScope() {
 }
 /** Whether empty folder groups show under All, on this device (PP-76). */
 const EMPTY_KEY = "pocket.showEmptyGroups";
+
+/** How far back Recent reaches (PP-613): today, 7 days, 30 days, or all. Kept on this device, as the scope is. */
+const SPAN_KEY = "pocket.recentSpan";
+const SPANS = [
+    ["today", () => t("Today")],
+    ["7d", () => t("7 days")],
+    ["30d", () => t("30 days")],
+    ["all", () => t("All")],
+];
+const readSpan = () => {
+    const kept = localStorage.getItem(SPAN_KEY);
+
+    return SPANS.some(([key]) => key === kept) ? kept : "all";
+};
+
+/** The oldest update a span shows: today's midnight on this device, 7 or 30 days back, or none. */
+function spanStart(span, now) {
+    if (span === "today") {
+        const midnight = new Date(now);
+
+        midnight.setHours(0, 0, 0, 0);
+
+        return midnight.getTime();
+    }
+
+    return span === "7d" ? now - 7 * 86_400_000 : span === "30d" ? now - 30 * 86_400_000 : -Infinity;
+}
+
+/** Whether a session is at work for Recent: running (or its subagents, a limit's wait, linked sessions), or waiting for you. */
+const recentWorking = (session, linked) => session.waiting === true || atWork(session) || linked.has(session.id);
+
+/**
+ * Recent's one flat list (PP-613): the sessions at work first, then every other one, each part by its last update,
+ * newest first. Pins, folder groups, links and settling do not shape it. A session at work shows whatever the span;
+ * the others only when updated within it. A search keeps this order.
+ */
+function recentRows(shown, span, now, linked) {
+    const from = spanStart(span, now);
+    const working = [];
+    const rest = [];
+
+    for (const session of shown) {
+        if (recentWorking(session, linked)) {
+            working.push(session);
+        } else if ((session.updatedAt ?? 0) >= from) {
+            rest.push(session);
+        }
+    }
+
+    const newest = (a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0) || b.id - a.id;
+
+    return [...working.sort(newest), ...rest.sort(newest)];
+}
 
 function inScope(session, scope, mine) {
     // What waits for the person: a card to answer, a call to approve (PP-284).
@@ -1314,6 +1373,8 @@ function ScopePicker({ scope, onScope, sessions, home, mine }) {
             ? t("Archived")
             : scope === "priority"
             ? t("Priority")
+            : scope === "recent"
+            ? t("Recent")
             : scope === "waits"
             ? t("Waits for you")
             : scope.startsWith("fg:")
@@ -1323,7 +1384,7 @@ function ScopePicker({ scope, onScope, sessions, home, mine }) {
               : scope.startsWith("folder:")
                 ? folderPlace(scope.slice(7))
                 : t("All");
-    const icon = scope === "archived" ? "archive" : scope === "priority" ? "star" : scope === "waits" ? "chat" : scope.startsWith("group:") ? "board" : scope.startsWith("folder:") || scope.startsWith("fg:") ? "folder" : "menu";
+    const icon = scope === "archived" ? "archive" : scope === "priority" ? "star" : scope === "recent" ? "clock" : scope === "waits" ? "chat" : scope.startsWith("group:") ? "board" : scope.startsWith("folder:") || scope.startsWith("fg:") ? "folder" : "menu";
     // The person's folder groups (PP-76), pinned ones first, with how many chats each holds now.
     const filed = mine.groups
         .map((group) => ({ group, count: live.filter((session) => mine.members[String(session.id)] === group.id).length }))
@@ -1346,6 +1407,7 @@ function ScopePicker({ scope, onScope, sessions, home, mine }) {
             html`<div class="session-scope-menu" role="listbox" aria-label=${t("Show")}>
                 ${option("all", null, t("All"), t("{n} active", { n: live.length }))}
                 ${option("priority", html`<${Icon} name="star" size=${16} />`, t("Priority"), tn(needsYouCount(sessions), "{n} needs you", "{n} need you"))}
+                ${option("recent", html`<${Icon} name="clock" size=${16} />`, t("Recent"), t("{n} working", { n: live.filter((session) => session.waiting || atWork(session)).length }))}
                 ${option("waits", html`<${Icon} name="chat" size=${16} />`, t("Waits for you"), `${live.filter((session) => session.waiting).length}`)}
                 ${filed.length > 0 && html`<div class="scope-sec">${t("Groups")}</div>`}
                 ${filed.map(({ group, count }) =>
@@ -1430,6 +1492,12 @@ function AllSessions({ compact = false }) {
     const setShowEmpty = (next) => {
         localStorage.setItem(EMPTY_KEY, next ? "1" : "0");
         setShowEmptyState(next);
+    };
+    // How far back Recent reaches (PP-613).
+    const [since, setSinceState] = useState(readSpan);
+    const setSince = (next) => {
+        localStorage.setItem(SPAN_KEY, next);
+        setSinceState(next);
     };
     // The selection as drags and clicks see it between renders; the row a Shift+click extends from; the row a Ctrl/⌘ press
     // already selected, whose click then does nothing; the rows in view, in order.
@@ -1561,6 +1629,7 @@ function AllSessions({ compact = false }) {
     // and the open session's group as it opened, where it stays while it is read.
     const { unread: marks, peekSeen, chatReads, chatRead, conversationId: openId } = store.state;
     const priority = scope === "priority" && needle === "";
+    const recent = scope === "recent";
     const stays = useRef({ id: null, slot: null });
 
     if (priority && stays.current.id !== openId) {
@@ -1576,6 +1645,25 @@ function AllSessions({ compact = false }) {
                 inScope(session, scope, sessionGroups) &&
                 (needle === "" || haystackOf(session, home, groupOf(session.id, sessionGroups)?.name).includes(needle)),
         );
+        // One flat list by time (PP-613), a search's matches in the same order.
+        if (recent) {
+            const rows = recentRows(shown, since, Date.now(), linkedWork);
+
+            return {
+                shown: rows,
+                groups: [
+                    {
+                        key: "flat",
+                        label: t("Matches"),
+                        total: rows.length,
+                        rows: rows.map((session) => ({ session, branches: [], descendants: 0 })),
+                        hidden: [],
+                        team: new Set(),
+                    },
+                ],
+            };
+        }
+
         // By what each session asks of you: pins, folder groups, links and settling do not shape it.
         if (priority) {
             return {
@@ -1607,7 +1695,7 @@ function AllSessions({ compact = false }) {
             });
 
         return { shown, groups };
-    }, [sessions, pinned, scope, needle, home, sessionGroups, showEmpty, fresh, closed, minute, foldedLinked, ...(priority ? [marks, peekSeen, chatReads, chatRead, openId] : [])]);
+    }, [sessions, pinned, scope, needle, home, sessionGroups, showEmpty, fresh, closed, minute, foldedLinked, since, ...(priority ? [marks, peekSeen, chatReads, chatRead, openId] : [])]);
 
     const total = groups.reduce((sum, group) => sum + group.rows.length, 0);
 
@@ -2216,7 +2304,7 @@ function AllSessions({ compact = false }) {
             onFold=${onFold}
             index=${index}
             number=${numbers.get(session.id) < 9 ? numbers.get(session.id) : undefined}
-            when=${whenOf(session)}
+            when=${whenOf(session, recent)}
             hit=${hitOf(session, needle, home)}
             needle=${searchMarks ? undefined : needle}
             selected=${selected.has(session.id)}
@@ -2319,6 +2407,22 @@ function AllSessions({ compact = false }) {
             }
         </label>
         <${ScopePicker} scope=${scope} onScope=${setScope} sessions=${sessions} home=${server?.home} mine=${sessionGroups} />
+        ${
+            recent &&
+            html`<div class="recent-spans" role="group" aria-label=${t("Updated within")} data-part="session-recent-spans">
+                ${SPANS.map(
+                    ([key, label]) => html`<button
+                        type="button"
+                        class=${`recent-span ${since === key ? "on" : ""}`}
+                        data-span=${key}
+                        aria-pressed=${since === key}
+                        onClick=${() => setSince(key)}
+                    >
+                        ${label()}
+                    </button>`,
+                )}
+            </div>`
+        }
         <div
             class="session-items"
             ref=${list}
@@ -2329,7 +2433,7 @@ function AllSessions({ compact = false }) {
                 sessionsLoaded &&
                 shown.length === 0 &&
                 html`<div class="sessions-empty">
-                    ${archived ? t("No archived sessions.") : needle ? t("No matches.") : t("No sessions yet. Start one with New.")}
+                    ${archived ? t("No archived sessions.") : needle ? t("No matches.") : recent && since !== "all" ? t("No session updated in this time.") : t("No sessions yet. Start one with New.")}
                 </div>`
             }
             ${

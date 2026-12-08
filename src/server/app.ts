@@ -3830,11 +3830,11 @@ export class PocketApp {
 
     /**
      * What the session list of `user` shows when the app opens (`sessions.listOpens`, Appearance, PP-346): "last" (the
-     * view each device last used), "all", or "priority". Their tabs hear it (`list-opens`).
+     * view each device last used), "all", "priority", or "recent" (PP-613). Their tabs hear it (`list-opens`).
      */
     setListOpens(user: User, opens: unknown): void {
-        if (opens !== "last" && opens !== "all" && opens !== "priority") {
-            throw new HttpError(400, "The session list opens on last, all, or priority.");
+        if (opens !== "last" && opens !== "all" && opens !== "priority" && opens !== "recent") {
+            throw new HttpError(400, "The session list opens on last, all, priority, or recent.");
         }
 
         this.config.updateUser(user.id, { listOpens: opens === "last" ? undefined : opens });

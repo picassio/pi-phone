@@ -4416,7 +4416,15 @@ so Pi changes them through the settings tools; "the last session" is the one the
   area is an empty `::after`: 24 px up and out, clear of the Sessions button's middle, and 40 px on a phone, where the
   Sessions button is no control. Reported by the owner, 2026-11-21: a "1" he took for a question was 4 failed subagents
   seen only under Priority. `sessions.listOpens` (a person's: last, all,
-  priority; Appearance; tabs hear `list-opens`) picks the scope the list opens on, once per page load. Not taken:
+  priority, recent; Appearance; tabs hear `list-opens`) picks the scope the list opens on, once per page load.
+  **Recent** (PP-613; the owner, 2026-12-08: too many sessions to find one): `recentRows` makes one flat list (the
+  `flat` group, no heads, a row's folder group as its tag): sessions at work (`waiting`, `atWork`, or waiting on linked
+  sessions at work) first, then the rest, each part by `updatedAt`, newest first; pins, folder groups, links and
+  settling shape nothing, archived sessions stay out. Chips under the picker (`.recent-spans`, 40 px under 960 px or on a
+  coarse pointer) reach back Today (this device's midnight), 7 days, 30 days, or All (`pocket.recentSpan`, default All);
+  a session at work shows in every span. A search filters the same rows in the same order. A row's time says
+  `updatedWhen` ("5m", "3h" today, "yesterday 21:30", a date) where the others say `timeAgo`. A span shares the
+  section's key, so the rows it keeps are the same elements. Not taken:
   pocket's "Show N more" cut of Needs you, the call opening in place with keyboard focus, and the theme-surface parts.
 - **The composer's menu** (PP-383, GitHub #6; the owner merged Places and the / button into it): `ComposerMenu`
   (`.composer-menu-button`, icon `more`, left of Attach, on every width) opens a `.pop-menu` above it, fixed in the

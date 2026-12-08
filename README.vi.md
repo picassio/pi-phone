@@ -105,8 +105,11 @@ dự án thật.</sub>
   dòng; một lượt chạy hoặc subagent thất bại, với Bỏ qua), Sẵn sàng để đọc (Đánh dấu tất cả đã đọc), Đang làm, và Yên
   tĩnh thu gọn; Bỏ qua và Đánh dấu đã đọc báo bằng một thông báo có thể hoàn tác, và huy hiệu ở nút Phiên trên thanh bên đếm số việc
   cần bạn: màu cam khi có phiên chờ bạn trả lời, màu đỏ khi chỉ có lỗi, nhãn nêu từng loại, và chạm vào nó mở Ưu tiên
-  (mở thanh bên đang thu gọn; trên điện thoại, về danh sách). Giao diện › Danh sách phiên mở ở chọn cái hiện khi ứng dụng mở: chế độ xem dùng lần cuối trên thiết bị, Tất cả,
-  hoặc Ưu tiên (`sessions.listOpens`). Nhanh với hàng trăm phiên: một màn hình dòng hiện ngay và phần còn lại
+  (mở thanh bên đang thu gọn; trên điện thoại, về danh sách). Phạm vi **Gần đây** là một danh sách phẳng theo thời
+  gian: phiên đang làm (đang chạy, hoặc chờ duyệt) lên đầu, sau đó mọi phiên khác theo lần cập nhật cuối, mới nhất
+  trước, mỗi dòng ghi thời điểm ("5 phút", "3 giờ", "hôm qua 21:30", một ngày); các chip bên dưới lọc Hôm nay, 7 ngày,
+  30 ngày hoặc Tất cả, nhớ trên thiết bị, và tìm kiếm giữ nguyên thứ tự đó. Giao diện › Danh sách phiên mở ở chọn cái hiện khi ứng dụng mở: chế độ xem dùng lần cuối trên thiết bị, Tất cả,
+  Ưu tiên hoặc Gần đây (`sessions.listOpens`). Nhanh với hàng trăm phiên: một màn hình dòng hiện ngay và phần còn lại
   theo các khung hình sau, dòng khuất tầm nhìn không tốn gì, mỗi phím tìm kiếm chỉ vẽ lại những dòng hiện ra hoặc
   mất đi (chỗ khớp được gạch dưới bằng màu nhấn), và mở một phiên không gửi lại danh sách phiên khi nó không đổi.
 - **Mỗi phiên giữ panel của nó.** Quay lại một phiên thì thấy panel bên mà nó đang mở lúc bạn rời đi: ô Tệp ở đúng

@@ -20721,6 +20721,8 @@ pre.gallery-code {
     align-items: center;
     gap: 8px;
     width: 100%;
+    /* A finger's 40 px (PP-613). */
+    min-height: 40px;
     padding: 8px 8px;
     border-radius: var(--r-row);
     color: var(--text);
@@ -20755,6 +20757,66 @@ pre.gallery-code {
     padding: 0;
     margin: 4px 0;
     border-top: 1px solid var(--hair);
+}
+
+/*
+ * Recent's spans (PP-613): Today, 7 days, 30 days, All, a segmented track as the app's other choices (`.segmented`),
+ * each as wide as its words so the narrow sidebar holds them whole; 40 px to a finger.
+ */
+.recent-spans {
+    container-type: inline-size;
+    display: flex;
+    padding: 4px;
+    margin: 4px var(--gap-out, 8px) 8px;
+    border-radius: var(--r-control);
+    background: var(--card);
+}
+
+.recent-span {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 28px;
+    padding: 0 4px;
+    border-radius: var(--r-seg);
+    color: var(--muted);
+    font-size: 13px;
+    font-weight: 500;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    transition:
+        background-color var(--t-hover) var(--ease-out),
+        color var(--t-hover) var(--ease-out);
+}
+
+.recent-span.on {
+    background: var(--raised);
+    color: var(--text);
+}
+
+@media (hover: hover) {
+    .recent-span:not(.on):hover {
+        background: var(--hover);
+        color: var(--text);
+    }
+}
+
+/* The sidebar at its narrowest (about 214 px): "Hôm nay 7 ngày 30 ngày Tất cả" whole, at 12 px. */
+@container (max-width: 239px) {
+    .recent-span {
+        padding: 0 2px;
+        font-size: 12px;
+    }
+}
+
+@media (pointer: coarse), (max-width: 959px) {
+    .recent-spans {
+        padding: 2px;
+    }
+
+    .recent-span {
+        height: 40px;
+    }
 }
 
 /* A row: where (project, folder, machine), pin, and the time or how long it works; the title; branch or worktree. */

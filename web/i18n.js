@@ -188,6 +188,41 @@ export function timeAgo(ms) {
     return formatDate(ms, { month: "short", day: "numeric" });
 }
 
+/**
+ * When a session was last updated, as the list's Recent view says it (PP-613): "now", "5m", "3h" today, "yesterday
+ * 21:30", then the date (with its year when it is not this year's).
+ */
+export function updatedWhen(ms, now = Date.now()) {
+    const seconds = Math.max(0, (now - ms) / 1000);
+
+    if (seconds < 45) {
+        return t("now");
+    }
+
+    if (seconds < 3600) {
+        return t("{n}m", { n: Math.round(seconds / 60) });
+    }
+
+    const at = new Date(ms);
+    const today = new Date(now);
+
+    today.setHours(0, 0, 0, 0);
+
+    if (ms >= today.getTime()) {
+        return t("{n}h", { n: Math.max(1, Math.floor(seconds / 3600)) });
+    }
+
+    const yesterday = new Date(today);
+
+    yesterday.setDate(yesterday.getDate() - 1);
+
+    if (ms >= yesterday.getTime()) {
+        return t("yesterday {time}", { time: formatDate(ms, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }) });
+    }
+
+    return formatDate(ms, at.getFullYear() === today.getFullYear() ? { month: "short", day: "numeric" } : { year: "numeric", month: "short", day: "numeric" });
+}
+
 /** "5m ago" for a sentence ("connected {when}"): "just now" when it was, never "now ago". */
 export function agoText(ms) {
     const seconds = Math.max(0, (Date.now() - ms) / 1000);

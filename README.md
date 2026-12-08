@@ -102,8 +102,11 @@ No Termux, no laptop, no cloud VM.
   read (Mark all read), Working, and a folded Quiet; Dismiss and Mark all read say so in a notice that undoes them, and
   a badge at the rail's Sessions button counts what needs you: amber when a session waits for your answer, red for
   failures only, its label naming each kind, and a tap on it opens Priority (the sidebar unfolded; on a phone, the list).
+  The scope **Recent** is one flat list by time: sessions at work (running, or waiting for an approval) first, then
+  every other one by its last update, newest first, each row saying when ("5m", "3h", "yesterday 21:30", a date);
+  chips under it show Today, 7 days, 30 days or All, remembered on the device, and a search keeps that order.
   Appearance › Session list opens on picks what shows when the app
-  opens: the last view used on the device, All, or Priority (`sessions.listOpens`). Fast with hundreds of sessions:
+  opens: the last view used on the device, All, Priority, or Recent (`sessions.listOpens`). Fast with hundreds of sessions:
   a screenful of rows draws at once and the rest in the next frames, rows out of sight cost nothing, a search key
   redraws only the rows that come and go (matches underlined in the accent), and opening a session sends no session
   list again while it is the same.

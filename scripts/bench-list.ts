@@ -14,6 +14,7 @@
  *
  *   node scripts/bench-list.ts                          5 runs, after one to warm up
  *   node scripts/bench-list.ts --sessions 800 --archived 0 --runs 7
+ *   node scripts/bench-list.ts --scope recent           the list on another scope (all, priority, recent; PP-613)
  *
  * Needs a Chromium-based browser (as the UI tests do); not for the phone.
  */
@@ -35,6 +36,7 @@ const { values } = parseArgs({
         archived: { type: "string", default: "245" },
         cpu: { type: "string", default: "4" },
         settle: { type: "string", default: "1500" },
+        scope: { type: "string", default: "all" },
     },
 });
 const runs = Number(values.runs);
@@ -143,6 +145,8 @@ const ROW = ".home-list .session-row";
 const onList = `location.pathname === "/" && document.querySelectorAll(${JSON.stringify(ROW)}).length > 5`;
 
 await waitFor(onList, "the session list");
+// The scope each list drawn from here on opens on: this device's last one.
+await evaluate(`localStorage.setItem("pocket.sessionScope", ${JSON.stringify(values.scope)})`);
 await pause(1500);
 const me = await evaluate<number>(`fetch("api/me").then((response) => response.text()).then((text) => new Blob([text]).size)`);
 const payload = structuredClone(Object.fromEntries(streamed));
@@ -227,6 +231,7 @@ console.log(
         {
             sessions: rows,
             archived,
+            scope: values.scope,
             cpu: Number(values.cpu),
             back: summary(results.back),
             drawer: summary(results.drawer),

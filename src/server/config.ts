@@ -79,10 +79,10 @@ export interface User {
     /** The language dictation listens for on their devices (a tag: "vi-VN"); absent: each device's own. */
     dictation?: string;
     /**
-     * What the session list shows when the app opens (PP-346): "all" or "priority" (sessions by what they ask of you);
-     * absent: the view each device last used.
+     * What the session list shows when the app opens (PP-346): "all", "priority" (sessions by what they ask of you), or
+     * "recent" (one list by last update, sessions at work first, PP-613); absent: the view each device last used.
      */
-    listOpens?: "all" | "priority";
+    listOpens?: "all" | "priority" | "recent";
     /**
      * The models they starred (PP-350), `provider/modelId`, in the order starred: first in their model picker, and its
      * Favorites filter. A shortcut only: it allows nothing. Absent: none.

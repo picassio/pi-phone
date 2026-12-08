@@ -151,7 +151,13 @@ test("what the session list opens on is each person's, a setting Pi can change, 
         assert.equal(await setting.read(me.name), "priority");
         assert.equal((await app.hello(me)).user.listOpens, "priority");
         assert.deepEqual(sent, [{ listOpens: "priority" }]);
-        assert.throws(() => app.setListOpens(me, "recent"), /last, all, or priority/);
+        assert.throws(() => app.setListOpens(me, "newest"), /last, all, priority, or recent/);
+        // Recent (PP-613): one list by last update.
+        await setting.apply(me, "Recent", me.name);
+        assert.equal(await setting.read(me.name), "recent");
+        assert.equal((await app.hello(me)).user.listOpens, "recent");
+        assert.deepEqual(sent, [{ listOpens: "priority" }, { listOpens: "recent" }]);
+        assert.ok((await setting.choices?.())?.includes("recent"));
         app.setListOpens(me, "last");
         assert.equal(owner(app).listOpens, undefined, "the default is not stored");
     } finally {

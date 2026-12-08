@@ -761,11 +761,11 @@ export function appSettings(app: PocketApp): { settings: Setting[]; actions: App
             id: "sessions.listOpens",
             area: "sessions",
             title: "What the session list shows when the app opens, for one person",
-            help: "last (the default: the view each device last used), all (every session), or priority (sessions by what they ask of you: Needs you, Ready to read, Working, Quiet). Target: the person's name. Appearance › Session list opens on.",
+            help: "last (the default: the view each device last used), all (every session), priority (sessions by what they ask of you: Needs you, Ready to read, Working, Quiet), or recent (one list by last update, sessions at work first). Target: the person's name. Appearance › Session list opens on.",
             owner: true,
             target: "person",
             read: (target) => person(target).listOpens ?? "last",
-            choices: () => ["last", "all", "priority"],
+            choices: () => ["last", "all", "priority", "recent"],
             apply: (_user, value, target) => app.setListOpens(person(target), value.trim().toLowerCase()),
         },
         // ─── The library of skills and commands (PP-467) ───
