@@ -3476,17 +3476,30 @@ so Pi changes them through the settings tools; "the last session" is the one the
 - **No looping animations; one app clock** (PP-363; the owner, 2026-12-08, after the phone stayed hot): a running CSS
   animation keeps the WebView drawing at the display's rate (120 Hz at a high DPI on the phone; measured 2026-12-07,
   screen on: the app's process at 44 to 73% of a core, RenderThread 32 to 40%). So nothing in the app's stylesheets
-  loops (`test/no-looping-css.test.ts` refuses `infinite` there and in `web/` scripts). `web/tick.js` beats twice a
-  second: it steps `data-tick` (0 to 3) on <html> while something in its `TICKING` list is on the page, and style.css
-  draws each state from it (pulses and carets dim on odd steps, spinners take four positions, a listening ring widens in
-  four steps); every other beat it calls `everySecond` callbacks, the components whose times count up, so a second's
-  change shares a frame with a step. It stops while the page is hidden, and data-tick goes while motion is reduced
-  (`data-motion`) or nothing ticks: everything is then as drawn at step 0, and a MutationObserver (only while stopped)
-  starts it again. Places with nothing live stay still (the empty session's logo). One-off animations (sheets, routes,
-  rows arriving) stay. `test/heat-ui.test.ts` counts the frames in a trace: a working session open 61 → about 8 a
-  second, an empty one 61 → about 1; Chrome's CPU there 13% → 2% of a core. The Intelligent UI frame still loops in a
-  few places of its vendored libraries (an image loading, a map loading, the map's location dot, an inline spinner),
-  only while those show; left as they are.
+  loops (`test/no-looping-css.test.ts` refuses `infinite` there and in `web/` scripts). `web/tick.js` is the app's one
+  clock. It first beat twice a second, stepping `data-tick` on <html> (PP-363: the phone's app process 44–73% → 2–15%
+  of a core), which the owner found too jerky; he compared 2, 10, 15, 30 and 60 a second and chose **30** (PP-610).
+  - It beats 30 times a second while something in its `MOVING` list is in view, and sets that element's own variables
+    (`--pulse` along a sine, `--turn` for an arc, `--qx`/`--qy`/`--step` for a quadrant, `--caret`, `--ring`,
+    `--sweep`, `--glow`) on its inline style; style.css draws from them, with fallbacks that are the still look. Never
+    a value on <html>: 30 restyles of the whole page a second. A beat restyles the moving elements and what is in
+    them (a working session: about 4 elements of 280; the 2 Hz data-tick restyled 100 to 140).
+  - The list is kept, not queried: a MutationObserver adds and drops elements as nodes come and go or classes change,
+    and an IntersectionObserver keeps only those in view moving (one scrolled away or in a part not shown waits).
+  - Beats keep to a grid of 1/30 s (each timer aims at the next point, so no drift), each drawn at the time it runs.
+    Pulses fade along a sine (1.4 s), arcs turn in 27 steps a turn (0.9 s), quadrants step at their old pace, carets
+    blink once a second, the typing dots light as a wave, listening rings widen with an ease-out.
+  - Once a second it calls `everySecond` callbacks (the times that count up); with only those, it beats once a
+    second. It stops while the page is hidden, and while motion is reduced (`data-motion`) the variables go.
+  - `test/heat-ui.test.ts` counts frames and style recalculations in a trace (headless Chrome draws a page it just
+    opened in fewer frames for a few seconds, so it waits 6 s): about 30 frames a second while something moves, 0
+    when nothing does. Measured on the devbox (headless, 60 Hz), Chrome's CPU in % of a core, old CSS / 2 Hz / 30 Hz:
+    working session open 8.8 / 2.8 / 10.6; the list with one working 5.4 / 2.8 / 9.4; everything at once 31 / 2.1 /
+    24.5; idle 4.8 / 0.4 / 0.1. A main-thread beat costs more a frame than a compositor animation, so at 60 Hz the
+    30 Hz clock costs about what the old CSS did; on the phone the old CSS ran at 120 Hz.
+  Places with nothing live stay still (the empty session's logo). One-off animations (sheets, routes, rows arriving)
+  stay. The Intelligent UI frame still loops in a few places of its vendored libraries (an image loading, a map
+  loading, the map's location dot, an inline spinner), only while those show; left as they are.
 - **Appearance options per person** (PP-345): most of Appearance is per browser (`theme.js`, localStorage), which Pi
   cannot reach. An option ported from pi-pocket that Pi must be able to change is kept with the person instead
   (`User.appearance`, `APPEARANCE_DEFAULTS` in `config.ts`): `hello`'s `user.appearance` has every option with its
