@@ -126,6 +126,11 @@ before(async () => {
     await until(() => app.sessions(owner(app)).find((each) => each.id === n(ids.running))?.busy === true, "the running session");
     // The one waiting for an approval was last updated 50 days ago: at work, it still comes first, in every span.
     await updated({ asking: now - 50 * DAY, fresh: now - 2_000, week: now - 3 * DAY, month: now - 20 * DAY, old: now - 60 * DAY, gone: now - 1_000 });
+    // The running one was started from "week" (PP-616): Recent goes by a session's own work, so "week" keeps its place in
+    // time, without a working ring, though its linked session runs.
+    await app.harness.commit(async (tx) => {
+        (await tx.doc(SessionsDoc)).items[String(ids.running)]!.linkedFrom = { id: n(ids.week) };
+    }, context);
     await page.navigate(`${base}/`);
     await until(async () => await exists(`${LIST} .session-row[data-id="${n(ids.old)}"]`), "the session list", 20_000);
 });
@@ -157,6 +162,9 @@ test("Recent lists sessions at work first, then the rest by last update, and its
     assert.equal(await exists(`${LIST} [data-group="pinned"]`), false, "no Pinned section");
     assert.equal(await exists(`${LIST} .session-row[data-id="${n(ids.gone)}"]`), false, "the archived session left out");
     assert.equal(await exists(`${LIST} [data-part="session-group-head"]`), false, "one flat list, no heads");
+    // Started the running one, runs nothing itself: no ring in Recent (PP-616); the running one has its own.
+    assert.equal(await exists(`${LIST} .session-row[data-id="${n(ids.week)}"] .status-work`), false, "no working ring for linked work");
+    assert.equal(await exists(`${LIST} .session-row[data-id="${n(ids.running)}"] .status-work`), true, "the running one's ring");
 
     // Each row says when it was last updated, in the row's time.
     const times = await inPage<Record<string, string>>(

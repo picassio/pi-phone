@@ -1185,21 +1185,24 @@ function spanStart(span, now) {
     return span === "7d" ? now - 7 * 86_400_000 : span === "30d" ? now - 30 * 86_400_000 : -Infinity;
 }
 
-/** Whether a session is at work for Recent: running (or its subagents, a limit's wait, linked sessions), or waiting for you. */
-const recentWorking = (session, linked) => session.waiting === true || atWork(session) || linked.has(session.id);
+/**
+ * Whether a session is at work for Recent: running (or its subagents, a limit's wait), or waiting for you. Only its own
+ * work: one whose linked sessions run, and nothing in it, keeps its place in time (PP-616).
+ */
+const recentWorking = (session) => session.waiting === true || atWork(session);
 
 /**
  * Recent's one flat list (PP-613): the sessions at work first, then every other one, each part by its last update,
  * newest first. Pins, folder groups, links and settling do not shape it. A session at work shows whatever the span;
  * the others only when updated within it. A search keeps this order.
  */
-function recentRows(shown, span, now, linked) {
+function recentRows(shown, span, now) {
     const from = spanStart(span, now);
     const working = [];
     const rest = [];
 
     for (const session of shown) {
-        if (recentWorking(session, linked)) {
+        if (recentWorking(session)) {
             working.push(session);
         } else if ((session.updatedAt ?? 0) >= from) {
             rest.push(session);
@@ -1647,7 +1650,7 @@ function AllSessions({ compact = false }) {
         );
         // One flat list by time (PP-613), a search's matches in the same order.
         if (recent) {
-            const rows = recentRows(shown, since, Date.now(), linkedWork);
+            const rows = recentRows(shown, since, Date.now());
 
             return {
                 shown: rows,
@@ -2311,7 +2314,7 @@ function AllSessions({ compact = false }) {
             pressing=${pressing === session.id}
             folders=${false}
             team=${group.team?.has(session.id)}
-            linkedWork=${linkedWork.has(session.id)}
+            linkedWork=${!recent && linkedWork.has(session.id)}
             settled=${group.key === "settled" || folder ? settledOf(session) : null}
             filed=${group.key === "flat" || group.slot !== undefined ? groupOf(session.id, sessionGroups)?.name : undefined}
             onPick=${onPick}
