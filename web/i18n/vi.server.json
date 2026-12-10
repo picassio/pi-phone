@@ -925,5 +925,11 @@
     "The cache keeper is on (true) or off (false).": "Giữ bộ nhớ đệm ấm là bật (true) hoặc tắt (false).",
     "Warming subscription accounts is on (true) or off (false).": "Giữ ấm tài khoản subscription là bật (true) hoặc tắt (false).",
     "kind is error or rejection": "kind là error hoặc rejection",
-    "message is the error's text": "message là nội dung của lỗi"
+    "message is the error's text": "message là nội dung của lỗi",
+    "That web account's sign-in is closed.": "Phiên đăng nhập tài khoản web này đã đóng.",
+    "Web account providers need a machine for their browser: set webauth.machine to one of {1} (a Linux machine with a desktop, or Windows).": "Provider tài khoản web cần một máy để chạy trình duyệt: đặt webauth.machine là một trong {1} (máy Linux có desktop, hoặc Windows).",
+    "Web account providers are off: turn on the setting webauth.providers first.": "Provider tài khoản web đang tắt: bật cài đặt webauth.providers trước.",
+    "The daily limit is 1 to 10000 requests, or none for the default.": "Giới hạn mỗi ngày là 1 đến 10000 request, hoặc none để dùng mặc định.",
+    "There is no session {1}: give the number of the session whose Browser panel shows the sign-in.": "Không có phiên {1}: cho số của phiên mà bảng Trình duyệt sẽ hiện trang đăng nhập.",
+    "Could not remove {1} on {2}: {3}": "Không xoá được {1} trên {2}: {3}"
 }

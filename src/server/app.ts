@@ -15,6 +15,8 @@ import { ACCOUNT_PROVIDERS, type AccountChoice, Accounts, baseProvider, isAccoun
 import { AGY_PROVIDER, type AgyOptions, antigravity } from "./antigravity.ts";
 import { AgyMedia, type AgyMediaOptions } from "./antigravity-media.ts";
 import { CustomProviders, NO_KEY } from "./custom-providers.ts";
+import { DEFAULT_DAILY_LIMIT, SITES, WebAuth } from "./webauth/webauth.ts";
+import { webauthDir } from "./webauth/profiles.ts";
 import { CODEX_PROVIDER, ImageGen, type ImageGenOptions } from "./image-gen.ts";
 import { JEV_ID, JevModels } from "./jev.ts";
 import { Videos, type VideosOptions } from "./video-gen.ts";
@@ -641,6 +643,12 @@ export class PocketApp {
     readonly #browserPlaces: BrowserPlaces;
     /** Browsers Pi attached to (`browser_attach`, PP-274), by session: one each, while the server runs. */
     readonly #attached = new Map<number, { place: string; engine: AttachedEngine; machine: string }>();
+    /**
+     * Web account providers (PP-632), while the setting `webauth.providers` is on; and the sign-ins' browsers the
+     * Browser panel shows (`webauth:<site>#<session>`), none of them in `#browsers` or `TabOwners`.
+     */
+    #webauth: WebAuth | undefined;
+    readonly #signInBrowsers = new Map<string, PiBrowser>();
     /** Test machines for Pi's browser, if a test gave them. */
     readonly #browserMachinesOption: OpenOptions["browserMachines"];
     /** The sweep that closes idle sessions' tabs, and those of sessions archived or deleted. */
@@ -1512,6 +1520,10 @@ export class PocketApp {
         // And the OpenAI-compatible providers' keys, from the secrets (PP-248): again whenever the secrets change.
         await this.customProviders.sync();
         this.secrets.onChange(() => void this.customProviders.sync().catch((error: unknown) => this.log(`custom providers: ${describe(error)}`)));
+        // Web account providers (PP-632): only when the owner turned them on; off, none of it runs.
+        if (this.config.webauthProviders) {
+            await this.#startWebAuth().catch((error: unknown) => this.log(`webauth: ${describe(error)}`));
+        }
         // And the team's accounts this person may use, on the team server (PP-69): before sessions on them resume too.
         await this.syncTeamAccounts(false);
         // The team's machines (PP-82): their relay and agent, then the list, before sessions on them resume.
@@ -4505,10 +4517,11 @@ export class PocketApp {
     }
 
     /** A browser of Pi's, whose state and frames go to the owner's tabs (frames only to tabs that watch it). */
-    #makeBrowser(engine: BrowserEngine, place: string, where: string, session: number, attached?: string): PiBrowser {
+    #makeBrowser(engine: BrowserEngine, place: string, where: string, session: number, attached?: string, direct = false): PiBrowser {
         return new PiBrowser({
-            // A browser Pi attached to is one session's alone (PP-274): every tab in it is that session's.
-            engine: attached === undefined ? new SessionEngine(engine, place, session, this.#tabOwners) : engine,
+            // A browser Pi attached to is one session's alone (PP-274): every tab in it is that session's. A web account's
+            // sign-in (`direct`, PP-632) has its own view of its tabs, never in `TabOwners`.
+            engine: attached === undefined && !direct ? new SessionEngine(engine, place, session, this.#tabOwners) : engine,
             place,
             where,
             session,
@@ -4720,7 +4733,12 @@ export class PocketApp {
 
     /** Each session's browser place that is not where it works: chosen ones, and attached browsers. For the owner's tabs. */
     browserPlaces(): Record<string, string> {
-        return { ...this.#browserPlaces.all(), ...Object.fromEntries([...this.#attached].map(([session, each]) => [String(session), each.place])) };
+        return {
+            ...this.#browserPlaces.all(),
+            ...Object.fromEntries([...this.#attached].map(([session, each]) => [String(session), each.place])),
+            // A web account's sign-in shows in its session's panel while it is open (PP-632); its tools browse as before.
+            ...(this.#webauth?.signIns.places() ?? {}),
+        };
     }
 
     #browserPlacesChanged(): void {
@@ -4803,10 +4821,14 @@ export class PocketApp {
         }
 
         const key = `${place}#${session}`;
-        const known = this.#browsers.get(key);
+        const known = this.#browsers.get(key) ?? this.#signInBrowsers.get(key);
 
         if (known !== undefined) {
             return known;
+        }
+
+        if (place.startsWith("webauth:")) {
+            throw new HttpError(404, "That web account's sign-in is closed.");
         }
 
         if (place.startsWith("attach:")) {
@@ -5148,6 +5170,191 @@ export class PocketApp {
         }
 
         return `${stopped.length === 0 ? "" : `Pi's browser's Chrome on ${stopped.join(", ")} stopped (its tabs closed, sign-ins stay). `}${phone ? "Pi's browser's tabs on the phone closed (sign-ins stay). " : ""}Pi's browser starts ${on ? "with" : "without"} stealth at its next use.`;
+    }
+
+    /**
+     * Web account providers (PP-632, `webauth/`): the loopback server, the sites' providers given to Pi in memory, and
+     * each site's own Chrome on the machine `webauth.machine` names (a window, stealth on, its profile in
+     * `~/.pi/mobile/webauth/<site>`).
+     */
+    async #startWebAuth(): Promise<void> {
+        if (this.#webauth !== undefined) {
+            return;
+        }
+
+        const webauth = new WebAuth({
+            dataDir: this.dataDir,
+            engine: (site) => {
+                const id = this.#webauthMachine().id;
+                const machine = this.#browserMachine(id);
+
+                return new MachineEngine(this.#machineAccess(id), {
+                    // Never headless: Google refuses to sign in a headless Chrome.
+                    mode: () => "window",
+                    ...(machine.platform === undefined ? {} : { platform: machine.platform }),
+                    prepare: () => this.computerControl.prepareOf(id),
+                    stealth: () => true,
+                    dir: webauthDir(site),
+                    label: `${site}'s Chrome on ${machine.name}`,
+                    log: (line) => this.#log(line),
+                });
+            },
+            machineName: () => this.#webauthMachine().name,
+            registrar: {
+                register: (id, options) => this.customProviders.registerLoopback(id, options),
+                unregister: (id) => this.customProviders.unregisterLoopback(id),
+            },
+            hide: (token) => this.secrets.hidden.add({ value: token, label: "webauth token" }),
+            show: (engine, place, where, session) => {
+                const key = `${place}#${session}`;
+                const browser = this.#makeBrowser(engine, place, where, session, undefined, true);
+
+                this.#signInBrowsers.set(key, browser);
+
+                return {
+                    open: (caller, url) => browser.open(caller, url),
+                    close: async () => {
+                        this.#signInBrowsers.delete(key);
+                        await browser.close();
+                    },
+                };
+            },
+            placesChanged: () => this.#browserPlacesChanged(),
+            dailyLimit: () => this.config.webauthDailyLimit ?? DEFAULT_DAILY_LIMIT,
+            log: (line) => this.#log(line),
+        });
+
+        await webauth.start();
+        this.#webauth = webauth;
+    }
+
+    /** The machine whose Chrome holds the web accounts (`webauth.machine`): none chosen, refused with the machines. */
+    #webauthMachine(): BrowserMachineInfo {
+        const id = this.config.webauthMachine;
+
+        if (id === undefined) {
+            throw new HttpError(
+                409,
+                `Web account providers need a machine for their browser: set webauth.machine to one of ${this.browserMachines().map((each) => each.name).join(", ") || "your machines (none is added)"} (a Linux machine with a desktop, or Windows).`,
+            );
+        }
+
+        return this.#browserMachine(id);
+    }
+
+    #requireWebAuth(user: User): WebAuth {
+        if (user.role !== "owner") {
+            throw new HttpError(403, "Only the owner can do that");
+        }
+
+        if (this.#webauth === undefined) {
+            throw new HttpError(409, "Web account providers are off: turn on the setting webauth.providers first.");
+        }
+
+        return this.#webauth;
+    }
+
+    /** Turn web account providers on or off (`webauth.providers`, PP-632). Off stops all of it; profiles stay. */
+    async setWebAuthProviders(user: User, on: boolean): Promise<string> {
+        if (user.role !== "owner") {
+            throw new HttpError(403, "Only the owner can do that");
+        }
+
+        if (on === this.config.webauthProviders) {
+            return "Unchanged.";
+        }
+
+        this.config.webauthProviders = on;
+
+        if (on) {
+            await this.#startWebAuth();
+
+            return `Web account providers are on: ${SITES.map((site) => `webauth-${site}`).join(", ")} serve on 127.0.0.1. ${this.config.webauthMachine === undefined ? "Set webauth.machine, then sign in with app_action webauth.signIn." : "Sign in with app_action webauth.signIn if not done yet."}`;
+        }
+
+        const webauth = this.#webauth;
+
+        this.#webauth = undefined;
+        await webauth?.stop();
+        this.#browserPlacesChanged();
+
+        return "Web account providers are off: their providers, server and browsers stopped. Their profiles stay on the machine (app_action webauth.forget removes one).";
+    }
+
+    /** The machine whose Chrome holds the web accounts (`webauth.machine`), by name or id, or none. */
+    async setWebAuthMachine(user: User, value: string): Promise<string> {
+        if (user.role !== "owner") {
+            throw new HttpError(403, "Only the owner can do that");
+        }
+
+        const id = /^(none|off|-|)$/i.test(value.trim()) ? undefined : this.#browserMachine(value).id;
+
+        if (id === this.config.webauthMachine) {
+            return "Unchanged.";
+        }
+
+        // The browsers on the old machine stop; their profiles stay there.
+        await this.#webauth?.signIns.cancelAll();
+
+        if (this.config.webauthMachine !== undefined) {
+            await this.#webauth?.profiles.close(SITES).catch((error: unknown) => this.#log(`webauth: ${describe(error)}`));
+        }
+
+        this.config.webauthMachine = id;
+
+        return id === undefined ? "No machine for web accounts." : `Web accounts' browsers run on ${this.#browserMachine(id).name}. Sign in there with app_action webauth.signIn.`;
+    }
+
+    async setWebAuthDailyLimit(user: User, limit: number | null): Promise<void> {
+        if (user.role !== "owner") {
+            throw new HttpError(403, "Only the owner can do that");
+        }
+
+        if (limit !== null && (!Number.isInteger(limit) || limit < 1 || limit > 10_000)) {
+            throw new HttpError(400, "The daily limit is 1 to 10000 requests, or none for the default.");
+        }
+
+        this.config.webauthDailyLimit = limit ?? undefined;
+    }
+
+    /** Open a web account's sign-in in session `session`'s Browser panel, for the owner to sign in there. */
+    async webauthSignIn(user: User, site: string, session: number): Promise<string> {
+        const webauth = this.#requireWebAuth(user);
+
+        if (!Number.isInteger(session) || session <= 0 || this.sessionMeta(session as unknown as ConversationId) === undefined) {
+            throw new HttpError(404, `There is no session ${session}: give the number of the session whose Browser panel shows the sign-in.`);
+        }
+
+        return webauth.signIn(site, session);
+    }
+
+    /** Check a web account's sign-in; signed in, its sign-in tab closes. */
+    async webauthSignInDone(user: User, site: string): Promise<string> {
+        const state = await this.#requireWebAuth(user).signInDone(site);
+
+        return state.signedIn ? `${site} is signed in: its sign-in tab closed, and the profile keeps it.` : `${site} is not signed in yet: ${state.why} Its sign-in tab stays open.`;
+    }
+
+    async webauthStatus(user: User): Promise<string> {
+        return this.#requireWebAuth(user).status();
+    }
+
+    /** Remove a web account's profile from its machine (signed out there): its Chrome stops, its folder goes. */
+    async webauthForget(user: User, site: string): Promise<string> {
+        const webauth = this.#requireWebAuth(user);
+        const found = webauth.site(site);
+        const machine = this.#webauthMachine();
+
+        await webauth.signIns.cancel(found.id);
+        await webauth.profiles.close([found.id]);
+
+        const removed = await this.#machineAccess(machine.id).run(`rm -rf "$HOME/${webauthDir(found.id)}"`, 60);
+
+        if (removed.code !== 0) {
+            throw new HttpError(502, `Could not remove ${webauthDir(found.id)} on ${machine.name}: ${removed.out.trim().slice(0, 300)}`);
+        }
+
+        return `${found.name}'s profile is removed from ${machine.name} (~/${webauthDir(found.id)}): it is signed out there.`;
     }
 
     /**
@@ -9252,6 +9459,8 @@ export class PocketApp {
         this.#closing ??= (async () => {
             clearTimeout(this.#sessionsTimer);
             clearInterval(this.#browserSweep);
+            // Web accounts' server and providers stop; their Chromes run on, as Pi's browser's do (PP-632).
+            await this.#webauth?.stop({ browsers: false }).catch(() => {});
             this.#antigravity.close();
             // First: a look at idle sessions that fired while the rest closes read a closed storage ("Session is closed").
             this.paraCapture.stop();

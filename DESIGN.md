@@ -1175,6 +1175,21 @@ so Pi changes them through the settings tools; "the last session" is the one the
   `providers.custom` too (policy `ROUTES`; the owner's role only, not the seeded Admin or Member). **Pi:** app_action
   `providers.customSave`, `providers.customFind`, `providers.customRemove`, each on a card; `key` is only a secret's
   name (the person types the value on a `secret_request` card), and the help lists the providers there are.
+- **Web account providers** (PP-631, PP-632; `src/server/webauth/`, the setting `webauth.providers`, off by default;
+  the whole design in [docs/web-account-providers.md](docs/web-account-providers.md)): a site's model through the
+  owner's own account, signed in in a Chrome of its own on the machine `webauth.machine` names (`MachineEngine` with
+  `dir` `.pi/mobile/webauth/<site>`: a window, stealth's flags, a profile Pi's browser never touches; its tabs in no
+  `TabOwners`). Pi reaches it as the custom provider `webauth-<site>`, registered in memory by
+  `CustomProviders.registerLoopback` (nothing in `models.json`; the key is the loopback server's token of this start,
+  `setRuntimeApiKey`, hidden as `[webauth token]`, never in `process.env`). The server (`server.ts`) is OpenAI's chat
+  completions on 127.0.0.1, streaming only, 300 s per request, a client gone or the time up aborting the request in the
+  site's tab. One request per account at a time, a doubling rest after a 429, a daily count against
+  `webauth.dailyLimit` (`usage.ts`). Sign-in: `app_action webauth.signIn` shows a real tab of that Chrome in the asking
+  session's Browser panel (place `webauth:<site>`, `#signInBrowsers`, not `#browsers`), where the owner takes over and
+  signs in; `browser_*` keep acting on the session's own browser. "Sign in again" (401, `webauth_signin`) and the
+  model's error (502, `webauth_model`) differ. Tool calls are read from the model's text (`<tool_call>` lines,
+  `prompt.ts`), a call that cannot be read being a `webauth_format` error. Gemini first (`providers/gemini.ts`:
+  `SNlM0e`/`cfb2h` from the page's scripts, `StreamGenerate` with `f.req` and `at`); ChatGPT and Claude next.
 - **Extension points for people's values** (from pi-pocket 0.22.0, PP-167; `hidden.ts`, `extension-points.ts`):
   `host.hide`, `host.commandEnv` and `host.ask`, with pi-pocket's names and signatures, beside Secrets rather than in
   its place. **One redaction:** `Secrets` holds the app's `HiddenValues`; given a session, `redact`, `longest` and

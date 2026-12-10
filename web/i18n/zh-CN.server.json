@@ -926,5 +926,11 @@
     "The cache keeper is on (true) or off (false).": "缓存保温为开启（true）或关闭（false）。",
     "Warming subscription accounts is on (true) or off (false).": "订阅账户保温为开启（true）或关闭（false）。",
     "kind is error or rejection": "kind 为 error 或 rejection",
-    "message is the error's text": "message 是错误的文字"
+    "message is the error's text": "message 是错误的文字",
+    "That web account's sign-in is closed.": "该网页账户的登录已关闭。",
+    "Web account providers need a machine for their browser: set webauth.machine to one of {1} (a Linux machine with a desktop, or Windows).": "网页账户提供方需要一台运行其浏览器的机器：将 webauth.machine 设为 {1} 之一（带桌面的 Linux 机器，或 Windows）。",
+    "Web account providers are off: turn on the setting webauth.providers first.": "网页账户提供方已关闭：请先开启设置 webauth.providers。",
+    "The daily limit is 1 to 10000 requests, or none for the default.": "每日上限为 1 到 10000 次请求，或 none 使用默认值。",
+    "There is no session {1}: give the number of the session whose Browser panel shows the sign-in.": "没有会话 {1}：请给出将在其浏览器面板显示登录页的会话编号。",
+    "Could not remove {1} on {2}: {3}": "无法删除 {2} 上的 {1}：{3}"
 }

@@ -866,6 +866,53 @@ export class CustomProviders {
         }
     }
 
+    /**
+     * A provider the app serves itself on 127.0.0.1 (PP-632: a web account, `webauth/server.ts`), given to Pi in memory
+     * only: registered with its models, and its key (the server's token of this start) as its runtime API key. Nothing
+     * is written to `models.json`, nothing goes into `process.env`, and it is not listed here: it lasts while the app
+     * serves it (`unregisterLoopback`).
+     */
+    async registerLoopback(id: string, options: { name: string; baseUrl: string; token: string; models: readonly { id: string; name: string; contextWindow: number; maxTokens: number }[] }): Promise<void> {
+        if (!ID.test(id) || this.#entries(this.#read()).some(([each]) => each === id)) {
+            throw new Error(`The provider ${id} is not free for the app's own server.`);
+        }
+
+        if (!/^http:\/\/127\.0\.0\.1:\d+\/v1$/.test(options.baseUrl)) {
+            throw new Error(`The app's own server is on 127.0.0.1 only, not ${options.baseUrl}.`);
+        }
+
+        const models = this.#models();
+
+        models.registerProvider(id, {
+            name: options.name,
+            baseUrl: options.baseUrl,
+            api: CUSTOM_API,
+            models: options.models.map((model) => ({
+                id: model.id,
+                name: model.name,
+                api: CUSTOM_API,
+                reasoning: false,
+                input: ["text"],
+                cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+                contextWindow: model.contextWindow,
+                maxTokens: model.maxTokens,
+                // Its server streams usage nowhere and takes no `store` or developer role (as a local server).
+                compat: { supportsStore: false, supportsDeveloperRole: false, supportsUsageInStreaming: false },
+            })),
+        });
+        await models.setRuntimeApiKey(id, options.token);
+        this.#changed();
+    }
+
+    /** Take a provider of the app's own server away (`registerLoopback`). */
+    async unregisterLoopback(id: string): Promise<void> {
+        const models = this.#models();
+
+        await models.removeRuntimeApiKey(id).catch(() => undefined);
+        models.unregisterProvider(id);
+        this.#changed();
+    }
+
     /** Whether Pi has a provider by this id that is not one of the file's (an account, a team account, an extension's). */
     #known(id: string): boolean {
         try {
