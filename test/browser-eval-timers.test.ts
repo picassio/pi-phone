@@ -2,8 +2,10 @@
 // reads the page, its scripts are off (`Emulation.setScriptExecutionDisabled`, which keeps a `javascript:` address
 // the eval world navigates a frame to from running), and a timer or an event that comes then is dropped, never run: a
 // page polled with browser_eval loses its setTimeout callbacks and its events (browser-stealth.test.ts's probe lost
-// both its ICE-complete event and its 3 s timeout, and never answered). Measured on Chrome 158 and 157: 42 of 300
-// timers ran. Marked todo until PP-624 keeps the scripts on: it runs, and says what it measured.
+// both its ICE-complete event and its 3 s timeout, and never answered). Measured on Chrome 157 and 158, read for 8 s
+// without a pause: 34-53 of 300 timers and 31-48 messages ran while the scripts were off for the whole read; 168-206
+// and 155-203 since PP-624's first step keeps them off only while the script itself runs (the frames are made so before,
+// and only read again with them off). Marked todo until they stay on: it runs, and says what it measured.
 import { cleanUp } from "./helpers.ts";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -51,7 +53,7 @@ before(async () => {
 after(() => server?.close());
 
 for (const stealth of [false, true]) {
-    test(`a page read with browser_eval over and over runs every timer and every message it has${stealth ? ", with stealth" : ""} (PP-624)`, { ...real, todo: "PP-624: browser_eval drops them" }, async () => {
+    test(`a page read with browser_eval over and over runs every timer and every message it has${stealth ? ", with stealth" : ""} (PP-624)`, { ...real, todo: "PP-624: browser_eval still drops those that come while the script runs" }, async () => {
         const browser = new PiBrowser({
             // pi.test is the test server (Pi's browser opens no local address).
             engine: new ChromeEngine(chrome!, [`--host-resolver-rules=MAP pi.test 127.0.0.1:${port}`, "--no-sandbox"], stealth ? { stealth: () => true } : {}),

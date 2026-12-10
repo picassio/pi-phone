@@ -63,7 +63,9 @@ export const EVAL_WORLD_NAME = "pi-eval";
 /** How long a browser_eval script may take, awaiting included. */
 export const EVAL_MS = 10_000;
 
-type FrameTree = { frame: { id: string; parentId?: string; url?: string }; childFrames?: FrameTree[] };
+type FrameTree = { frame: { id: string; parentId?: string; url?: string; loaderId?: string }; childFrames?: FrameTree[] };
+/** The frames whose browser_eval world was made so (`evaluateIsolated`), by frame: its document's loader, and the world. */
+type EvalWorlds = Map<string, { loaderId: string | undefined; context: number }>;
 
 /** The isolated world Pi reads a frame other than the main one in (PP-376): it shares the frame's DOM, not its scripts. */
 export const READ_WORLD_NAME = "pi-read";
@@ -1214,9 +1216,12 @@ export class BrowserPage {
      * Run a script that reads the page (browser_eval, PP-244), in an isolated world of the main frame: it shares the DOM,
      * not the page's scripts. First every frame of the page gets that world made one that reads the page and
      * nothing else (`eval-world.js`: no cookies, storage, network, timers, events, windows, or changing anything; the
-     * fields holding `hidden`, and password fields, read as empty), and the documents to come too. While it runs, the
-     * page's own scripts are off, so a `javascript:` address it navigates to never runs in the page's world (a
-     * navigation it starts is dropped then, not kept for later). Answers its value as JSON text (`undefined`, or a
+     * fields holding `hidden`, and password fields, read as empty), and the documents to come too. While the script
+     * runs, and only then, the page's own scripts are off, so a `javascript:` address it navigates a frame to
+     * (`frames[0].location.href`, which runs in that frame's own world otherwise) never runs (a navigation it starts is
+     * dropped then, not kept for later). A timer or an event of the page's that comes while they are off is dropped
+     * too, so they are off as briefly as can be (PP-624): the frames are made so with them on, then read once more with
+     * them off, and only a frame or a document that came meanwhile is made so then. Answers its value as JSON text (`undefined`, or a
      * number JSON has no word for, as written); throws a clear error when it throws, takes over `EVAL_MS`, or the world
      * could not be made so.
      */
@@ -1232,11 +1237,16 @@ export class BrowserPage {
         };
         let answer: Answer;
 
-        // The page's scripts are off before its frames are listed, so none is added by them meanwhile.
+        // Every frame's world is made so with the page's scripts on (the long part), and checked again with them off: a
+        // frame or a document the page added meanwhile is made so then, and none comes after (PP-624). With nothing
+        // new, that check is one read of the frames.
+        const made: EvalWorlds = new Map();
+
+        await this.#evalWorlds(hidden, made);
         await this.cdp.send("Emulation.setScriptExecutionDisabled", { value: true });
 
         try {
-            const context = await this.#evalWorlds(hidden);
+            const context = await this.#evalWorlds(hidden, made);
 
             try {
                 answer = await this.cdp.send<Answer>(
@@ -1284,15 +1294,16 @@ export class BrowserPage {
 
     /**
      * Make the world browser_eval runs in one that only reads (`EVAL_WORLD`) in every frame of the page, with the
-     * person's card values `hidden`; answers the main frame's world. Throws when a frame's could not be made so.
+     * person's card values `hidden`; answers the main frame's world. A frame in `made` with the same document is left as
+     * it is; each one made so goes in `made`. Throws when a frame's could not be made so.
      */
-    async #evalWorlds(hidden: readonly string[]): Promise<number> {
+    async #evalWorlds(hidden: readonly string[], made: EvalWorlds): Promise<number> {
         // Every frame of the page in this renderer, the main one first: a script reaches a same-origin frame's globals
         // (`window[0]`), another realm each, whose origin DevTools does not always say (an about:srcdoc frame's is "://").
         // Frames in other processes (another site's) are not in this tree, and a script cannot reach into them.
-        const frames: string[] = [];
+        const frames: FrameTree["frame"][] = [];
         const walk = (node: FrameTree) => {
-            frames.push(node.frame.id);
+            frames.push(node.frame);
 
             for (const child of node.childFrames ?? []) {
                 walk(child);
@@ -1303,25 +1314,34 @@ export class BrowserPage {
 
         let context: number | undefined;
 
-        for (const frameId of frames) {
+        for (const { id: frameId, loaderId } of frames) {
+            const before = made.get(frameId);
+
+            // The same document as when it was made so: its world is as it was left (a new document is a new loader).
+            if (before !== undefined && loaderId !== undefined && before.loaderId === loaderId) {
+                context ??= before.context;
+                continue;
+            }
+
             const world = await this.cdp.send<{ executionContextId: number }>("Page.createIsolatedWorld", { frameId, worldName: EVAL_WORLD_NAME });
-            const made = await this.cdp.send<{ result?: { value?: unknown }; exceptionDetails?: { exception?: { description?: string } } }>("Runtime.callFunctionOn", {
+            const answer = await this.cdp.send<{ result?: { value?: unknown }; exceptionDetails?: { exception?: { description?: string } } }>("Runtime.callFunctionOn", {
                 functionDeclaration: EVAL_WORLD,
                 executionContextId: world.executionContextId,
                 arguments: [{ value: [...hidden] }],
                 returnByValue: true,
             });
 
-            if (made.exceptionDetails !== undefined) {
-                throw new Error(`browser_eval could not prepare the page: ${made.exceptionDetails.exception?.description?.split("\n")[0] ?? "an error"}.`);
+            if (answer.exceptionDetails !== undefined) {
+                throw new Error(`browser_eval could not prepare the page: ${answer.exceptionDetails.exception?.description?.split("\n")[0] ?? "an error"}.`);
             }
 
-            const failed = Array.isArray(made.result?.value) ? (made.result.value as unknown[]).map(String) : [];
+            const failed = Array.isArray(answer.result?.value) ? (answer.result.value as unknown[]).map(String) : [];
 
             if (failed.length > 0) {
                 throw new Error(`browser_eval does not run on this page: it could not make ${failed.slice(0, 10).join(", ")} unavailable to the script.`);
             }
 
+            made.set(frameId, { loaderId, context: world.executionContextId });
             context ??= world.executionContextId;
         }
 

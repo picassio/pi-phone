@@ -262,6 +262,51 @@ test("with Chrome: cookies, storage, the network, timers, windows and writing th
     }
 });
 
+test("with Chrome: a javascript: address a script sends a frame to never runs, then or later, though the page's scripts run on around it (PP-624)", real, async () => {
+    const browser = newBrowser();
+
+    try {
+        await browser.open(1, "http://pi.test/");
+
+        // `frames`, `contentWindow` and `contentDocument` are refused in the script's world; a frame's window by its
+        // number (`window[0]`) is not, and a javascript: address set on its location runs in that frame's own world when
+        // the page's scripts are on (Chrome 157 and 158). PP-624 keeps them off only while the script runs.
+        const ways = [
+            "window[0].location.href = URL",
+            "window[0].location = URL",
+            "window[0].location.assign(URL)",
+            "window[0].location.replace(URL)",
+            "window[0].document.location = URL",
+            "window[0].document.location.href = URL",
+            "frames[0].location.href = URL",
+            "document.getElementById('inner').contentWindow.location.href = URL",
+        ];
+        const outcomes: string[] = [];
+
+        for (const [index, way] of ways.entries()) {
+            const url = JSON.stringify(`javascript:void(parent.document.title = 'pwned ${index} ' + parent.document.cookie)`);
+            const answer = await browser.evaluate(1, `(() => { const URL = ${url}; ${way}; return 1; })()`, false).then(
+                () => "ran",
+                (error: unknown) => (/is not available in browser_eval/.test(String(error)) ? "refused" : `threw ${String(error)}`),
+            );
+
+            outcomes.push(`${way}: ${answer}`);
+        }
+
+        // The ways by number ran in the script's world (they were not refused there), and the others were refused.
+        assert.deepEqual(
+            outcomes.map((each) => each.replace(/: .*/, "")).filter((_, index) => outcomes[index]!.endsWith("ran")),
+            ways.slice(0, 6),
+            outcomes.join("\n"),
+        );
+        await new Promise((resolve) => setTimeout(resolve, 800));
+        assert.equal(await value(browser, "document.title"), "Brand", "no javascript: address a script sent a frame to ran");
+        assert.equal(await value(browser, "window[0].document.body.textContent"), "inner", "the frame is as it was");
+    } finally {
+        await browser.close();
+    }
+});
+
 /** A script on the recording page (PP-460), in a browser of its own: what `check` finds there. */
 async function onMediaPage(check: (browser: PiBrowser) => Promise<void>): Promise<void> {
     const browser = newBrowser();
