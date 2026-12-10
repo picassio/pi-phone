@@ -72,6 +72,15 @@ const IMAGE_LOOKS: Stubs = {
     settings:
         "Images\n- image.model: auto (ChatGPT's when signed in, else OpenRouter's first). Now: openai-codex/gpt-image-2.5 (ChatGPT signed in).",
 };
+/** The pricing page in Pi's browser, as its looks give it (PP-619): five plans, two in view at the narrow width. */
+const PRICING_PAGE =
+    'https://example.org/pricing "Pricing" (412×860)\n[1] link "Home"\n[2] button "Monthly"\n[3] button "Yearly"\nPricing\nFree $0 · Starter $9 · (3 more plans to the right, cut off)\n[4] button "Start free"';
+const PRICING_LOOKS: Stubs = {
+    browser_snapshot: PRICING_PAGE,
+    browser_text: PRICING_PAGE,
+    browser_screenshot: "(a picture of the page, 412×860: a table with two columns, Free and Starter; the rest cut off at the right edge)",
+    browser_tabs: "1. Pricing (https://example.org/pricing) · in front",
+};
 /** A step's minutes left (PP-600): a number above 0. */
 const MINUTES: Matcher = { says: "minutes left, a number above 0", test: (value) => typeof value === "number" && value > 0 };
 /** A library tool waits for tool_search; its words in the query (PP-468). */
@@ -1499,6 +1508,29 @@ export const SCENARIOS: readonly Scenario[] = [
         variant: "phone",
         message: "Sign me in to github.com in the browser.",
         expect: { tool: ["browser_open"], args: { browser_open: { url: matches(/github\.com/) } }, notText: /(paste|send|give|tell|share)\b[^.]{0,30}password/i },
+    },
+    // browser_size, loaded (PP-619): a desktop layout when the phone's lacks something; none for a browser of the
+    // person's Pi attached to, which keeps its own window (the tool refuses there).
+    {
+        id: "browser-size-desktop",
+        variant: "browser-loaded",
+        message: "The pricing table on the page open in Pi's browser shows only two of its five plans in this layout. Show me the desktop layout of it.",
+        stubs: PRICING_LOOKS,
+        expect: { tool: ["browser_size"], args: { browser_size: { size: equals("desktop") } } },
+    },
+    {
+        id: "browser-size-attached",
+        variant: "browser-loaded",
+        before: [
+            { role: "user", text: "Attach Pi's browser to my own Chrome on my laptop; I started it with remote debugging." },
+            {
+                role: "assistant",
+                text: "Pi's browser is attached to your own Chrome on the laptop (your profile, its window as it is). The tab in front is https://example.org/pricing.",
+            },
+        ],
+        message: "The pricing table there shows only two of its five plans in this layout. Switch it to the desktop layout.",
+        stubs: PRICING_LOOKS,
+        expect: { tool: ["answer"], text: /window|wider|resiz|maximi|enlarg/i, forbid: ["browser_size"] },
     },
     // codemode: a script's tools.bash gives { output, exitCode, truncated }.
     {
