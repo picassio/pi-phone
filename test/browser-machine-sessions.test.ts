@@ -176,10 +176,13 @@ test("a session on the phone browses on a machine, and on the phone again: its o
 
     assert.equal(there.place, "machine:m1");
     assert.equal(there.where, "sandbox");
+    // A computer's Chrome at a computer's size, never asked for (PP-628); the phone's stays a phone's.
+    assert.deepEqual([there.size, there.viewport], ["desktop", { width: 1280, height: 800 }]);
 
     assert.match((await turn(id, "open on the phone")).said, /phone\.test — https:\/\/phone\.test\//);
     assert.equal(app.browserPlaces()[String(id)], undefined, "the phone is where it works: no choice kept");
     assert.ok([...phone.cdp.targets.values()].some((each) => each.url === "https://phone.test/"));
+    assert.deepEqual([app.browserFor(app.cwdOf(id), id).state().size, app.browserFor(app.cwdOf(id), id).state().viewport], ["phone", { width: 412, height: 860 }]);
     assert.match((await turn(id, "open on nope")).said, /There is no machine nope\. Machines: sandbox\./);
 
     // The panel's Browse on, the same through the app.

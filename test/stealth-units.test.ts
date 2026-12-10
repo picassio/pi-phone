@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { launchScript } from "../src/server/browser/machine-engine.ts";
+import { BrowserPage } from "../src/server/browser/page.ts";
 import { HEADLESS_STEALTH_FLAGS, refuseAutomation, shellFlags, STEALTH_FLAGS, withStealth } from "../src/server/browser/stealth/flags.ts";
 import { HUMAN, HUMAN_TYPE_MAX, holdMs, landing, mousePath, SWIPE_SLOP, scrollPlan, swipePlan, telex, typingPlan, typeText, usKey } from "../src/server/browser/stealth/human.ts";
 import { acceptLanguageOf, type BrowserFacts, desktopIdentity, factsOf, familyOf, fullVersionOf, osToken, phoneIdentity } from "../src/server/browser/stealth/identity.ts";
@@ -160,6 +161,31 @@ test("stealth's flags never mark the browser as automated, and merge Blink's fea
     assert.equal(shellFlags(HEADLESS_STEALTH_FLAGS), "--screen-info={1920x1080}");
     assert.throws(() => shellFlags(["--x={a,b}"]), /launch script/, "no brace expansion");
     assert.throws(() => shellFlags(["--x={$(id)}"]), /launch script/);
+});
+
+test("a page's screen with stealth: headless, a desktop's screen larger than the window; with a window, the computer's own (no screen override, which frames of other sites never see) (PP-628)", async () => {
+    const metrics = async (facts: BrowserFacts) => {
+        const sent: Record<string, unknown>[] = [];
+        const fake = {
+            closed: false,
+            on: () => () => {},
+            send: async (method: string, params: Record<string, unknown> = {}) => {
+                if (method === "Emulation.setDeviceMetricsOverride") {
+                    sent.push(params);
+                }
+
+                return method === "Page.getFrameTree" ? { frameTree: { frame: { id: "main" } } } : {};
+            },
+        };
+
+        await new BrowserPage(fake as never).init({ width: 1280, height: 800, mobile: false }, { local: true, stealth: { facts, family: "chrome", wait: async () => {} } });
+
+        return sent;
+    };
+    const window: BrowserFacts = { ...LINUX, product: "Chrome/157.0.8103.78", userAgent: LINUX.userAgent.replace("HeadlessChrome", "Chrome"), outer: { width: 1280, height: 987 }, inner: { width: 1280, height: 900 } };
+
+    assert.deepEqual(await metrics(LINUX), [{ width: 1280, height: 800, deviceScaleFactor: 0, mobile: false, screenWidth: 1920, screenHeight: 1080 }]);
+    assert.deepEqual(await metrics(window), [{ width: 1280, height: 800, deviceScaleFactor: 0, mobile: false }]);
 });
 
 test("the machine's launch script with stealth: its flags, no --disable-gpu, the user agent asked for, kept facts, restarted when they change (PP-619)", () => {

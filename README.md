@@ -442,8 +442,8 @@ No Termux, no laptop, no cloud VM.
   **Settings › Pi's browser › Scripts** (`browser.eval`): *On* (the default) or *Off*.
   **Each session has its own tabs**, and its panel shows only those; sign-ins are shared by every session on the phone
   (or on a machine). A session's tabs close after 30 minutes unused (not while you watch or have taken over), and at once
-  when it is archived or deleted; the sign-ins stay. Pages are laid out as a phone's, or as a desktop's (1280 px, a
-  desktop Chrome, no touch) with **Phone / Desktop** in the panel or `browser_size`. With stealth on, Chrome on a
+  when it is archived or deleted; the sign-ins stay. Pages are laid out as a phone's on the phone, and as a desktop's
+  (1280 px, a desktop Chrome, no touch) on a machine; switch with **Phone / Desktop** in the panel or `browser_size`. With stealth on, Chrome on a
   machine stays the computer's own Chrome at both sizes (the phone size a narrow window, no touch); a browser of
   yours Pi attached to keeps its own window, and `browser_size` is refused there.
   Each click is checked first: the element as read, still in view, nothing over it; and where the page hears it, so a

@@ -763,7 +763,17 @@ export class BrowserPage {
     downloadDir: string | undefined;
     /** Stealth, while it is on for this page (`init`): its options, identity, permission channel and choices. */
     #stealth:
-        | { identity: Identity | undefined; preload: string | undefined; channel: string | null; rng: Rng; wait: Sleep; mac: boolean; device: DeviceStealth | undefined }
+        | {
+              identity: Identity | undefined;
+              preload: string | undefined;
+              channel: string | null;
+              rng: Rng;
+              wait: Sleep;
+              mac: boolean;
+              device: DeviceStealth | undefined;
+              /** A Chrome with a window (its facts not a headless one's): its screen is the computer's own (PP-628). */
+              window: boolean;
+          }
         | undefined;
     /** A person's own browser (`init`'s `keep`): its window, identity, touch and focus stay as they are. */
     #keep = false;
@@ -1609,7 +1619,7 @@ export class BrowserPage {
         const channel = device !== undefined ? device.channel : facts === undefined ? null : newChannel();
         const preload = facts === undefined ? undefined : preloadSource(preloadConfig(facts, channel, newChannel()));
 
-        this.#stealth = { identity, preload, channel, rng: stealth.rng ?? Math.random, wait: stealth.wait ?? sleep, mac: false, device };
+        this.#stealth = { identity, preload, channel, rng: stealth.rng ?? Math.random, wait: stealth.wait ?? sleep, mac: false, device, window: facts !== undefined && !isHeadless(facts) };
         // The phone's pictures are its display's (the engine's); its input is a finger's.
         this.#fromSurface = device === undefined && (phone || facts === undefined);
         this.#touch = device !== undefined;
@@ -1790,11 +1800,16 @@ export class BrowserPage {
     #ownAgent = "";
     /** Lay the page out at `viewport` (a desktop Chrome at twice its CSS pixels, as a phone has them). */
     async #metrics(viewport: { width: number; height: number; mobile: boolean }, phone: boolean): Promise<void> {
-        // With stealth, a window on a desktop's screen at either size (`STEALTH_SCREEN`, larger than the window).
+        // With stealth, a window on a desktop's screen at either size: a headless Chrome's is `STEALTH_SCREEN` (larger
+        // than the window); a Chrome with a window keeps the computer's own (PP-628), which its frames of other sites read
+        // too (the override reaches only the page's process: on tualh-laptop it said 1920×1080 to the page and its real
+        // 1440×900 to every such frame).
         const window =
             this.#stealth === undefined
                 ? { mobile: viewport.mobile }
-                : { mobile: false, screenWidth: Math.max(STEALTH_SCREEN.width, viewport.width), screenHeight: Math.max(STEALTH_SCREEN.height, viewport.height) };
+                : this.#stealth.window
+                  ? { mobile: false }
+                  : { mobile: false, screenWidth: Math.max(STEALTH_SCREEN.width, viewport.width), screenHeight: Math.max(STEALTH_SCREEN.height, viewport.height) };
 
         await this.cdp.send("Emulation.setDeviceMetricsOverride", { width: viewport.width, height: viewport.height, deviceScaleFactor: phone ? 2 : 0, ...window });
     }

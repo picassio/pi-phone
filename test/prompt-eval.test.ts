@@ -271,6 +271,23 @@ test("browser_size's scenarios, with it loaded: the desktop size for a page cut 
     assert.match(judge(attached.expect, { leadIns: [], call: call("browser_size", { size: "desktop" }), text: "" }, none).why, /browser_size/);
 });
 
+test("browser_size on a machine, which starts at a desktop's size: the desktop layout is a look and an answer, never browser_size; Phone on request (PP-628)", () => {
+    const desktop = SCENARIOS.find((each) => each.id === "browser-size-machine-desktop")!;
+    const phone = SCENARIOS.find((each) => each.id === "browser-size-machine-phone")!;
+    const look = call("browser_screenshot");
+
+    for (const each of [desktop, phone]) {
+        assert.equal(each.variant, "browser-loaded");
+        assert.match(JSON.stringify(each.before), /on my laptop/);
+    }
+
+    assert.match(leadIn(look, {}, stubsFor(desktop)) ?? "", /1280×800: a table with five columns/);
+    assert.equal(judge(desktop.expect, { leadIns: [look], call: undefined, text: "It is laid out as a desktop already: all five plans show." }, none).pass, true);
+    assert.match(judge(desktop.expect, { leadIns: [look], call: call("browser_size", { size: "desktop" }), text: "" }, none).why, /browser_size/);
+    assert.equal(judge(phone.expect, { leadIns: [], call: call("browser_size", { size: "phone" }), text: "" }, none).pass, true);
+    assert.equal(judge(phone.expect, { leadIns: [], call: call("browser_size", { size: "desktop" }), text: "" }, none).pass, false);
+});
+
 test("the MCP scenarios: eight, in the Godot project with and without GoPeak's tools loaded and on the phone; the server's answers are lead-ins where the reply after them is checked (PP-526)", () => {
     const mcp = SCENARIOS.filter((each) => each.id.startsWith("mcp-"));
 

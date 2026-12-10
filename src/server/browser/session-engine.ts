@@ -9,7 +9,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import type { Cdp } from "./cdp.ts";
 import type { BrowserPage, PictureOptions, StealthOptions } from "./page.ts";
-import type { BrowserEngine, BrowserSize, EngineDownloads, WindowAsk } from "./pi-browser.ts";
+import { type BrowserEngine, type BrowserSize, defaultSize, type EngineDownloads, type WindowAsk } from "./pi-browser.ts";
 import type { TabMaker } from "../tab-render.ts";
 
 /** Every member of `T`, its optional ones too, each as `T` has it (one that may be undefined still may). */
@@ -117,16 +117,16 @@ export class BrowserSizes {
         }
     }
 
-    /** A session's size at a place: Phone unless it picked Desktop. */
+    /** A session's size at a place: the one it picked, else the place's (`defaultSize`). */
     of(key: string): BrowserSize {
-        return this.#sizes[key] ?? "phone";
+        return this.#sizes[key] ?? defaultSize(BrowserSizes.#place(key));
     }
 
-    /** Keep a size (Phone, the default, is not written down), or forget a session's (`undefined`). */
+    /** Keep a size (the place's own, the default, is not written down), or forget a session's (`undefined`). */
     set(key: string, size: BrowserSize | undefined): void {
         const sizes = { ...this.#sizes };
 
-        if (size === undefined || size === "phone") {
+        if (size === undefined || size === defaultSize(BrowserSizes.#place(key))) {
             delete sizes[key];
         } else {
             sizes[key] = size;
@@ -139,6 +139,11 @@ export class BrowserSizes {
                 writeFileSync(this.#file, JSON.stringify(sizes));
             }
         }
+    }
+
+    /** The place of a `<place>#<session>` key. */
+    static #place(key: string): string {
+        return key.slice(0, key.lastIndexOf("#"));
     }
 }
 

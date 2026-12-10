@@ -87,7 +87,8 @@ test("two sessions at one place: their own tabs, one profile, owners kept across
 test("Desktop lays pages out at 1280 as a desktop Chrome without touch, Phone at 412; a tap on a password field says so; idle counts", real, async () => {
     const engine = new ChromeEngine(chrome!, [`--host-resolver-rules=MAP pi.test 127.0.0.1:${port}`, "--no-sandbox"]);
     const picked: string[] = [];
-    const browser = new PiBrowser({ engine: new SessionEngine(engine, "machine:test", 7, new TabOwners(undefined)), place: "machine:test", session: 7, sized: (size) => picked.push(size), changed: () => {}, frame: () => {}, log: () => {} });
+    // A session that picked Phone on a machine before (a machine's own is Desktop, PP-628).
+    const browser = new PiBrowser({ engine: new SessionEngine(engine, "machine:test", 7, new TabOwners(undefined)), place: "machine:test", session: 7, size: "phone", sized: (size) => picked.push(size), changed: () => {}, frame: () => {}, log: () => {} });
 
     try {
         assert.match(await browser.open(7, "http://pi.test/ua"), /phone 412 touch 5/);
@@ -156,18 +157,23 @@ test("where a tab keeps its size (the phone's WebView), a new size opens each ta
     }
 });
 
-test("a session's size is kept and read back after a restart, Phone is the default, and an archived session's is dropped", () => {
+test("a session's size is kept and read back after a restart, Phone the phone's default and Desktop a machine's (PP-628), and an archived session's is dropped", () => {
     const file = join(root, "browser-sizes.json");
     const sizes = new BrowserSizes(file);
 
     assert.equal(sizes.of("phone#5"), "phone");
+    assert.equal(sizes.of("machine:m1#6"), "desktop", "a computer's Chrome starts at a computer's size");
+    assert.equal(sizes.of("attach:m1:9222#7"), "desktop", "a Chrome attached on a machine too");
     sizes.set("phone#5", "desktop");
     sizes.set("machine:m1#6", "desktop");
+    sizes.set("machine:m1#8", "phone");
+    assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), { "phone#5": "desktop", "machine:m1#8": "phone" }, "only what differs from the place's own");
 
     const again = new BrowserSizes(file);
 
     assert.equal(again.of("phone#5"), "desktop");
     assert.equal(again.of("machine:m1#6"), "desktop");
+    assert.equal(again.of("machine:m1#8"), "phone", "Phone picked on a machine stays");
 
     // A browser made with the kept size starts at it, and keeps a new one where it is told.
     const kept: string[] = [];
@@ -176,10 +182,17 @@ test("a session's size is kept and read back after a restart, Phone is the defau
     assert.equal(browser.state().size, "desktop");
     assert.deepEqual(browser.state().viewport, { width: 1280, height: 800 });
 
+    // Without a kept size, a machine's browser starts at Desktop, the phone's at Phone.
+    const machine = new PiBrowser({ engine: new ChromeEngine("chrome"), place: "machine:m1", session: 6, changed: () => {}, frame: () => {}, log: () => {} });
+    const phone = new PiBrowser({ engine: new ChromeEngine("chrome"), place: "phone", session: 6, changed: () => {}, frame: () => {}, log: () => {} });
+
+    assert.deepEqual([machine.state().size, machine.state().viewport], ["desktop", { width: 1280, height: 800 }]);
+    assert.deepEqual([phone.state().size, phone.state().viewport], ["phone", { width: 412, height: 860 }]);
+
     again.set("phone#5", undefined);
-    again.set("machine:m1#6", "phone");
+    again.set("machine:m1#8", "desktop");
     assert.equal(new BrowserSizes(file).of("phone#5"), "phone");
-    assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), {}, "Phone is not written down");
+    assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), {}, "a place's own size is not written down");
     assert.deepEqual(kept, []);
 });
 

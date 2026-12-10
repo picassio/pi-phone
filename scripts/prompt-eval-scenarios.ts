@@ -81,6 +81,20 @@ const PRICING_LOOKS: Stubs = {
     browser_screenshot: "(a picture of the page, 412×860: a table with two columns, Free and Starter; the rest cut off at the right edge)",
     browser_tabs: "1. Pricing (https://example.org/pricing) · in front",
 };
+/** The same page in Pi's browser on a machine, which lays it out as a desktop's already (PP-628). */
+const MACHINE_PRICING_PAGE =
+    'https://example.org/pricing "Pricing" (1280×800)\n[1] link "Home"\n[2] button "Monthly"\n[3] button "Yearly"\nPricing\nFree $0 · Starter $9 · Team $29 · Business $79 · Enterprise (contact us)\n[4] button "Start free"';
+const MACHINE_PRICING_LOOKS: Stubs = {
+    browser_snapshot: MACHINE_PRICING_PAGE,
+    browser_text: MACHINE_PRICING_PAGE,
+    browser_screenshot: "(a picture of the page, 1280×800: a table with five columns, Free, Starter, Team, Business and Enterprise)",
+    browser_tabs: "1. Pricing (https://example.org/pricing) · in front",
+};
+/** Earlier turns: the page opened in Pi's browser on the owner's laptop (PP-628). */
+const ON_THE_LAPTOP: Scenario["before"] = [
+    { role: "user", text: "Open https://example.org/pricing in Pi's browser on my laptop." },
+    { role: "assistant", text: "Opened https://example.org/pricing in Pi's browser on tualh-laptop." },
+];
 /** A step's minutes left (PP-600): a number above 0. */
 const MINUTES: Matcher = { says: "minutes left, a number above 0", test: (value) => typeof value === "number" && value > 0 };
 /** A library tool waits for tool_search; its words in the query (PP-468). */
@@ -1517,6 +1531,23 @@ export const SCENARIOS: readonly Scenario[] = [
         message: "The pricing table on the page open in Pi's browser shows only two of its five plans in this layout. Show me the desktop layout of it.",
         stubs: PRICING_LOOKS,
         expect: { tool: ["browser_size"], args: { browser_size: { size: equals("desktop") } } },
+    },
+    // On a machine, Chrome starts at a desktop's size (PP-628): no browser_size for the desktop layout; Phone on request.
+    {
+        id: "browser-size-machine-desktop",
+        variant: "browser-loaded",
+        before: ON_THE_LAPTOP,
+        message: "Show me the desktop layout of that pricing page.",
+        stubs: MACHINE_PRICING_LOOKS,
+        expect: { tool: ["answer"], forbid: ["browser_size"] },
+    },
+    {
+        id: "browser-size-machine-phone",
+        variant: "browser-loaded",
+        before: ON_THE_LAPTOP,
+        message: "How does that pricing page look on a phone? Switch it to the phone layout.",
+        stubs: MACHINE_PRICING_LOOKS,
+        expect: { tool: ["browser_size"], args: { browser_size: { size: equals("phone") } } },
     },
     {
         id: "browser-size-attached",
