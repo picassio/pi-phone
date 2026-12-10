@@ -4914,7 +4914,7 @@ export class PocketApp {
         }
 
         if (typeof value !== "string" || !MACHINE_BROWSER_MODES.includes(value as MachineBrowserMode)) {
-            throw new HttpError(400, "Pi's browser on a machine is headless or window.");
+            throw new HttpError(400, "Pi's browser on a machine is headless, window or user (your Chrome).");
         }
 
         const machines = this.machines.list();
@@ -4928,7 +4928,7 @@ export class PocketApp {
             throw new HttpError(409, `${machine.name} is a team machine: Pi's browser runs headless there.`);
         }
 
-        if (value === "window" && machine.remote?.platform === "darwin") {
+        if (value !== "headless" && machine.remote?.platform === "darwin") {
             throw new HttpError(409, `Pi's browser as a window on macOS is not built yet: ${machine.name} keeps it headless.`);
         }
 

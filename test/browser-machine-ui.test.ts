@@ -14,6 +14,7 @@ import type { ConversationId } from "@earendil-works/pi-durable";
 import type { FauxResponseStep } from "@earendil-works/pi-ai";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import { createHandler } from "../src/server/http.ts";
+import { layoutCheck, parseLayout } from "../src/server/layout-check.ts";
 import { Browsers } from "./support/browser.ts";
 import { findBrowser } from "./support/browser/discovery.ts";
 import type { BrowserPage } from "./support/browser/page.ts";
@@ -286,4 +287,59 @@ test("the panel's Browse on moves a phone session's browsing to a machine; someo
     await choose(".machine-browser-mode", "Headless (no window)");
     await until(async () => (await inPage<unknown[]>(`return JSON.stringify(window.posted)`)).length > 0, "the change sent");
     assert.deepEqual(await inPage<unknown[]>(`return JSON.stringify(window.posted)`), [{ browserMode: "headless" }]);
+});
+
+test("Settings › Machines offers your Chrome (PP-621): chosen, it is sent as user and the row says what it does; the sheet's layout check with a window and with your Chrome", { skip }, async () => {
+    /** Settings › Machines at `viewport`, with a Windows machine whose Pi's browser runs as `browserMode`. */
+    const load = async (viewport: typeof VIEWPORTS.mobile, browserMode: string) => {
+        const machine = { id: "m1", name: "sandbox-01", host: "100.64.0.103", user: "ubuntu", keyId: "k1", createdAt: 1, hostKey: "SHA256:x", connectedAt: Date.now(), remote: { platform: "windows", arch: "x64", home: "C:/Users/me" }, tools: {}, browserMode };
+
+        await page.setViewport(viewport);
+        await page.navigate(`${base}/`);
+        await until(async () => await inPage<boolean>(`return JSON.stringify(document.querySelector(".composer textarea, .home") !== null)`), "the app");
+        await page.evaluate(`
+            const fetched = window.fetch;
+            window.posted = [];
+            window.fetch = async (input, init) => {
+                const url = String(input);
+                if (url === "api/machines") return Response.json({ machines: [${JSON.stringify(machine)}], team: { available: false, manage: false } });
+                if (url.startsWith("api/machines/health")) return Response.json({ health: {} });
+                if (url === "api/machines/m1" && init?.method === "POST") { window.posted.push(JSON.parse(init.body)); return Response.json({ ...${JSON.stringify(machine)}, ...JSON.parse(init.body) }); }
+                return fetched(input, init);
+            };
+            (await import("/store.js")).openSheet({ type: "machines" });
+        `);
+        await until(async () => (await inPage<string>(`return JSON.stringify(document.body.innerText)`)).includes("Pi's browser here"), "the mode in Settings › Machines");
+        await page.evaluate(`document.querySelector(".machine-browser-mode")?.scrollIntoView({ block: "center" })`);
+    };
+
+    for (const [width, viewport] of [
+        [390, VIEWPORTS.mobile],
+        [1280, VIEWPORTS.desktop],
+        [1920, { ...VIEWPORTS.desktop, width: 1920, height: 1080 }],
+    ] as const) {
+        for (const browserMode of ["window", "user"]) {
+            await load(viewport, browserMode);
+
+            const text = await inPage<string>(`return JSON.stringify(document.querySelector(".machine-browser-mode").innerText)`);
+
+            if (browserMode === "user") {
+                assert.match(text, /Your Chrome \(a copy\)/);
+                assert.match(text, /copy of the Chrome profile you used last there \(your sign-ins\).*close Chrome there first/s);
+            }
+
+            // The layout check the screenshot tool runs, on the sheet as it is (counts by kind, for the report).
+            const report = parseLayout(await page.evaluate(`return ${layoutCheck(width)}`), width);
+
+            assert.ok(report !== undefined, "the layout check answered");
+            console.log(`layout ${browserMode} ${width}: issues ${report.issues.length}, ${JSON.stringify(report.totals)}`);
+            await shot(`mbrowser-machines-${browserMode}-${width}`);
+        }
+    }
+
+    // From a window to your Chrome, as the owner picks it.
+    await load(VIEWPORTS.mobile, "window");
+    await choose(".machine-browser-mode", "Your Chrome (a copy)");
+    await until(async () => (await inPage<unknown[]>(`return JSON.stringify(window.posted)`)).length > 0, "your Chrome sent");
+    assert.deepEqual(await inPage<unknown[]>(`return JSON.stringify(window.posted)`), [{ browserMode: "user" }]);
 });

@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 import type { FauxResponseStep } from "@earendil-works/pi-ai";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
+import { Cdp } from "../src/server/browser/cdp.ts";
 
 const chrome = ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser"].find((name) => {
     try {
@@ -131,6 +132,37 @@ test("with Chrome: attached by its DevToolsActivePort after the owner's card, a 
 
     calls["open the login"] = ["browser_open", { url: "http://pi.test/login" }];
     const login = (await turn(id, "open the login")).said;
+
+    // Attached to a person's own browser, nothing of it changes (PP-619, PP-621; stealth on, the default): Pi's tab tells
+    // a page what a tab Pi never touched tells it, its user agent, platform, webdriver, window, screen and touch.
+    const identity = async (target: string) => {
+        const page = await Cdp.connect({ url: `ws://127.0.0.1:${devtools}/devtools/page/${target}` });
+
+        try {
+            const expression =
+                "JSON.stringify([navigator.userAgent, navigator.platform, navigator.webdriver, navigator.languages, innerWidth, innerHeight, outerWidth, screen.width, screen.height, devicePixelRatio, 'ontouchstart' in window, navigator.maxTouchPoints, matchMedia('(pointer: coarse)').matches])";
+
+            return (await page.send<{ result: { value: string } }>("Runtime.evaluate", { expression, returnByValue: true })).result.value;
+        } finally {
+            page.close();
+        }
+    };
+    const tabs = (await (await fetch(`http://127.0.0.1:${devtools}/json/list`)).json()) as { id: string; url: string }[];
+    const pis = tabs.find((each) => each.url === "http://pi.test/login");
+    const untouched = (await (await fetch(`http://127.0.0.1:${devtools}/json/new?http://pi.test/login`, { method: "PUT" })).json()) as { id: string };
+
+    assert.ok(pis !== undefined, JSON.stringify(tabs));
+    await until(async () => (await identity(untouched.id).catch(() => "")).includes("[") && (await (await fetch(`http://127.0.0.1:${devtools}/json/list`)).json() as { id: string; url: string }[]).some((each) => each.id === untouched.id && each.url === "http://pi.test/login"), "the untouched tab", 10_000);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    assert.equal(app!.config.browserStealth, true, "stealth on, as by default");
+    const plain = await identity(untouched.id);
+
+    assert.equal(await identity(pis.id), plain);
+    await fetch(`http://127.0.0.1:${devtools}/json/close/${untouched.id}`);
+
+    calls["phone size"] = ["browser_size", { size: "phone" }];
+    assert.match((await turn(id, "phone size")).said, /its pages keep the window's own size and identity, so Pi does not lay them out as a phone/);
+    assert.equal(await identity(pis.id), plain, "still as it was");
     const user = Number(/\[(\d+)\] textbox \\"Email\\"/.exec(login)?.[1]);
     const pw = Number(/\[(\d+)\] password \\"Password\\"/.exec(login)?.[1]);
 

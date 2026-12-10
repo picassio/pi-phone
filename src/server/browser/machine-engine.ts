@@ -16,6 +16,14 @@
  * `--enable-features`, such as CanvasDrawElement (HTML-in-Canvas, Chrome 155). pi-phone passes no other
  * `--enable-features` here, and Chrome takes only the last one given, so this is the whole list. A Chrome running with
  * other features (the setting changed while pi-phone was away) starts again, as one in the other mode does.
+ *
+ * Your Chrome (PP-621, `browser.machineMode` "user"): the machine's Google Chrome as a window, on a copy of the profile
+ * its owner last used there (`USER_COPY`: their sign-ins, without caches, sessions or locks), started with nothing but
+ * `--remote-debugging-port=<a free port>` and `--user-data-dir`: no headless, no automation flag, no other flag at all
+ * (stealth, when on, is in the page's world only). A fixed port, as port 0 sets `navigator.webdriver` (Chrome 157,
+ * measured). Chrome refuses DevTools on its default user data dir ("DevTools remote debugging requires a non-default
+ * data directory", measured), so a copy it is; the person's own profile is only read. The copy is made again at each start (their newest sign-ins) and removed when
+ * Pi's browser there stops.
  */
 import http from "node:http";
 import { encodePowerShell } from "../computer-windows.ts";
@@ -61,8 +69,45 @@ export type WindowOptions = {
 export const BROWSER_DIR = ".pi/mobile/browser";
 
 /**
- * Stop every Chrome started on the browser's profile (`$P/profile`, pi-phone's own), and forget its port: by its
- * command line, not a pid file (on Windows, Git Bash cannot see a pid an earlier shell started). Then its locks go.
+ * The user data dir of your Chrome's copy (PP-621), under `BROWSER_DIR`: its name starts with `profile`, so stopping the
+ * browser's Chrome by its command line stops this one too.
+ */
+export const USER_COPY = "profile-copy";
+
+/**
+ * What the copy of your Chrome profile leaves out (tar's `--exclude`, any part of a path): caches Chrome makes again,
+ * the last session's tabs (none come back), and lock files (LevelDB's `LOCK`; `Singleton*`, `lockfile`,
+ * `DevToolsActivePort` and `RunningChromeVersion` live beside the profiles and are never copied).
+ */
+export const COPY_EXCLUDES: readonly string[] = [
+    "Cache",
+    "Code Cache",
+    "GPUCache",
+    "DawnCache",
+    "DawnGraphiteCache",
+    "DawnWebGPUCache",
+    "GraphiteDawnCache",
+    "GrShaderCache",
+    "ShaderCache",
+    "CacheStorage",
+    "ScriptCache",
+    "blob_storage",
+    "Sessions",
+    "Current Session",
+    "Current Tabs",
+    "Last Session",
+    "Last Tabs",
+    "LOCK",
+    "lockfile",
+    "Singleton*",
+    "DevToolsActivePort",
+    "RunningChromeVersion",
+];
+
+/**
+ * Stop every Chrome started on the browser's profiles (`$P/profile`, pi-phone's own, and `$P/profile-copy`, your
+ * Chrome's copy), and forget its port: by its command line, not a pid file (on Windows, Git Bash cannot see a pid an
+ * earlier shell started). Then their locks go.
  */
 const STOP = [
     "if command -v powershell.exe >/dev/null 2>&1; then",
@@ -70,12 +115,70 @@ const STOP = [
     "else",
     '  pkill -f -- "user-data-dir=$P/profile" 2>/dev/null && sleep 1',
     "fi",
-    'rm -f "$P/profile/DevToolsActivePort" "$P/chrome.pid" "$P/profile/SingletonLock" "$P/profile/SingletonSocket" "$P/profile/SingletonCookie"',
+    'rm -f "$P/chrome.pid" "$P/user-port"',
+    `for d in "$P/profile" "$P/${USER_COPY}"; do rm -f "$d/DevToolsActivePort" "$d/SingletonLock" "$d/SingletonSocket" "$d/SingletonCookie"; done`,
 ];
 
-/** The script that stops the browser's Chrome on the machine (its profile stays). */
+/** The script that stops the browser's Chrome on the machine: its profile stays; your Chrome's copy goes (PP-621). */
 export function stopScript(): string {
-    return [`P="$HOME/${BROWSER_DIR}"`, ...STOP, 'rm -f "$P/mode" "$P/features" "$P/stealth" "$P/binary" "$P/agent" "$P/facts.json"', "true"].join("\n");
+    return [
+        `P="$HOME/${BROWSER_DIR}"`,
+        ...STOP,
+        'rm -f "$P/mode" "$P/features" "$P/stealth" "$P/binary" "$P/agent" "$P/facts.json" "$P/local-state.json"',
+        `rm -rf "$P/${USER_COPY}" 2>/dev/null`,
+        "true",
+    ].join("\n");
+}
+
+/**
+ * Where your Chrome keeps its profiles on the machine (PP-621): Windows' `%LOCALAPPDATA%\Google\Chrome\User Data`,
+ * macOS's `~/Library/Application Support/Google/Chrome`, Linux's `~/.config/google-chrome` (or under
+ * `$CHROME_CONFIG_HOME` or `$XDG_CONFIG_HOME`, as Chrome reads them). The script prints `source <dir>` and `localstate
+ * <base64>` of its `Local State` (which profile was used last, and its keys), or exits `LAUNCH_EXIT.noProfile` with
+ * `noprofile <dir>`. It only reads.
+ */
+export function chromeProfileScript(windows: boolean): string {
+    return [
+        windows
+            ? 'R="$HOME/AppData/Local/Google/Chrome/User Data"; [ -n "$LOCALAPPDATA" ] && command -v cygpath >/dev/null 2>&1 && R="$(cygpath -u "$LOCALAPPDATA")/Google/Chrome/User Data"'
+            : 'if [ -d "$HOME/Library/Application Support/Google/Chrome" ]; then R="$HOME/Library/Application Support/Google/Chrome"; else R="${CHROME_CONFIG_HOME:-${XDG_CONFIG_HOME:-$HOME/.config}}/google-chrome"; fi',
+        `if [ ! -s "$R/Local State" ]; then echo "noprofile $R"; exit ${LAUNCH_EXIT.noProfile}; fi`,
+        'echo "source $R"',
+        'echo "localstate $(base64 <"$R/Local State" | tr -d "\\n\\r")"',
+    ].join("\n");
+}
+
+/**
+ * Your Chrome's `Local State` for its copy (PP-621): the profile used last (Chrome's own default, "Default", when it
+ * names none), and a `Local State` that knows only that one (so Chrome opens it without a profile picker and without
+ * `--profile-directory`) with the keys its cookies and passwords are encrypted with (`os_crypt`). Throws when the file
+ * is not JSON or names a profile folder no shell word could hold.
+ */
+export function copyLocalState(text: string): { profile: string; localState: string } {
+    let state: { os_crypt?: unknown; profile?: { last_used?: unknown; info_cache?: Record<string, unknown> } };
+
+    try {
+        state = JSON.parse(text) as typeof state;
+    } catch {
+        throw new Error("its Chrome's Local State is not JSON");
+    }
+
+    const used = state.profile?.last_used;
+    const profile = typeof used === "string" && used !== "" ? used : "Default";
+
+    if (!/^[A-Za-z0-9 _.-]+$/.test(profile) || profile === "." || profile === "..") {
+        throw new Error(`its Chrome's last profile has a folder name Pi's browser does not copy: ${JSON.stringify(profile)}`);
+    }
+
+    const info = state.profile?.info_cache?.[profile];
+
+    return {
+        profile,
+        localState: JSON.stringify({
+            ...(state.os_crypt === undefined ? {} : { os_crypt: state.os_crypt }),
+            profile: { last_used: profile, last_active_profiles: [profile], profiles_order: [profile], info_cache: { [profile]: info ?? { name: profile } } },
+        }),
+    };
 }
 
 /** At most this many Chrome features (`browser.chromeFeatures`, PP-454). */
@@ -106,9 +209,12 @@ export function parseChromeFeatures(value: string): { features: string[] } | { b
 /** Chrome's flag for `features`, with the space before it, or "" for none. */
 const featuresFlag = (features: readonly string[]): string => (features.length === 0 ? "" : ` --enable-features=${features.join(",")}`);
 
-/** How a machine's Chrome runs (`browser.machineMode`): headless (the default), or as a window on its screen. */
-export type MachineBrowserMode = "headless" | "window";
-export const MACHINE_BROWSER_MODES: readonly MachineBrowserMode[] = ["headless", "window"];
+/**
+ * How a machine's Chrome runs (`browser.machineMode`): headless (the default), as a window on its screen, or user: the
+ * machine's Google Chrome as a window on a copy of your Chrome profile, with no flag but DevTools' port (PP-621).
+ */
+export type MachineBrowserMode = "headless" | "window" | "user";
+export const MACHINE_BROWSER_MODES: readonly MachineBrowserMode[] = ["headless", "window", "user"];
 
 /**
  * Flags that keep a window's page drawing and its timers running while the window is covered or minimised: the panel's
@@ -116,8 +222,11 @@ export const MACHINE_BROWSER_MODES: readonly MachineBrowserMode[] = ["headless",
  */
 export const WINDOW_FLAGS = "--disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-background-timer-throttling";
 
-/** How the launch script ends when window mode cannot start, besides 5 (no Chrome) and 6 (Chrome did not start). */
-export const LAUNCH_EXIT = { noDisplay: 7, shellOnly: 8, notLoggedOn: 21, locked: 23 } as const;
+/**
+ * How the launch script ends when window mode cannot start, besides 5 (no Chrome) and 6 (Chrome did not start); and
+ * user mode (PP-621): no Google Chrome, the copy failed, no Chrome profile, run as root, no curl (it finds a free port).
+ */
+export const LAUNCH_EXIT = { noDisplay: 7, shellOnly: 8, notLoggedOn: 21, locked: 23, noGoogleChrome: 24, copyFailed: 25, noProfile: 26, root: 27, noCurl: 28 } as const;
 
 /** The one-shot task that starts Chrome in the owner's desktop session on Windows; removed once Chrome runs. */
 export const WINDOWS_BROWSER_TASK = "pi-phone browser";
@@ -127,8 +236,10 @@ export const WINDOWS_BROWSER_TASK = "pi-phone browser";
  * scheduled task as the user, Interactive ("only when the user is logged on": no password) and Limited (never elevated),
  * started once and unregistered as soon as Chrome wrote its DevTools port. Chrome's path, its profile and its flags come
  * in `PI_CHROME`, `PI_PROFILE` and `PI_FLAGS`. Exits 21 when nobody is signed in to a desktop, 23 when it is locked.
+ * `user` (PP-621, your Chrome): its arguments are DevTools' fixed port (`PI_PORT`) and the user data dir only, and it
+ * waits for that port to answer (Chrome writes no DevToolsActivePort for a fixed port).
  */
-export function windowsWindowCommands(): string {
+export function windowsWindowCommands(user = false): string {
     return [
         "$ErrorActionPreference = 'Stop'",
         "$ProgressPreference = 'SilentlyContinue'",
@@ -137,15 +248,24 @@ export function windowsWindowCommands(): string {
         `if ($sessions.Count -eq 0) { exit ${LAUNCH_EXIT.notLoggedOn} }`,
         `if (@(Get-Process LogonUI -ErrorAction SilentlyContinue | Where-Object { $sessions -contains $_.SessionId }).Count -gt 0) { exit ${LAUNCH_EXIT.locked} }`,
         "$user = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name",
-        "$arguments = ('--remote-debugging-port=0 --user-data-dir=\"{0}\" --no-first-run --no-default-browser-check {1} about:blank' -f $env:PI_PROFILE, $env:PI_FLAGS)",
+        user
+            ? "$arguments = ('--remote-debugging-port={1} --user-data-dir=\"{0}\" about:blank' -f $env:PI_PROFILE, $env:PI_PORT)"
+            : "$arguments = ('--remote-debugging-port=0 --user-data-dir=\"{0}\" --no-first-run --no-default-browser-check {1} about:blank' -f $env:PI_PROFILE, $env:PI_FLAGS)",
         "$action = New-ScheduledTaskAction -Execute $env:PI_CHROME -Argument $arguments",
         "$principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited",
         "$settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew",
         `Register-ScheduledTask -TaskName '${WINDOWS_BROWSER_TASK}' -Description 'pi-phone: starts Pi''s browser as a window in your desktop session, once; removed right after.' -Action $action -Principal $principal -Settings $settings -Force | Out-Null`,
         "try {",
         `  Start-ScheduledTask -TaskName '${WINDOWS_BROWSER_TASK}'`,
-        "  $port = Join-Path $env:PI_PROFILE 'DevToolsActivePort'",
-        "  for ($i = 0; $i -lt 100 -and -not (Test-Path -LiteralPath $port); $i++) { Start-Sleep -Milliseconds 200 }",
+        ...(user
+            ? [
+                  "  $url = 'http://127.0.0.1:{0}/json/version' -f $env:PI_PORT",
+                  "  for ($i = 0; $i -lt 100; $i++) { try { Invoke-WebRequest -UseBasicParsing -TimeoutSec 1 -Uri $url | Out-Null; break } catch { Start-Sleep -Milliseconds 200 } }",
+              ]
+            : [
+                  "  $port = Join-Path $env:PI_PROFILE 'DevToolsActivePort'",
+                  "  for ($i = 0; $i -lt 100 -and -not (Test-Path -LiteralPath $port); $i++) { Start-Sleep -Milliseconds 200 }",
+              ]),
         "} finally {",
         `  Unregister-ScheduledTask -TaskName '${WINDOWS_BROWSER_TASK}' -Confirm:$false -ErrorAction SilentlyContinue`,
         "}",
@@ -169,6 +289,18 @@ export type LaunchOptions = {
      * high-entropy values with the flag: measured), and the script prints `facts <base64>` of those kept with it.
      */
     agent?: string;
+    /**
+     * User mode (PP-621): your Chrome's user data dir on the machine and the profile folder to copy from it
+     * (`chromeProfileScript`, `copyLocalState`); the copy's `Local State` waits in `$P/local-state.json`.
+     */
+    source?: string;
+    profile?: string;
+    /**
+     * User mode: DevTools' port, the first of these free on the machine's 127.0.0.1. A fixed port, not 0: Chrome 157
+     * started with `--remote-debugging-port=0` tells every page `navigator.webdriver` true; with a fixed port, false
+     * (measured on devbox-01, a window, nothing attached).
+     */
+    ports?: readonly number[];
 };
 
 /** A shell word: the text in single quotes. */
@@ -182,11 +314,53 @@ export const FACTS_FILE = `${BROWSER_DIR}/facts.json`;
  * its last line is `port <n>`, or it exits 5 with `nochrome` when the machine has none, or 6 with the end of Chrome's
  * log; in window mode, with one of `LAUNCH_EXIT` when it cannot show a window.
  */
-export function launchScript({ mode = "headless", windows = false, prepare = "", features = [], stealth = false, agent }: LaunchOptions = {}): string {
-    const window = mode === "window";
+export function launchScript({ mode = "headless", windows = false, prepare = "", features = [], stealth = false, agent, source, profile, ports = [] }: LaunchOptions = {}): string {
+    // User mode (PP-621) is a window too: your Chrome, on its copy, with no flag but DevTools' port and the copy.
+    const user = mode === "user";
+    const window = mode !== "headless";
+
+    if (user && (source === undefined || profile === undefined)) {
+        throw new Error("Your Chrome starts on a copy of its profile: the launch script needs where it is and which (chromeProfileScript).");
+    }
+
+    if (user && (features.length > 0 || agent !== undefined)) {
+        throw new Error("Your Chrome starts with no flag but DevTools' port and its copy: no Chrome features, no user agent.");
+    }
+
+    if (user && (ports.length === 0 || ports.some((port) => !Number.isInteger(port) || port < 1024 || port > 65535))) {
+        throw new Error("Your Chrome starts on a fixed DevTools port: the launch script needs ports to choose from (1024 to 65535).");
+    }
+
     // With stealth (PP-619): its flags, and no --disable-gpu (it makes WebGL software, which no person's Chrome has).
-    const flag = `${featuresFlag(features)}${stealth ? ` ${shellFlags(STEALTH_FLAGS)}` : ""}`;
+    const flag = `${featuresFlag(features)}${stealth && !user ? ` ${shellFlags(STEALTH_FLAGS)}` : ""}`;
     const gpu = stealth ? "" : " --disable-gpu";
+    // The user data dir Chrome runs on: pi-phone's own profile, or your Chrome's copy.
+    const dir = user ? `$P/${USER_COPY}` : "$P/profile";
+    // Where its DevTools port is written: by Chrome for port 0; by the script for your Chrome's fixed port (Chrome
+    // writes no DevToolsActivePort then, measured).
+    const portFile = user ? "$P/user-port" : `${dir}/DevToolsActivePort`;
+    // User mode: your Chrome's profile copied, without caches, sessions or locks; tar exits 1 when only a file changed
+    // while it was read (your Chrome running), which a copy takes as it is; anything else (on Windows, Chrome locks its
+    // cookies while it runs) stops it. Then the Local State that knows only that profile, no first-run page, and the
+    // profile marked as closed cleanly (no "Restore pages?").
+    const copy = user
+        ? [
+              `SRC=${word(source ?? "")}; NAME=${word(profile ?? "")}`,
+              `if [ ! -d "$SRC/$NAME" ]; then echo "noprofile $SRC/$NAME"; exit ${LAUNCH_EXIT.noProfile}; fi`,
+              `if ! command -v tar >/dev/null 2>&1; then echo copyfailed; echo "Copying your Chrome profile needs tar, which this machine lacks."; exit ${LAUNCH_EXIT.copyFailed}; fi`,
+              'rm -rf "$U" "$P/copy.failed"; mkdir -p "$U"',
+              `{ tar -C "$SRC" -cf - ${COPY_EXCLUDES.map((each) => `--exclude=${word(each)}`).join(" ")} "$NAME" 2>"$P/copy.log"; T=$?; if [ $T -ne 0 ] && { [ $T -ge 2 ] || grep -qv "file changed as we read it" "$P/copy.log"; }; then echo $T >"$P/copy.failed"; fi; } | tar -C "$U" -xf - 2>>"$P/copy.log" || echo x >>"$P/copy.failed"`,
+              `if [ -e "$P/copy.failed" ] || [ ! -s "$P/local-state.json" ]; then echo copyfailed; tail -n 4 "$P/copy.log"; [ -s "$P/local-state.json" ] || echo "no Local State for the copy"; rm -rf "$U" "$P/copy.failed" "$P/local-state.json"; exit ${LAUNCH_EXIT.copyFailed}; fi`,
+              'mv "$P/local-state.json" "$U/Local State"',
+              ': >"$U/First Run"',
+              'if [ -f "$U/$NAME/Preferences" ]; then sed -e "s/\\"exit_type\\":\\"Crashed\\"/\\"exit_type\\":\\"Normal\\"/" -e "s/\\"exited_cleanly\\":false/\\"exited_cleanly\\":true/" "$U/$NAME/Preferences" >"$U/Preferences.tmp" && mv "$U/Preferences.tmp" "$U/$NAME/Preferences"; fi',
+              'echo "copied $(du -sk "$U" 2>/dev/null | cut -f1) KB"',
+              // DevTools' fixed port: the first that nothing answers on (curl: 7, could not connect).
+              `if ! command -v curl >/dev/null 2>&1; then echo nocurl; exit ${LAUNCH_EXIT.noCurl}; fi`,
+              `PORT=""; for p in ${ports.join(" ")}; do curl -s -m 1 -o /dev/null "http://127.0.0.1:$p/"; if [ $? -eq 7 ]; then PORT=$p; break; fi; done`,
+              `if [ -z "$PORT" ]; then echo "Chrome did not start: none of the ports ${ports.join(", ")} is free on 127.0.0.1."; exit 6; fi`,
+          ]
+        : [];
 
     return [
         `P="$HOME/${BROWSER_DIR}"`,
@@ -194,13 +368,17 @@ export function launchScript({ mode = "headless", windows = false, prepare = "",
         `FEATURES="${features.join(",")}"`,
         `STEALTH=${stealth ? "on" : "off"}`,
         agent === undefined ? 'AGENT_MODE=keep; AGENT=""' : `AGENT_MODE=set; AGENT=${word(agent)}`,
+        `U="${dir}"`,
+        `PF="${portFile}"`,
+        // Your Chrome: the Local State staged for its copy (its keys) never stays behind, however the script ends.
+        ...(user ? [`trap 'rm -f "$P/local-state.json"' EXIT`] : []),
         'mkdir -p "$P/profile" "$P/uploads" "$P/downloads"',
         // Running already when its DevTools answer on the port it wrote. Not by its pid: on Windows, Git Bash cannot see
         // a pid an earlier shell started, and a second Chrome on the profile then aborts ("Lock file can not be
         // created", laptop-01, 2026-10-20 and 2026-10-26). Without curl, by the pid, as before.
         "alive() {",
-        '  [ -s "$P/profile/DevToolsActivePort" ] || return 1',
-        '  D=$(head -n 1 "$P/profile/DevToolsActivePort")',
+        '  [ -s "$PF" ] || return 1',
+        '  D=$(head -n 1 "$PF")',
         '  if command -v curl >/dev/null 2>&1; then curl -sf -m 3 "http://127.0.0.1:$D/json/version" >/dev/null 2>&1; return $?; fi',
         '  [ -f "$P/chrome.pid" ] && kill -0 "$(cat "$P/chrome.pid")" 2>/dev/null',
         "}",
@@ -216,62 +394,98 @@ export function launchScript({ mode = "headless", windows = false, prepare = "",
         // one could not take the profile.
         ...STOP,
         'rm -f "$P/mode" "$P/features" "$P/stealth" "$P/binary" "$P/agent" "$P/facts.json"',
+        // A copy of your Chrome's profile goes with the Chrome that used it (user mode makes a new one below).
+        `rm -rf "$P/${USER_COPY}" 2>/dev/null`,
         // Uploads a day old go.
         'find "$P/uploads" -mindepth 1 -maxdepth 1 -mtime +0 -exec rm -rf {} + 2>/dev/null || true',
         // Linux, window mode: the desktop the machine's setup line names (computer control's), before Chrome is looked
         // for, as it may set PATH too; it must give a display.
         ...(window && !windows && prepare.trim() !== "" ? [prepare.trim()] : []),
         'C=""',
-        'for c in google-chrome google-chrome-stable chromium chromium-browser; do',
-        '  if command -v "$c" >/dev/null 2>&1; then C=$(command -v "$c"); break; fi',
-        "done",
-        'if [ -z "$C" ]; then',
-        '  for c in "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" "/Applications/Chromium.app/Contents/MacOS/Chromium" \\',
-        '    "/c/Program Files/Google/Chrome/Application/chrome.exe" "/c/Program Files (x86)/Google/Chrome/Application/chrome.exe" \\',
-        '    "$HOME/AppData/Local/Google/Chrome/Application/chrome.exe" \\',
-        '    "/c/Program Files (x86)/Microsoft/Edge/Application/msedge.exe" "/c/Program Files/Microsoft/Edge/Application/msedge.exe"; do',
-        '    if [ -x "$c" ]; then C="$c"; break; fi',
-        "  done",
-        "fi",
-        // The machine tool's headless shell, run from among its files (not through its wrapper, so the pid is Chrome's).
-        'if [ -z "$C" ]; then',
-        '  for c in "$HOME"/.pi/mobile/tools/chrome/*/files/*/chrome-headless-shell "$HOME"/.pi/mobile/tools/chrome/*/files/*/chrome-headless-shell.exe; do',
-        '    if [ -f "$c" ] && [ -x "$c" ]; then C="$c"; fi',
-        "  done",
-        "fi",
-        'if [ -z "$C" ]; then echo nochrome; exit 5; fi',
+        ...(user
+            ? [
+                  // Your Chrome: Google Chrome itself, nothing else.
+                  'for c in google-chrome google-chrome-stable; do',
+                  '  if command -v "$c" >/dev/null 2>&1; then C=$(command -v "$c"); break; fi',
+                  "done",
+                  'if [ -z "$C" ]; then',
+                  '  for c in "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" \\',
+                  '    "/c/Program Files/Google/Chrome/Application/chrome.exe" "/c/Program Files (x86)/Google/Chrome/Application/chrome.exe" \\',
+                  '    "$HOME/AppData/Local/Google/Chrome/Application/chrome.exe"; do',
+                  '    if [ -x "$c" ]; then C="$c"; break; fi',
+                  "  done",
+                  "fi",
+                  `if [ -z "$C" ]; then echo nogooglechrome; exit ${LAUNCH_EXIT.noGoogleChrome}; fi`,
+              ]
+            : [
+                  'for c in google-chrome google-chrome-stable chromium chromium-browser; do',
+                  '  if command -v "$c" >/dev/null 2>&1; then C=$(command -v "$c"); break; fi',
+                  "done",
+                  'if [ -z "$C" ]; then',
+                  '  for c in "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" "/Applications/Chromium.app/Contents/MacOS/Chromium" \\',
+                  '    "/c/Program Files/Google/Chrome/Application/chrome.exe" "/c/Program Files (x86)/Google/Chrome/Application/chrome.exe" \\',
+                  '    "$HOME/AppData/Local/Google/Chrome/Application/chrome.exe" \\',
+                  '    "/c/Program Files (x86)/Microsoft/Edge/Application/msedge.exe" "/c/Program Files/Microsoft/Edge/Application/msedge.exe"; do',
+                  '    if [ -x "$c" ]; then C="$c"; break; fi',
+                  "  done",
+                  "fi",
+                  // The machine tool's headless shell, run from among its files (not through its wrapper, so the pid is Chrome's).
+                  'if [ -z "$C" ]; then',
+                  '  for c in "$HOME"/.pi/mobile/tools/chrome/*/files/*/chrome-headless-shell "$HOME"/.pi/mobile/tools/chrome/*/files/*/chrome-headless-shell.exe; do',
+                  '    if [ -f "$c" ] && [ -x "$c" ]; then C="$c"; fi',
+                  "  done",
+                  "fi",
+                  'if [ -z "$C" ]; then echo nochrome; exit 5; fi',
+              ]),
         // The headless shell has no window to show.
-        ...(window ? [`case "$C" in *chrome-headless-shell*) echo "shellonly $C"; exit ${LAUNCH_EXIT.shellOnly};; esac`] : []),
+        ...(window && !user ? [`case "$C" in *chrome-headless-shell*) echo "shellonly $C"; exit ${LAUNCH_EXIT.shellOnly};; esac`] : []),
         ...(window && windows
             ? [
                   // Windows: in the owner's desktop session, through a one-shot task (sshd's session 0 has no screen).
                   'if ! command -v cygpath >/dev/null 2>&1 || ! command -v powershell.exe >/dev/null 2>&1; then echo "A window on Windows starts through Git Bash and Windows PowerShell, which this machine lacks."; exit 6; fi',
-                  `export PI_CHROME="$(cygpath -w "$C")" PI_PROFILE="$(cygpath -w "$P/profile")" PI_FLAGS="${WINDOW_FLAGS}${flag}"`,
-                  `powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ${encodePowerShell(windowsWindowCommands())} >"$P/chrome.log" 2>&1 </dev/null`,
+                  ...copy,
+                  user
+                      ? `export PI_CHROME="$(cygpath -w "$C")" PI_PROFILE="$(cygpath -w "${dir}")" PI_PORT="$PORT"`
+                      : `export PI_CHROME="$(cygpath -w "$C")" PI_PROFILE="$(cygpath -w "${dir}")" PI_FLAGS="${WINDOW_FLAGS}${flag}"`,
+                  `powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ${encodePowerShell(windowsWindowCommands(user))} >"$P/chrome.log" 2>&1 </dev/null`,
                   "W=$?",
                   `if [ $W -eq ${LAUNCH_EXIT.notLoggedOn} ]; then echo notloggedon; exit ${LAUNCH_EXIT.notLoggedOn}; fi`,
                   `if [ $W -eq ${LAUNCH_EXIT.locked} ]; then echo locked; exit ${LAUNCH_EXIT.locked}; fi`,
-                  'if [ $W -ne 0 ] || [ ! -s "$P/profile/DevToolsActivePort" ]; then echo "Chrome ($C) did not start in your desktop session (exit $W):"; tail -n 6 "$P/chrome.log"; exit 6; fi',
+                  ...(user ? ['if [ $W -eq 0 ] && curl -sf -m 3 -o /dev/null "http://127.0.0.1:$PORT/json/version"; then echo "$PORT" >"$PF"; fi'] : []),
+                  'if [ $W -ne 0 ] || [ ! -s "$PF" ]; then echo "Chrome ($C) did not start in your desktop session (exit $W):"; tail -n 6 "$P/chrome.log"; exit 6; fi',
                   // Still there once its task is gone, and answering.
                   "sleep 1",
                   'if ! alive; then echo "Chrome ($C) started in your desktop session, but its DevTools do not answer:"; tail -n 6 "$P/chrome.log"; exit 6; fi',
               ]
             : [
                   ...(window ? [`if [ -z "$DISPLAY" ] && [ -z "$WAYLAND_DISPLAY" ]; then echo nodisplay; exit ${LAUNCH_EXIT.noDisplay}; fi`] : []),
-                  // Chrome refuses to run as root with its sandbox; the headless shell is headless already.
-                  'F=""; [ "$(id -u 2>/dev/null)" = "0" ] && F="--no-sandbox"',
-                  window ? `H="${WINDOW_FLAGS}${flag}"` : `case "$C" in *chrome-headless-shell*) H="${gpu.trim()}${flag}";; *) H="--headless=new${gpu}${flag}";; esac`,
-                  'S=""; command -v setsid >/dev/null 2>&1 && S=setsid',
-                  "start() {",
-                  '  ( $S "$C" $H $F --remote-debugging-port=0 --user-data-dir="$P/profile" --no-first-run --no-default-browser-check ${AGENT:+"--user-agent=$AGENT"} about:blank >"$P/chrome.log" 2>&1 </dev/null & echo $! >"$P/chrome.pid" )',
-                  "  i=0",
-                  '  while [ $i -lt 200 ] && [ ! -s "$P/profile/DevToolsActivePort" ] && kill -0 "$(cat "$P/chrome.pid")" 2>/dev/null; do sleep 0.2; i=$((i+1)); done',
-                  "}",
-                  "start",
-                  // Ubuntu 23.10+ lets only Chrome installed as a package (with its AppArmor profile) use its sandbox; the
-                  // headless shell from the machine tools then runs without it, and says so.
-                  'if [ ! -s "$P/profile/DevToolsActivePort" ] && grep -q "No usable sandbox" "$P/chrome.log" 2>/dev/null; then F="--no-sandbox"; echo nosandbox; start; fi',
-                  'if [ ! -s "$P/profile/DevToolsActivePort" ]; then echo "Chrome ($C) did not start:"; tail -n 6 "$P/chrome.log"; exit 6; fi',
+                  ...(user
+                      ? [
+                            // Your Chrome takes no --no-sandbox, which Chrome needs to run as root.
+                            `if [ "$(id -u 2>/dev/null)" = "0" ]; then echo root; exit ${LAUNCH_EXIT.root}; fi`,
+                            ...copy,
+                            'S=""; command -v setsid >/dev/null 2>&1 && S=setsid',
+                            '( $S "$C" --remote-debugging-port=$PORT --user-data-dir="$U" about:blank >"$P/chrome.log" 2>&1 </dev/null & echo $! >"$P/chrome.pid" )',
+                            "i=0",
+                            'while [ $i -lt 200 ] && ! curl -sf -m 1 -o /dev/null "http://127.0.0.1:$PORT/json/version" && kill -0 "$(cat "$P/chrome.pid")" 2>/dev/null; do sleep 0.2; i=$((i+1)); done',
+                            'if curl -sf -m 3 -o /dev/null "http://127.0.0.1:$PORT/json/version"; then echo "$PORT" >"$PF"; fi',
+                        ]
+                      : [
+                            // Chrome refuses to run as root with its sandbox; the headless shell is headless already.
+                            'F=""; [ "$(id -u 2>/dev/null)" = "0" ] && F="--no-sandbox"',
+                            window ? `H="${WINDOW_FLAGS}${flag}"` : `case "$C" in *chrome-headless-shell*) H="${gpu.trim()}${flag}";; *) H="--headless=new${gpu}${flag}";; esac`,
+                            'S=""; command -v setsid >/dev/null 2>&1 && S=setsid',
+                            "start() {",
+                            '  ( $S "$C" $H $F --remote-debugging-port=0 --user-data-dir="$P/profile" --no-first-run --no-default-browser-check ${AGENT:+"--user-agent=$AGENT"} about:blank >"$P/chrome.log" 2>&1 </dev/null & echo $! >"$P/chrome.pid" )',
+                            "  i=0",
+                            '  while [ $i -lt 200 ] && [ ! -s "$P/profile/DevToolsActivePort" ] && kill -0 "$(cat "$P/chrome.pid")" 2>/dev/null; do sleep 0.2; i=$((i+1)); done',
+                            "}",
+                            "start",
+                            // Ubuntu 23.10+ lets only Chrome installed as a package (with its AppArmor profile) use its sandbox; the
+                            // headless shell from the machine tools then runs without it, and says so.
+                            'if [ ! -s "$P/profile/DevToolsActivePort" ] && grep -q "No usable sandbox" "$P/chrome.log" 2>/dev/null; then F="--no-sandbox"; echo nosandbox; start; fi',
+                        ]),
+                  'if [ ! -s "$PF" ]; then echo "Chrome ($C) did not start:"; tail -n 6 "$P/chrome.log"; exit 6; fi',
               ]),
         'echo "$MODE" >"$P/mode"',
         'echo "$FEATURES" >"$P/features"',
@@ -279,7 +493,7 @@ export function launchScript({ mode = "headless", windows = false, prepare = "",
         'printf "%s" "$AGENT" >"$P/agent"',
         'echo "$C" >"$P/binary"',
         'echo "binary $C"',
-        'echo "port $(head -n 1 "$P/profile/DevToolsActivePort")"',
+        'echo "port $(head -n 1 "$PF")"',
     ].join("\n");
 }
 
@@ -303,6 +517,35 @@ export function launchProblem(name: string, code: number, out: string): string {
 
     if (code === LAUNCH_EXIT.locked) {
         return `${name}'s screen is locked, so Pi's browser's window would open where nobody sees it: unlock it first (with Chrome Remote Desktop from your phone, if it is set up), or set Pi's browser on ${name} to headless in Settings › Machines.`;
+    }
+
+    if (code === LAUNCH_EXIT.noGoogleChrome) {
+        return `${name} has no Google Chrome, which Pi's browser as your Chrome runs: install Google Chrome there, or set Pi's browser on ${name} to headless or a window in Settings › Machines.`;
+    }
+
+    if (code === LAUNCH_EXIT.noProfile) {
+        const where = /^noprofile (.*)$/m.exec(out)?.[1]?.trim();
+
+        return `${name} has no Google Chrome profile to copy${where === undefined ? "" : ` (${where})`}: open Google Chrome there once, or set Pi's browser on ${name} to headless or a window in Settings › Machines.`;
+    }
+
+    if (code === LAUNCH_EXIT.copyFailed) {
+        const said = out
+            .split("\n")
+            .map((line) => line.trim())
+            .filter((line) => line !== "" && line !== "copyfailed")
+            .slice(-4)
+            .join(" ");
+
+        return `Pi's browser could not copy your Chrome profile on ${name}${said === "" ? "" : `: ${said}`}. Google Chrome on Windows locks its cookies while it runs: close it there (all its windows) and try again.`;
+    }
+
+    if (code === LAUNCH_EXIT.noCurl) {
+        return `Pi's browser as your Chrome needs curl on ${name}, to find a free port for its DevTools: install curl there, or set Pi's browser on ${name} to headless or a window in Settings › Machines.`;
+    }
+
+    if (code === LAUNCH_EXIT.root) {
+        return `Pi's browser as your Chrome does not run as root on ${name}: Chrome needs --no-sandbox for that, a flag your Chrome does not get. Connect ${name} as your own user, or set Pi's browser there to headless or a window in Settings › Machines.`;
     }
 
     return `Could not start Chrome on ${name}: ${out.trim() || `exit ${code}`}`;
@@ -403,9 +646,9 @@ export class MachineEngine implements BrowserEngine {
         }
     }
 
-    /** In window mode, the machine whose screen shows it: someone there may use the window (PP-274). */
+    /** In window mode or as your Chrome, the machine whose screen shows it: someone there may use the window (PP-274). */
     get visibleOn(): string | undefined {
-        return this.#mode() === "window" ? this.#machine.name : undefined;
+        return this.#mode() !== "headless" ? this.#machine.name : undefined;
     }
 
     /** Chrome asks about no window: it opens one a click opens, and blocks one without. */
@@ -417,7 +660,8 @@ export class MachineEngine implements BrowserEngine {
     #port(): Promise<number> {
         this.#starting ??= (async () => {
             const mode = this.#mode();
-            const features = this.#window.features?.() ?? [];
+            // Your Chrome (PP-621) gets no Chrome features: no flag but DevTools' port and its copy.
+            const features = mode === "user" ? [] : (this.#window.features?.() ?? []);
             const stealth = this.#window.stealth?.() === true;
 
             // A Chrome started in the other mode, or with other features or stealth, is started again as they are now (the
@@ -438,21 +682,27 @@ export class MachineEngine implements BrowserEngine {
                 }
             }
 
-            if (mode === "window" && this.#window.platform === "darwin") {
+            if (mode !== "headless" && this.#window.platform === "darwin") {
                 throw new Error(`Pi's browser as a window on macOS is not built yet: set Pi's browser on ${this.#machine.name} to headless in Settings › Machines.`);
             }
 
             /** Start Chrome there (or keep the one running as asked), and forward its DevTools port. */
             const launch = async (agent?: string) => {
+                const windows = this.#window.platform === "windows";
+                const yours = mode === "user" ? await this.#yourProfile(windows) : undefined;
                 const script = launchScript({
                     mode,
-                    windows: this.#window.platform === "windows",
-                    prepare: mode === "window" ? (this.#window.prepare?.() ?? "") : "",
+                    windows,
+                    prepare: mode !== "headless" ? (this.#window.prepare?.() ?? "") : "",
                     features,
                     stealth,
                     ...(agent === undefined ? {} : { agent }),
+                    ...(yours ?? {}),
+                    // Your Chrome: a fixed DevTools port (`LaunchOptions.ports`), the first of these free there.
+                    ...(mode === "user" ? { ports: Array.from({ length: 6 }, () => 20_000 + Math.floor(Math.random() * 40_000)) } : {}),
                 });
-                const { code, out } = await this.#machine.run(script, 90);
+                // Copying your Chrome's profile takes longer than starting Chrome.
+                const { code, out } = await this.#machine.run(script, mode === "user" ? 300 : 90);
                 const port = Number(/^port (\d+)\s*$/m.exec(out)?.[1]);
 
                 if (code !== 0 || !Number.isInteger(port) || port <= 0) {
@@ -556,6 +806,38 @@ export class MachineEngine implements BrowserEngine {
         });
 
         return this.#starting;
+    }
+
+    /**
+     * Your Chrome's profile (PP-621): where it is on the machine and which was used last, read there; the copy's
+     * `Local State` (only that profile, and its keys) staged beside the copy for the launch script.
+     */
+    async #yourProfile(windows: boolean): Promise<{ source: string; profile: string }> {
+        const name = this.#machine.name;
+        const { code, out } = await this.#machine.run(chromeProfileScript(windows), 60);
+
+        if (code !== 0) {
+            throw new Error(launchProblem(name, code, out));
+        }
+
+        const source = /^source (.+)$/m.exec(out)?.[1]?.trim();
+        const encoded = /^localstate (\S+)\s*$/m.exec(out)?.[1];
+
+        if (source === undefined || encoded === undefined) {
+            throw new Error(`Pi's browser could not read your Chrome's profiles on ${name}: ${out.trim().slice(0, 300) || `exit ${code}`}`);
+        }
+
+        let copied: { profile: string; localState: string };
+
+        try {
+            copied = copyLocalState(Buffer.from(encoded, "base64").toString("utf8"));
+        } catch (error) {
+            throw new Error(`Pi's browser could not copy your Chrome profile on ${name}: ${error instanceof Error ? error.message : String(error)}.`);
+        }
+
+        await this.#machine.writeFile(`${this.#machine.home}/${BROWSER_DIR}/local-state.json`, new TextEncoder().encode(copied.localState));
+
+        return { source, profile: copied.profile };
     }
 
     async #list(): Promise<{ id: string; type: string }[]> {

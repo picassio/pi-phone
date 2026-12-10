@@ -13,6 +13,7 @@ const calls: Record<string, [string, Record<string, unknown>]> = {
     "list browser settings": ["settings", { area: "browser" }],
     "show a window": ["setting_change", { id: "browser.machineMode", value: "window", target: "sandbox", reason: "To watch Pi browse on its screen" }],
     "make it purple": ["setting_change", { id: "browser.machineMode", value: "purple", target: "sandbox", reason: "x" }],
+    "use my chrome": ["setting_change", { id: "browser.machineMode", value: "user", target: "sandbox", reason: "Sites see my own Chrome" }],
 };
 const route: FauxResponseStep = (request) => {
     const { role, text } = lastText(request as never);
@@ -72,11 +73,17 @@ test("browser.machineMode is headless by default, changed for one machine on the
     assert.equal(app.machines.get(machineId).browserMode, "window");
     assert.equal(app.browserMachines().find((each) => each.id === machineId)?.browserMode, "window");
 
-    assert.match((await turn(id, "make it purple", true)).said, /headless or window/);
+    assert.match((await turn(id, "make it purple", true)).said, /headless, window or user/);
     assert.equal(app.machines.get(machineId).browserMode, "window");
+
+    // Your Chrome (PP-621): kept with the machine as "user"; the setting's help says what it does.
+    assert.match(listed, /user \(your Chrome: the machine's Google Chrome as a window, on a copy of the Chrome profile you used last there/);
+    assert.match((await turn(id, "use my chrome", true)).card?.subject ?? "", /window → user/);
+    assert.equal(app.machines.get(machineId).browserMode, "user");
+    assert.equal(app.browserMachines().find((each) => each.id === machineId)?.browserMode, "user");
 
     // Settings › Machines and the app's method: back to headless, which is not written down.
     await app.setMachineBrowserMode(owner(app), "sandbox", "headless");
     assert.equal(app.machines.get(machineId).browserMode, undefined);
-    await assert.rejects(app.machines.edit(machineId, { browserMode: "sometimes" }), /browserMode is headless or window/);
+    await assert.rejects(app.machines.edit(machineId, { browserMode: "sometimes" }), /browserMode is headless, window or user/);
 });

@@ -694,7 +694,7 @@ export function appSettings(app: PocketApp): { settings: Setting[]; actions: App
             id: "browser.machineMode",
             area: "browser",
             title: "How Pi's browser runs on a machine",
-            help: "headless (the default: no window) or window (a window on the machine's screen that the owner can watch and use there, with the same separate profile; needs the machine's Chrome, Chromium or Edge, not the headless machine tool; on Linux a display, from computer control's desktop setup line; on Windows someone signed in and the screen unlocked; not on macOS yet). A change starts its Chrome again: open tabs there close, sign-ins stay. Target: the machine's name or id.",
+            help: "headless (the default: no window) or window (a window on the machine's screen that the owner can watch and use there, with the same separate profile; needs the machine's Chrome, Chromium or Edge, not the headless machine tool; on Linux a display, from computer control's desktop setup line; on Windows someone signed in and the screen unlocked; not on macOS yet) or user (your Chrome: the machine's Google Chrome as a window, on a copy of the Chrome profile you used last there, made again at each start and removed when it stops, with your sign-ins; started with no flag but DevTools' port; on Windows close Chrome there first, as it locks its cookies while it runs). A change starts its Chrome again: open tabs there close, sign-ins stay. Target: the machine's name or id.",
             owner: true,
             target: "machine",
             read: (target) => machine(target).browserMode ?? "headless",

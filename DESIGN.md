@@ -3446,6 +3446,33 @@ so Pi changes them through the settings tools; "the last session" is the one the
     action is Chrome itself, starts it, waits for DevToolsActivePort and unregisters it in a `finally`; Chrome then
     runs in the desktop session and its port comes through the same ssh forward. Nobody signed in exits 21, a locked
     screen 23 (LogonUI in that session). macOS is refused before anything runs. `launchProblem` words each exit.
+  - **Your Chrome** (PP-621; `browser.machineMode` `user`, kept as `browserMode: "user"`; mechanism learnt from
+    AICoworker's `chrome-debug.ts`, our own code). The machine's Google Chrome (not Chromium, Edge or the headless
+    shell: exit 24) as a window on a copy of the person's own profile, for their sign-ins in a browser pages cannot
+    tell from theirs. `chromeProfileScript` reads where Chrome keeps profiles (Windows `%LOCALAPPDATA%\Google\Chrome\User
+    Data`, macOS `~/Library/Application Support/Google/Chrome`, Linux `~/.config/google-chrome` or
+    `$CHROME_CONFIG_HOME`/`$XDG_CONFIG_HOME`) and its `Local State`; `copyLocalState` keeps the profile used last
+    (`profile.last_used`, "Default" when none) and `os_crypt` (the keys its cookies and passwords are encrypted with:
+    DPAPI and app-bound on Windows, so only that user's Chrome there reads them), and nothing else, so Chrome opens it
+    with no picker and no `--profile-directory`; it is staged in `local-state.json` (a `trap` removes it however the
+    script ends). The launch script copies that one profile folder with tar into `~/.pi/mobile/browser/profile-copy`
+    (`USER_COPY`) without `COPY_EXCLUDES` (caches, `Sessions`/`Current *`/`Last *`, LevelDB `LOCK`, `Singleton*`,
+    `lockfile`); tar's exit 1 for "file changed as we read it" passes, any other error stops it (exit 25: on Windows
+    Chrome locks its cookie database while it runs, so the person closes Chrome first). It writes `First Run` (Chrome
+    157 with a window on a profile without it opens no DevTools port until its welcome is through, measured) and marks
+    `Preferences` as closed cleanly (no "Restore pages?"). Chrome then starts with `--remote-debugging-port=<port>
+    --user-data-dir=<copy> about:blank`, nothing else: no stealth flag, no Chrome features (refused), no
+    `--no-first-run`, no `--no-sandbox` (root exits 27), no window flags (a covered window may stop drawing the
+    panel's frames). A fixed port, the first of six random ones (20000–59999) curl cannot connect to (no curl: exit
+    28), written to `user-port` (Chrome writes no DevToolsActivePort for a fixed port): Chrome 157 (Linux) and 158
+    (Windows) started with `--remote-debugging-port=0` tell every page `navigator.webdriver` true, with a fixed port
+    false (measured, nothing attached). Chrome refuses DevTools on its default user data dir ("DevTools remote
+    debugging requires a non-default data directory", measured), hence the copy. On Windows the one-shot task as in
+    window mode, its arguments only those, waiting for the port to answer. The copy is made again at each start (a
+    Chrome running in this mode is kept, as any) and removed by `stopScript` and by any other mode's start. Stealth,
+    when on, is in the page's world only (the probed facts, the preload, isolated reads, a hand's input), as in window
+    mode; the copy's process is pi-phone's, so it is not "a person's own browser" (`keepsWindow` stays for
+    `browser_attach` to a Chrome pi-phone did not start).
   - **Chrome features** (PP-454; `browser.chromeFeatures`, `config.browserChromeFeatures`, Settings › Pi's browser ›
     Chrome on machines, `PUT /api/browser/chrome-features`, `setting_change`; the owner's). Feature names every Chrome
     `MachineEngine` starts gets as one `--enable-features=a,b` (headless, the headless shell, a window on Linux and

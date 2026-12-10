@@ -633,6 +633,8 @@ function MachineRow({ machine, keys, onChanged, health, onRecheck }) {
                         options=${[
                             { value: "headless", label: t("Headless (no window)") },
                             { value: "window", label: t("A window on its screen") },
+                            // PP-621: its Google Chrome on a copy of your profile, with no flag but DevTools' port.
+                            { value: "user", label: t("Your Chrome (a copy)") },
                         ]}
                         onChange=${(browserMode) =>
                             browserMode !== (machine.browserMode ?? "headless") &&
@@ -645,9 +647,11 @@ function MachineRow({ machine, keys, onChanged, health, onRecheck }) {
                         ${
                             machine.remote?.platform === "darwin"
                                 ? t("A window on macOS comes later.")
-                                : machine.remote?.platform === "windows"
-                                  ? t("A window opens in your signed-in desktop, unlocked; it needs Chrome or Edge, not the headless machine tool. A change restarts it: its tabs close.")
-                                  : t("A window needs a display (the desktop setup line in Menu › Computer control) and Chrome or Chromium, not the headless machine tool. A change restarts it: its tabs close.")
+                                : machine.browserMode === "user"
+                                  ? t("Its Google Chrome opens as a window on a copy of the Chrome profile you used last there (your sign-ins), copied again at each start and removed when it stops. On Windows, close Chrome there first: it locks its cookies while it runs.")
+                                  : machine.remote?.platform === "windows"
+                                    ? t("A window opens in your signed-in desktop, unlocked; it needs Chrome or Edge, not the headless machine tool. A change restarts it: its tabs close.")
+                                    : t("A window needs a display (the desktop setup line in Menu › Computer control) and Chrome or Chromium, not the headless machine tool. A change restarts it: its tabs close.")
                         }
                     </span>
                 </div>`
