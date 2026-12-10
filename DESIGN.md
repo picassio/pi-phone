@@ -3230,6 +3230,24 @@ so Pi changes them through the settings tools; "the last session" is the one the
   short card value shows (PP-228), fenced as the page's, cut at 50,000 characters with a note outside the fence. Secret
   values in it are redacted as in every tool result. Setting `browser.eval` (Settings › Pi's browser › Scripts,
   `setting_change`): on (the default) or off, when the tool refuses naming it. Allowed in plan mode (Pi's browser is).
+- **No DevTools command wipes a profile's data** (PP-637; `browser/cdp.ts` `wipeOf`, `WipeRefused`): every command
+  pi-phone sends to a browser goes through `Cdp.send`, on every engine (the phone's WebView socket, a machine's
+  Chrome, one attached, a page's session, a frame's), and no other file opens a DevTools socket or writes a command
+  (`test/cdp-wipe-guard.test.ts` checks the sources). `Cdp.send` refuses, without sending anything, a command that
+  deletes stored data: `Storage.*` that clears or deletes (`clearCookies`, `clearDataForOrigin`,
+  `clearDataForStorageKey`, shared storage, buckets, trust tokens), `Storage.setCookies` with no cookie,
+  `Network.clearBrowserCookies`, `Network.clearBrowserCache`, `Network.deleteCookies` without a name or without a
+  site (`url` or `domain`), `DOMStorage.clear`, `IndexedDB.clearObjectStore`, `deleteDatabase` and
+  `deleteObjectStoreEntries`, `CacheStorage.deleteCache` and `deleteEntry`, `Target.disposeBrowserContext`. Its error
+  says what it would have deleted and that nothing was sent. pi-phone itself sends none of them; a feature that needs
+  one must add its own owner card (`risky.ts`) and a way past the guard, as removing a profile's folder
+  (machine-engine, webauth's forget) keeps its own owner action. Why: on 2026-12-10 `Storage.clearCookies` and then
+  `Storage.setCookies` (to put back the rest) wiped the 220 cookies of Pi's browser's profile on tualh-laptop, for good
+  (PP-630). That came from a script of Pi's own that talked to Chrome's DevTools port directly, outside pi-phone: this
+  guard does not stop such a script (bash, `pi-ssh`, `machine_run` with node or curl on the port in
+  `DevToolsActivePort`), nor a page's own scripts. browser_eval cannot send DevTools commands (its world only reads).
+  A single cookie is deleted with `Network.deleteCookies` by name and site, with its `partitionKey` for a partitioned
+  one (`cf_clearance`).
 - **Frames and shadow roots in Pi's browser** (PP-376; `BrowserPage.#withFrames`): `snapshot.js` walks the document and
   every open shadow root in it (200 at most; `cache.roots`), so web components' controls and text are the page's; a
   control's hit test uses its own root's `elementFromPoint`, and the focus check the deep active element. Other frames:

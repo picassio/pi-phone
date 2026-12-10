@@ -441,7 +441,9 @@ No Termux, no laptop, no cloud VM.
   `captureStream()` and a context's drawing are refused. Password fields and what you typed on a card read as empty, and your card values are taken out of its answer.
   **Settings › Pi's browser › Scripts** (`browser.eval`): *On* (the default) or *Off*.
   **Each session has its own tabs**, and its panel shows only those; sign-ins are shared by every session on the phone
-  (or on a machine). A session's tabs close after 30 minutes unused (not while you watch or have taken over), and at once
+  (or on a machine). pi-phone never sends a browser a DevTools command that deletes its cookies or a site's data
+  (clear cookies, clear a site's storage, cache or databases): it is refused, nothing sent. A script run outside
+  pi-phone that talks to the browser's DevTools port itself is not stopped by this. A session's tabs close after 30 minutes unused (not while you watch or have taken over), and at once
   when it is archived or deleted; the sign-ins stay. Pages are laid out as a phone's on the phone, and as a desktop's
   (1280 px, a desktop Chrome, no touch) on a machine; switch with **Phone / Desktop** in the panel or `browser_size`. With stealth on, Chrome on a
   machine stays the computer's own Chrome at both sizes (the phone size a narrow window, no touch); a browser of

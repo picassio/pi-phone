@@ -13,6 +13,51 @@ export type CdpEndpoint = { socket: string; path: string } | { url: string };
 
 export class CdpError extends Error {}
 
+/** A command pi-phone never sends: it deletes what a browser profile keeps (`wipeOf`, PP-637). */
+export class WipeRefused extends CdpError {}
+
+/**
+ * DevTools commands that delete a profile's stored data, whole or by origin (PP-637): never sent (`Cdp.send`). On
+ * 2026-12-10 `Storage.clearCookies` and then `Storage.setCookies` (to put back the rest) wiped the 220 cookies of Pi's
+ * browser's profile on tualh-laptop for good (PP-630). Every Storage command that clears or deletes is one.
+ */
+const WIPES: Readonly<Record<string, string>> = {
+    "Network.clearBrowserCookies": "every cookie of the profile",
+    "Network.clearBrowserCache": "the profile's cache",
+    "DOMStorage.clear": "a site's whole local or session storage",
+    "IndexedDB.clearObjectStore": "a site's IndexedDB store",
+    "IndexedDB.deleteDatabase": "a site's IndexedDB database",
+    "IndexedDB.deleteObjectStoreEntries": "entries of a site's IndexedDB store",
+    "CacheStorage.deleteCache": "a site's cache",
+    "CacheStorage.deleteEntry": "an entry of a site's cache",
+    "Target.disposeBrowserContext": "a browser context with what it keeps",
+};
+
+/**
+ * What a DevTools command would delete of a browser profile's stored data, in words; undefined for one that deletes
+ * nothing (PP-637). `Storage.*` that clears or deletes (cookies, a site's data, shared storage, buckets, trust tokens);
+ * the `WIPES`; `Storage.setCookies` with no cookie (with `Storage.clearCookies`, how the profile was wiped); and
+ * `Network.deleteCookies` that names no cookie, or no site (`url` or `domain`).
+ */
+export function wipeOf(method: string, params: Record<string, unknown> = {}): string | undefined {
+    if (/^Storage\.(clear|delete)/.test(method)) {
+        return method === "Storage.clearCookies" ? "every cookie of the profile" : "a site's stored data";
+    }
+
+    if (method === "Storage.setCookies" && (!Array.isArray(params.cookies) || params.cookies.length === 0)) {
+        return "no cookie (what is left after a profile's cookies are cleared)";
+    }
+
+    if (method === "Network.deleteCookies") {
+        const named = typeof params.name === "string" && params.name !== "";
+        const site = (typeof params.url === "string" && params.url !== "") || (typeof params.domain === "string" && params.domain !== "");
+
+        return named && site ? undefined : "cookies not named by name and site";
+    }
+
+    return WIPES[method];
+}
+
 type Message = { id?: number; result?: Record<string, unknown>; error?: { message?: string }; method?: string; params?: Record<string, unknown>; sessionId?: string };
 
 export class Cdp {
@@ -128,6 +173,14 @@ export class Cdp {
     send<T extends Record<string, unknown> = Record<string, unknown>>(method: string, params: Record<string, unknown> = {}, timeoutMs = 30_000): Promise<T> {
         if (this.#closed) {
             return Promise.reject(new CdpError("The browser's connection is closed."));
+        }
+
+        // Every command pi-phone sends comes here, on every engine (the phone's WebView, a machine's Chrome, one
+        // attached, a page session or a frame's): one that deletes a profile's stored data never goes (PP-637).
+        const wipe = wipeOf(method, params);
+
+        if (wipe !== undefined) {
+            return Promise.reject(new WipeRefused(`pi-phone does not send ${method}: it deletes ${wipe}, which cannot be undone. Nothing was sent (PP-637).`));
         }
 
         const id = this.#id();
