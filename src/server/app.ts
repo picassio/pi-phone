@@ -165,7 +165,7 @@ import { ExtensionSessions } from "./extension-sessions.ts";
 import { Para } from "./para.ts";
 import { CAPTURE_EXTENSION, ParaCapture } from "./para-capture.ts";
 import { PiSessions } from "./pi-sessions.ts";
-import { Machines } from "./machines.ts";
+import { type Machine, Machines } from "./machines.ts";
 import { exportsOf, MachineTools, machineSkillsDir, sessionEnvOf, TOOLS, TOOLS_BIN } from "./machine-tools.ts";
 import { MachineSkills, machineSkillsText, type SkillBundle, skillBundle } from "./machine-skills.ts";
 import { FORMAL_MODULE, FORMAL_SKILLS } from "./formal-checks.ts";
@@ -177,7 +177,18 @@ import { type CrdRun, CrdError } from "./crd.ts";
 import { renderRequest, type RenderOptions, Screenshots, type Shot } from "./screenshots.ts";
 import { renderInTabs } from "./tab-render.ts";
 import { FilePages } from "./file-pages.ts";
-import { BROWSER_DIR, CHROME_FEATURES_MAX, FACTS_FILE, MACHINE_BROWSER_MODES, type MachineAccess, type MachineBrowserMode, MachineEngine, parseChromeFeatures } from "./browser/machine-engine.ts";
+import {
+    BROWSER_DIR,
+    CHROME_FEATURES_MAX,
+    type ChromeProfile,
+    FACTS_FILE,
+    MACHINE_BROWSER_MODES,
+    type MachineAccess,
+    type MachineBrowserMode,
+    MachineEngine,
+    parseChromeFeatures,
+    readChromeProfiles,
+} from "./browser/machine-engine.ts";
 import { parseTestSites, TEST_SITES_MAX } from "./test-sites.ts";
 import { BrowserPlaces, BrowserSites, BrowserSizes, renderTabs, SessionEngine, TabOwners } from "./browser/session-engine.ts";
 import { activePortScript, AttachedEngine, type BrowserEndpoint, connectBrowser, inspectScript, isOwnProfile, processKnown, profileFromInspect } from "./browser/attached-engine.ts";
@@ -463,7 +474,7 @@ function countSubagents(
 }
 
 /** A machine as Pi's browser needs it (PP-274): connected or not, its system, and its setting `browser.machineMode`. */
-export type BrowserMachineInfo = { id: string; name: string; connected: boolean; platform?: string; browserMode?: MachineBrowserMode };
+export type BrowserMachineInfo = { id: string; name: string; connected: boolean; platform?: string; browserMode?: MachineBrowserMode; chromeProfile?: string };
 
 export interface OpenOptions {
     dataDir: string;
@@ -4734,6 +4745,7 @@ export class PocketApp {
             connected: machine.remote !== undefined,
             ...(machine.remote === undefined ? {} : { platform: machine.remote.platform }),
             ...(machine.browserMode === undefined ? {} : { browserMode: machine.browserMode }),
+            ...(machine.chromeProfile === undefined ? {} : { chromeProfile: machine.chromeProfile }),
         }));
     }
 
@@ -4828,6 +4840,8 @@ export class PocketApp {
         const machine = this.#browserMachine(id);
         const engine = new MachineEngine(this.#machineAccess(id), {
             mode: () => this.#browserMachine(id).browserMode ?? "headless",
+            // Your Chrome's profile (`browser.chromeProfile`, PP-621): none, and it refuses with the profiles there.
+            chromeProfile: () => this.#browserMachine(id).chromeProfile,
             ...(machine.platform === undefined ? {} : { platform: machine.platform }),
             // Computer control's desktop setup line (Menu › Computer control): DISPLAY and the rest, on Linux.
             prepare: () => this.computerControl.prepareOf(id),
@@ -4942,6 +4956,73 @@ export class PocketApp {
         // Its Chrome starts again in the new mode at Pi's next action; the tabs there close now.
         if (engine !== undefined) {
             await engine.close().catch((error: unknown) => this.#log(`browser: stopping Chrome on ${machine.name}: ${describe(error)}`));
+        }
+    }
+
+    /** One of the owner's own machines by name or id (not a team's), for its browser settings. */
+    #ownBrowserMachine(wanted: string): Machine {
+        const machines = this.machines.list();
+        const machine = machines.find((each) => each.id === wanted.trim()) ?? machines.find((each) => each.name.toLowerCase() === wanted.trim().toLowerCase());
+
+        if (machine === undefined) {
+            throw new HttpError(404, `There is no machine ${wanted}. Machines: ${machines.map((each) => each.name).join(", ") || "none"}.`);
+        }
+
+        if (machine.team !== undefined) {
+            throw new HttpError(409, `${machine.name} is a team machine: Pi's browser runs headless there.`);
+        }
+
+        return machine;
+    }
+
+    /**
+     * Which Chrome profile your Chrome copies on a machine (`browser.chromeProfile`, PP-621): its name as Chrome shows it
+     * ("Tuấn") or its folder ("Profile 3"), or none (`none`, empty). The owner's. A change stops its Chrome when it runs
+     * as your Chrome: it starts on the new one's copy at Pi's next action. Answers the profile, or "" for none.
+     */
+    async setMachineChromeProfile(user: User, wanted: string, value: unknown): Promise<string> {
+        if (user.role !== "owner") {
+            throw new HttpError(403, "Only the owner chooses the Chrome profile Pi's browser copies.");
+        }
+
+        if (typeof value !== "string") {
+            throw new HttpError(400, "A Chrome profile's name as Chrome shows it, or its folder, or none.");
+        }
+
+        const machine = this.#ownBrowserMachine(wanted);
+        const profile = /^(none|-)?$/i.test(value.trim()) ? "" : value.normalize("NFC").trim();
+
+        if ((machine.chromeProfile ?? "") === profile) {
+            return profile;
+        }
+
+        await this.machines.edit(machine.id, { chromeProfile: profile });
+        const engine = this.#machineEngines.get(machine.id);
+
+        if (engine !== undefined && machine.browserMode === "user") {
+            await engine.close().catch((error: unknown) => this.#log(`browser: stopping Chrome on ${machine.name}: ${describe(error)}`));
+        }
+
+        return profile;
+    }
+
+    /**
+     * The Chrome profiles on a machine (PP-621), read there for Settings › Machines: each folder and its name, and the
+     * one chosen. Only reads (`readChromeProfiles`). The owner's.
+     */
+    async machineChromeProfiles(user: User, wanted: string): Promise<{ profiles: ChromeProfile[]; chosen?: string }> {
+        if (user.role !== "owner") {
+            throw new HttpError(403, "Only the owner sees a machine's Chrome profiles.");
+        }
+
+        const machine = this.#browserMachine(wanted);
+
+        try {
+            const { profiles } = await readChromeProfiles(this.#machineAccess(machine.id), machine.platform === "windows");
+
+            return { profiles, ...(machine.chromeProfile === undefined ? {} : { chosen: machine.chromeProfile }) };
+        } catch (error) {
+            throw new HttpError(409, describe(error));
         }
     }
 

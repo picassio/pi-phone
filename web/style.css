@@ -15776,19 +15776,24 @@ textarea.notes {
 
 /* A set-up machine that does not answer now (Places.health). */
 /* How Pi's browser runs on a machine (PP-274): headless, or a window on its screen. */
-.machine-browser-mode {
+/* Your Chrome's profile there (PP-621): the one it copies, chosen by the owner. */
+.machine-browser-mode,
+.machine-chrome-profile {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 4px 8px;
 }
 
-.machine-browser-mode .choice {
+.machine-browser-mode .choice,
+.machine-chrome-profile .choice {
     flex: 1;
     min-width: 200px;
 }
 
-.machine-browser-mode .muted {
+.machine-browser-mode .muted,
+.machine-chrome-profile > .muted,
+.machine-chrome-profile > .machine-problem {
     flex-basis: 100%;
 }
 

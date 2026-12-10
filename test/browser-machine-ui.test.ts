@@ -289,10 +289,31 @@ test("the panel's Browse on moves a phone session's browsing to a machine; someo
     assert.deepEqual(await inPage<unknown[]>(`return JSON.stringify(window.posted)`), [{ browserMode: "headless" }]);
 });
 
-test("Settings › Machines offers your Chrome (PP-621): chosen, it is sent as user and the row says what it does; the sheet's layout check with a window and with your Chrome", { skip }, async () => {
+test("Settings › Machines offers your Chrome (PP-621): chosen, it is sent as user and the row says what it does; its Chrome profile chosen from the machine's, none at first; the sheet's layout check with a window and with your Chrome", { skip }, async () => {
+    // The machine's Chrome profiles, as the app reads them there: two share a name (shown with their folders).
+    const profiles = [
+        { folder: "Default", name: "Khách A" },
+        { folder: "Profile 2", name: "Tuấn" },
+        { folder: "Profile 3", name: "Gấu" },
+        { folder: "Profile 4", name: "Shop" },
+        { folder: "Profile 5", name: "Shop" },
+    ];
     /** Settings › Machines at `viewport`, with a Windows machine whose Pi's browser runs as `browserMode`. */
-    const load = async (viewport: typeof VIEWPORTS.mobile, browserMode: string) => {
-        const machine = { id: "m1", name: "sandbox-01", host: "100.64.0.103", user: "ubuntu", keyId: "k1", createdAt: 1, hostKey: "SHA256:x", connectedAt: Date.now(), remote: { platform: "windows", arch: "x64", home: "C:/Users/me" }, tools: {}, browserMode };
+    const load = async (viewport: typeof VIEWPORTS.mobile, browserMode: string, chromeProfile?: string) => {
+        const machine = {
+            id: "m1",
+            name: "sandbox-01",
+            host: "100.64.0.103",
+            user: "ubuntu",
+            keyId: "k1",
+            createdAt: 1,
+            hostKey: "SHA256:x",
+            connectedAt: Date.now(),
+            remote: { platform: "windows", arch: "x64", home: "C:/Users/me" },
+            tools: {},
+            browserMode,
+            ...(chromeProfile === undefined ? {} : { chromeProfile }),
+        };
 
         await page.setViewport(viewport);
         await page.navigate(`${base}/`);
@@ -304,12 +325,18 @@ test("Settings › Machines offers your Chrome (PP-621): chosen, it is sent as u
                 const url = String(input);
                 if (url === "api/machines") return Response.json({ machines: [${JSON.stringify(machine)}], team: { available: false, manage: false } });
                 if (url.startsWith("api/machines/health")) return Response.json({ health: {} });
+                if (url === "api/machines/m1/chrome-profiles") return Response.json({ profiles: ${JSON.stringify(profiles)} });
                 if (url === "api/machines/m1" && init?.method === "POST") { window.posted.push(JSON.parse(init.body)); return Response.json({ ...${JSON.stringify(machine)}, ...JSON.parse(init.body) }); }
                 return fetched(input, init);
             };
             (await import("/store.js")).openSheet({ type: "machines" });
         `);
         await until(async () => (await inPage<string>(`return JSON.stringify(document.body.innerText)`)).includes("Pi's browser here"), "the mode in Settings › Machines");
+
+        if (browserMode === "user") {
+            await until(async () => await inPage<boolean>(`return JSON.stringify(document.querySelector(".machine-chrome-profile button:not([disabled])") !== null)`), "the machine's Chrome profiles read");
+        }
+
         await page.evaluate(`document.querySelector(".machine-browser-mode")?.scrollIntoView({ block: "center" })`);
     };
 
@@ -325,7 +352,15 @@ test("Settings › Machines offers your Chrome (PP-621): chosen, it is sent as u
 
             if (browserMode === "user") {
                 assert.match(text, /Your Chrome \(a copy\)/);
-                assert.match(text, /copy of the Chrome profile you used last there \(your sign-ins\).*close Chrome there first/s);
+                assert.match(text, /copy of the Chrome profile you choose below \(your sign-ins\).*close Chrome there first/s);
+
+                const profileRow = await inPage<string>(`return JSON.stringify(document.querySelector(".machine-chrome-profile").innerText)`);
+
+                assert.match(profileRow, /Chrome profile/);
+                assert.match(profileRow, /None \(Pi's browser asks\)/, "none chosen at first: never one picked");
+                assert.match(profileRow, /Pi's browser never picks one itself/);
+            } else {
+                assert.equal(await inPage<boolean>(`return JSON.stringify(document.querySelector(".machine-chrome-profile") !== null)`), false, "no profile without your Chrome");
             }
 
             // The layout check the screenshot tool runs, on the sheet as it is (counts by kind, for the report).
@@ -342,4 +377,49 @@ test("Settings › Machines offers your Chrome (PP-621): chosen, it is sent as u
     await choose(".machine-browser-mode", "Your Chrome (a copy)");
     await until(async () => (await inPage<unknown[]>(`return JSON.stringify(window.posted)`)).length > 0, "your Chrome sent");
     assert.deepEqual(await inPage<unknown[]>(`return JSON.stringify(window.posted)`), [{ browserMode: "user" }]);
+
+    // Your Chrome's profile, from the machine's: by its name, or by its folder where two share one.
+    await load(VIEWPORTS.mobile, "user");
+    await page.evaluate(`document.querySelector(".machine-chrome-profile")?.scrollIntoView({ block: "center" })`);
+    await choose(".machine-chrome-profile", "Tuấn");
+    await until(async () => (await inPage<unknown[]>(`return JSON.stringify(window.posted)`)).length > 0, "the profile sent");
+    assert.deepEqual(await inPage<unknown[]>(`return JSON.stringify(window.posted)`), [{ chromeProfile: "Tuấn" }]);
+
+    await load(VIEWPORTS.mobile, "user", "Tuấn");
+    await page.evaluate(`document.querySelector(".machine-chrome-profile")?.scrollIntoView({ block: "center" })`);
+    assert.match(await inPage<string>(`return JSON.stringify(document.querySelector(".machine-chrome-profile").innerText)`), /Tuấn[\s\S]*Only this profile is copied/);
+    await choose(".machine-chrome-profile", "Shop (Profile 5)");
+    await until(async () => (await inPage<unknown[]>(`return JSON.stringify(window.posted)`)).length > 0, "the folder sent");
+    assert.deepEqual(await inPage<unknown[]>(`return JSON.stringify(window.posted)`), [{ chromeProfile: "Profile 5" }]);
+
+    for (const [width, viewport] of [
+        [390, VIEWPORTS.mobile],
+        [1280, VIEWPORTS.desktop],
+        [1920, { ...VIEWPORTS.desktop, width: 1920, height: 1080 }],
+    ] as const) {
+        await load(viewport, "user", "Tuấn");
+        await page.evaluate(`document.querySelector(".machine-chrome-profile")?.scrollIntoView({ block: "center" })`);
+
+        const report = parseLayout(await page.evaluate(`return ${layoutCheck(width)}`), width);
+
+        assert.ok(report !== undefined, "the layout check answered");
+        console.log(`layout profile ${width}: issues ${report.issues.length}, ${JSON.stringify(report.totals)}`);
+        await shot(`mbrowser-machines-profile-${width}`);
+    }
+
+    // The list open, at a phone's width.
+    await load(VIEWPORTS.mobile, "user");
+    await page.evaluate(`document.querySelector(".machine-chrome-profile")?.scrollIntoView({ block: "center" })`);
+    await page.evaluate(`document.querySelector(".machine-chrome-profile button").click()`);
+    await until(async () => await inPage<boolean>(`return JSON.stringify(document.querySelector(".pop-menu-row") !== null)`), "the profiles listed");
+    assert.deepEqual(await inPage<string[]>(`return JSON.stringify([...document.querySelectorAll(".pop-menu-row")].map((row) => row.innerText.trim()))`), [
+        "None (Pi's browser asks)",
+        "Khách A",
+        "Tuấn",
+        "Gấu",
+        "Shop (Profile 4)",
+        "Shop (Profile 5)",
+    ]);
+    console.log(`layout profile-open 390: ${JSON.stringify(parseLayout(await page.evaluate(`return ${layoutCheck(390)}`), 390)?.totals)}`);
+    await shot("mbrowser-machines-profile-open-390");
 });

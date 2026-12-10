@@ -18,7 +18,8 @@
  * other features (the setting changed while pi-phone was away) starts again, as one in the other mode does.
  *
  * Your Chrome (PP-621, `browser.machineMode` "user"): the machine's Google Chrome as a window, on a copy of the profile
- * its owner last used there (`USER_COPY`: their sign-ins, without caches, sessions or locks), started with nothing but
+ * its owner chose there (`browser.chromeProfile`; none chosen, refused with the profiles there, never one picked;
+ * `USER_COPY`: their sign-ins, without caches, sessions or locks), started with nothing but
  * `--remote-debugging-port=<a free port>` and `--user-data-dir`: no headless, no automation flag, no other flag at all
  * (stealth, when on, is in the page's world only). A fixed port, as port 0 sets `navigator.webdriver` (Chrome 157,
  * measured). Chrome refuses DevTools on its default user data dir ("DevTools remote debugging requires a non-default
@@ -63,6 +64,11 @@ export type WindowOptions = {
     stealth?: () => boolean;
     /** The server's log: what stealth could not read, once (its browser works on without that part). */
     log?: (line: string) => void;
+    /**
+     * Your Chrome's profile to copy (PP-621, the machine's setting `browser.chromeProfile`): its name as Chrome shows it
+     * ("Tuấn"), or its folder ("Profile 3"); none, and your Chrome refuses, naming the profiles there.
+     */
+    chromeProfile?: () => string | undefined;
 };
 
 /** Where the browser keeps its things on the machine, under its home. */
@@ -124,7 +130,7 @@ export function stopScript(): string {
     return [
         `P="$HOME/${BROWSER_DIR}"`,
         ...STOP,
-        'rm -f "$P/mode" "$P/features" "$P/stealth" "$P/binary" "$P/agent" "$P/facts.json" "$P/local-state.json"',
+        'rm -f "$P/mode" "$P/features" "$P/stealth" "$P/copied" "$P/binary" "$P/agent" "$P/facts.json" "$P/local-state.json"',
         `rm -rf "$P/${USER_COPY}" 2>/dev/null`,
         "true",
     ].join("\n");
@@ -134,7 +140,7 @@ export function stopScript(): string {
  * Where your Chrome keeps its profiles on the machine (PP-621): Windows' `%LOCALAPPDATA%\Google\Chrome\User Data`,
  * macOS's `~/Library/Application Support/Google/Chrome`, Linux's `~/.config/google-chrome` (or under
  * `$CHROME_CONFIG_HOME` or `$XDG_CONFIG_HOME`, as Chrome reads them). The script prints `source <dir>` and `localstate
- * <base64>` of its `Local State` (which profile was used last, and its keys), or exits `LAUNCH_EXIT.noProfile` with
+ * <base64>` of its `Local State` (its profiles and their names, and its keys), or exits `LAUNCH_EXIT.noProfile` with
  * `noprofile <dir>`. It only reads.
  */
 export function chromeProfileScript(windows: boolean): string {
@@ -148,37 +154,147 @@ export function chromeProfileScript(windows: boolean): string {
     ].join("\n");
 }
 
-/**
- * Your Chrome's `Local State` for its copy (PP-621): the profile used last (Chrome's own default, "Default", when it
- * names none), and a `Local State` that knows only that one (so Chrome opens it without a profile picker and without
- * `--profile-directory`) with the keys its cookies and passwords are encrypted with (`os_crypt`). Throws when the file
- * is not JSON or names a profile folder no shell word could hold.
- */
-export function copyLocalState(text: string): { profile: string; localState: string } {
-    let state: { os_crypt?: unknown; profile?: { last_used?: unknown; info_cache?: Record<string, unknown> } };
+type LocalState = { os_crypt?: unknown; profile?: { profiles_order?: unknown; info_cache?: Record<string, unknown> } };
 
+function parseLocalState(text: string): LocalState {
     try {
-        state = JSON.parse(text) as typeof state;
+        return JSON.parse(text) as LocalState;
     } catch {
         throw new Error("its Chrome's Local State is not JSON");
     }
+}
 
-    const used = state.profile?.last_used;
-    const profile = typeof used === "string" && used !== "" ? used : "Default";
+/** A Chrome profile on a machine (PP-621): its folder under the user data dir, and its name as Chrome shows it. */
+export type ChromeProfile = { folder: string; name: string };
 
-    if (!/^[A-Za-z0-9 _.-]+$/.test(profile) || profile === "." || profile === "..") {
-        throw new Error(`its Chrome's last profile has a folder name Pi's browser does not copy: ${JSON.stringify(profile)}`);
+/**
+ * The Chrome profiles a `Local State` knows (PP-621), in Chrome's own order (`profiles_order`, then the rest): each
+ * folder with the name Chrome shows for it (the folder's own when it has none). Throws when the file is not JSON.
+ */
+export function chromeProfilesOf(text: string): ChromeProfile[] {
+    const state = parseLocalState(text);
+    const cache = state.profile?.info_cache ?? {};
+    const order = Array.isArray(state.profile?.profiles_order) ? state.profile.profiles_order.filter((each): each is string => typeof each === "string" && each in cache) : [];
+    const folders = [...new Set([...order, ...Object.keys(cache)])];
+
+    return folders.map((folder) => {
+        const name = (cache[folder] as { name?: unknown } | undefined)?.name;
+
+        return { folder, name: typeof name === "string" && name.trim() !== "" ? name.trim() : folder };
+    });
+}
+
+/** A profile's name as the owner may write it: Unicode composed ("Tuấn" typed or pasted alike), its spaces trimmed. */
+const profileKey = (text: string): string => text.normalize("NFC").trim();
+
+/**
+ * Which of `profiles` the owner chose (PP-621, `browser.chromeProfile`): the one with that name as Chrome shows it, else
+ * the one in that folder, else the one with that name in other capitals. None chosen, none of them, or two with that
+ * name: why, and the profiles there to choose from; Pi's browser never picks one itself.
+ */
+export function chooseChromeProfile(
+    profiles: readonly ChromeProfile[],
+    wanted: string | undefined,
+): { profile: ChromeProfile } | { problem: "none" | "unknown"; profiles: readonly ChromeProfile[] } | { problem: "twice"; profiles: readonly ChromeProfile[]; same: ChromeProfile[] } {
+    const key = profileKey(wanted ?? "");
+
+    if (key === "") {
+        return { problem: "none", profiles };
     }
 
-    const info = state.profile?.info_cache?.[profile];
+    for (const same of [
+        profiles.filter((each) => profileKey(each.name) === key),
+        profiles.filter((each) => each.folder === key),
+        profiles.filter((each) => profileKey(each.name).toLocaleLowerCase() === key.toLocaleLowerCase()),
+    ]) {
+        if (same.length === 1) {
+            return { profile: same[0]! };
+        }
+
+        if (same.length > 1) {
+            return { problem: "twice", profiles, same };
+        }
+    }
+
+    return { problem: "unknown", profiles };
+}
+
+/** The profiles as a message names them: each name, with its folder where two share a name; at most 40. */
+export function profileNames(profiles: readonly ChromeProfile[]): string {
+    const shared = (profile: ChromeProfile) => profiles.filter((each) => profileKey(each.name) === profileKey(profile.name)).length > 1;
+    const names = profiles.slice(0, 40).map((each) => (shared(each) ? `"${each.name}" (${each.folder})` : `"${each.name}"`));
+
+    return names.length === 0 ? "none" : `${names.join(", ")}${profiles.length > 40 ? `, and ${profiles.length - 40} more` : ""}`;
+}
+
+/**
+ * Your Chrome's `Local State` for its copy of the profile in `folder` (PP-621): a `Local State` that knows only that one
+ * (so Chrome opens it without a profile picker and without `--profile-directory`) with the keys its cookies and
+ * passwords are encrypted with (`os_crypt`). Throws when the file is not JSON or the folder's name is one no shell word
+ * could hold.
+ */
+export function copyLocalState(text: string, folder: string): { profile: string; localState: string } {
+    const state = parseLocalState(text);
+
+    if (!/^[A-Za-z0-9 _.-]+$/.test(folder) || folder === "." || folder === "..") {
+        throw new Error(`the Chrome profile's folder has a name Pi's browser does not copy: ${JSON.stringify(folder)}`);
+    }
+
+    const info = state.profile?.info_cache?.[folder];
 
     return {
-        profile,
+        profile: folder,
         localState: JSON.stringify({
             ...(state.os_crypt === undefined ? {} : { os_crypt: state.os_crypt }),
-            profile: { last_used: profile, last_active_profiles: [profile], profiles_order: [profile], info_cache: { [profile]: info ?? { name: profile } } },
+            profile: { last_used: folder, last_active_profiles: [folder], profiles_order: [folder], info_cache: { [folder]: info ?? { name: folder } } },
         }),
     };
+}
+
+/**
+ * Your Chrome's profiles on a machine (PP-621), read there (`chromeProfileScript`): where they are, their `Local State`,
+ * and the profiles it knows. Throws what is missing (no profile there, or a file it cannot read).
+ */
+export async function readChromeProfiles(machine: MachineAccess, windows: boolean): Promise<{ source: string; localState: string; profiles: ChromeProfile[] }> {
+    const { code, out } = await machine.run(chromeProfileScript(windows), 60);
+
+    if (code !== 0) {
+        throw new Error(launchProblem(machine.name, code, out));
+    }
+
+    const source = /^source (.+)$/m.exec(out)?.[1]?.trim();
+    const encoded = /^localstate (\S+)\s*$/m.exec(out)?.[1];
+
+    if (source === undefined || encoded === undefined) {
+        throw new Error(`Pi's browser could not read your Chrome's profiles on ${machine.name}: ${out.trim().slice(0, 300) || `exit ${code}`}`);
+    }
+
+    const localState = Buffer.from(encoded, "base64").toString("utf8");
+
+    try {
+        return { source, localState, profiles: chromeProfilesOf(localState) };
+    } catch (error) {
+        throw new Error(`Pi's browser could not read your Chrome's profiles on ${machine.name}: ${error instanceof Error ? error.message : String(error)}.`);
+    }
+}
+
+/**
+ * Why your Chrome does not start on `name` for `chosen` (PP-621): no profile chosen, none by that name, or two by it;
+ * with the profiles there and where to choose.
+ */
+export function profileProblem(name: string, wanted: string | undefined, chosen: Exclude<ReturnType<typeof chooseChromeProfile>, { profile: ChromeProfile }>): string {
+    const where = `Settings › Machines › ${name} › Chrome profile, or the setting browser.chromeProfile with target ${name}`;
+    const list = `Its Chrome profiles: ${profileNames(chosen.profiles)}.`;
+
+    if (chosen.problem === "none") {
+        return `Pi's browser as your Chrome on ${name} copies one Chrome profile, and none is chosen: Pi's browser does not pick one itself. Choose it in ${where}. ${list}`;
+    }
+
+    if (chosen.problem === "twice") {
+        return `${name} has ${chosen.same.length} Chrome profiles named "${profileKey(wanted ?? "")}" (${chosen.same.map((each) => each.folder).join(", ")}): choose one by its folder in ${where}. ${list}`;
+    }
+
+    return `${name} has no Chrome profile "${profileKey(wanted ?? "")}": choose one of its profiles in ${where}. ${list}`;
 }
 
 /** At most this many Chrome features (`browser.chromeFeatures`, PP-454). */
@@ -367,6 +483,8 @@ export function launchScript({ mode = "headless", windows = false, prepare = "",
         `MODE=${mode}`,
         `FEATURES="${features.join(",")}"`,
         `STEALTH=${stealth ? "on" : "off"}`,
+        // Your Chrome: the profile folder its copy is of; another chosen, it starts again on that one's copy.
+        `COPIED=${word(user ? (profile ?? "") : "")}`,
         agent === undefined ? 'AGENT_MODE=keep; AGENT=""' : `AGENT_MODE=set; AGENT=${word(agent)}`,
         `U="${dir}"`,
         `PF="${portFile}"`,
@@ -385,7 +503,7 @@ export function launchScript({ mode = "headless", windows = false, prepare = "",
         // Running in the other mode, or with other features (a setting changed while pi-phone was away): stopped, and
         // started as they are now.
         // With stealth, also with another user agent than the one asked for (one asked for at all).
-        'if alive && [ "$(cat "$P/mode" 2>/dev/null || echo headless)" = "$MODE" ] && [ "$(cat "$P/features" 2>/dev/null)" = "$FEATURES" ] && [ "$(cat "$P/stealth" 2>/dev/null || echo off)" = "$STEALTH" ] && { [ "$AGENT_MODE" = keep ] || [ "$(cat "$P/agent" 2>/dev/null)" = "$AGENT" ]; }; then',
+        'if alive && [ "$(cat "$P/mode" 2>/dev/null || echo headless)" = "$MODE" ] && [ "$(cat "$P/features" 2>/dev/null)" = "$FEATURES" ] && [ "$(cat "$P/stealth" 2>/dev/null || echo off)" = "$STEALTH" ] && [ "$(cat "$P/copied" 2>/dev/null)" = "$COPIED" ] && { [ "$AGENT_MODE" = keep ] || [ "$(cat "$P/agent" 2>/dev/null)" = "$AGENT" ]; }; then',
         '  echo "binary $(cat "$P/binary" 2>/dev/null)"',
         '  if [ -s "$P/facts.json" ] && [ -s "$P/agent" ]; then echo "facts $(base64 <"$P/facts.json" | tr -d "\\n\\r")"; fi',
         '  echo "port $D"; exit 0',
@@ -393,7 +511,7 @@ export function launchScript({ mode = "headless", windows = false, prepare = "",
         // A Chrome still holding this profile whose DevTools do not answer (its port file lost, or stuck) is stopped: a new
         // one could not take the profile.
         ...STOP,
-        'rm -f "$P/mode" "$P/features" "$P/stealth" "$P/binary" "$P/agent" "$P/facts.json"',
+        'rm -f "$P/mode" "$P/features" "$P/stealth" "$P/copied" "$P/binary" "$P/agent" "$P/facts.json"',
         // A copy of your Chrome's profile goes with the Chrome that used it (user mode makes a new one below).
         `rm -rf "$P/${USER_COPY}" 2>/dev/null`,
         // Uploads a day old go.
@@ -490,6 +608,7 @@ export function launchScript({ mode = "headless", windows = false, prepare = "",
         'echo "$MODE" >"$P/mode"',
         'echo "$FEATURES" >"$P/features"',
         'echo "$STEALTH" >"$P/stealth"',
+        'printf "%s\\n" "$COPIED" >"$P/copied"',
         'printf "%s" "$AGENT" >"$P/agent"',
         'echo "$C" >"$P/binary"',
         'echo "binary $C"',
@@ -580,7 +699,7 @@ export class MachineEngine implements BrowserEngine {
     readonly #window: WindowOptions;
     /** The forward of Chrome's DevTools port, while it lasts, and the mode and features Chrome was started with. */
     #forward:
-        | { port: number; remote: number; mode: MachineBrowserMode; features: string; stealth: boolean; facts: BrowserFacts | undefined; family: BrowserFamily; close(): void }
+        | { port: number; remote: number; mode: MachineBrowserMode; features: string; stealth: boolean; profile: string; facts: BrowserFacts | undefined; family: BrowserFamily; close(): void }
         | undefined;
     #starting: Promise<number> | undefined;
     /** What was logged already: each problem once while the engine lasts. */
@@ -663,10 +782,15 @@ export class MachineEngine implements BrowserEngine {
             // Your Chrome (PP-621) gets no Chrome features: no flag but DevTools' port and its copy.
             const features = mode === "user" ? [] : (this.#window.features?.() ?? []);
             const stealth = this.#window.stealth?.() === true;
+            // Your Chrome's profile, as the owner chose it (none: refused below, with the profiles there).
+            const profile = mode === "user" ? (this.#window.chromeProfile?.() ?? "").normalize("NFC").trim() : "";
 
-            // A Chrome started in the other mode, or with other features or stealth, is started again as they are now (the
-            // launch script stops it).
-            if (this.#forward !== undefined && (this.#forward.mode !== mode || this.#forward.features !== features.join(",") || this.#forward.stealth !== stealth)) {
+            // A Chrome started in the other mode, or with other features, stealth or profile, is started again as they are
+            // now (the launch script stops it).
+            if (
+                this.#forward !== undefined &&
+                (this.#forward.mode !== mode || this.#forward.features !== features.join(",") || this.#forward.stealth !== stealth || this.#forward.profile !== profile)
+            ) {
                 this.#forward.close();
                 this.#forward = undefined;
             }
@@ -689,7 +813,7 @@ export class MachineEngine implements BrowserEngine {
             /** Start Chrome there (or keep the one running as asked), and forward its DevTools port. */
             const launch = async (agent?: string) => {
                 const windows = this.#window.platform === "windows";
-                const yours = mode === "user" ? await this.#yourProfile(windows) : undefined;
+                const yours = mode === "user" ? await this.#yourProfile(windows, profile) : undefined;
                 const script = launchScript({
                     mode,
                     windows,
@@ -792,6 +916,7 @@ export class MachineEngine implements BrowserEngine {
                 mode,
                 features: features.join(","),
                 stealth,
+                profile,
                 facts,
                 family,
                 close: () => {
@@ -809,28 +934,23 @@ export class MachineEngine implements BrowserEngine {
     }
 
     /**
-     * Your Chrome's profile (PP-621): where it is on the machine and which was used last, read there; the copy's
-     * `Local State` (only that profile, and its keys) staged beside the copy for the launch script.
+     * Your Chrome's profile (PP-621): where its profiles are on the machine, read there, and the one the owner chose
+     * (`WindowOptions.chromeProfile`); none chosen, or none or two by that name, refused with the profiles there. The
+     * copy's `Local State` (only that profile, and its keys) staged beside the copy for the launch script.
      */
-    async #yourProfile(windows: boolean): Promise<{ source: string; profile: string }> {
+    async #yourProfile(windows: boolean, wanted: string): Promise<{ source: string; profile: string }> {
         const name = this.#machine.name;
-        const { code, out } = await this.#machine.run(chromeProfileScript(windows), 60);
+        const { source, localState, profiles } = await readChromeProfiles(this.#machine, windows);
+        const chosen = chooseChromeProfile(profiles, wanted);
 
-        if (code !== 0) {
-            throw new Error(launchProblem(name, code, out));
-        }
-
-        const source = /^source (.+)$/m.exec(out)?.[1]?.trim();
-        const encoded = /^localstate (\S+)\s*$/m.exec(out)?.[1];
-
-        if (source === undefined || encoded === undefined) {
-            throw new Error(`Pi's browser could not read your Chrome's profiles on ${name}: ${out.trim().slice(0, 300) || `exit ${code}`}`);
+        if (!("profile" in chosen)) {
+            throw new Error(profileProblem(name, wanted, chosen));
         }
 
         let copied: { profile: string; localState: string };
 
         try {
-            copied = copyLocalState(Buffer.from(encoded, "base64").toString("utf8"));
+            copied = copyLocalState(localState, chosen.profile.folder);
         } catch (error) {
             throw new Error(`Pi's browser could not copy your Chrome profile on ${name}: ${error instanceof Error ? error.message : String(error)}.`);
         }

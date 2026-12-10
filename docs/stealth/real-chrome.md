@@ -4,7 +4,7 @@ Two ways Pi's browser can be a person's real Google Chrome on a machine:
 
 1. **Your Chrome** (new): **Settings › Machines › Pi's browser here › Your Chrome (a copy)**
    (`browser.machineMode` `user`). pi-phone starts the machine's Google Chrome as a window on a copy of the Chrome
-   profile used last there. Design: DESIGN.md, "Pi's browser on a machine › Your Chrome". Code:
+   profile the owner chose there (**Chrome profile** under it, or `browser.chromeProfile`). Design: DESIGN.md, "Pi's browser on a machine › Your Chrome". Code:
    `src/server/browser/machine-engine.ts` (`chromeProfileScript`, `copyLocalState`, `launchScript` with `mode: "user"`).
 2. **A Chrome of yours attached** (`browser_attach`, the owner turned on remote debugging himself): Pi only attaches.
    Nothing of the browser changes: no user agent, size, touch or focus emulation, no script in its pages' world;
@@ -22,7 +22,14 @@ chrome --remote-debugging-port=<a free fixed port> --user-data-dir=~/.pi/mobile/
 Nothing else: no `--headless`, no `--enable-automation`, no `--disable-blink-features`, no `--no-first-run`, no
 `--no-sandbox`, no Chrome features, no window flags. Stealth (on by default) is only in the page's world, as in PP-619.
 
-The copy: the profile folder named by `Local State`'s `profile.last_used` ("Default" when none), without caches
+Which profile: the one the owner chose, by its name as Chrome shows it in `Local State` ("Tuấn") or its folder
+("Profile 3"); never the one used last, which on the owner's laptop (30-odd work and client profiles) may be a
+client's. None chosen, a name no profile has, or one two share: refused before anything is copied, with the list, e.g.
+`Pi's browser as your Chrome on tualh-laptop copies one Chrome profile, and none is chosen: Pi's browser does not pick
+one itself. Choose it in Settings › Machines › tualh-laptop › Chrome profile, or the setting browser.chromeProfile with
+target tualh-laptop. Its Chrome profiles: "Tuấn", "Gấu", …`.
+
+The copy: that profile's folder, without caches
 (`Cache`, `Code Cache`, `GPUCache`, the Dawn and shader caches, `CacheStorage`, `ScriptCache`, `blob_storage`), the last
 session's tabs (`Sessions`, `Current *`, `Last *`) and locks (LevelDB `LOCK`; `Singleton*`, `lockfile`,
 `DevToolsActivePort` live beside the profiles and are never copied). Its `Local State` keeps only that profile and
@@ -96,9 +103,11 @@ For the owner, once a pi-phone build with this change is installed (about 5 minu
    stops with a message saying so). Stay signed in, screen unlocked.
 2. On the phone: **Settings › Machines › tualh-laptop › Pi's browser here → Your Chrome (a copy)**, or
    ask Pi to set `browser.machineMode` to `user` for tualh-laptop and approve the card.
-3. Tell Pi in a session: "PP-621: measure the laptop". Pi opens the five PP-618 pages with `browser_open` (machine
+3. Just under it, **Chrome profile → Tuấn** (your own, not a client's), or ask Pi to set `browser.chromeProfile` to
+   `Tuấn` for tualh-laptop and approve the card.
+4. Tell Pi in a session: "PP-621: measure the laptop". Pi opens the five PP-618 pages with `browser_open` (machine
    tualh-laptop), reads the same values, and adds them here.
-4. Afterwards set it back to *Headless (no window)* the same way: the copy is removed when Chrome stops.
+5. Afterwards set it back to *Headless (no window)* the same way: the copy is removed when Chrome stops.
 
 ## On the phone: the phone's own Chrome
 

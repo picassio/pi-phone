@@ -2417,6 +2417,13 @@ export function createApi(options: HttpOptions, auth: Auth) {
             });
         }
 
+        // The Chrome profiles on a machine (PP-621), read there, for your Chrome's profile in Settings › Machines.
+        if (first === "machines" && second !== undefined && third === "chrome-profiles" && method === "GET") {
+            requireOwner(user);
+
+            return json(response, 200, await app.machineChromeProfiles(user, second));
+        }
+
         if (first === "machines" && second === "health" && method === "GET") {
             requireOwner(user);
 
@@ -2506,11 +2513,16 @@ export function createApi(options: HttpOptions, auth: Auth) {
             requireOwner(user);
 
             if (third === undefined) {
-                const { browserMode, ...rest } = await readJson<Record<string, unknown>>(request);
+                const { browserMode, chromeProfile, ...rest } = await readJson<Record<string, unknown>>(request);
 
                 // How Pi's browser runs there (PP-274): through the app, which starts its Chrome again in the new mode.
                 if (browserMode !== undefined) {
                     await app.setMachineBrowserMode(user, second, browserMode);
+                }
+
+                // Your Chrome's profile there (PP-621): through the app, which starts it again on the new one's copy.
+                if (chromeProfile !== undefined) {
+                    await app.setMachineChromeProfile(user, second, chromeProfile === null ? "" : chromeProfile);
                 }
 
                 return json(response, 200, Object.keys(rest).length === 0 ? app.machines.get(second) : await app.machines.edit(second, rest));

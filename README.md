@@ -811,7 +811,10 @@ No Termux, no laptop, no cloud VM.
     or the screen is locked. The headless machine tool has no window; macOS comes later. When someone clicks, types or
     scrolls in that window (not Pi, not the panel), the panel says the window is in use on the machine, and Pi is told.
   - **As your Chrome**: *Your Chrome (a copy)* in the same place (`browser.machineMode` `user`) opens
-    the machine's Google Chrome as a window on a copy of the Chrome profile you used last there, so Pi browses with
+    the machine's Google Chrome as a window on a copy of the Chrome profile you choose there (**Chrome profile** under
+    it, read from the machine, or `browser.chromeProfile`: its name as Chrome shows it, such as "Tuấn", or its
+    folder; with none chosen, a name no profile has or one two share, Pi's browser refuses and lists the profiles,
+    never picking one itself; a change restarts it on the new one's copy), so Pi browses with
     your sign-ins in a real Chrome that pages cannot tell from yours: its command line has DevTools' port (a free fixed
     one) and the copy's folder, nothing else (no headless, no automation flag). The copy leaves out caches, the last
     session's tabs and lock files, is made again at each start and removed when Pi's browser there stops; your own

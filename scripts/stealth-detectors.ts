@@ -88,6 +88,8 @@ const engine = new MachineEngine(access, {
     platform: "linux",
     prepare: () => (process.env.DISPLAY === undefined ? "" : `export DISPLAY=${process.env.DISPLAY}`),
     stealth: () => values.stealth === "on",
+    // Your Chrome copies the profile chosen, never one it picks: the one Google Chrome made above, by its folder.
+    chromeProfile: () => "Default",
 });
 // As the app's `#makeBrowser` makes it for `browser_open machine:`.
 const browser = new PiBrowser({
