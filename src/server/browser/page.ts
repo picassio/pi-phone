@@ -1917,6 +1917,13 @@ export class BrowserPage {
         return shown ?? [];
     }
 
+    /** The page's view in CSS pixels (`innerWidth` × `innerHeight`, scroll bars in): a person's own window's (PP-627). */
+    async windowSize(): Promise<{ width: number; height: number } | undefined> {
+        const view = await this.evaluate<{ w: number; h: number } | undefined>("({w: innerWidth, h: innerHeight})");
+
+        return view !== undefined && view.w > 0 && view.h > 0 ? { width: Math.round(view.w), height: Math.round(view.h) } : undefined;
+    }
+
     /** How long a read of the page may take before Pi says the page does not answer (a test shortens it). */
     answerMs = 30_000;
 

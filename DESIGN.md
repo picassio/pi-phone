@@ -3516,7 +3516,12 @@ so Pi changes them through the settings tools; "the last session" is the one the
       identity; UA-sniffing sites serve their desktop page there. Off, it is the Pixel 8 emulation as before.
     - **A person's own Chrome attached** (`BrowserEngine.keepsWindow`, PP-618's combo 6): no emulation of any kind
       (size, user agent, touch, focus, no page-world script); `browser_size` is refused; with stealth, only Pi's quiet
-      ways (isolated reads, hand input).
+      ways (isolated reads, hand input). Its view (`BrowserState.viewport`, PP-627) is the window's own, `innerWidth` ×
+      `innerHeight` read as the tab is taken in and again when the screencast's frames change shape (resized there):
+      the panel's frame takes that shape (a page over 600 px wide as wide as the panel lets it be, a narrower one at most
+      460 px, as a phone), taps map against it, and the frames go up to twice it (1600 × 1720 at most), not twice
+      412 px. While the session's run works between its steps, the panel's status says so ("Pi is working: the page
+      waits for its next step."), not "Pi is not browsing now.".
     - Measured (`docs/stealth/`, devbox-01, Chrome 157): sannysoft 1 failure → 0 (headless and a window); creepjs
       headless 67 % → 0 % (window 33 % → 0 %), stealth 0 %.
   - **HTML-in-Canvas in screenshots** (PP-454). The screenshot renderer is Android System WebView, measured on the

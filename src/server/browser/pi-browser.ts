@@ -837,6 +837,10 @@ export type BrowserState = {
     session: number | null;
     /** A person took it over: Pi's actions wait until they hand it back. */
     takenOver: boolean;
+    /**
+     * The tab in front's view in CSS pixels, which the panel's frame takes the shape of and maps taps against: the size's
+     * (`SIZES`), or a kept window's own (PP-627: an attached Chrome at 988 px wide).
+     */
     viewport: { width: number; height: number };
     /** Phone or Desktop: the size its pages are laid out at. */
     size: BrowserSize;
@@ -935,7 +939,12 @@ export type PiBrowserOptions = {
  * A tab Pi has: its page, and what it read there last (for the next action's numbers). A window a page opened knows that
  * page's tab (`opener`): when the window closes itself, that tab comes back to the front.
  */
-type Tab = { id: string; page: BrowserPage; observed: Observed | undefined; elements: Element[]; url: string; title: string; opener?: Tab };
+/**
+ * A tab Pi's browser has. `window`: the page's own view in CSS pixels, in a person's own browser that keeps its window
+ * (`BrowserEngine.keepsWindow`, PP-627): any size, not one of `SIZES`; read as the tab is taken in, and again when the
+ * screencast's frames change shape (the window resized there).
+ */
+type Tab = { id: string; page: BrowserPage; observed: Observed | undefined; elements: Element[]; url: string; title: string; opener?: Tab; window?: { width: number; height: number } };
 
 /**
  * Who asks for an action (PP-469): a session by its number, or a call of one of Pi's assistant messages (`message`, its
@@ -1077,6 +1086,11 @@ export class PiBrowser {
             await page.keepDownloads(await this.#options.engine.downloads.dir());
         }
 
+        // A person's own window keeps its size (PP-627): the panel draws it as it is.
+        if (this.#options.engine.keepsWindow === true) {
+            tab.window = await page.windowSize().catch(() => undefined);
+        }
+
         // A window on a machine's screen: input there that Pi did not send is someone's at the machine (PP-274).
         if (this.#options.engine.visibleOn !== undefined) {
             await page.watchInput(() => this.#outsideInput());
@@ -1157,18 +1171,69 @@ export class PiBrowser {
 
         this.#stopFrames?.();
         this.#tab = tab;
-        // Another page: its own pictures, its own tries.
+        // Another page: its own pictures, its own tries, and its own window's size.
         this.#lastFrame = undefined;
         this.#frameTries = 0;
+        this.#castShape = undefined;
 
-        if (this.#state.pictureError !== null) {
-            this.#set({ pictureError: null });
+        const viewport = this.#viewportOf(tab);
+        const moved = viewport.width !== this.#state.viewport.width || viewport.height !== this.#state.viewport.height;
+
+        if (this.#state.pictureError !== null || moved) {
+            this.#set({ ...(this.#state.pictureError !== null ? { pictureError: null } : {}), ...(moved ? { viewport } : {}) });
         }
 
         // Pictures for those watching are extra: their failure never fails Pi's work.
         if (tab !== undefined && this.#watchers > 0) {
             void this.#startFrames().catch((error: unknown) => this.#options.log(`browser frames: ${String(error)}`));
         }
+    }
+
+    /** The view `tab` shows, in CSS pixels: a kept window's own, else the session's size's. */
+    #viewportOf(tab: Tab | undefined): { width: number; height: number } {
+        return tab?.window ?? { width: SIZES[this.#state.size].width, height: SIZES[this.#state.size].height };
+    }
+
+    /** The shape of the screencast's last frame (its metadata's device size), to hear a kept window resized. */
+    #castShape: string | undefined;
+
+    /**
+     * A frame of `tab`'s screencast came with `metadata`: in a kept window, a new shape is the window resized there, so its
+     * size is read again (the page's CSS pixels: the frame's are device-independent ones, which a zoomed page's differ
+     * from) and the panel follows (PP-627).
+     */
+    #heardShape(tab: Tab, metadata: { deviceWidth?: number; deviceHeight?: number } | undefined): void {
+        if (this.#options.engine.keepsWindow !== true || metadata?.deviceWidth === undefined || metadata.deviceHeight === undefined) {
+            return;
+        }
+
+        const shape = `${Math.round(metadata.deviceWidth)}x${Math.round(metadata.deviceHeight)}`;
+
+        if (shape === this.#castShape) {
+            return;
+        }
+
+        const first = this.#castShape === undefined;
+
+        this.#castShape = shape;
+
+        // The first frame's shape is the one the tab was read at when taken in, unless it was not read then.
+        if (first && tab.window !== undefined) {
+            return;
+        }
+
+        void tab.page.windowSize().then(
+            (size) => {
+                if (size === undefined || this.#tab !== tab || (size.width === tab.window?.width && size.height === tab.window?.height)) {
+                    return;
+                }
+
+                tab.window = size;
+                this.#set({ viewport: size });
+                this.#castSizeChanged();
+            },
+            () => {},
+        );
     }
 
     /** The tab in front, opened on first use: the tabs the engine kept (a server restart), or a new one. */
@@ -2803,6 +2868,10 @@ export class PiBrowser {
             }
 
             this.#shown(page, { jpeg: String(params.data), width: metadata?.deviceWidth ?? this.#state.viewport.width, height: metadata?.deviceHeight ?? this.#state.viewport.height });
+
+            if (tab === this.#tab) {
+                this.#heardShape(tab, metadata);
+            }
         });
 
         try {

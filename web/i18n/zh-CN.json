@@ -1981,6 +1981,7 @@
     "Close the panel": "关闭面板",
     "You have the page: Pi waits until you hand it back.": "页面由你控制：Pi 会等你交还。",
     "Pi is not browsing now.": "Pi 当前没有在浏览。",
+    "Pi is working: the page waits for its next step.": "Pi 正在工作：页面在等它的下一步。",
     "Pi's browser opens when Pi browses: ask Pi to open a page, or to do something on a site.": "Pi 浏览网页时会打开它的浏览器：让 Pi 打开一个页面，或在某个网站上做点事。",
     "Close this session's tabs": "关闭此会话的标签页",
     "Hide Pi's browser": "隐藏 Pi 的浏览器",

@@ -38,6 +38,9 @@ class FakeDevtools {
     #frames = 0;
     /** Whether a screencast runs: Chrome refuses a second start while one does ("Screencast is already active"). */
     casting = false;
+    /** The page's view (`innerWidth` × `innerHeight`), and the screencast frames' device size. */
+    view = { w: 1280, h: 800 };
+    device = { deviceWidth: 1280, deviceHeight: 800 };
 
     constructor() {
         this.#server.on("connection", (socket) => {
@@ -86,7 +89,7 @@ class FakeDevtools {
                 }
 
                 if (method === "Runtime.evaluate") {
-                    return answer({ result: { type: "string", value: "" } });
+                    return answer(String(params?.expression).includes("innerWidth") ? { result: { type: "object", value: this.view } } : { result: { type: "string", value: "" } });
                 }
 
                 answer({});
@@ -101,7 +104,7 @@ class FakeDevtools {
     /** A screencast frame, as Chrome sends one. */
     cast(): void {
         this.#frames += 1;
-        this.#socket?.send(JSON.stringify({ method: "Page.screencastFrame", params: { data: "RlJBTUU=", sessionId: this.#frames, metadata: { deviceWidth: 1280, deviceHeight: 800 } } }));
+        this.#socket?.send(JSON.stringify({ method: "Page.screencastFrame", params: { data: "RlJBTUU=", sessionId: this.#frames, metadata: this.device } }));
     }
 
     /** The frames acknowledged, by their session ids. */
@@ -144,7 +147,8 @@ after(async () => {
     cleanUp();
 });
 
-const engineOf = (devtools: FakeDevtools): BrowserEngine => ({
+const engineOf = (devtools: FakeDevtools, more: Partial<BrowserEngine> = {}): BrowserEngine => ({
+        ...more,
         label: "the fake Chrome",
         popups: false,
         asksWindows: false,
@@ -162,10 +166,10 @@ const engineOf = (devtools: FakeDevtools): BrowserEngine => ({
         stage: async (name: string) => name,
 });
 
-async function browserOn(devtools: FakeDevtools, tuning: { ackWaitMs?: number } = {}, log: (line: string) => void = () => {}) {
+async function browserOn(devtools: FakeDevtools, tuning: { ackWaitMs?: number } = {}, log: (line: string) => void = () => {}, more: Partial<BrowserEngine> = {}) {
     await devtools.listening();
 
-    const engine = engineOf(devtools);
+    const engine = engineOf(devtools, more);
     const frames: BrowserFrame[] = [];
     let state: BrowserState | undefined;
     const browser = new PiBrowser({
@@ -406,4 +410,47 @@ test("a picture from the screencast is enough: no retry while frames come, thoug
     await new Promise((resolve) => setTimeout(resolve, 500));
     assert.equal(devtools.count("Page.startScreencast"), 1, "not started again");
     assert.equal(state().pictureError, null);
+});
+
+// PP-627: a person's own window (an attached Chrome, 988 px wide on the owner's laptop) was drawn in the size's frame
+// (a phone's 412 × 860): squashed, and blurred (the screencast capped at twice 412 px wide). Its own view now, read as
+// the tab is taken in, and again when the window is resized there (the frames change shape).
+test("a kept window: the panel's view is the window's own, the frames as big as it, and a resize there is followed (PP-627)", async () => {
+    const devtools = new FakeDevtools();
+
+    devtools.view = { w: 988, h: 742 };
+    devtools.device = { deviceWidth: 988, deviceHeight: 742 };
+
+    const { browser, state } = await browserOn(devtools, {}, () => {}, { keepsWindow: true });
+
+    assert.deepEqual(state().viewport, { width: 988, height: 742 }, "its own view, not a size's");
+    browser.watch();
+    await until(() => devtools.castSizes().length === 1, "the cast");
+    assert.deepEqual(devtools.castSizes()[0], { maxWidth: 1600, maxHeight: 1484 }, "frames up to twice its own view");
+
+    // The same shape again: nothing read again.
+    const reads = () => devtools.params.filter((each) => each.method === "Runtime.evaluate" && String(each.params.expression).includes("innerWidth")).length;
+    const before = reads();
+
+    devtools.cast();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.equal(reads(), before);
+
+    // Resized there: the frames' shape changes, the view is read again, and the panel follows.
+    devtools.view = { w: 1400, h: 900 };
+    devtools.device = { deviceWidth: 1400, deviceHeight: 900 };
+    devtools.cast();
+    await until(() => state().viewport.width === 1400, "the new view");
+    assert.deepEqual(state().viewport, { width: 1400, height: 900 });
+});
+
+test("a window the size's: its view is the size's, never read of the page", async () => {
+    const devtools = new FakeDevtools();
+
+    devtools.view = { w: 988, h: 742 };
+
+    const { state } = await browserOn(devtools);
+
+    assert.deepEqual(state().viewport, { width: 1280, height: 800 });
+    assert.equal(devtools.params.filter((each) => each.method === "Runtime.evaluate" && String(each.params.expression).includes("innerWidth")).length, 0);
 });
