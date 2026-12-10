@@ -160,6 +160,7 @@ type Captured = {
     mcp: Context;
     "mcp-loaded": Context;
     "browser-loaded": Context;
+    relay: Context;
     subagent: Context;
     files: Record<string, string>;
 };
@@ -467,7 +468,7 @@ const requests = (tree: number) => results.filter((result) => result.job.tree ==
 const report = [
     `# prompt-eval, ${new Date().toISOString().slice(0, 10)}`,
     "",
-    `Model ${MODEL} on Anthropic, subscription account ${ACCOUNT}, ${RUNS} run${RUNS === 1 ? "" : "s"} of each of ${scenarios.length} scenarios (${(["phone", "machine", "pinned", "mcp", "mcp-loaded", "browser-loaded", "subagent"] as const).map((variant) => `${scenarios.filter((each) => each.variant === variant).length} ${variant}`).join(", ")}).`,
+    `Model ${MODEL} on Anthropic, subscription account ${ACCOUNT}, ${RUNS} run${RUNS === 1 ? "" : "s"} of each of ${scenarios.length} scenarios (${(["phone", "machine", "pinned", "mcp", "mcp-loaded", "browser-loaded", "relay", "subagent"] as const).map((variant) => `${scenarios.filter((each) => each.variant === variant).length} ${variant}`).join(", ")}).`,
     "",
     `| Scenario | Variant | ${trees.map((tree) => tree.label).join(" | ")} |`,
     `|---|---|${trees.map(() => "---|").join("")}`,

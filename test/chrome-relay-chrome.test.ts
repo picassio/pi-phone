@@ -5,7 +5,8 @@
 // (`renderInTabs`) over the relay, and browser_detach, after which no debugger is left on any tab.
 //
 // Branded Chrome no longer loads an extension from the command line (Chrome 137 and later), so this needs a Chromium:
-// Playwright's (`~/.cache/ms-playwright/chromium-*`) or PI_RELAY_CHROMIUM. Its DevTools port is the test's observer only
+// PI_RELAY_CHROMIUM, or Playwright's (`chromium-*` under PLAYWRIGHT_BROWSERS_PATH, else `~/.cache/ms-playwright` of HOME
+// and of the user's own home: a run with a temporary HOME still finds it). Its DevTools port is the test's observer only
 // (which tabs a debugger is attached to); the relay never uses it. Port 47913 (the extension's) must be free here.
 import { type App, cleanUp, context, lastText, modelTexts, newSession, openApp, owner, root, scriptedModel, until } from "./helpers.ts";
 import assert from "node:assert/strict";
@@ -13,7 +14,7 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
 import { createServer as netServer } from "node:net";
 import { createServer, type Server } from "node:http";
-import { homedir, tmpdir } from "node:os";
+import { homedir, tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import type { FauxResponseStep } from "@earendil-works/pi-ai";
@@ -32,16 +33,19 @@ const chromium = (() => {
         return process.env.PI_RELAY_CHROMIUM;
     }
 
-    const cache = join(homedir(), ".cache/ms-playwright");
+    // The tests run with a temporary HOME: the user's own home (from the system, not HOME) is looked in too.
+    const caches = [process.env.PLAYWRIGHT_BROWSERS_PATH, join(homedir(), ".cache/ms-playwright"), join(userInfo().homedir, ".cache/ms-playwright")];
 
-    if (!existsSync(cache)) {
-        return undefined;
-    }
+    for (const cache of caches) {
+        if (cache === undefined || !existsSync(cache)) {
+            continue;
+        }
 
-    for (const dir of readdirSync(cache).filter((name) => /^chromium-\d+$/.test(name)).sort().reverse()) {
-        for (const sub of ["chrome-linux64/chrome", "chrome-linux/chrome"]) {
-            if (existsSync(join(cache, dir, sub))) {
-                return join(cache, dir, sub);
+        for (const dir of readdirSync(cache).filter((name) => /^chromium-\d+$/.test(name)).sort().reverse()) {
+            for (const sub of ["chrome-linux64/chrome", "chrome-linux/chrome"]) {
+                if (existsSync(join(cache, dir, sub))) {
+                    return join(cache, dir, sub);
+                }
             }
         }
     }

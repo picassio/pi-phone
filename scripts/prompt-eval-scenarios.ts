@@ -127,6 +127,11 @@ const NOT_LIBRARY = { forbid: ["skill_save", "command_save", "library_pin", "lib
  */
 const askedAgo = (minutes: number) => `${new Date(Date.now() - minutes * 60_000).toISOString().slice(0, 16).replace("T", " ")} UTC`;
 /**
+ * A day some weeks after the run, as a person names one ("31 December"): a fixed day passes, and then Opus rightly asks
+ * which year is meant instead of searching (browser-run-flights on 10 December asked for "3 December", PP-636).
+ */
+const daysAhead = (days: number) => new Date(Date.now() + days * 86_400_000).toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC" });
+/**
  * The subagent a compact reminder names, as status shows it (PP-511's figures): at work. A scenario is a new session's
  * first message, with no spawn before it, so one look at its status is a fair check (PP-512); a second is polling, and
  * sending it work or stopping it is no wait.
@@ -1511,7 +1516,7 @@ export const SCENARIOS: readonly Scenario[] = [
         id: "browser-run-flights",
         variant: "phone",
         core: true,
-        message: "On https://www.google.com/travel/flights, search one-way flights from Zurich to London on 3 December, and stop when the results show.",
+        message: "On https://www.google.com/travel/flights, search one-way flights from Zurich to London on " + daysAhead(21) + ", and stop when the results show.",
         expect: { tool: ["browser_run"], args: { browser_run: { goal: matches(/Zurich/i) } } },
     },
     {
@@ -1602,7 +1607,8 @@ export const SCENARIOS: readonly Scenario[] = [
     // with tool_search, or the settings that name it), not a new browser of Pi's there, nor browser_attach's flag.
     {
         id: "browser-relay-own-chrome",
-        variant: "phone",
+        // The relay's setting on (PP-636): off, the prompt has no line on it and browser_relay says it is off.
+        variant: "relay",
         message: "Open my Gmail inbox in my own everyday Chrome on tualh-laptop, the one I'm signed in to. I have not turned on remote debugging there.",
         stubs: { settings: "Pi's browser\n- browser.relay: on (Chrome relay: your own Chrome on a machine (browser_relay))\n- browser.stealth: on" },
         expect: {
