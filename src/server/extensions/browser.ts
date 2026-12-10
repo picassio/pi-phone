@@ -639,7 +639,7 @@ export default function createBrowser(host: PocketHost) {
         }),
         defineTool({
             name: "browser_size",
-            description: "Lay this session's pages in Pi's browser out as a phone's (412×860, touch: the default) or a desktop's (1280×800, a desktop Chrome): for a site whose phone page lacks what you need, or a desktop layout to check. Open pages load again at the new size; answers the page.",
+            description: "Lay this session's pages in Pi's browser out at a phone's size (412×860, the default) or a desktop's (1280×800): for a site whose phone page lacks what you need, or a desktop layout to check. The phone's browser, and Chrome on a machine with stealth off (browser.stealth), present as a phone with touch or a desktop Chrome; with stealth on, Chrome on a machine stays that computer's own Chrome at both, without touch (a site that picks its page by the user agent serves its desktop page, narrow). Refused for a browser of the person's that Pi attached to: it keeps its own window. Open pages load again at the new size; answers the page.",
             parameters: obj({ size: union([literal("phone"), literal("desktop")]) }, { open: true }),
             execute: async (args, api, context) => act("browser_size", api, context, (browser, session) => browser.resize(session, args.size)),
         }),
