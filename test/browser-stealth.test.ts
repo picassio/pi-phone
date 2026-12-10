@@ -28,10 +28,18 @@ const real = { skip: chrome === undefined ? "no Chrome on this machine (CI runs 
 /** A worker's GPU (WebGL in an OffscreenCanvas) and how its getParameter reads: in single quotes only. */
 const WORKER_GPU = `(() => { try { const gl = new OffscreenCanvas(1, 1).getContext('webgl'); const i = gl.getExtension('WEBGL_debug_renderer_info'); return [gl.getParameter(i.UNMASKED_RENDERER_WEBGL), Function.prototype.toString.call(gl.getParameter)]; } catch (e) { return String(e); } })()`;
 
-/** What the page's own world sees, written into #out when done (Pi's isolated world reads it from there). */
+/**
+ * What the page's own world sees, sent to the test's server when done (`answerOf`), under the name after the address's
+ * #; and how far it got, every 200 ms, with each step's time from its start (`t`). Not read with Pi's browser while it
+ * runs: browser_eval turns the page's scripts off while it reads, and a timer or an event that comes then is dropped
+ * (Build #581: polled every 100 ms, the probe lost its ICE-complete event and its 3 s timeout both, and never answered).
+ */
 const PROBE = `(async () => {
-  const r = {};
-  const progress = setInterval(() => { document.getElementById('progress').textContent = JSON.stringify(r); }, 200);
+  const name = location.hash.slice(1);
+  const send = (what) => fetch('/' + what + '?' + name, { method: 'POST', body: JSON.stringify(r) }).catch(() => {});
+  const r = { t: {} }; const t0 = performance.now(); const mark = (step) => { r.t[step] = Math.round(performance.now() - t0); };
+  const progress = setInterval(() => send('progress'), 200);
+  try {
   r.webdriver = navigator.webdriver; r.hasWebdriver = 'webdriver' in navigator;
   r.chrome = typeof window.chrome === 'object' && window.chrome ? Object.keys(window.chrome) : null;
   r.runtime = typeof (window.chrome && window.chrome.runtime);
@@ -57,14 +65,17 @@ const PROBE = `(async () => {
   const gl = document.createElement('canvas').getContext('webgl'); const info = gl && gl.getExtension('WEBGL_debug_renderer_info');
   r.webgl = info ? [gl.getParameter(info.UNMASKED_VENDOR_WEBGL), gl.getParameter(info.UNMASKED_RENDERER_WEBGL)] : null;
   r.window = [outerWidth - innerWidth, outerHeight - innerHeight, screen.width, screen.height, screen.width >= outerWidth];
+  mark('page');
   r.worker = await new Promise((done) => {
     const w = new Worker(URL.createObjectURL(new Blob(["(async () => { const u = navigator.userAgentData; const h = u ? await u.getHighEntropyValues(['platformVersion']) : null; postMessage({ ua: navigator.userAgent, brands: u && u.brands.map(b => b.brand), platformVersion: h && h.platformVersion, webdriver: navigator.webdriver, platform: navigator.platform, gpu: ${WORKER_GPU} }); })()"], { type: 'text/javascript' })));
     w.onmessage = (e) => done(e.data); w.onerror = (e) => done('error ' + e.message); setTimeout(() => done('timeout'), 5000);
   });
+  mark('worker');
   r.sharedWorker = await new Promise((done) => {
     const s = new SharedWorker(URL.createObjectURL(new Blob(["onconnect = async (e) => { const p = e.ports[0]; const u = navigator.userAgentData; const h = u ? await u.getHighEntropyValues(['platformVersion']) : null; p.postMessage({ ua: navigator.userAgent, platformVersion: h && h.platformVersion, gpu: ${WORKER_GPU} }); }"], { type: 'text/javascript' })));
     s.port.onmessage = (e) => done(e.data); s.port.start(); setTimeout(() => done('timeout'), 5000);
   });
+  mark('sharedWorker');
   r.serviceWorker = await (async () => {
     try {
       const reg = await navigator.serviceWorker.register('/sw.js');
@@ -75,14 +86,17 @@ const PROBE = `(async () => {
       });
     } catch (e) { return 'error ' + e.message; }
   })();
+  mark('serviceWorker');
   r.candidates = await new Promise((done) => {
-    const found = []; const pc = new RTCPeerConnection({ iceServers: [] }); pc.createDataChannel('x');
-    pc.onicecandidate = (e) => { if (e.candidate) found.push(e.candidate.candidate); else done(found); };
-    pc.createOffer().then((o) => pc.setLocalDescription(o)); setTimeout(() => done(found), 3000);
+    const found = []; const pc = new RTCPeerConnection({ iceServers: [] }); pc.createDataChannel('x'); mark('rtcMade');
+    pc.onicecandidate = (e) => { if (e.candidate) { found.push(e.candidate.candidate); mark('rtcFirst'); } else { mark('rtcComplete'); done(found); } };
+    pc.createOffer().then((o) => { mark('rtcOffer'); return pc.setLocalDescription(o); }).then(() => mark('rtcLocal')); setTimeout(() => { mark('rtcTimeout'); r.rtcState = [pc.iceGatheringState, pc.signalingState]; done(found); }, 3000);
   });
+  mark('candidates');
   r.globals = Object.getOwnPropertyNames(window).filter((n) => /^__pi|pi.?phone|playwright|puppeteer|cdc_|webdriver/i.test(n));
+  } catch (e) { r.error = String(e && e.stack || e); }
   clearInterval(progress);
-  document.getElementById('out').textContent = JSON.stringify(r);
+  send('answer');
 })()`;
 
 /**
@@ -115,7 +129,7 @@ const INPUT = `(() => {
 })()`;
 
 const PAGES: Record<string, string> = {
-    "/probe": `<!doctype html><title>Probe</title><pre id="out">waiting</pre><pre id="progress"></pre><script>${PROBE}</script>`,
+    "/probe": `<!doctype html><title>Probe</title><body><script>${PROBE}</script></body>`,
     "/sw.js": `self.onmessage = async (e) => { const u = navigator.userAgentData; const h = u ? await u.getHighEntropyValues(['platformVersion']) : null; e.source.postMessage({ ua: navigator.userAgent, platformVersion: h && h.platformVersion, gpu: ${WORKER_GPU} }); };`,
     "/hooks": `<!doctype html><title>Hooks</title><button id="start">Start</button><label>Name <input id="name"></label><button id="done">Done</button><pre id="out">waiting</pre><script>${HOOKS}</script>`,
     "/input": `<!doctype html><title>Input</title><meta name="viewport" content="width=device-width">
@@ -127,9 +141,26 @@ let server: Server;
 let port = 0;
 /** The headers of the last request for each page, by its address. */
 const headers = new Map<string, Record<string, string | string[] | undefined>>();
+/** What each probe sent, by its name: its answer, and how far it got. */
+const sent = { answer: new Map<string, string>(), progress: new Map<string, string>() };
 
 before(async () => {
     server = createServer((request, response) => {
+        const posted = /^\/(answer|progress)\?(\w+)$/.exec(request.url ?? "");
+
+        if (request.method === "POST" && posted !== null) {
+            let body = "";
+
+            request.on("data", (chunk: Buffer) => (body += chunk.toString()));
+            request.on("end", () => {
+                sent[posted[1] as "answer" | "progress"].set(posted[2]!, body);
+                response.writeHead(204);
+                response.end();
+            });
+
+            return;
+        }
+
         const page = PAGES[request.url ?? "/"];
 
         headers.set(request.url ?? "/", request.headers);
@@ -174,6 +205,21 @@ async function out(browser: PiBrowser, until = (value: Record<string, unknown>) 
     assert.fail(`the page did not write its answer; so far: ${"json" in progress ? progress.json.slice(0, 3000) : progress.withheld}`);
 }
 
+/** What the probe named `name` sent as its answer, once it has (`PROBE`); or how far it got, if it has not in 45 s. */
+async function answerOf(name: string): Promise<Record<string, unknown>> {
+    for (const end = Date.now() + 45_000; Date.now() < end; ) {
+        const answer = sent.answer.get(name);
+
+        if (answer !== undefined) {
+            return JSON.parse(answer) as Record<string, unknown>;
+        }
+
+        await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+
+    assert.fail(`the ${name} probe did not answer; so far: ${(sent.progress.get(name) ?? "nothing").slice(0, 3000)}`);
+}
+
 const indexOf = (page: string, pattern: RegExp) => Number(pattern.exec(page)?.[1] ?? assert.fail(`no ${pattern} in:\n${page}`));
 
 test("with stealth, the page sees a person's Chrome on this computer, and every patched function reads as native (PP-619)", real, async () => {
@@ -181,16 +227,19 @@ test("with stealth, the page sees a person's Chrome on this computer, and every 
     const stealthy = newBrowser(true);
 
     try {
-        await plain.open(1, "http://pi.test/probe");
-        await stealthy.open(1, "http://pi.test/probe");
+        await plain.open(1, "http://pi.test/probe#plain");
+        await stealthy.open(1, "http://pi.test/probe#stealthy");
 
-        const before = await out(plain);
-        const now = await out(stealthy);
+        const before = await answerOf("plain");
+        const now = await answerOf("stealthy");
 
         // What gave it away before: webdriver, and a phone's user agent on a computer's browser.
         assert.equal(before.webdriver, true, "a headless Chrome says webdriver");
         assert.match(String(before.ua), /Android/);
         console.log(`without stealth: service worker ${JSON.stringify(before.serviceWorker)}, shared worker ${JSON.stringify(before.sharedWorker)}`);
+        console.log(`the probe's steps, ms from its start: without stealth ${JSON.stringify(before.t)}, with ${JSON.stringify(now.t)}`);
+        assert.equal(before.error, undefined);
+        assert.equal(now.error, undefined);
 
         assert.equal(now.webdriver, false);
         assert.equal(now.hasWebdriver, true, "the property is there, as in Chrome");
