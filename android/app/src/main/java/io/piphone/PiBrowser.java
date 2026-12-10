@@ -87,7 +87,8 @@ import java.util.function.Supplier;
  *
  * With stealth (the setting browser.stealth, PP-620: the server sends `stealth` with the request that makes a tab), the
  * tab is Chrome on Android: Chrome's user agent and Client Hints for this device (ChromeIdentity), no X-Requested-With
- * header, Chrome's viewport (a page's meta viewport, 980 px for a page without one), and the server's preload in each
+ * header where the WebView has the allow list for it (elsewhere it carries `com.android.chrome`, for every WebView of
+ * the process: PiApplication), Chrome's viewport (a page's meta viewport, 980 px for a page without one), and the server's preload in each
  * frame at its document's start (window.chrome, WebRTC without the device's addresses, the permission watch). Its
  * dialogs are answered here as the server says (`dialogs`), and kept for it to read: the WebView tells DevTools of none,
  * and with stealth no script of Pi's answers them in the page.
@@ -543,7 +544,8 @@ final class PiBrowser {
 
     /**
      * A tab with stealth (PP-620), before it loads anything: Chrome on Android's user agent and Client Hints for this
-     * device, no X-Requested-With (the app's package name, on every request a WebView makes), Chrome's viewport, and
+     * device, no X-Requested-With where the WebView has the allow list (without it, the header is on every request a
+     * WebView makes, with Chrome's package name in pi-phone's: PiApplication), Chrome's viewport, and
      * `preload` in every frame at its document's start (main thread).
      *
      * The Requested-With allow list is deprecated in AndroidX WebKit 1.15 (WebView's removal of the header was
@@ -568,7 +570,8 @@ final class PiBrowser {
                 .setModel(ChromeIdentity.model(Build.MODEL))
                 .build());
         settings.setUserAgentString(ChromeIdentity.userAgent(WebSettings.getDefaultUserAgent(context)));
-        // Where the WebView still has it: a WebView without the feature (158 on the owner's phone) keeps the header.
+        // Where the WebView still has it: a WebView without the feature (158 on the owner's phone) keeps the header, with
+        // the name PiApplication gives Chromium (com.android.chrome).
         if (WebViewFeature.isFeatureSupported(WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST)) {
             WebSettingsCompat.setRequestedWithHeaderOriginAllowList(settings, Collections.emptySet());
         }

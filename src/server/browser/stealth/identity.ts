@@ -14,7 +14,8 @@
  * emulation, its device fixed (`EMULATED_PHONE`), as the computer is no phone.
  *
  * pi-phone sends no header of its own to pages: no `X-Requested-With`, no app name in the user agent (the phone's
- * WebView does, and is not this). `Accept-Language` is the browser's own languages, as Chrome writes them.
+ * WebView sends X-Requested-With, with Chrome's package name in it: PiApplication.java; it is not this).
+ * `Accept-Language` is the browser's own languages, as Chrome writes them.
  */
 import { Cdp } from "../cdp.ts";
 

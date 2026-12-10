@@ -3671,11 +3671,29 @@ so Pi changes them through the settings tools; "the last session" is the one the
       ("Android 10; K", `Chrome/<major>.0.0.0`, "Mobile" as the WebView says, as Chrome on Android sends since 110),
       Client Hints from the WebView's own (`WebSettingsCompat.getUserAgentMetadata`: same brands, order, versions and
       GREASE, "Google Chrome" for "Android WebView") with `Build.MODEL` and `Build.VERSION.RELEASE`; no X-Requested-With
-      (`setRequestedWithHeaderOriginAllowList`, empty); Chrome's viewport (wide viewport, overview); the preload in every
-      frame at its document's start (`WebViewCompat.addDocumentStartJavaScript`, origins `*`). It needs the WebView's
-      USER_AGENT_METADATA, REQUESTED_WITH_HEADER_ALLOW_LIST and DOCUMENT_START_SCRIPT: one that lacks them refuses the
+      where the WebView has the allow list (`setRequestedWithHeaderOriginAllowList`, empty); Chrome's viewport (wide
+      viewport, overview); the preload in every frame at its document's start (`WebViewCompat.addDocumentStartJavaScript`,
+      origins `*`). It needs the WebView's USER_AGENT_METADATA and DOCUMENT_START_SCRIPT: one that lacks them refuses the
       tab, naming the feature (no tab without stealth in its place). Cores, memory and touch points are the phone's own,
       Accept-Language its locales, `Sec-Fetch-Dest` already `document` (PP-618's headers): nothing to change there.
+    - **X-Requested-With** (PP-620): a WebView without the allow list (158 on the owner's phone; Google cancelled the
+      header's removal) sends it on every request: navigations, subresources, forms, frames, workers. An app cannot
+      leave it out, only choose the name in it: Chromium reads the app's package name once per process, as WebView
+      starts, from the application (`org.chromium.base.ApkInfo`'s constructor; `BuildInfo` before Chromium split it).
+      `PiApplication` (the manifest's `application`) answers that one read with an installed app's name: Chrome's
+      (`com.android.chrome`), else Settings', else pi-phone's own (a name no app has makes WebView throw as it starts);
+      `RequestedWith` tells the read by its stack. Mihon's idea (Apache-2.0), pi-phone's code.
+      - Its scope: the whole process, whatever `browser.stealth` says: every tab of Pi's browser, the app's own screen
+        (its requests to the server on 127.0.0.1 carry `com.android.chrome` too), the screenshot tool's WebView.
+        Nothing of pi-phone's reads the header (`rg -i x-requested-with src web android`: only comments). WebView's
+        other uses of the host name get Chrome's too: its host version code and installer, the host certificate the
+        Storage Access API checks (`ApkInfo.getHostSigningCertSha256`): Pi uses none of them. Everything else in the
+        app (Activities, services, `context.getPackageName()` off Chromium's stack) gets `io.piphone`.
+      - It is not Chrome: Chrome on Android sends no X-Requested-With, so a site that checks the header's presence
+        still tells a WebView. It breaks when Chromium renames `ApkInfo` or reads the name elsewhere: the header
+        carries `io.piphone` again, nothing else changes (docs/stealth/phone.md measures it after each WebView update).
+      - The cost: a stack read on each call of the application's `getPackageName` (the app's own few, mostly from
+        Activities, which do not go through it).
     - Its preload (`phonePreloadConfig`): `window.chrome` as Chrome on Android (`loadTimes` and `csi` as Chrome 157 has
       them, from the document's navigation timing; no `app`, no `runtime`); WebRTC as Chrome gives it with mDNS: a host
       candidate's address an `<uuid>.local` name, a related address 0.0.0.0 port 0, on every surface a page reads its

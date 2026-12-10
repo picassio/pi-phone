@@ -26,9 +26,14 @@
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE" />
         </intent>
+        <!-- The apps whose name WebView gets in pi-phone's for X-Requested-With (PiApplication, RequestedWith, PP-620):
+             it must see they are installed, once targetSdk is 30 or more. -->
+        <package android:name="com.android.chrome" />
+        <package android:name="com.android.settings" />
     </queries>
 
     <application
+        android:name=".PiApplication"
         android:label="pi"
         android:icon="@mipmap/ic_launcher"
         android:allowBackup="false"

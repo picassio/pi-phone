@@ -266,7 +266,8 @@ export function stageLocally(name: string, bytes: Uint8Array): string {
  * (`\0webview_devtools_remote_<pid>`). A tab's id is the marker its WebView first loaded (`about:blank#<marker>`).
  *
  * With stealth (`browser.stealth`, PP-620), each tab the app makes is Chrome on Android: the app sets its user agent and
- * Client Hints from the WebView's own and the device's (PiBrowser.java), sends no X-Requested-With, and puts the preload
+ * Client Hints from the WebView's own and the device's (PiBrowser.java), sends no X-Requested-With where the WebView
+ * can leave it out (on 158 it cannot: it carries `com.android.chrome`, PiApplication.java), and puts the preload
  * this side builds (`phonePreloadConfig`: `window.chrome`, WebRTC without the device's addresses, the permission watch)
  * in each frame at its document's start. The tab keeps how it was made; its page reads and acts as `DeviceStealth` says.
  */

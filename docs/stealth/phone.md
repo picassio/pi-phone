@@ -31,7 +31,7 @@ Phone SM-F971B, Android 17, WebView 158.0.8127.92 (`docs/stealth/baseline.md` on
 |---|---|
 | User agent | `Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Mobile Safari/537.36` (Chrome on Android's reduced one, the WebView's major version) |
 | Client Hints | the WebView's brands in their order with "Google Chrome" for "Android WebView"; platform Android, `platformVersion` from `Build.VERSION.RELEASE` (17.0.0), model `Build.MODEL` (SM-F971B), mobile |
-| `X-Requested-With` | none (`WebSettingsCompat.setRequestedWithHeaderOriginAllowList`, empty) |
+| `X-Requested-With` | none where the WebView has the Requested-With allow list (`setRequestedWithHeaderOriginAllowList`, empty). WebView 158 lacks it and sends it on every request: **`com.android.chrome`** in place of `io.piphone` (PiApplication gives Chromium Chrome's package name, Mihon's way), for the whole app; still a header Chrome never sends, and gone back to `io.piphone` if Chromium renames `ApkInfo` ([README](README.md#x-requested-with-on-the-phone-pp-620)) |
 | `window.chrome` | `{loadTimes, csi}` as Chrome 157 has them, no `app`, no `runtime` |
 | WebRTC | host candidates as `<uuid>.local`, related addresses 0.0.0.0 port 0; no LAN address in candidates, SDP, getStats or the selected pair |
 | Pi in the page's world | nothing: reads in an isolated world, dialogs answered by the app |
@@ -67,7 +67,22 @@ branch), in any session:
 1. Settings › Pi's browser › Stealth: **On** (the default). Close Pi's browser's tabs if any were open from before the
    update (the setting's change closes them; so does a new APK).
 2. Headers: `browser_open` `https://httpbin.org/headers` (`machine: "phone"`). Expect the user agent above, `Sec-Ch-Ua`
-   with `"Google Chrome";v="158"` and no "Android WebView", **no `X-Requested-With`**, `Sec-Fetch-Dest: document`.
+   with `"Google Chrome";v="158"` and no "Android WebView", `Sec-Fetch-Dest: document`, and `X-Requested-With:
+   com.android.chrome` on WebView 158 (none on a WebView with the allow list; `io.piphone` was before, and is again if
+   Chromium moved where it reads the name: then read RequestedWith.java's classes against Chromium's). Then each kind of request
+   (PP-620's table in [README](README.md#x-requested-with-on-the-phone-pp-620)):
+   1. Make a sink: `curl -s -X POST https://webhook.site/token -H 'Content-Type: application/json' -H 'Accept: application/json' -d '{"default_content":"ok","cors":true}'` (its `uuid`).
+   2. `browser_open` `https://raw.githack.com/picassio/pi-phone/<commit>/docs/stealth/requested-with-probe.html?sink=<uuid>&kind=nav`
+      (the first time, githack's notice: click "Open the page", then `browser_open` it again); it requests the sink as
+      an image, a script, `fetch`, XHR and an iframe. Click "form POST", open the probe again, click "link to the
+      sink"; `browser_open` `https://webhook.site/<uuid>?kind=pi-nav`; `browser_open`
+      `https://httpbin.org/redirect-to?url=https%3A%2F%2Fwebhook.site%2F<uuid>%3Fkind%3Dredirect` (another site's
+      redirect); reload it.
+   3. Read `https://webhook.site/token/<uuid>/requests?sorting=oldest` (`Accept: application/json`): each request's
+      `kind`, `from` and `headers["x-requested-with"]` (absent is none). Expected: every request
+      `com.android.chrome`, the redirect's hop and the reload too.
+   4. The app's own screen still works (it sends the same header to its server, which reads none): open a session,
+      send a message.
 3. Each detector page as PP-618 measured it (`browser_open`, wait 10–20 s, `browser_screenshot` with `full_page`, save
    under `docs/stealth/after/phone-<page>.jpg`, public IPs hidden by control index):
    - `https://bot.sannysoft.com/`: count the red rows (before 4 of 11). Expected: "Chrome" green (window.chrome);
@@ -95,7 +110,7 @@ Record the numbers in the table above and in PP-620.
 - **Workers' user agent**: the WebView's `setUserAgentString` covers the page and, as Chrome does, dedicated workers;
   whether its service workers use it too is to be read in creepjs's Worker section. AndroidX has no Requested-With
   setting for a profile's service workers (only the default profile's `ServiceWorkerControllerCompat`), so a service
-  worker's own fetches may still send `X-Requested-With`.
+  worker's own fetches may still send `X-Requested-With` (on WebView 158 every request does, naming Chrome: README).
 - **A frame whose document-start script the WebView does not run** (an `about:blank` frame a page writes into at once)
   would have the WebView's own WebRTC and no `window.chrome`: creepjs's iframe checks will show it.
 - **What a WebView lacks against Chrome** and is not faked: `Notification` (undefined in a WebView, a constructor in
