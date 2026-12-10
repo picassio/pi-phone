@@ -3204,9 +3204,12 @@ so Pi changes them through the settings tools; "the last session" is the one the
   recorded; `typeof` still tells whether they exist. Overrides are non-configurable; one that cannot be made is
   answered by name and the script does not run. `input.value`/`valueAsNumber`/`valueAsDate` and `textarea.value` read empty for password fields and for
   fields holding a value the person typed on a card (`cardFills`, passed in each time, kept append-only in the world).
-  `location` is unforgeable, so a `javascript:` address set there would run in the page's world: the page's scripts are
-  off while the script runs (`Emulation.setScriptExecutionDisabled`), which drops such a navigation for good (it is not
-  queued). Not a fully closed box: a plain http navigation (`location.href = …`), or a `postMessage` to a cross-site
+  `location` is unforgeable, so a `javascript:` address set there would run in the page's world (a child frame's, by
+  `window[0].location`: Chrome 157 and 158; the world's own `location` does not): the page's scripts are off while the
+  script runs (`Emulation.setScriptExecutionDisabled`), which drops such a navigation for good (it is not queued), and a
+  dynamic `import()` too. Only then (PP-624): a page's timer or event that comes while they are off is dropped as well,
+  so the frames are made so with them on, and only read again (`Page.getFrameTree`, by each frame's `loaderId`) with
+  them off, making a frame or a document that came meanwhile so. Not a fully closed box: a plain http navigation (`location.href = …`), or a `postMessage` to a cross-site
   child frame through `window[0]`, still sends what the script read of the page, as Pi could with `browser_open`. The
   answer is the value's JSON with card values taken out (`hideTypedJson`: raw and as escaped in JSON), withheld while a
   short card value shows (PP-228), fenced as the page's, cut at 50,000 characters with a note outside the fence. Secret
