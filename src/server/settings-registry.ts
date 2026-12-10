@@ -739,6 +739,36 @@ export function appSettings(app: PocketApp): { settings: Setting[]; actions: App
             read: () => app.config.browserTestSites.join(", ") || "none",
             apply: (user, value) => app.setBrowserTestSites(user, value),
         },
+        // ─── Web account providers (PP-632): off by default ───
+        {
+            id: "webauth.providers",
+            area: "webauth",
+            title: "Web account providers (Gemini through your signed-in account)",
+            help: "off (the default: none of it runs) or on: Pi gets the provider webauth-gemini (model webauth-gemini/gemini), served on the phone's 127.0.0.1 with a token made at each start, which answers through your own Gemini account signed in in a Chrome of its own on the machine webauth.machine names (a window there, its profile in ~/.pi/mobile/webauth/gemini). Google's terms forbid automated access and may lock the account: on is your choice. Sign in with app_action webauth.signIn. Off stops the providers, the server and the browsers; profiles stay (app_action webauth.forget removes one).",
+            owner: true,
+            read: () => (app.config.webauthProviders ? "on" : "off"),
+            choices: () => ["on", "off"],
+            apply: (user, value) => app.setWebAuthProviders(user, onOff(value)),
+        },
+        {
+            id: "webauth.machine",
+            area: "webauth",
+            title: "The machine whose Chrome holds the web accounts",
+            help: "A machine's name, or none (the default). Each web account's Chrome runs there as a window (never headless: Google refuses to sign one in), so a Linux machine needs its desktop setup line (Menu › Computer control). A change stops the browsers on the old machine; their profiles stay there.",
+            owner: true,
+            read: () => app.browserMachines().find((each) => each.id === app.config.webauthMachine)?.name ?? app.config.webauthMachine ?? "none",
+            choices: () => app.browserMachines().map((each) => each.name),
+            apply: (user, value) => app.setWebAuthMachine(user, value),
+        },
+        {
+            id: "webauth.dailyLimit",
+            area: "webauth",
+            title: "Requests per web account per day",
+            help: "A whole number from 1 to 10000, or none for the default (200). Past it, the account's requests are refused until midnight.",
+            owner: true,
+            read: () => String(app.config.webauthDailyLimit ?? 200),
+            apply: (user, value) => app.setWebAuthDailyLimit(user, count(value, "The daily limit")),
+        },
         // ─── Pages kept from artifacts (PP-370) ───
         {
             id: "artifacts.pages",
@@ -1874,6 +1904,47 @@ export function appSettings(app: PocketApp): { settings: Setting[]; actions: App
     ];
 
     const actions: AppAction[] = [
+        // ─── Web account providers (PP-632), while webauth.providers is on ───
+        {
+            id: "webauth.signIn",
+            area: "webauth",
+            title: "Sign a web account in",
+            help: "Open a site's sign-in page (site: gemini) in a session's Browser panel, in the site's own Chrome on webauth.machine. The owner signs in there himself (Take over; the password and second step go to the page only, never to Pi or a card); then webauth.signInDone. Pi's browser tools keep using the session's own browser meanwhile.",
+            owner: true,
+            args: { site: "gemini", session: "The number of the session whose Browser panel shows the sign-in (this session's)" },
+            describe: (args) => `Open ${args.site ?? ""}'s sign-in page in session ${args.session ?? ""}'s Browser panel, for you to sign in there`,
+            run: (user, args) => app.webauthSignIn(user, args.site ?? "", Number(args.session)),
+        },
+        {
+            id: "webauth.signInDone",
+            area: "webauth",
+            title: "Finish a web account's sign-in",
+            help: "Check whether the site's profile is signed in now; signed in, its sign-in tab closes and the profile keeps it; not, it stays open.",
+            owner: true,
+            args: { site: "gemini" },
+            describe: (args) => `Check ${args.site ?? ""}'s sign-in and close its tab`,
+            run: (user, args) => app.webauthSignInDone(user, args.site ?? ""),
+        },
+        {
+            id: "webauth.status",
+            area: "webauth",
+            title: "Web accounts' state",
+            help: "Whether each web account is signed in (its page is loaded again to see), its requests today against webauth.dailyLimit, and a rest after a 429.",
+            owner: true,
+            args: {},
+            describe: () => "Check each web account's sign-in and today's requests",
+            run: (user) => app.webauthStatus(user),
+        },
+        {
+            id: "webauth.forget",
+            area: "webauth",
+            title: "Remove a web account's profile",
+            help: "Stop the site's Chrome and delete its profile (~/.pi/mobile/webauth/<site>) on webauth.machine: it is signed out there, and a new sign-in starts from nothing.",
+            owner: true,
+            args: { site: "gemini" },
+            describe: (args) => `Delete ${args.site ?? ""}'s web account profile (signed out) on the web accounts' machine`,
+            run: (user, args) => app.webauthForget(user, args.site ?? ""),
+        },
         {
             id: "extensions.reload",
             area: "extensions",

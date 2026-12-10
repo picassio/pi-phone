@@ -69,6 +69,13 @@ export type WindowOptions = {
      * ("Tuấn"), or its folder ("Profile 3"); none, and your Chrome refuses, naming the profiles there.
      */
     chromeProfile?: () => string | undefined;
+    /**
+     * The browser's folder under the machine's home: `BROWSER_DIR` (Pi's browser), or a web account's (PP-632,
+     * `.pi/mobile/webauth/<site>`): a Chrome of its own on a profile of its own, which Pi's browser's never touches.
+     */
+    dir?: string;
+    /** Its label, for messages ("Chrome on devbox" by default). */
+    label?: string;
 };
 
 /** Where the browser keeps its things on the machine, under its home. */
@@ -115,9 +122,9 @@ export const COPY_EXCLUDES: readonly string[] = [
  * Chrome's copy), and forget its port: by its command line, not a pid file (on Windows, Git Bash cannot see a pid an
  * earlier shell started). Then their locks go.
  */
-const STOP = [
+const stopLines = (dir: string): string[] => [
     "if command -v powershell.exe >/dev/null 2>&1; then",
-    `  powershell.exe -NoProfile -Command 'Get-CimInstance Win32_Process | Where-Object { $_.Name -match "chrome|msedge" -and $_.CommandLine -like "*mobile*browser*profile*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }' >/dev/null 2>&1 && sleep 1`,
+    `  powershell.exe -NoProfile -Command 'Get-CimInstance Win32_Process | Where-Object { $_.Name -match "chrome|msedge" -and $_.CommandLine -like "*${dirPattern(dir)}*profile*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }' >/dev/null 2>&1 && sleep 1`,
     "else",
     '  pkill -f -- "user-data-dir=$P/profile" 2>/dev/null && sleep 1',
     "fi",
@@ -125,11 +132,33 @@ const STOP = [
     `for d in "$P/profile" "$P/${USER_COPY}"; do rm -f "$d/DevToolsActivePort" "$d/SingletonLock" "$d/SingletonSocket" "$d/SingletonCookie"; done`,
 ];
 
-/** The script that stops the browser's Chrome on the machine: its profile stays; your Chrome's copy goes (PP-621). */
-export function stopScript(): string {
+/**
+ * A browser folder under the machine's home (`BROWSER_DIR`, or a web account's, PP-632: `.pi/mobile/webauth/<site>`):
+ * letters, digits, `.`, `_`, `-` and `/`, no `..`. Another is refused, as it goes into shell scripts.
+ */
+export function checkBrowserDir(dir: string): string {
+    if (!/^[A-Za-z0-9._/-]+$/.test(dir) || dir.split("/").some((part) => part === "" || part === "..")) {
+        throw new Error(`Not a browser folder under the home: ${dir}`);
+    }
+
+    return dir;
+}
+
+/** The folder's words as Windows' `-like` matches a command line: `mobile*browser` for `.pi/mobile/browser`. */
+const dirPattern = (dir: string): string =>
+    checkBrowserDir(dir)
+        .split("/")
+        .filter((part) => !part.startsWith("."))
+        .join("*");
+
+/**
+ * The script that stops the browser's Chrome on the machine: its profile stays; your Chrome's copy goes (PP-621).
+ * `dir`: the browser's folder under the home (a web account's has its own, PP-632).
+ */
+export function stopScript(dir: string = BROWSER_DIR): string {
     return [
-        `P="$HOME/${BROWSER_DIR}"`,
-        ...STOP,
+        `P="$HOME/${checkBrowserDir(dir)}"`,
+        ...stopLines(dir),
         'rm -f "$P/mode" "$P/features" "$P/stealth" "$P/copied" "$P/binary" "$P/agent" "$P/facts.json" "$P/local-state.json"',
         `rm -rf "$P/${USER_COPY}" 2>/dev/null`,
         "true",
@@ -417,6 +446,8 @@ export type LaunchOptions = {
      * (measured on devbox-01, a window, nothing attached).
      */
     ports?: readonly number[];
+    /** The browser's folder under the home: `BROWSER_DIR`, or a web account's (PP-632), with a profile of its own. */
+    dir?: string;
 };
 
 /** A shell word: the text in single quotes. */
@@ -430,7 +461,7 @@ export const FACTS_FILE = `${BROWSER_DIR}/facts.json`;
  * its last line is `port <n>`, or it exits 5 with `nochrome` when the machine has none, or 6 with the end of Chrome's
  * log; in window mode, with one of `LAUNCH_EXIT` when it cannot show a window.
  */
-export function launchScript({ mode = "headless", windows = false, prepare = "", features = [], stealth = false, agent, source, profile, ports = [] }: LaunchOptions = {}): string {
+export function launchScript({ mode = "headless", windows = false, prepare = "", features = [], stealth = false, agent, source, profile, ports = [], dir: browserDir = BROWSER_DIR }: LaunchOptions = {}): string {
     // User mode (PP-621) is a window too: your Chrome, on its copy, with no flag but DevTools' port and the copy.
     const user = mode === "user";
     const window = mode !== "headless";
@@ -479,7 +510,7 @@ export function launchScript({ mode = "headless", windows = false, prepare = "",
         : [];
 
     return [
-        `P="$HOME/${BROWSER_DIR}"`,
+        `P="$HOME/${checkBrowserDir(browserDir)}"`,
         `MODE=${mode}`,
         `FEATURES="${features.join(",")}"`,
         `STEALTH=${stealth ? "on" : "off"}`,
@@ -510,7 +541,7 @@ export function launchScript({ mode = "headless", windows = false, prepare = "",
         "fi",
         // A Chrome still holding this profile whose DevTools do not answer (its port file lost, or stuck) is stopped: a new
         // one could not take the profile.
-        ...STOP,
+        ...stopLines(browserDir),
         'rm -f "$P/mode" "$P/features" "$P/stealth" "$P/copied" "$P/binary" "$P/agent" "$P/facts.json"',
         // A copy of your Chrome's profile goes with the Chrome that used it (user mode makes a new one below).
         `rm -rf "$P/${USER_COPY}" 2>/dev/null`,
@@ -704,6 +735,8 @@ export class MachineEngine implements BrowserEngine {
     #starting: Promise<number> | undefined;
     /** What was logged already: each problem once while the engine lasts. */
     readonly #logged = new Set<string>();
+    /** Its folder under the machine's home (`WindowOptions.dir`). */
+    readonly #dir: string;
 
     /**
      * Downloads (PP-376): saved by Chrome in `~/.pi/mobile/browser/downloads` there (the launch script makes it), shared
@@ -715,7 +748,10 @@ export class MachineEngine implements BrowserEngine {
     constructor(machine: MachineAccess, window: WindowOptions = {}) {
         this.#machine = machine;
         this.#window = window;
-        this.label = `Chrome on ${machine.name}`;
+        this.#dir = checkBrowserDir(window.dir ?? BROWSER_DIR);
+        this.label = window.label ?? `Chrome on ${machine.name}`;
+
+        const dir = this.#dir;
 
         const read = machine.readFile;
 
@@ -723,7 +759,7 @@ export class MachineEngine implements BrowserEngine {
             read === undefined
                 ? undefined
                 : {
-                      dir: async () => `${machine.home}/${BROWSER_DIR}/downloads`,
+                      dir: async () => `${machine.home}/${dir}/downloads`,
                       take: async (path) => {
                           const bytes = await read.call(machine, path);
 
@@ -820,6 +856,7 @@ export class MachineEngine implements BrowserEngine {
                     prepare: mode !== "headless" ? (this.#window.prepare?.() ?? "") : "",
                     features,
                     stealth,
+                    dir: this.#dir,
                     ...(agent === undefined ? {} : { agent }),
                     ...(yours ?? {}),
                     // Your Chrome: a fixed DevTools port (`LaunchOptions.ports`), the first of these free there.
@@ -867,7 +904,7 @@ export class MachineEngine implements BrowserEngine {
                 facts = saved === undefined ? undefined : factsOf(Buffer.from(saved, "base64").toString("utf8"));
 
                 if (saved !== undefined && facts === undefined) {
-                    this.#logOnce(`browser on ${this.#machine.name}: the facts kept in ${FACTS_FILE} are not whole; Chrome is read again`);
+                    this.#logOnce(`browser on ${this.#machine.name}: the facts kept in ${this.#dir}/facts.json are not whole; Chrome is read again`);
                 }
 
                 if (facts === undefined) {
@@ -890,8 +927,8 @@ export class MachineEngine implements BrowserEngine {
 
                     if (facts !== undefined) {
                         await this.#machine
-                            .writeFile(`${this.#machine.home}/${FACTS_FILE}`, new TextEncoder().encode(JSON.stringify(facts)))
-                            .catch((error: unknown) => this.#logOnce(`browser on ${this.#machine.name}: could not keep ${FACTS_FILE}: ${error instanceof Error ? error.message : String(error)}`));
+                            .writeFile(`${this.#machine.home}/${this.#dir}/facts.json`, new TextEncoder().encode(JSON.stringify(facts)))
+                            .catch((error: unknown) => this.#logOnce(`browser on ${this.#machine.name}: could not keep ${this.#dir}/facts.json: ${error instanceof Error ? error.message : String(error)}`));
                     }
                 }
 
@@ -955,7 +992,7 @@ export class MachineEngine implements BrowserEngine {
             throw new Error(`Pi's browser could not copy your Chrome profile on ${name}: ${error instanceof Error ? error.message : String(error)}.`);
         }
 
-        await this.#machine.writeFile(`${this.#machine.home}/${BROWSER_DIR}/local-state.json`, new TextEncoder().encode(copied.localState));
+        await this.#machine.writeFile(`${this.#machine.home}/${this.#dir}/local-state.json`, new TextEncoder().encode(copied.localState));
 
         return { source, profile: copied.profile };
     }
@@ -999,7 +1036,7 @@ export class MachineEngine implements BrowserEngine {
     async close(): Promise<void> {
         this.#forward?.close();
         this.#forward = undefined;
-        await this.#machine.run(stopScript(), 30);
+        await this.#machine.run(stopScript(this.#dir), 30);
     }
 
     async pdf(_id: string, page: BrowserPage): Promise<Buffer> {
@@ -1014,7 +1051,7 @@ export class MachineEngine implements BrowserEngine {
 
     /** On the machine, where its Chrome reads it. */
     async stage(name: string, bytes: Uint8Array): Promise<string> {
-        const path = `${this.#machine.home}/${BROWSER_DIR}/uploads/${crypto.randomUUID()}/${name.replace(/[/\\]/g, "_")}`;
+        const path = `${this.#machine.home}/${this.#dir}/uploads/${crypto.randomUUID()}/${name.replace(/[/\\]/g, "_")}`;
 
         await this.#machine.writeFile(path, bytes);
 

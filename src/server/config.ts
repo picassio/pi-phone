@@ -280,6 +280,15 @@ interface PocketConfig {
      * browser_run may take Pi's run model without a card. Absent: none.
      */
     browserTestSites?: string[];
+    /**
+     * Web account providers (PP-632, `webauth/`): true serves the owner's signed-in web accounts (Gemini) to Pi as
+     * providers. Absent: off, and none of it runs.
+     */
+    webauthProviders?: boolean;
+    /** The machine (its id) whose Chrome holds the web accounts' profiles (PP-632). Absent: none chosen. */
+    webauthMachine?: string;
+    /** Requests per web account per day (PP-632). Absent: `DEFAULT_DAILY_LIMIT`. */
+    webauthDailyLimit?: number;
     /** The hooks the owner turned away from their defaults (PP-419, `hooks.ts`), by id. Absent: each hook's default. */
     hooks?: Partial<Record<HookId, boolean>>;
     /** Self-compaction (PP-473, `self-compact.ts`): only what differs from `SELF_COMPACT_DEFAULTS`. */
@@ -1050,6 +1059,49 @@ export class ConfigStore {
             delete this.#config.browserTestSites;
         } else {
             this.#config.browserTestSites = [...sites];
+        }
+
+        this.save();
+    }
+
+    /** Web account providers (PP-632): off by default. */
+    get webauthProviders(): boolean {
+        return this.#config.webauthProviders === true;
+    }
+
+    set webauthProviders(on: boolean) {
+        if (on) {
+            this.#config.webauthProviders = true;
+        } else {
+            delete this.#config.webauthProviders;
+        }
+
+        this.save();
+    }
+
+    get webauthMachine(): string | undefined {
+        return this.#config.webauthMachine;
+    }
+
+    set webauthMachine(id: string | undefined) {
+        if (id === undefined) {
+            delete this.#config.webauthMachine;
+        } else {
+            this.#config.webauthMachine = id;
+        }
+
+        this.save();
+    }
+
+    get webauthDailyLimit(): number | undefined {
+        return this.#config.webauthDailyLimit;
+    }
+
+    set webauthDailyLimit(limit: number | undefined) {
+        if (limit === undefined) {
+            delete this.#config.webauthDailyLimit;
+        } else {
+            this.#config.webauthDailyLimit = limit;
         }
 
         this.save();

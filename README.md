@@ -246,6 +246,13 @@ No Termux, no laptop, no cloud VM.
   models** asks the server's `/models` and you tick the ones you want, or type ids; each takes a context window, the
   most output, image input and reasoning. Its models join every model picker. The key is kept in Secrets: Pi's model
   configuration only names it. Edit or remove it there later; Pi can too, on a card, but the key is always yours to type.
+- **Web account providers, at your own risk (off by default).** With the setting `webauth.providers` on, Pi gets
+  `webauth-gemini/gemini`: Gemini through your own Google account, signed in once in a Chrome of its own on one of your
+  machines (`webauth.machine`), shown in the Browser panel for you to sign in there yourself (`webauth.signIn`). Pi
+  reaches it as an OpenAI-compatible provider on the phone's 127.0.0.1, with a token made at each start; answers
+  stream, Stop stops it in the page, one request at a time, a rest after a 429, and a daily limit
+  (`webauth.dailyLimit`). Google's terms forbid automated access and the account may be locked. See
+  [docs/web-account-providers.md](docs/web-account-providers.md).
 - **Google Antigravity, at your own risk.** Providers › **Google Antigravity** › **Sign in with Google**: open the
   sign-in page, sign in with your Google account, and paste the code Antigravity's page then shows into the card. No
   other app or machine is needed: pi-phone signs in the way Google's `agy` CLI does on a machine with no browser, sets
