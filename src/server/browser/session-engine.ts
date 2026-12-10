@@ -8,9 +8,12 @@
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import type { Cdp } from "./cdp.ts";
-import type { BrowserPage, PictureOptions } from "./page.ts";
+import type { BrowserPage, PictureOptions, StealthOptions } from "./page.ts";
 import type { BrowserEngine, BrowserSize, EngineDownloads, WindowAsk } from "./pi-browser.ts";
 import type { TabMaker } from "../tab-render.ts";
+
+/** Every member of `T`, its optional ones too, each as `T` has it (one that may be undefined still may). */
+type EveryMember<T> = { [K in keyof Required<T>]: T[K] };
 
 /** A tab's owner while a screenshot renders in it (PP-500): no session, so none takes it for its own or a page's window. */
 export const RENDERING = 0;
@@ -266,8 +269,14 @@ export class BrowserPlaces {
     }
 }
 
-/** One session's view of a place's engine: its own tabs only. Closing it closes those, never the engine. */
-export class SessionEngine implements BrowserEngine {
+/**
+ * One session's view of a place's engine: its own tabs only. Closing it closes those, never the engine. Everything else
+ * is the engine's own: every member of `BrowserEngine`, the optional ones too (`EveryMember`, so one added there and not
+ * here fails the type check). PP-625: `stealth()` and `keepsWindow` were not passed on, so every machine's pages in the
+ * app went without stealth (a Pixel 8's identity, no preload, no hand's input), while the tests that used the machine's
+ * engine itself passed.
+ */
+export class SessionEngine implements EveryMember<BrowserEngine> {
     readonly #engine: BrowserEngine;
     readonly #place: string;
     readonly #session: number;
@@ -335,6 +344,15 @@ export class SessionEngine implements BrowserEngine {
 
     get visibleOn(): string | undefined {
         return this.#engine.visibleOn;
+    }
+
+    get keepsWindow(): boolean {
+        return this.#engine.keepsWindow === true;
+    }
+
+    /** The engine's stealth for its pages, if it has any (PP-619): this session's tabs are its pages too. */
+    async stealth(): Promise<StealthOptions | undefined> {
+        return await this.#engine.stealth?.();
     }
 
     /** This session's tabs, oldest first: its own, and any nobody owns (taken now). */
