@@ -1768,6 +1768,7 @@ export class PocketApp {
             browserRunModel: (id) => this.sessionMeta(this.rootOf(id))?.browserRunModel ?? this.config.browserRunModel,
             browserTestSites: () => this.config.browserTestSites,
             browserEval: () => this.config.browserEval,
+            browserNetwork: () => this.config.browserNetwork,
             hookOn: (id) => this.config.hookOn(id),
             apiKey: async (provider) => (await this.models.getAuth(provider))?.auth.apiKey,
             askSessionModel: async (id, prompt, maxTokens) => (await askSessionModel(this, id, prompt, { maxTokens })).text,
@@ -4532,6 +4533,9 @@ export class PocketApp {
             popups: () => this.config.browserPopups,
             permissions: () => this.config.browserPermissions,
             saveDownload: (name, bytes) => this.#saveDownload(session, name, bytes),
+            // The network log (PP-635): not a web account's sign-in browser (`direct`), whose requests are the account's.
+            ...(direct ? {} : { network: () => this.config.browserNetwork }),
+            redact: (text) => this.secrets.redact(text, session),
             // Only the owner sees Pi's browser: it may be signed in to the owner's accounts.
             changed: (state) => {
                 for (const client of this.#clients) {
@@ -8496,6 +8500,30 @@ export class PocketApp {
         }
 
         this.config.browserEval = on;
+    }
+
+    /**
+     * Whether Pi's browser's tabs keep a network log (Settings › Pi's browser › Network, PP-635): on, every open tab
+     * records from now; off, every tab's Network is turned off and its log forgotten. The owner's.
+     */
+    async setBrowserNetwork(user: User, on: unknown): Promise<void> {
+        if (user.role !== "owner") {
+            throw new HttpError(403, "Only the owner can do that");
+        }
+
+        if (typeof on !== "boolean") {
+            throw new HttpError(400, "The network recorder is on (true) or off (false).");
+        }
+
+        if (on === this.config.browserNetwork) {
+            return;
+        }
+
+        this.config.browserNetwork = on;
+
+        for (const browser of this.#browsers.values()) {
+            await browser.networkChanged().catch((error: unknown) => this.#log(`browser: network recorder ${on ? "on" : "off"}: ${describe(error)}`));
+        }
     }
 
     /** Settings › Hooks (PP-419, `hooks.ts`): each hook, on or off, and the built-in behaviours beside them. The owner's. */

@@ -265,6 +265,8 @@ interface PocketConfig {
     browserPermissions?: PermissionMode;
     /** Whether browser_eval runs scripts that read the page in Pi's browser (PP-244). Absent: on. */
     browserEval?: boolean;
+    /** Whether each tab of Pi's browser keeps a network log (PP-635, browser_network). Absent: off. */
+    browserNetwork?: boolean;
     /**
      * Chrome features every Chrome Pi's browser starts on a machine gets as `--enable-features` (PP-454,
      * `machine-engine.ts`), checked by `parseChromeFeatures`. Absent: none.
@@ -1114,6 +1116,20 @@ export class ConfigStore {
     /** Stealth for the Chrome pi-phone starts (PP-619): on by default. */
     get browserStealth(): boolean {
         return this.#config.browserStealth ?? true;
+    }
+
+    get browserNetwork(): boolean {
+        return this.#config.browserNetwork ?? false;
+    }
+
+    set browserNetwork(on: boolean) {
+        if (on) {
+            this.#config.browserNetwork = true;
+        } else {
+            delete this.#config.browserNetwork;
+        }
+
+        this.save();
     }
 
     set browserStealth(on: boolean) {

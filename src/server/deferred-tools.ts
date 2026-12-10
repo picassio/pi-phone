@@ -40,6 +40,7 @@ export const DEFERRED_TOOLS: readonly string[] = [
     "browser_permission",
     "browser_forward",
     "browser_back",
+    "browser_network",
     // The session list's upkeep, and every session's artifacts (PP-349).
     "artifacts_list",
     "session_fork",

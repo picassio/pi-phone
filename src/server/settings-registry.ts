@@ -691,6 +691,16 @@ export function appSettings(app: PocketApp): { settings: Setting[]; actions: App
             apply: (user, value) => app.setBrowserEval(user, onOff(value)),
         },
         {
+            id: "browser.network",
+            area: "browser",
+            title: "Network recorder in Pi's browser (browser_network)",
+            help: "off (the default) or on: each tab of Pi's browser keeps a log of the requests its page makes (method, address with sensitive values masked, status, type, size, time; header names only, no cookies or request bodies; 500 per tab), which browser_network and the Browser panel's Network view read; a response body is read from the browser only when asked. On turns on DevTools' Network domain in the tab, which a site's bot check may notice; a tab unread for 10 minutes stops until the next read. Off turns it off in every tab and forgets the logs. On the phone, machines and an attached browser alike.",
+            owner: true,
+            read: () => (app.config.browserNetwork ? "on" : "off"),
+            choices: () => ["on", "off"],
+            apply: (user, value) => app.setBrowserNetwork(user, onOff(value)),
+        },
+        {
             id: "browser.machineMode",
             area: "browser",
             title: "How Pi's browser runs on a machine",

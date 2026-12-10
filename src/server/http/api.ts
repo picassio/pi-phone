@@ -1385,6 +1385,34 @@ export function createApi(options: HttpOptions, auth: Auth) {
                 return json(response, 200, { eval: app.config.browserEval });
             }
 
+            // The network recorder's setting (Settings › Pi's browser › Network, PP-635).
+            if (second === "network-recorder" && third === undefined && method === "GET") {
+                return json(response, 200, { on: app.config.browserNetwork });
+            }
+
+            if (second === "network-recorder" && third === undefined && method === "PUT") {
+                await app.setBrowserNetwork(user, (await readJson<{ on?: unknown }>(request)).on);
+
+                return json(response, 200, { on: app.config.browserNetwork });
+            }
+
+            // The panel's Network view of the tab in front (PP-635): the log browser_network reads, and its Clear.
+            if (second === "network" && third === undefined && method === "GET") {
+                try {
+                    return json(response, 200, await browser().networkView());
+                } catch (error) {
+                    throw new HttpError(409, error instanceof Error ? error.message : String(error));
+                }
+            }
+
+            if (second === "network" && third === "clear" && method === "POST") {
+                try {
+                    return json(response, 200, { cleared: browser().networkClear() });
+                } catch (error) {
+                    throw new HttpError(409, error instanceof Error ? error.message : String(error));
+                }
+            }
+
             // Stealth for the Chrome pi-phone starts (Settings › Pi's browser, PP-619).
             if (second === "stealth" && third === undefined && method === "GET") {
                 return json(response, 200, { stealth: app.config.browserStealth });

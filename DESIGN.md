@@ -3432,6 +3432,51 @@ so Pi changes them through the settings tools; "the last session" is the one the
   download to its DownloadListener (it has none), not to DevTools, so its engine has no `downloads`; a browser Pi
   attached to (the owner's own) is not redirected either: there the answer says the page began downloading and where
   it goes (the browser's own place, or browse on a machine).
+- **The network recorder** (PP-635; `browser/network-recorder.ts`, `PiBrowser.network`, `browser_network`, the panel's
+  Network view). Mechanism learnt from AICoworker's `network-recorder.ts`, our own code, without its parts that keep
+  header values, request bodies and every response body, or replay requests. Behind `browser.network`
+  (`config.browserNetwork`, Settings › Pi's browser › Network, `PUT /api/browser/network-recorder`, `setting_change`;
+  the owner's; off by default): `Network.enable` is a DevTools surface a site's bot check may notice (stealth, PP-617),
+  so with it off no tab ever turns Network on, `browser_network` refuses naming the setting, and nothing else changes.
+  - **Per tab, on its own connection**: with the setting on, `#attach` starts a `NetworkRecorder` on the tab's page
+    session (`Network.enable` with small buffers, `NETWORK_BUFFERS`: 8 MB, 2 MB a resource, for a phone's memory), so
+    the same code runs on the phone's WebView, a machine's Chrome and an attached browser (each a page `Cdp`). The
+    setting turned on starts every open tab, off closes each recorder (`Network.disable`) and forgets its log
+    (`networkChanged`). The tab's connection ending (closed, the browser gone, detached) disposes it (`cdp.onClose`).
+  - **On only while read**: each `list`/`get`/`clear` and each panel read keeps it on for `NETWORK_IDLE_MS` (10 min);
+    unread that long it turns Network off (its log stays) and the next read starts it again, saying requests from
+    before are not in it.
+  - **What it keeps**: the four events of a request (`requestWillBeSent`, `responseReceived`, `loadingFinished`,
+    `loadingFailed`; a redirect closes the entry before it with its status), as an entry: seq, ts (wallTime), method,
+    masked address, type, status, mime, size (encoded bytes), duration (from DevTools' timestamps), fromCache, why it
+    failed, header names only, whether it sent a body (never the body). `maskUrl`: no user, password or fragment; the
+    path (a JWT segment masked); query names with their values, masked when the name is sensitive (token, key, code,
+    state, session, signature, …: `sensitiveName`), the value secret-shaped (a JWT; 32+ mixed letters and digits), one
+    of the person's card values, or changed by secrets' `redact`; others cut at 64 characters; `data:` as its type and
+    length. Then secrets' values (`secrets.redact`) and card values (`page.hideTypedJson`) are taken out of every text.
+    A ring of `NETWORK_RING` (500) per tab, fields cut, its memory counted (`entryBytes`, about 3.8 KB for 5 entries,
+    under 1 MB for 500 with long addresses, tested).
+  - **A body only when asked**: `get` with `body` reads `Network.getResponseBody` then (the browser keeps bodies only
+    while recording, the newest ones), masks sensitive JSON and form values and JWTs (`maskBody`), cuts at `BODY_MAX`
+    (64 KB); a binary one is described. No request body or header value is ever kept or given.
+  - **Surface**: `browser_network` (deferred; `list` the compact table seq | method | path | status | ms | size | mime,
+    the page's own origin as a path, `api` for XHR/Fetch/EventSource/WebSocket, `filter`, `since`, `limit`; `get`;
+    `clear`), through `act()` as every browser tool (fenced as the page's data, the owner's only, in the session's
+    queue); `browser_snapshot` adds one line, "Network: N requests since the last snapshot" (`sinceMark`), or that it
+    stopped unread; the panel's Page / Network switch (`BrowserState.network` while on) reads `GET /api/browser/network`
+    every 2 s while shown (the same log; each read keeps it on), with API calls only and Clear. The browsing section
+    adds `NETWORK_PROMPT` only while the setting is on: off, the prompt is as before (no budget spent on a tool that
+    refuses).
+  - **Limits**: frames of other sites in processes of their own (OOPIFs) and workers' own requests are on their own
+    sessions, not recorded (a page's request a service worker answers shows, `fromCache`). A web account's sign-in
+    browser (`direct`, PP-632) never records.
+  - Measured (`test/perf/network-recorder.ts`, devbox-01, Chrome 157, a shop on 127.0.0.1): a machine's Chrome and an
+    attached one each list the page's 5 requests, its 2 API calls with `api`, bodies with tokens masked, no token,
+    cookie, Set-Cookie, x-api-key or request body in anything given. prompt-eval (Opus, 10 runs, the prompt naming it):
+    "which API does the page call" went from `browser_eval` on `performance` entries (0/10) to `tool_search` →
+    `browser_network` (10/10); with the setting's default prompt, the snapshot's Network line leads there too.
+    The phone's WebView reaches DevTools the same way (`PhoneEngine.connect`), not measured yet: on the owner's phone,
+    stealth tabs need a WebView with REQUESTED_WITH_HEADER_ALLOW_LIST, which it lacks now.
 - **The Browser panel's pictures** (`PiBrowser.#startFrames`, PP-199): while a tab watches, a capture first (`surface:
   false`, 5 s), then the screencast. A capture is held as long as the page's main thread is busy (headless Chrome, a
   big dialog rendering), and a still page's screencast sends nothing: when no picture came 4 s after the cast started,

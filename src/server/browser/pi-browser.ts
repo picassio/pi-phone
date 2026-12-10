@@ -35,6 +35,7 @@ import { BASE_FLAGS, HEADLESS_STEALTH_FLAGS, withStealth } from "./stealth/flags
 import { type BrowserFacts, desktopIdentity, familyOf, probeEndpoint } from "./stealth/identity.ts";
 import { newChannel, phonePreloadConfig, preloadSource, workerPreload } from "./stealth/preload.ts";
 import { coverWorkers } from "./stealth/workers.ts";
+import { NETWORK_IDLE_MS, NETWORK_OFF, NETWORK_RING, type NetworkEntry, type NetworkQuery, NetworkRecorder, entryWords, networkTable, pick, sizeWords } from "./network-recorder.ts";
 import { type Mark, type MarkArea, markUp } from "../markup.ts";
 import { layoutCheck, type LayoutReport, parseLayout } from "../layout-check.ts";
 
@@ -932,6 +933,21 @@ export type BrowserState = {
     windowInUse: boolean;
     /** A browser Pi attached to (`browser_attach`), by its label; null for pi-phone's own. */
     attached: string | null;
+    /** The network recorder is on (the setting `browser.network`, PP-635): the panel offers its Network view. Absent when off. */
+    network?: true;
+};
+
+/** What the panel's Network view shows of the tab in front (PP-635): the same log browser_network reads. */
+export type NetworkView = {
+    recording: boolean;
+    /** Why it is not recording, in words, when it is not. */
+    note: string | null;
+    url: string;
+    entries: NetworkEntry[];
+    /** Requests seen since it began, kept or not; the most kept; the memory the kept ones take. */
+    seen: number;
+    ring: number;
+    bytes: number;
 };
 
 /** How long after the last outside input the panel says the window is in use on the machine. */
@@ -1009,6 +1025,13 @@ export type PiBrowserOptions = {
      * there), by a name not taken there yet: the path it was saved as.
      */
     saveDownload?(name: string, bytes: Uint8Array): Promise<string>;
+    /**
+     * The setting `browser.network` now (PP-635): while on, each tab keeps a log of its requests (`network-recorder.ts`);
+     * absent (a web account's sign-in browser): never.
+     */
+    network?(): boolean;
+    /** Takes secrets' values out of a text (secrets.ts `redact`), for what the network log gives. */
+    redact?(text: string): string;
 };
 
 /**
@@ -1020,7 +1043,7 @@ export type PiBrowserOptions = {
  * (`BrowserEngine.keepsWindow`, PP-627): any size, not one of `SIZES`; read as the tab is taken in, and again when the
  * screencast's frames change shape (the window resized there).
  */
-type Tab = { id: string; page: BrowserPage; observed: Observed | undefined; elements: Element[]; url: string; title: string; opener?: Tab; window?: { width: number; height: number } };
+type Tab = { id: string; page: BrowserPage; observed: Observed | undefined; elements: Element[]; url: string; title: string; opener?: Tab; window?: { width: number; height: number }; network?: NetworkRecorder };
 
 /**
  * Who asks for an action (PP-469): a session by its number, or a call of one of Pi's assistant messages (`message`, its
@@ -1123,15 +1146,22 @@ export class PiBrowser {
     }
 
     state(): BrowserState {
+        // The network setting may have changed since the last change of state (PP-635).
+        if ((this.#state.network === true) !== this.#networkOn()) {
+            this.#set({});
+        }
+
         return this.#state;
     }
 
     #set(patch: Partial<BrowserState>): void {
         const front = this.#tab;
+        const { network: _was, ...before } = this.#state;
 
         this.#state = {
-            ...this.#state,
+            ...before,
             ...patch,
+            ...(this.#networkOn() ? { network: true as const } : {}),
             open: this.#tabs.length > 0,
             tabs: this.#tabs.map((tab) => ({ url: tab.url, title: tab.title })),
             tab: front === undefined ? 0 : Math.max(0, this.#tabs.indexOf(front)),
@@ -1172,6 +1202,9 @@ export class PiBrowser {
             await page.watchInput(() => this.#outsideInput());
         }
         cdp.onClose = () => {
+            // The tab closed, or its browser went: its network log with it (PP-635).
+            tab.network?.dispose();
+
             if (!this.#tabs.includes(tab)) {
                 return;
             }
@@ -1217,7 +1250,179 @@ export class PiBrowser {
         this.#saw(tab.url);
         this.#tabs.push(tab);
 
+        // With the setting on, a tab records from its start (PP-635); a failure to is said when the log is read.
+        if (this.#networkOn()) {
+            await this.#recorderOf(tab).start();
+        }
+
         return tab;
+    }
+
+    // ─── The network log (PP-635) ─────────────────────────────────────────────
+
+    #networkOn(): boolean {
+        return this.#options.network?.() === true;
+    }
+
+    /** The tab's recorder, made now if it has none (the setting turned on after it opened). */
+    #recorderOf(tab: Tab): NetworkRecorder {
+        if (tab.network === undefined) {
+            const page = tab.page;
+            const redact = this.#options.redact ?? ((text: string) => text);
+
+            tab.network = new NetworkRecorder(page.cdp, {
+                // Secrets' values, and what the person typed on a card (as text and as JSON writes it): never in the log.
+                hide: (text) => page.hideTypedJson(redact(text)),
+                typed: () => page.cardFills().map((fill) => fill.value),
+                log: (line) => this.#options.log(`browser: ${line}`),
+            });
+        }
+
+        return tab.network;
+    }
+
+    /** Why a recorder is not recording, in words. */
+    #networkNote(recorder: NetworkRecorder): string | null {
+        const state = recorder.state;
+
+        if (state.recording) {
+            return null;
+        }
+
+        return state.why === "unread"
+            ? `Recording turned off after ${NETWORK_IDLE_MS / 60_000} minutes unread.`
+            : state.why === "new" || state.why === "closed"
+              ? "Recording has not started."
+              : `Recording could not start: ${state.why.error}`;
+    }
+
+    /**
+     * The setting `browser.network` changed (PP-635): on, every tab records from now; off, every tab's Network is turned
+     * off and its log forgotten.
+     */
+    async networkChanged(): Promise<void> {
+        for (const tab of this.#tabs) {
+            if (this.#networkOn()) {
+                await this.#recorderOf(tab).start();
+            } else {
+                const recorder = tab.network;
+
+                tab.network = undefined;
+                await recorder?.close();
+            }
+        }
+
+        this.#set({});
+    }
+
+    /**
+     * browser_network (PP-635), on the tab in front, as one of Pi's actions: `list` the compact table, `get` one request
+     * (its body with `body`), `clear` the log. Each read keeps recording on (or starts it again).
+     */
+    network(caller: Caller, op: "list" | "get" | "clear", options: NetworkQuery & { seq?: number; body?: boolean } = {}): Promise<string> {
+        if (!this.#networkOn()) {
+            return Promise.reject(new Error(NETWORK_OFF));
+        }
+
+        return this.#run(caller, op === "clear" ? "Clearing the network log" : "Reading the network log", async () => {
+            const tab = this.#tab ?? (await this.#ensure());
+            const recorder = this.#recorderOf(tab);
+
+            if (op === "clear") {
+                const dropped = recorder.clear();
+
+                await recorder.read();
+
+                return `Cleared ${dropped} request${dropped === 1 ? "" : "s"} from tab ${this.#tabs.indexOf(tab) + 1}'s network log; it records on.`;
+            }
+
+            const wasOff = this.#networkNote(recorder);
+            const restarted = await recorder.read();
+            const now = recorder.state;
+
+            if (!now.recording && now.why !== "unread") {
+                throw new Error(this.#networkNote(recorder) ?? "The network log cannot record.");
+            }
+
+            const again = restarted ? `${wasOff ?? ""} It records again from now: load the page again (or act on it), then read the log again.\n` : "";
+
+            if (op === "get") {
+                if (options.seq === undefined) {
+                    throw new Error("get needs seq: a request's number from list.");
+                }
+
+                const entry = recorder.entry(options.seq);
+
+                if (entry === undefined) {
+                    throw new Error(`There is no request ${options.seq} in the log of the tab in front (it keeps the newest ${NETWORK_RING}): list shows the numbers.`);
+                }
+
+                let body = "";
+
+                if (options.body === true) {
+                    const got = await recorder.body(options.seq);
+
+                    body =
+                        "binary" in got
+                            ? `\nIts body is binary (${sizeWords(got.binary)}): not shown.`
+                            : `\nIts body (${got.length.toLocaleString("en")} characters${got.cut ? `, the first ${got.text.length.toLocaleString("en")} shown` : ""}; sensitive values masked):\n${got.text}`;
+                }
+
+                return `${again}${entryWords(entry)}${body}`;
+            }
+
+            const { shown, matched } = pick(recorder.entries(), options);
+            const kept = recorder.entries().length;
+            const head = `Network log of tab ${this.#tabs.indexOf(tab) + 1} (${tab.url || "blank"}): ${recorder.seen} request${recorder.seen === 1 ? "" : "s"} seen, ${kept} kept (the newest ${NETWORK_RING}, ${sizeWords(recorder.bytes)}), ${matched} match${matched === 1 ? "" : "es"}; ${shown.length < matched ? `the newest ${shown.length} shown` : "all shown"}. Addresses have sensitive values masked; header values and bodies are not kept.`;
+
+            return `${again}${head}\n${networkTable(shown, tab.url)}`;
+        });
+    }
+
+    /** The panel's Network view of the tab in front (PP-635): the same log, read like browser_network's list. */
+    async networkView(): Promise<NetworkView> {
+        if (!this.#networkOn()) {
+            throw new Error(NETWORK_OFF);
+        }
+
+        const tab = this.#tab;
+
+        if (tab === undefined) {
+            return { recording: false, note: "Pi's browser has no tab open.", url: "", entries: [], seen: 0, ring: NETWORK_RING, bytes: 0 };
+        }
+
+        const recorder = this.#recorderOf(tab);
+
+        await recorder.read();
+
+        return { recording: recorder.state.recording, note: this.#networkNote(recorder), url: tab.url, entries: [...recorder.entries()], seen: recorder.seen, ring: NETWORK_RING, bytes: recorder.bytes };
+    }
+
+    /** The panel's Clear in the Network view. */
+    networkClear(): number {
+        if (!this.#networkOn()) {
+            throw new Error(NETWORK_OFF);
+        }
+
+        return this.#tab?.network?.clear() ?? 0;
+    }
+
+    /** The one line browser_snapshot adds while the recorder is on (PP-635): requests since the last snapshot. */
+    #networkLine(): string {
+        const recorder = this.#networkOn() ? this.#tab?.network : undefined;
+
+        if (recorder === undefined) {
+            return "";
+        }
+
+        const since = recorder.sinceMark();
+        const state = recorder.state;
+
+        if (!state.recording) {
+            return `\nNetwork: ${this.#networkNote(recorder) ?? "not recording."} browser_network list starts it again.`;
+        }
+
+        return `\nNetwork: ${since} request${since === 1 ? "" : "s"} since the last snapshot (browser_network list shows them).`;
     }
 
     /**
@@ -1890,7 +2095,7 @@ export class PiBrowser {
     }
 
     snapshot(session: Caller): Promise<string> {
-        return this.#run(session, "Reading the page", () => this.#read());
+        return this.#run(session, "Reading the page", async () => `${await this.#read()}${this.#networkLine()}`);
     }
 
     /** What Pi is doing to [index], named as the page last read it. */

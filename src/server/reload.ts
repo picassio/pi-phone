@@ -318,6 +318,7 @@ export const BUILT_IN_TOOLS: ReadonlySet<string> = new Set([
     "browser_forward",
     "browser_text",
     "browser_eval",
+    "browser_network",
     "browser_layout_check",
     "browser_redline",
     "redline",
