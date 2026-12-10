@@ -58,7 +58,10 @@ laptop, temporary profile in `%TEMP%`, read over DevTools: port 0 true twice, fi
   copy removed on stop; the launch script's flags with stealth on and Chrome features set; the Windows task's
   arguments; every refusal (no Google Chrome, no profile, a file it cannot read, root, no curl, no display).
 
-Results, 2026-12-10, on the branch rebased on `07f59ab5`: see the PR.
+Results, 2026-12-10, on master `07f59ab5` with this change: `npm run check` clean; 11 files (these, the machine,
+window, mode, attach, chrome-features and stealth ones, `stealth-facts`) 46/46 pass. The layout check of Settings ›
+Machines with your Chrome chosen: 0 issues at 390, 1280 and 1920 px, as with a window (its first label, "Your Chrome
+(a copy of your profile)", was cut at 390 px: now "Your Chrome (a copy)").
 
 ### Bot detectors with your Chrome (devbox-01, `scripts/stealth-detectors.ts --mode user`)
 
