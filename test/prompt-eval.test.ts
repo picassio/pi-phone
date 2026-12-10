@@ -271,6 +271,22 @@ test("browser_size's scenarios, with it loaded: the desktop size for a page cut 
     assert.match(judge(attached.expect, { leadIns: [], call: call("browser_size", { size: "desktop" }), text: "" }, none).why, /browser_size/);
 });
 
+test("the Chrome relay's scenario runs with browser.relay on; the flights scenario names a day still ahead (PP-636)", () => {
+    const relay = SCENARIOS.find((each) => each.id === "browser-relay-own-chrome")!;
+    const flights = SCENARIOS.find((each) => each.id === "browser-run-flights")!;
+    const day = /on (\d{1,2} [A-Z][a-z]+),/.exec(flights.message)?.[1];
+
+    assert.equal(relay.variant, "relay");
+    assert.equal(judge(relay.expect, { leadIns: [], call: call("tool_search", { query: "browser_relay own Chrome" }), text: "" }, none).pass, true);
+    assert.equal(judge(relay.expect, { leadIns: [], call: call("machine_run", { machine: "tualh-laptop", command: "uname -a" }), text: "" }, none).pass, false);
+    assert.ok(day !== undefined, flights.message);
+    // The day is three weeks after today: in this year or the next, never behind.
+    const year = new Date().getUTCFullYear();
+    const ahead = [year, year + 1].map((each) => Date.parse(`${day} ${each} UTC`)).find((each) => each > Date.now());
+
+    assert.ok(ahead !== undefined && ahead - Date.now() < 22 * 86_400_000, day);
+});
+
 test("browser_size on a machine, which starts at a desktop's size: the desktop layout is a look and an answer, never browser_size; Phone on request (PP-628)", () => {
     const desktop = SCENARIOS.find((each) => each.id === "browser-size-machine-desktop")!;
     const phone = SCENARIOS.find((each) => each.id === "browser-size-machine-phone")!;

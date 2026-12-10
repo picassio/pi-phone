@@ -13,6 +13,11 @@ tool's wrapper in the test's own home, and pi-phone's app as Pi uses it: `test/c
 all passing. A DevTools port on a fixed port is the test's observer only (which tabs a debugger is on); the relay never
 uses it.
 
+To run it: `PI_CHROME_NO_SANDBOX=1 HOME=$(mktemp -d) node --test test/chrome-relay-chrome.test.ts` on a Linux machine
+with Playwright's Chromium (`npx playwright install chromium`). It finds `chromium-*` under PLAYWRIGHT_BROWSERS_PATH,
+the HOME's `~/.cache/ms-playwright`, or the user's own home's (a temporary HOME still finds it); `PI_RELAY_CHROMIUM`
+names another. Without one, or with port 47913 taken, its 3 tests are skipped and say why.
+
 | Step | Seen |
 |---|---|
 | Before Pi uses a tab | no debugger on any tab (tabs are announced only) |
