@@ -42,7 +42,8 @@ const LINUX: BrowserFacts = {
         { brand: "Chromium", version: "157.0.8103.78" },
     ],
     platformName: "Linux",
-    platformVersion: "6.8.0",
+    // Chrome on Linux says no system version (kernel 6.8.0; Chrome 157 and 158, headless and with a window, measured).
+    platformVersion: "",
     architecture: "x86",
     bitness: "64",
     wow64: false,
@@ -72,7 +73,7 @@ test("the identity is the browser's own, with HeadlessChrome made its family's b
     assert.deepEqual(identity.userAgentMetadata.fullVersionList[1], { brand: "Google Chrome", version: "157.0.8103.78" });
     assert.equal(identity.userAgentMetadata.fullVersion, "157.0.8103.78");
     assert.equal(identity.userAgentMetadata.platform, "Linux");
-    assert.equal(identity.userAgentMetadata.platformVersion, "6.8.0", "the computer's own, not a fixed one");
+    assert.equal(identity.userAgentMetadata.platformVersion, "", "the computer's own (Chrome on Linux says none), not a fixed one");
     assert.equal(identity.userAgentMetadata.mobile, false);
     assert.deepEqual(identity.userAgentMetadata.formFactors, ["Desktop"]);
 
