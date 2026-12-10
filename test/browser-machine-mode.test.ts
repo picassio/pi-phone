@@ -14,6 +14,8 @@ const calls: Record<string, [string, Record<string, unknown>]> = {
     "show a window": ["setting_change", { id: "browser.machineMode", value: "window", target: "sandbox", reason: "To watch Pi browse on its screen" }],
     "make it purple": ["setting_change", { id: "browser.machineMode", value: "purple", target: "sandbox", reason: "x" }],
     "use my chrome": ["setting_change", { id: "browser.machineMode", value: "user", target: "sandbox", reason: "Sites see my own Chrome" }],
+    "copy my profile": ["setting_change", { id: "browser.chromeProfile", value: "Tuấn", target: "sandbox", reason: "My own profile, not a client's" }],
+    "no profile": ["setting_change", { id: "browser.chromeProfile", value: "none", target: "sandbox", reason: "x" }],
 };
 const route: FauxResponseStep = (request) => {
     const { role, text } = lastText(request as never);
@@ -77,7 +79,7 @@ test("browser.machineMode is headless by default, changed for one machine on the
     assert.equal(app.machines.get(machineId).browserMode, "window");
 
     // Your Chrome (PP-621): kept with the machine as "user"; the setting's help says what it does.
-    assert.match(listed, /user \(your Chrome: the machine's Google Chrome as a window, on a copy of the Chrome profile you used last there/);
+    assert.match(listed, /user \(your Chrome: the machine's Google Chrome as a window, on a copy of the Chrome profile chosen in browser\.chromeProfile/);
     assert.match((await turn(id, "use my chrome", true)).card?.subject ?? "", /window → user/);
     assert.equal(app.machines.get(machineId).browserMode, "user");
     assert.equal(app.browserMachines().find((each) => each.id === machineId)?.browserMode, "user");
@@ -86,4 +88,33 @@ test("browser.machineMode is headless by default, changed for one machine on the
     await app.setMachineBrowserMode(owner(app), "sandbox", "headless");
     assert.equal(app.machines.get(machineId).browserMode, undefined);
     await assert.rejects(app.machines.edit(machineId, { browserMode: "sometimes" }), /browserMode is headless, window or user/);
+});
+
+test("browser.chromeProfile (PP-621): none by default, the profile your Chrome copies chosen for one machine on the owner's card, kept with it; none clears it; a bad value refused", async () => {
+    const id = await newSession(app);
+    const listed = (await turn(id, "list browser settings")).said;
+    const setting = appSettings(app).settings.find((each) => each.id === "browser.chromeProfile")!;
+
+    assert.match(listed, /browser\.chromeProfile/);
+    assert.match(listed, /Pi's browser refuses and names the profiles there: it never picks one itself/);
+    assert.equal(await setting.read("sandbox"), "none");
+
+    const chosen = await turn(id, "copy my profile", true);
+
+    assert.match(chosen.card?.subject ?? "", /none → Tuấn/);
+    assert.equal(app.machines.get(machineId).chromeProfile, "Tuấn");
+    assert.equal(app.browserMachines().find((each) => each.id === machineId)?.chromeProfile, "Tuấn");
+    assert.equal(await setting.read("sandbox"), "Tuấn");
+
+    await turn(id, "no profile", true);
+    assert.equal(app.machines.get(machineId).chromeProfile, undefined);
+
+    // Settings › Machines' way, composed: kept as NFC; empty clears it.
+    assert.equal(await app.setMachineChromeProfile(owner(app), "sandbox", " Gấu ".normalize("NFD")), "Gấu");
+    assert.equal(app.machines.get(machineId).chromeProfile, "Gấu");
+    await app.setMachineChromeProfile(owner(app), "sandbox", "");
+    assert.equal(app.machines.get(machineId).chromeProfile, undefined);
+    await assert.rejects(app.machines.edit(machineId, { chromeProfile: "x".repeat(101) }), /chromeProfile is a Chrome profile's name or folder/);
+    await assert.rejects(app.machines.edit(machineId, { chromeProfile: 3 }), /chromeProfile is a Chrome profile's name or folder/);
+    await assert.rejects(app.machines.edit(machineId, { chromeProfile: "a\nb" }), /chromeProfile is a Chrome profile's name or folder/);
 });

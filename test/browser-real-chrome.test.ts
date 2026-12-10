@@ -16,8 +16,12 @@ import { after, test } from "node:test";
 import { Cdp } from "../src/server/browser/cdp.ts";
 import {
     COPY_EXCLUDES,
+    chooseChromeProfile,
     chromeProfileScript,
+    chromeProfilesOf,
     copyLocalState,
+    profileNames,
+    profileProblem,
     LAUNCH_EXIT,
     launchScript,
     type MachineAccess,
@@ -117,8 +121,10 @@ function machine({ chrome = "google-chrome", root = false, curl = true }: { chro
         "Local State": JSON.stringify({
             os_crypt: { encrypted_key: "RFBBUEk=", app_bound_encrypted_key: "QVBQQg==" },
             profile: {
-                last_used: "Profile 2",
-                info_cache: { Default: { name: "Work" }, "Profile 2": { name: "Tuan", user_name: "tuan@example.com" } },
+                // Used last: Default, a client's; the owner chooses his own (PP-621: never the one used last).
+                last_used: "Default",
+                profiles_order: ["Default", "Profile 2", "Profile 3"],
+                info_cache: { Default: { name: "Work" }, "Profile 2": { name: "Tuấn", user_name: "tuan@example.com" }, "Profile 3": { name: "Gấu" } },
                 show_picker_on_startup: true,
             },
             variations_seed: "x".repeat(2000),
@@ -129,7 +135,8 @@ function machine({ chrome = "google-chrome", root = false, curl = true }: { chro
         "Profile 2/Cookies": "my cookies",
         "Profile 2/Network/Cookies": "my network cookies",
         "Profile 2/Login Data": "my passwords",
-        "Profile 2/Preferences": '{"profile":{"exit_type":"Crashed","exited_cleanly":false,"name":"Tuan"}}',
+        "Profile 2/Preferences": '{"profile":{"exit_type":"Crashed","exited_cleanly":false,"name":"Tuấn"}}',
+        "Profile 3/Cookies": "bear cookies",
         "Profile 2/Local Storage/leveldb/000003.log": "storage",
         "Profile 2/Local Storage/leveldb/LOCK": "",
         "Profile 2/Cache/Cache_Data/data_0": "cache",
@@ -177,7 +184,7 @@ function access(box: Box, cdp: FakeCdp | undefined, env: Record<string, string> 
 
 const stop = (box: Box) => run(`pkill -f -- "$HOME/.pi/mobile/browser/profile"; true`, box);
 
-test("your Chrome: the profile used last is copied without caches, sessions or locks, and Google Chrome starts on the copy with only DevTools' port and the copy; the person's profile is only read, and the copy goes when it stops", async () => {
+test("your Chrome: the profile the owner chose (not the one used last) is copied without caches, sessions or locks, and Google Chrome starts on the copy with only DevTools' port and the copy; another chosen, it starts again on that one's copy; the person's profile is only read, and the copy goes when it stops", async () => {
     const box = machine();
     const cdp = new FakeCdp();
 
@@ -187,7 +194,9 @@ test("your Chrome: the profile used last is copied without caches, sessions or l
 
     const before = listing(box.source);
     // Stealth on and Chrome features set: neither reaches your Chrome's command line.
-    const engine = new MachineEngine(access(box, cdp), { mode: () => "user", platform: "linux", prepare: () => "export DISPLAY=:99", features: () => ["CanvasDrawElement"] });
+    // Its name as typed on a phone's keyboard may come decomposed (NFD): the same name.
+    let chosen = "Tuấn".normalize("NFD");
+    const engine = new MachineEngine(access(box, cdp), { mode: () => "user", platform: "linux", prepare: () => "export DISPLAY=:99", features: () => ["CanvasDrawElement"], chromeProfile: () => chosen });
 
     await engine.tabs();
     assert.equal(engine.visibleOn, "devbox", "a window someone at the machine may use");
@@ -209,24 +218,31 @@ test("your Chrome: the profile used last is copied without caches, sessions or l
 
     for (const left of copied) {
         assert.ok(!/(^|\/)(Cache|Code Cache|GPUCache|CacheStorage|Sessions|Current Session|LOCK|SingletonLock|lockfile)(\/|$)/.test(left), `${left} left out`);
-        assert.ok(!left.startsWith("Default/"), "only the profile used last");
+        assert.ok(!left.startsWith("Default/") && !left.startsWith("Profile 3/"), "only the profile chosen");
     }
 
     assert.ok(COPY_EXCLUDES.includes("Singleton*"));
     assert.deepEqual(JSON.parse(readFileSync(join(copy, "Local State"), "utf8")), {
         os_crypt: { encrypted_key: "RFBBUEk=", app_bound_encrypted_key: "QVBQQg==" },
-        profile: { last_used: "Profile 2", last_active_profiles: ["Profile 2"], profiles_order: ["Profile 2"], info_cache: { "Profile 2": { name: "Tuan", user_name: "tuan@example.com" } } },
+        profile: { last_used: "Profile 2", last_active_profiles: ["Profile 2"], profiles_order: ["Profile 2"], info_cache: { "Profile 2": { name: "Tuấn", user_name: "tuan@example.com" } } },
     });
-    assert.deepEqual(JSON.parse(readFileSync(join(copy, "Profile 2/Preferences"), "utf8")), { profile: { exit_type: "Normal", exited_cleanly: true, name: "Tuan" } }, "no Restore pages? bubble");
+    assert.deepEqual(JSON.parse(readFileSync(join(copy, "Profile 2/Preferences"), "utf8")), { profile: { exit_type: "Normal", exited_cleanly: true, name: "Tuấn" } }, "no Restore pages? bubble");
     assert.equal(readFileSync(join(copy, "Profile 2/Cookies"), "utf8"), "my cookies");
     assert.ok(!existsSync(join(box.home, ".pi/mobile/browser/local-state.json")), "the staged Local State went into the copy");
     assert.deepEqual(listing(box.source), before, "the person's profile is only read");
 
     // Kept while it runs: no second copy.
     writeFileSync(join(copy, "Profile 2/marker"), "still the same copy");
-    await new MachineEngine(access(box, cdp), { mode: () => "user", platform: "linux", prepare: () => "export DISPLAY=:99" }).tabs();
+    await new MachineEngine(access(box, cdp), { mode: () => "user", platform: "linux", prepare: () => "export DISPLAY=:99", chromeProfile: () => "Tuấn" }).tabs();
     assert.ok(existsSync(join(copy, "Profile 2/marker")));
     assert.ok(!existsSync(join(box.home, ".pi/mobile/browser/local-state.json")));
+
+    // Another chosen (by its folder): Chrome there stops, and starts again on that one's copy.
+    chosen = "Profile 3";
+    await engine.tabs();
+    assert.equal(readFileSync(join(copy, "Profile 3/Cookies"), "utf8"), "bear cookies");
+    assert.ok(!existsSync(join(copy, "Profile 2")), "the copy before went");
+    assert.equal(JSON.parse(readFileSync(join(copy, "Local State"), "utf8")).profile.last_used, "Profile 3");
 
     await engine.close();
     assert.ok(!existsSync(copy), "the copy goes when Pi's browser there stops");
@@ -258,18 +274,77 @@ test("your Chrome's launch script: no flag of stealth, automation, headless or f
     assert.match(chromeProfileScript(true), /AppData\/Local\/Google\/Chrome\/User Data/);
 });
 
-test("your Chrome's Local State: only the profile used last (Default when it names none), with its keys; a folder name no shell word holds is refused", () => {
-    assert.deepEqual(JSON.parse(copyLocalState(JSON.stringify({ profile: { info_cache: { Default: { name: "Me" } } } })).localState), {
-        profile: { last_used: "Default", last_active_profiles: ["Default"], profiles_order: ["Default"], info_cache: { Default: { name: "Me" } } },
+test("your Chrome's profile: the one chosen by its name (any capitals, composed or not) or folder, never one picked; none, none by that name, or two by it refused with the profiles there; its Local State knows only it, with its keys", () => {
+    const state = JSON.stringify({
+        os_crypt: { encrypted_key: "K" },
+        profile: {
+            last_used: "Profile 9",
+            profiles_order: ["Profile 9", "Default"],
+            info_cache: { Default: { name: "Tuấn" }, "Profile 9": { name: "Khách A" }, "Profile 4": { name: "Gấu" }, "Profile 5": { name: "Shop" }, "Profile 6": { name: "Shop" }, "Profile 7": {} },
+        },
     });
-    assert.equal(copyLocalState(JSON.stringify({ profile: { last_used: "Profile 3" } })).profile, "Profile 3");
-    assert.throws(() => copyLocalState(JSON.stringify({ profile: { last_used: "../x" } })), /folder name Pi's browser does not copy/);
-    assert.throws(() => copyLocalState(JSON.stringify({ profile: { last_used: "a'b" } })), /folder name/);
-    assert.throws(() => copyLocalState("{"), /not JSON/);
+    const profiles = chromeProfilesOf(state);
+
+    assert.deepEqual(profiles, [
+        { folder: "Profile 9", name: "Khách A" },
+        { folder: "Default", name: "Tuấn" },
+        { folder: "Profile 4", name: "Gấu" },
+        { folder: "Profile 5", name: "Shop" },
+        { folder: "Profile 6", name: "Shop" },
+        { folder: "Profile 7", name: "Profile 7" },
+    ]);
+
+    const folder = (wanted: string | undefined) => {
+        const chosen = chooseChromeProfile(profiles, wanted);
+
+        return "profile" in chosen ? chosen.profile.folder : chosen.problem;
+    };
+
+    assert.equal(folder("Tuấn"), "Default");
+    assert.equal(folder(" Tuấn ".normalize("NFD")), "Default", "decomposed, with spaces");
+    assert.equal(folder("tuấn"), "Default", "other capitals");
+    assert.equal(folder("Profile 4"), "Profile 4", "by its folder");
+    assert.equal(folder(undefined), "none", "never the one used last");
+    assert.equal(folder(""), "none");
+    assert.equal(folder("Tuan"), "unknown");
+    assert.equal(folder("Shop"), "twice");
+    assert.equal(folder("Profile 6"), "Profile 6", "one of two by its folder");
+
+    const none = chooseChromeProfile(profiles, undefined);
+    const twice = chooseChromeProfile(profiles, "Shop");
+
+    assert.ok(!("profile" in none) && !("profile" in twice));
+    assert.equal(
+        profileProblem("laptop", undefined, none),
+        'Pi\'s browser as your Chrome on laptop copies one Chrome profile, and none is chosen: Pi\'s browser does not pick one itself. Choose it in Settings › Machines › laptop › Chrome profile, or the setting browser.chromeProfile with target laptop. Its Chrome profiles: "Khách A", "Tuấn", "Gấu", "Shop" (Profile 5), "Shop" (Profile 6), "Profile 7".',
+    );
+    assert.match(profileProblem("laptop", "Shop", twice), /^laptop has 2 Chrome profiles named "Shop" \(Profile 5, Profile 6\): choose one by its folder/);
+    assert.match(profileProblem("laptop", "Tuan", chooseChromeProfile(profiles, "Tuan") as typeof none), /^laptop has no Chrome profile "Tuan": choose one of its profiles in .*Its Chrome profiles: "Khách A", "Tuấn"/);
+    assert.match(profileNames(Array.from({ length: 45 }, (_, i) => ({ folder: `Profile ${i}`, name: `P${i}` }))), /"P39", and 5 more$/);
+
+    assert.deepEqual(JSON.parse(copyLocalState(state, "Default").localState), {
+        os_crypt: { encrypted_key: "K" },
+        profile: { last_used: "Default", last_active_profiles: ["Default"], profiles_order: ["Default"], info_cache: { Default: { name: "Tuấn" } } },
+    });
+    assert.throws(() => copyLocalState(state, "../x"), /folder has a name Pi's browser does not copy/);
+    assert.throws(() => copyLocalState(state, "a'b"), /folder has a name/);
+    assert.throws(() => copyLocalState("{", "Default"), /not JSON/);
+    assert.throws(() => chromeProfilesOf("{"), /not JSON/);
 });
 
-test("your Chrome says what is missing: Google Chrome itself (not Chromium), a Chrome profile, a copy that cannot be read, a root user", async () => {
-    const said = async (box: Box) => new MachineEngine(access(box, undefined), { mode: () => "user", platform: "linux", prepare: () => "export DISPLAY=:99" }).tabs().then(() => "", (error: Error) => error.message);
+test("your Chrome says what is missing: a profile chosen (with the profiles there), Google Chrome itself (not Chromium), a Chrome profile, a copy that cannot be read, a root user", async () => {
+    // null: none chosen.
+    const said = async (box: Box, chromeProfile: string | null = "Tuấn") =>
+        new MachineEngine(access(box, undefined), { mode: () => "user", platform: "linux", prepare: () => "export DISPLAY=:99", chromeProfile: () => chromeProfile ?? undefined }).tabs().then(() => "", (error: Error) => error.message);
+
+    // None chosen, or none by that name: refused before anything is copied or started, with the profiles there.
+    const unchosen = machine();
+
+    assert.match(await said(unchosen, null), /^Pi's browser as your Chrome on devbox copies one Chrome profile, and none is chosen: .* Its Chrome profiles: "Work", "Tuấn", "Gấu"\.$/);
+    assert.match(await said(unchosen, "Khách"), /^devbox has no Chrome profile "Khách": .* Its Chrome profiles: "Work", "Tuấn", "Gấu"\.$/);
+    assert.ok(!existsSync(join(unchosen.home, ".pi/mobile/browser", USER_COPY)), "nothing copied");
+    assert.ok(!existsSync(join(unchosen.home, ".pi/mobile/browser/local-state.json")), "nothing staged");
+    assert.throws(() => unchosen.args(), /ENOENT/, "Chrome never started");
 
     const chromium = machine({ chrome: "chromium" });
 
@@ -299,7 +374,7 @@ test("your Chrome says what is missing: Google Chrome itself (not Chromium), a C
     assert.match(await said(machine({ curl: false })), /needs curl on devbox, to find a free port/);
 
     const headless = machine();
-    const noDisplay = await new MachineEngine(access(headless, undefined), { mode: () => "user", platform: "linux" }).tabs().then(() => "", (error: Error) => error.message);
+    const noDisplay = await new MachineEngine(access(headless, undefined), { mode: () => "user", platform: "linux", chromeProfile: () => "Tuấn" }).tabs().then(() => "", (error: Error) => error.message);
 
     assert.match(noDisplay, /devbox has no display for Pi's browser's window/);
     assert.ok(!existsSync(join(headless.home, ".pi/mobile/browser", USER_COPY)), "nothing copied without a screen to show it on");
@@ -395,7 +470,12 @@ test("with Google Chrome: your Chrome runs with no --enable-automation or --head
         },
         forward: async (port) => ({ port, close: () => {} }),
     };
-    const engine = new MachineEngine(machineAccess, { mode: () => "user", platform: "linux", prepare: () => `export DISPLAY=${display}`, stealth: () => true });
+    // Not chosen: refused, naming the profiles Chrome made (its first, in Default).
+    const refused = await new MachineEngine(machineAccess, { mode: () => "user", platform: "linux", prepare: () => `export DISPLAY=${display}` }).tabs().then(() => "", (error: Error) => error.message);
+
+    assert.match(refused, /none is chosen: .*Its Chrome profiles: "[^"]+"\.$/, refused);
+    // Chosen by its folder.
+    const engine = new MachineEngine(machineAccess, { mode: () => "user", platform: "linux", prepare: () => `export DISPLAY=${display}`, stealth: () => true, chromeProfile: () => "Default" });
 
     cleanups.push(() => void engine.close().catch(() => {}));
 

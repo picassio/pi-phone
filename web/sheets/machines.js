@@ -327,6 +327,74 @@ function MachineToolsPanel({ machine, onClose }) {
  * (Connect to your Google account: Google's steps, the command and a PIN, to the machine alone), or connected (Remove,
  * after a confirmation). Read afresh as the row shows, with a quick PowerShell over the machine's connection.
  */
+/**
+ * Your Chrome's profile on a machine (PP-621, the setting browser.chromeProfile): the profiles there, read on the machine,
+ * to choose the one your Chrome copies. None chosen, Pi's browser refuses there and names them: it never picks one.
+ */
+function ChromeProfileRow({ machine, onChanged }) {
+    const [profiles, setProfiles] = useState(null);
+    const [problem, setProblem] = useState(null);
+    const [busy, setBusy] = useState(false);
+    const chosen = machine.chromeProfile ?? "";
+
+    useEffect(() => {
+        let gone = false;
+
+        setProfiles(null);
+        setProblem(null);
+        api(`machines/${encodeURIComponent(machine.id)}/chrome-profiles`).then(
+            (answer) => !gone && setProfiles(answer.profiles ?? []),
+            (error) => !gone && setProblem(error instanceof Error ? error.message : String(error)),
+        );
+
+        return () => {
+            gone = true;
+        };
+    }, [machine.id]);
+
+    // Each by its name, or by its folder where two share a name; the one chosen stays offered when the machine no longer
+    // has it (or its profiles could not be read).
+    const shared = (profile) => (profiles ?? []).filter((each) => each.name === profile.name).length > 1;
+    const options = [
+        { value: "", label: t("None (Pi's browser asks)") },
+        ...(profiles ?? []).map((profile) => (shared(profile) ? { value: profile.folder, label: `${profile.name} (${profile.folder})` } : { value: profile.name, label: profile.name })),
+    ];
+
+    if (chosen !== "" && !options.some((option) => option.value === chosen || option.label === chosen)) {
+        options.push({ value: chosen, label: chosen });
+    }
+
+    const value = options.find((option) => option.value === chosen)?.value ?? options.find((option) => option.label === chosen)?.value ?? chosen;
+
+    return html`<div class="machine-chrome-profile small">
+        <span>${t("Chrome profile")}</span>
+        <${Choice}
+            label=${t("Chrome profile")}
+            value=${value}
+            disabled=${busy || (profiles === null && problem === null)}
+            placeholder=${profiles === null && problem === null ? t("Reading its profiles…") : t("Choose…")}
+            options=${options}
+            onChange=${(chromeProfile) =>
+                chromeProfile !== value &&
+                attempt(async () => {
+                    setBusy(true);
+
+                    try {
+                        await api(`machines/${encodeURIComponent(machine.id)}`, { chromeProfile });
+                        onChanged();
+                    } finally {
+                        setBusy(false);
+                    }
+                })}
+        />
+        ${
+            problem !== null
+                ? html`<div class="machine-problem">${t("Could not read its Chrome profiles: {problem}", { problem })}</div>`
+                : html`<span class="muted">${chosen === "" ? t("Choose the profile your Chrome copies: Pi's browser never picks one itself, and does not start there until you do.") : t("Only this profile is copied. A change restarts it: its tabs close.")}</span>`
+        }
+    </div>`;
+}
+
 function CrdRow({ machine, onChanged }) {
     const [crd, setCrd] = useState(null);
     const [connecting, setConnecting] = useState(false);
@@ -648,7 +716,7 @@ function MachineRow({ machine, keys, onChanged, health, onRecheck }) {
                             machine.remote?.platform === "darwin"
                                 ? t("A window on macOS comes later.")
                                 : machine.browserMode === "user"
-                                  ? t("Its Google Chrome opens as a window on a copy of the Chrome profile you used last there (your sign-ins), copied again at each start and removed when it stops. On Windows, close Chrome there first: it locks its cookies while it runs.")
+                                  ? t("Its Google Chrome opens as a window on a copy of the Chrome profile you choose below (your sign-ins), copied again at each start and removed when it stops. On Windows, close Chrome there first: it locks its cookies while it runs.")
                                   : machine.remote?.platform === "windows"
                                     ? t("A window opens in your signed-in desktop, unlocked; it needs Chrome or Edge, not the headless machine tool. A change restarts it: its tabs close.")
                                     : t("A window needs a display (the desktop setup line in Menu › Computer control) and Chrome or Chromium, not the headless machine tool. A change restarts it: its tabs close.")
@@ -656,6 +724,7 @@ function MachineRow({ machine, keys, onChanged, health, onRecheck }) {
                     </span>
                 </div>`
             }
+            ${!team && state === "connected" && machine.browserMode === "user" && machine.remote?.platform !== "darwin" && html`<${ChromeProfileRow} machine=${machine} onChanged=${onChanged} />`}
             ${
                 keyChanged &&
                 !scan &&

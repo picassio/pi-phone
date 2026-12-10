@@ -76,6 +76,11 @@ export type Machine = {
      */
     browserMode?: "window" | "user";
     /**
+     * Your Chrome's profile to copy here (PP-621, the setting `browser.chromeProfile`): its name as Chrome shows it
+     * ("Tuấn") or its folder ("Profile 3"). Unset, your Chrome refuses and names the profiles: it never picks one.
+     */
+    chromeProfile?: string;
+    /**
      * A team machine (PP-82): the team server's, with its id there, who may change it, which roles use it, and its key's
      * public half. Its key is the team server's; its connection and sign-in go through it (`team-machines.ts`).
      */
@@ -461,11 +466,26 @@ export class Machines {
     }
 
     /** Change the name, address, or key. A new address or key forgets the host key and the connection: scan again. */
-    async edit(id: string, body: { name?: unknown; address?: unknown; keyId?: unknown; askRun?: unknown; browserMode?: unknown }): Promise<Machine> {
+    async edit(id: string, body: { name?: unknown; address?: unknown; keyId?: unknown; askRun?: unknown; browserMode?: unknown; chromeProfile?: unknown }): Promise<Machine> {
         const machine = this.#own(id);
 
         if (body.askRun !== undefined && typeof body.askRun !== "boolean") {
             throw new HttpError(400, "askRun is true or false.");
+        }
+
+        if (body.chromeProfile !== undefined) {
+            const profile = typeof body.chromeProfile === "string" ? body.chromeProfile.normalize("NFC").trim() : body.chromeProfile === null ? "" : undefined;
+
+            // A name as Chrome shows it: any letters, at most 100, no control characters.
+            if (profile === undefined || profile.length > 100 || /[\u0000-\u001f\u007f]/.test(profile)) {
+                throw new HttpError(400, "chromeProfile is a Chrome profile's name or folder (at most 100 characters), or empty for none.");
+            }
+
+            if (profile === "") {
+                delete machine.chromeProfile;
+            } else {
+                machine.chromeProfile = profile;
+            }
         }
 
         if (body.browserMode !== undefined && body.browserMode !== "window" && body.browserMode !== "user" && body.browserMode !== "headless") {

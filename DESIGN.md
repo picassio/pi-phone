@@ -3451,8 +3451,14 @@ so Pi changes them through the settings tools; "the last session" is the one the
     shell: exit 24) as a window on a copy of the person's own profile, for their sign-ins in a browser pages cannot
     tell from theirs. `chromeProfileScript` reads where Chrome keeps profiles (Windows `%LOCALAPPDATA%\Google\Chrome\User
     Data`, macOS `~/Library/Application Support/Google/Chrome`, Linux `~/.config/google-chrome` or
-    `$CHROME_CONFIG_HOME`/`$XDG_CONFIG_HOME`) and its `Local State`; `copyLocalState` keeps the profile used last
-    (`profile.last_used`, "Default" when none) and `os_crypt` (the keys its cookies and passwords are encrypted with:
+    `$CHROME_CONFIG_HOME`/`$XDG_CONFIG_HOME`) and its `Local State` (`readChromeProfiles`: `chromeProfilesOf` lists its
+    `info_cache`, in `profiles_order`, each folder with the name Chrome shows). The profile is the owner's choice, never
+    Pi's: `browser.chromeProfile` (kept as the machine's `chromeProfile`, Settings › Machines' **Chrome profile** reads
+    the list through `GET /api/machines/:id/chrome-profiles`). `chooseChromeProfile` takes the name (NFC, trimmed),
+    then the folder, then the name in other capitals; none chosen, none by that name, or two by it are refused by
+    `profileProblem` with the profiles there (the owner has 30-odd work and client profiles on his laptop, so the one
+    used last may be a client's). A change stops a running one (`#forward.profile`, and `$P/copied` in the launch
+    script). `copyLocalState` keeps that profile and `os_crypt` (the keys its cookies and passwords are encrypted with:
     DPAPI and app-bound on Windows, so only that user's Chrome there reads them), and nothing else, so Chrome opens it
     with no picker and no `--profile-directory`; it is staged in `local-state.json` (a `trap` removes it however the
     script ends). The launch script copies that one profile folder with tar into `~/.pi/mobile/browser/profile-copy`
