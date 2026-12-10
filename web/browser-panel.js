@@ -243,6 +243,33 @@ function draw(canvas, bitmap) {
 }
 
 /**
+ * The frame's box: the page's own shape (its view in CSS pixels, `viewport`), fitted to the panel. A phone-sized page is
+ * at most 460 px wide, as a phone is; a wider one (Desktop, or a person's own window at its own size, PP-627) as wide as
+ * the panel lets it be.
+ */
+export function frameStyle(viewport, size) {
+    const wide = size === "desktop" || viewport.width > 600;
+
+    return `aspect-ratio:${viewport.width}/${viewport.height};--ratio:${viewport.width / viewport.height};--frame-max:${wide ? "100cqw" : "460px"}`;
+}
+
+/**
+ * What the panel's status line says while Pi is not acting on the page: the person has it, Pi's run goes on between its
+ * steps on the page (PP-627: "not browsing" read as wrong while a run used the tab), or nothing runs.
+ */
+export function idleStatus({ open, takenOver, working }) {
+    if (takenOver) {
+        return t("You have the page: Pi waits until you hand it back.");
+    }
+
+    if (!open) {
+        return "";
+    }
+
+    return working ? t("Pi is working: the page waits for its next step.") : t("Pi is not browsing now.");
+}
+
+/**
  * The live picture: a canvas drawn in place (frames skip the store, which would redraw the whole app each time; a
  * canvas takes a picture decoded off the main thread, with no layout, PP-200).
  */
@@ -386,7 +413,7 @@ function Frame({ interactive, onWheel }) {
     return html`<div
         ref=${box}
         class=${`pb-frame ${interactive ? "live" : ""}`}
-        style=${`aspect-ratio:${viewport.width}/${viewport.height};--ratio:${viewport.width / viewport.height};--frame-max:${state?.size === "desktop" ? "100cqw" : "460px"}`}
+        style=${frameStyle(viewport, state?.size)}
     >
         <canvas
             ref=${image}
@@ -569,7 +596,7 @@ export function BrowserPanel({ leaving = false }) {
             }
             <div class="pb-title">
                 <b>${state?.place && state.place !== "phone" ? t("Pi's browser on {where}", { where: state.where }) : t("Pi's browser")}</b>
-                ${state?.attached && html`<span class="pb-attached">${t("Attached: {label}", { label: state.attached })}</span>`}
+                ${state?.attached && html`<span class="pb-attached" title=${state.attached}>${t("Attached: {label}", { label: state.attached })}</span>`}
                 <span class="pb-url" title=${state?.url ?? ""}>${state?.open ? state.title || state.url || t("Blank page") : t("Closed")}</span>
             </div>
             ${
@@ -590,7 +617,11 @@ export function BrowserPanel({ leaving = false }) {
         </header>
         ${state?.open && (state.tabs?.length ?? 0) > 1 && html`<${Tabs} state=${state} />`}
         <div class=${`pb-status ${state?.doing ? "busy" : ""}`} aria-live="polite">
-            ${state?.doing ? html`<span class="pb-spin" aria-hidden="true"></span>${state.doing}` : takenOver ? t("You have the page: Pi waits until you hand it back.") : state?.open ? t("Pi is not browsing now.") : ""}
+            ${
+                state?.doing
+                    ? html`<span class="pb-spin" aria-hidden="true"></span>${state.doing}`
+                    : idleStatus({ open: state?.open === true, takenOver, working: store.state.view?.live?.busy === true })
+            }
         </div>
         ${state?.windowInUse && html`<div class="pb-in-use" role="status">${t("Someone is using this browser's window on {where}.", { where: state.where })}</div>`}
         <div class="pb-body">

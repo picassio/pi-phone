@@ -98,6 +98,7 @@
     "Close the panel": "Đóng khung",
     "You have the page: Pi waits until you hand it back.": "Bạn đang giữ trang: Pi chờ đến khi bạn trả lại.",
     "Pi is not browsing now.": "Pi hiện không duyệt web.",
+    "Pi is working: the page waits for its next step.": "Pi đang làm việc: trang chờ bước tiếp theo của Pi.",
     "Pi's browser opens when Pi browses: ask Pi to open a page, or to do something on a site.": "Trình duyệt của Pi mở khi Pi duyệt web: hãy nhờ Pi mở một trang, hoặc làm gì đó trên một trang web.",
     "Close this session's tabs": "Đóng các tab của phiên này",
     "Hide Pi's browser": "Ẩn trình duyệt của Pi",
