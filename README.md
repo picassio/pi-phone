@@ -815,8 +815,12 @@ No Termux, no laptop, no cloud VM.
     `CanvasDrawElement` turns on HTML-in-Canvas in Chrome 155 and 156. A change stops that Chrome; it starts with them
     at its next use (open tabs there close, sign-ins stay). The phone's browser and the `screenshot` tool use the
     phone's WebView, which takes no flags: a screenshot of a page that uses HTML-in-Canvas says so.
-  - **Stealth**: **Settings › Pi's browser › Chrome on machines › Stealth** (`browser.stealth`: *On*, the default,
-    or *Off*). The Chrome Pi's browser starts on a machine (or the server edition's) shows pages the computer's own
+  - **Stealth**: **Settings › Pi's browser › Stealth** (`browser.stealth`: *On*, the default, or *Off*). On the
+    phone, Pi's browser is Chrome on Android: Chrome's user agent and Client Hints for the phone (no `; wv`, no
+    "Android WebView" brand), no X-Requested-With header, `window.chrome` as Chrome has it, no local address over
+    WebRTC (mDNS names, as Chrome gives them), nothing of Pi's in the page, a finger's taps and swipes, and dialogs
+    answered by the app; its tabs close when the setting changes. The Chrome Pi's browser starts on a machine (or the
+    server edition's) shows pages the computer's own
     Chrome, as a person's: no automation flags (`navigator.webdriver` false), its real user agent and Client Hints
     without HeadlessChrome (in workers too), a GPU name where WebGL is in software, nothing of Pi's in the page (it reads
     from a world of its own), and mouse paths, clicks, scrolls and typing (Vietnamese through an input method's

@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import { type Cdp, CdpError } from "./cdp.ts";
 import type { Submit } from "../risky.ts";
 import { STEALTH_SCREEN } from "./stealth/flags.ts";
-import { holdMs, landing, moveMouse, pressMouse, type Rng, scrollBy, type Sleep, sleep, typeText } from "./stealth/human.ts";
+import { holdMs, landing, moveMouse, pressMouse, type Rng, scrollBy, type Sleep, sleep, swipeBy, tap, typeText } from "./stealth/human.ts";
 import { type BrowserFacts, type BrowserFamily, desktopIdentity, type Identity, isHeadless } from "./stealth/identity.ts";
 import { newChannel, permissionsRead, preloadConfig, preloadSource } from "./stealth/preload.ts";
 
@@ -22,8 +22,21 @@ import { newChannel, permissionsRead, preloadConfig, preloadSource } from "./ste
  * `asIs`: a person's own browser Pi attached to (`BrowserEngine.keepsWindow`): nothing of its identity changes and no
  * preload goes in (the owner's rule: attached, nothing is changed), only Pi's own ways are quiet (reads in an isolated
  * world, no script in the page's world, input as a hand gives it, none to a hidden tab).
+ *
+ * `device`: the phone's WebView (PP-620). The app gives it its identity (Chrome on Android) and puts the preload in each
+ * frame at its document's start (PiBrowser.java); here nothing is emulated (no metrics, user agent or touch override: the
+ * WebView is a phone's, at the size of its display), Pi reads from an isolated world, a click is a finger's tap, a
+ * scroll a swipe, and the app answers dialogs (the WebView tells DevTools of none).
  */
-export type StealthOptions = ({ facts: BrowserFacts; family: BrowserFamily } | { asIs: true }) & { rng?: Rng; wait?: Sleep };
+export type StealthOptions = ({ facts: BrowserFacts; family: BrowserFamily } | { asIs: true } | { device: DeviceStealth }) & { rng?: Rng; wait?: Sleep };
+
+/** The phone's WebView with stealth (`StealthOptions`' `device`, PP-620): what the app keeps for the tab. */
+export type DeviceStealth = {
+    /** The permission watch's channel in the preload the app put in the tab (`phonePreloadConfig`). */
+    channel: string;
+    /** The tab's dialogs, which the app answers: accept them (or not) from now; those shown since the last time. */
+    dialogs: { accept(accept: boolean): Promise<void>; take(): Promise<{ text: string; accepted: boolean }[]> };
+};
 
 const SNAPSHOT = readFileSync(new URL("./snapshot.js", import.meta.url), "utf8");
 /**
@@ -749,7 +762,9 @@ export class BrowserPage {
     /** Where the browser saves them (each named by its id), when this page has them kept (`keepDownloads`). */
     downloadDir: string | undefined;
     /** Stealth, while it is on for this page (`init`): its options, identity, permission channel and choices. */
-    #stealth: { identity: Identity | undefined; preload: string | undefined; channel: string | null; rng: Rng; wait: Sleep; mac: boolean } | undefined;
+    #stealth:
+        | { identity: Identity | undefined; preload: string | undefined; channel: string | null; rng: Rng; wait: Sleep; mac: boolean; device: DeviceStealth | undefined }
+        | undefined;
     /** A person's own browser (`init`'s `keep`): its window, identity, touch and focus stay as they are. */
     #keep = false;
     /** The main frame's isolated world Pi reads in with stealth, while its document lasts (`#readContext`). */
@@ -1588,14 +1603,16 @@ export class BrowserPage {
         viewport: { width: number; height: number; mobile: boolean },
         { local, phone, oopif, stealth }: { local: boolean; phone: boolean; oopif: boolean; stealth: StealthOptions },
     ): Promise<void> {
-        const facts = "asIs" in stealth ? undefined : stealth.facts;
-        const identity = "asIs" in stealth ? undefined : desktopIdentity(stealth.facts, stealth.family);
-        const channel = facts === undefined ? null : newChannel();
+        const device = "device" in stealth ? stealth.device : undefined;
+        const facts = "facts" in stealth ? stealth.facts : undefined;
+        const identity = "facts" in stealth ? desktopIdentity(stealth.facts, stealth.family) : undefined;
+        const channel = device !== undefined ? device.channel : facts === undefined ? null : newChannel();
         const preload = facts === undefined ? undefined : preloadSource(preloadConfig(facts, channel, newChannel()));
 
-        this.#stealth = { identity, preload, channel, rng: stealth.rng ?? Math.random, wait: stealth.wait ?? sleep, mac: false };
-        this.#fromSurface = phone || facts === undefined;
-        this.#touch = false;
+        this.#stealth = { identity, preload, channel, rng: stealth.rng ?? Math.random, wait: stealth.wait ?? sleep, mac: false, device };
+        // The phone's pictures are its display's (the engine's); its input is a finger's.
+        this.#fromSurface = device === undefined && (phone || facts === undefined);
+        this.#touch = device !== undefined;
         this.#mainFrame = (await this.cdp.send<{ frameTree: { frame: { id: string } } }>("Page.getFrameTree")).frameTree.frame.id;
         this.#watchLoads();
         // A new document in the main frame: its isolated world is a new one.
@@ -1624,11 +1641,20 @@ export class BrowserPage {
             }
 
             await this.cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: preload });
+        } else if (device !== undefined) {
+            // A phone in a person's hand: the page Pi acts in is the one in front, and has the focus (the WebView's display
+            // is the app's own, which never has it). As the phone's page without stealth asks it (`init`).
+            await this.cdp.send("Emulation.setFocusEmulationEnabled", { enabled: true }).catch(() => {});
+            // As `acceptDialogs` starts (a tab kept from before the server restarted may have been told otherwise).
+            await device.dialogs.accept(false);
         } else {
             this.#stealth.mac = /Mac/.test(await this.evaluate<string>("navigator.platform"));
         }
 
-        this.cdp.on("Page.javascriptDialogOpening", (params) => this.#answerDialog(this.cdp, params));
+        // The phone's dialogs are the app's to answer (`DeviceStealth.dialogs`).
+        if (device === undefined) {
+            this.cdp.on("Page.javascriptDialogOpening", (params) => this.#answerDialog(this.cdp, params));
+        }
 
         if (oopif) {
             await this.#attachFrames(this.cdp);
@@ -1785,6 +1811,11 @@ export class BrowserPage {
             throw new Error("This page is a person's own browser's: it keeps its window's size and identity.");
         }
 
+        // The phone's WebView is reopened at the new size instead (`BrowserEngine.reopensToResize`).
+        if (this.#stealth?.device !== undefined) {
+            throw new Error("The phone's browser opens its tab again at another size; it does not resize a page.");
+        }
+
         this.#touch = viewport.mobile && this.#stealth === undefined;
         await this.#metrics(viewport, phone);
 
@@ -1838,7 +1869,18 @@ export class BrowserPage {
 
     /** Accept dialogs (or not) from now: here, for DevTools' dialogs, and in the page, for its own. */
     async setAcceptDialogs(accept: boolean): Promise<void> {
+        const was = this.acceptDialogs;
+
         this.acceptDialogs = accept;
+
+        // The phone's app answers them: told only when it changes (a request to the phone each time).
+        if (this.#stealth?.device !== undefined) {
+            if (was !== accept) {
+                await this.#stealth.device.dialogs.accept(accept);
+            }
+
+            return;
+        }
 
         if (this.#stealth !== undefined) {
             return;
@@ -1908,6 +1950,10 @@ export class BrowserPage {
 
     /** The dialogs the page showed since the last time, each with how it was answered; then none. */
     async takeDialogs(): Promise<{ text: string; accepted: boolean }[]> {
+        if (this.#stealth?.device !== undefined) {
+            return this.#stealth.device.dialogs.take();
+        }
+
         if (this.#stealth !== undefined) {
             return this.#answered.splice(0);
         }
@@ -2230,6 +2276,13 @@ export class BrowserPage {
     }
 
     async #click(point: { x: number; y: number }): Promise<void> {
+        // On the phone, a finger's tap, held a moment (PP-620).
+        if (this.#stealth?.device !== undefined) {
+            await tap(this.cdp, point, holdMs(this.#stealth.rng), this.#stealth.wait);
+
+            return;
+        }
+
         if (this.#stealth !== undefined) {
             await this.#moveTo(point);
             await pressMouse(this.cdp, point, holdMs(this.#stealth.rng), { wait: this.#stealth.wait });
@@ -2361,6 +2414,20 @@ export class BrowserPage {
     async #clickAt(point: { x: number; y: number }, how: ClickKind, ms: number): Promise<void> {
         const stealth = this.#stealth;
 
+        // On the phone, a finger (PP-620): a double tap a moment apart, a long press held `ms`. Its context menu (right)
+        // is the mouse's, as below.
+        if (stealth?.device !== undefined && (how === "double" || how === "long")) {
+            if (how === "double") {
+                await tap(this.cdp, point, holdMs(stealth.rng), stealth.wait);
+                await stealth.wait(60 + stealth.rng() * 90);
+                await tap(this.cdp, point, holdMs(stealth.rng), stealth.wait);
+            } else {
+                await tap(this.cdp, point, ms, stealth.wait);
+            }
+
+            return;
+        }
+
         // With stealth, as a hand: the mouse comes along a path, each button held a moment, a double click's second
         // press a moment after the first (PP-619).
         if (stealth !== undefined && how !== "single") {
@@ -2471,7 +2538,8 @@ export class BrowserPage {
         await this.cdp.send("Input.setInterceptDrags", { enabled: true });
 
         try {
-            if (this.#stealth !== undefined) {
+            // A phone has no pointer that moves over the page before it presses (PP-620).
+            if (this.#stealth !== undefined && this.#stealth.device === undefined) {
                 await this.#moveTo(start);
             } else {
                 await this.cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: start.x, y: start.y });
@@ -2858,6 +2926,15 @@ export class BrowserPage {
             const stealth = this.#stealth;
 
             await this.#shown();
+
+            // On the phone, a finger's swipes about the middle of the place (PP-620: the room for each is its height).
+            if (stealth.device !== undefined) {
+                const at = { x: area.x * (0.8 + stealth.rng() * 0.4), y: area.y * (0.95 + stealth.rng() * 0.1) };
+
+                await swipeBy(this.cdp, at, delta, area.h, stealth.rng, stealth.wait);
+
+                return;
+            }
 
             const at = within === undefined ? { x: area.x * (0.6 + stealth.rng() * 0.8), y: area.y * (0.6 + stealth.rng() * 0.8) } : { x: area.x, y: area.y };
 

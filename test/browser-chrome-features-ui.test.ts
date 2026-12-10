@@ -102,7 +102,7 @@ for (const [width, viewport] of [
     [1280, VIEWPORTS.desktop],
     [1920, { ...VIEWPORTS.desktop, width: 1920, height: 1080 }],
 ] as const) {
-    test(`Pi's browser › Chrome on machines › Stealth at ${width} px: on by default, off and on again saved as browser.stealth and said; the sheet's layout check (PP-619)`, real, async () => {
+    test(`Pi's browser › Stealth › The phone and machines at ${width} px: on by default, off and on again saved as browser.stealth and said; the sheet's layout check (PP-619, PP-620)`, real, async () => {
         await app.setBrowserStealth(owner(app), true);
         await page.setViewport(viewport);
         await page.navigate(`${base}/login?token=${encodeURIComponent(app.config.ownerToken)}&next=${encodeURIComponent("/?sheet=browser")}`);
@@ -111,8 +111,9 @@ for (const [width, viewport] of [
         const first = (await stealthRow())!;
 
         assert.equal(first.on, "On");
-        assert.match(first.text, /Stealth/);
-        assert.match(first.text, /a person's: no automation flags/);
+        assert.match(first.text, /The phone and machines/);
+        assert.match(first.text, /on the phone, Chrome on Android \(no WebView signs, no local address over WebRTC/);
+        assert.match(first.text, /no automation flags/);
 
         // The layout check the screenshot tool runs, on the sheet as it is (counts by kind, for the report).
         const report = parseLayout(await page.evaluate(`return ${layoutCheck(width)}`), width);
@@ -125,6 +126,7 @@ for (const [width, viewport] of [
         await until(() => app.config.browserStealth === false, "kept as browser.stealth off");
         await until(async () => (await stealthRow())?.on === "Off", "Off chosen");
         assert.match((await stealthRow())!.text, /starts without stealth at its next use/);
+        assert.match((await stealthRow())!.text, /the phone's browser shows itself as a WebView/);
         assert.match((await stealthRow())!.text, /presents as a phone/);
 
         await page.evaluate(`[...document.querySelectorAll('[data-part=browser-stealth] button')].find((b) => b.innerText.trim() === 'On').click(); return "true";`);

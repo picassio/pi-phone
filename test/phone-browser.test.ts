@@ -93,3 +93,80 @@ test("a window a page asks to open goes to the browser whose tab asked: opened a
     assert.deepEqual([popups.op, popups.popups], ["popups", "off"]);
     await told;
 });
+
+test("with stealth, each tab the phone makes gets the preload and keeps its channel; its page reads dialogs from the app; without, none (PP-620)", async () => {
+    const requests = new PhoneRequests("Pi's browser");
+    let stealthOn = true;
+    const engine = new PhoneEngine(requests, () => "allow", () => stealthOn);
+    const polling = new AbortController();
+    let seq = 0;
+    const next = async (answer: Record<string, unknown> = { pid: 7 }) => {
+        const { requests: asked } = await requests.after(seq, polling.signal);
+
+        seq = asked[0]!.seq;
+        requests.answer(asked[0]!.id, answer);
+
+        return asked[0]!;
+    };
+
+    await requests.after(-1, polling.signal);
+
+    const making = engine.newTab({ width: 412, height: 860 });
+    const open = await next();
+    const tab = await making;
+    const stealth = open.stealth as { preload: string; channel: string };
+
+    assert.equal(open.op, "open");
+    assert.match(stealth.channel, /^x[0-9a-f]{32}$/);
+    assert.ok(stealth.preload.includes(JSON.stringify(stealth.channel)), "the preload's permission watch on the tab's channel");
+    assert.match(stealth.preload, /"chrome":true,"webrtc":true/);
+    assert.ok(!/__pi|pi-phone|piphone|sourceURL/i.test(stealth.preload), "nothing of pi-phone in the page's world");
+
+    const options = await engine.stealth(tab);
+
+    assert.ok(options !== undefined && "device" in options);
+    assert.equal(options.device.channel, stealth.channel);
+
+    // Dialogs: accepted (or not) from now, and read back from the app.
+    const accepting = options.device.dialogs.accept(true);
+    const accept = await next();
+
+    await accepting;
+    assert.deepEqual([accept.op, accept.marker, accept.accept], ["dialogs", tab, true]);
+
+    const taking = options.device.dialogs.take();
+    const take = await next({ pid: 7, shown: [{ text: "confirm: Sure?", accepted: true }] });
+
+    assert.deepEqual([take.op, take.marker, "accept" in take], ["dialogs", tab, false]);
+    assert.deepEqual(await taking, [{ text: "confirm: Sure?", accepted: true }]);
+
+    // A window a page opens is made with stealth too.
+    engine.watchWindows((ask) => {
+        void ask.open({ width: 412, height: 860 });
+
+        return true;
+    });
+    engine.windowAsked({ opener: tab, tab: "pi-browser-w1", gesture: true });
+    const window = await next();
+
+    assert.equal(window.op, "window");
+    assert.match(String((window.stealth as { preload: string }).preload), /"webrtc":true/);
+
+    // A server that restarted finds each tab's channel again in the app's list.
+    const restarted = new PhoneEngine(requests, () => "allow", () => true);
+    const listing = restarted.tabs();
+
+    await next({ pid: 7, tabs: [{ marker: tab, url: "https://example.com/", channel: stealth.channel }, { marker: "pi-browser-old", url: "https://example.org/" }] });
+    await listing;
+    assert.equal(((await restarted.stealth(tab)) as { device: { channel: string } }).device.channel, stealth.channel);
+    assert.equal(await restarted.stealth("pi-browser-old"), undefined, "a tab made without stealth stays without");
+
+    // Off: no stealth for the tabs made then.
+    stealthOn = false;
+
+    const plain = engine.newTab();
+    const made = await next();
+
+    assert.equal(made.stealth, undefined);
+    assert.equal(await engine.stealth(await plain), undefined);
+});

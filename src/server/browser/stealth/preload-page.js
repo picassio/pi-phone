@@ -148,6 +148,261 @@
     }
   }
 
+  // window.chrome as Chrome on Android has it (PP-620): loadTimes and csi, nothing else (no app: Android's Chrome has no
+  // extensions; no runtime). The phone's WebView has none. Measured on Chrome 157: two plain functions, unnamed, with a
+  // prototype; their answers come from the document's own navigation timing, as Chrome's do.
+  if (config.chrome && typeof window !== 'undefined' && self === window && !('chrome' in window)) {
+    const originOf = describe(Performance.prototype, 'timeOrigin').get;
+    const entries = Performance.prototype.getEntriesByType, now = Performance.prototype.now;
+    const perf = performance, round = Math.round;
+    const timing = () => {
+      const navs = apply(entries, perf, ['navigation']);
+      const paints = apply(entries, perf, ['paint']);
+      let paint = 0;
+      for (let i = 0; i < paints.length; i++) if (paints[i].name === 'first-paint') paint = paints[i].startTime;
+      return { origin: apply(originOf, perf, []), nav: navs.length > 0 ? navs[0] : null, paint };
+    };
+    // Chrome's names and csi's transition codes for a navigation's kind (a link and a typed address are both 'navigate').
+    const kind = (nav) => (nav && nav.type === 'reload' ? ['Reload', 16] : nav && nav.type === 'back_forward' ? ['BackForward', 6] : ['Other', 15]);
+    const seconds = (origin, ms) => (ms > 0 ? (origin + ms) / 1000 : 0);
+    const loadTimes = [function () {
+      const t = timing(), nav = t.nav;
+      const protocol = nav ? nav.nextHopProtocol : '';
+      const tls = location.protocol === 'https:' && protocol !== '';
+      return {
+        requestTime: t.origin / 1000,
+        startLoadTime: t.origin / 1000,
+        commitLoadTime: seconds(t.origin, nav ? nav.responseStart : 0),
+        finishDocumentLoadTime: seconds(t.origin, nav ? nav.domContentLoadedEventEnd : 0),
+        finishLoadTime: seconds(t.origin, nav ? nav.loadEventEnd : 0),
+        firstPaintTime: seconds(t.origin, t.paint),
+        firstPaintAfterLoadTime: 0,
+        navigationType: kind(nav)[0],
+        wasFetchedViaSpdy: protocol === 'h2' || protocol === 'h3',
+        wasNpnNegotiated: tls,
+        npnNegotiatedProtocol: tls ? protocol : '',
+        wasAlternateProtocolAvailable: false,
+        connectionInfo: protocol === '' ? 'unknown' : protocol,
+      };
+    }][0];
+    const csi = [function () {
+      const t = timing(), nav = t.nav;
+      return { startE: round(t.origin), onloadT: nav && nav.loadEventEnd > 0 ? round(t.origin + nav.loadEventEnd) : 0, pageT: apply(now, perf, []), tran: kind(nav)[1] };
+    }][0];
+    native(loadTimes);
+    native(csi);
+    define(window, 'chrome', { value: { loadTimes, csi }, writable: true, enumerable: true, configurable: true });
+  }
+
+  // WebRTC without the device's own addresses (PP-620): the phone's WebView gives its LAN and IPv6 addresses as host
+  // candidates, where Chrome gives an mDNS name (<uuid>.local) and a related address of 0.0.0.0 port 0. Each surface a
+  // page reads its own candidates from says the same here: the icecandidate event, the local descriptions and the offers
+  // and answers made, getStats' local candidates, the selected pair, an ICE error's address. Pi's names go back to the
+  // addresses where they are handed to the browser (a description set, a candidate added: two connections in one page
+  // still connect); a peer elsewhere cannot resolve them, as it cannot resolve Chrome's outside the device's network.
+  if (config.webrtc && self.RTCPeerConnection && self.RTCSessionDescription && self.RTCIceCandidate) {
+    const Peer = RTCPeerConnection, Desc = RTCSessionDescription, Candidate = RTCIceCandidate;
+    const Bytes = Uint8Array, cryptoOf = self.crypto, random = Crypto.prototype.getRandomValues;
+    const hex = Number.prototype.toString, indexOf = String.prototype.indexOf, slice = String.prototype.slice;
+    const isArray = Array.isArray, protoOf = O.getPrototypeOf, then = Promise.prototype.then;
+    const SimpleMap = Map, mapGet = Map.prototype.get, mapSet = Map.prototype.set, mapDelete = Map.prototype.delete, mapKeys = Map.prototype.keys;
+    const iterNext = protoOf(new Map().keys()).next, sizeOf = describe(Map.prototype, 'size').get;
+    const IPV4 = /^\d{1,3}(\.\d{1,3}){3}$/;
+    const names = O.create(null), addresses = O.create(null);
+    // The descriptions Pi changed, by what it made of them: set again as they were.
+    const made = new SimpleMap();
+    const hiddenCandidates = new WeakMap(), hiddenDescs = new WeakMap();
+    const isIp = (a) => typeof a === 'string' && (apply(test, IPV4, [a]) || apply(indexOf, a, [':']) >= 0);
+    const zero = (a) => (apply(indexOf, a, [':']) >= 0 ? '::' : '0.0.0.0');
+    const uuid = () => {
+      const b = new Bytes(16);
+      apply(random, cryptoOf, [b]);
+      b[6] = (b[6] & 0x0f) | 0x40;
+      b[8] = (b[8] & 0x3f) | 0x80;
+      let s = '';
+      for (let i = 0; i < 16; i++) {
+        if (i === 4 || i === 6 || i === 8 || i === 10) s += '-';
+        const h = apply(hex, b[i], [16]);
+        s += h.length < 2 ? '0' + h : h;
+      }
+      return s;
+    };
+    const nameFor = (address) => {
+      let name = names[address];
+      if (name === undefined) {
+        name = uuid() + '.local';
+        names[address] = name;
+        addresses[name] = address;
+      }
+      return name;
+    };
+    // One candidate line ("candidate:<foundation> <component> <transport> <priority> <address> <port> typ <type> ..."):
+    // a host's address as its name, a related address as 0.0.0.0 (or ::) port 0. `back`: Pi's names to the addresses.
+    const candidateLine = (line, back) => {
+      if (typeof line !== 'string') return line;
+      const parts = apply(split, line, [' ']);
+      let typ = -1;
+      for (let i = 6; i < parts.length - 1; i++) if (parts[i] === 'typ') { typ = i; break; }
+      if (typ < 0) return line;
+      let changed = false;
+      if (back) {
+        const address = addresses[parts[4]];
+        if (address !== undefined) { parts[4] = address; changed = true; }
+      } else {
+        if (parts[typ + 1] === 'host' && isIp(parts[4])) { parts[4] = nameFor(parts[4]); changed = true; }
+        for (let i = typ + 2; i < parts.length - 1; i++) {
+          if (parts[i] === 'raddr' && isIp(parts[i + 1]) && parts[i + 1] !== zero(parts[i + 1])) {
+            parts[i + 1] = zero(parts[i + 1]);
+            for (let j = typ + 2; j < parts.length - 1; j++) if (parts[j] === 'rport') parts[j + 1] = '0';
+            changed = true;
+          }
+        }
+      }
+      return changed ? apply(join, parts, [' ']) : line;
+    };
+    // A description's SDP: its candidate lines as above; a connection line or RTCP address that is a hidden host's, 0.0.0.0.
+    const sdpHidden = (sdp) => {
+      if (typeof sdp !== 'string') return sdp;
+      const lines = apply(split, sdp, ['\r\n']);
+      let changed = false;
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
+        if (apply(indexOf, line, ['a=candidate:']) === 0) {
+          const hidden = 'a=' + candidateLine(apply(slice, line, [2]), false);
+          if (hidden !== line) { lines[i] = hidden; changed = true; }
+        }
+      }
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
+        if (apply(indexOf, line, ['c=IN IP']) === 0 || apply(indexOf, line, ['a=rtcp:']) === 0) {
+          const parts = apply(split, line, [' ']);
+          const last = parts[parts.length - 1];
+          if (names[last] !== undefined) {
+            parts[parts.length - 1] = zero(last);
+            lines[i] = apply(join, parts, [' ']);
+            changed = true;
+          }
+        }
+      }
+      if (!changed) return sdp;
+      const out = apply(join, lines, ['\r\n']);
+      apply(mapSet, made, [out, sdp]);
+      if (apply(sizeOf, made, []) > 50) apply(mapDelete, made, [apply(iterNext, apply(mapKeys, made, []), []).value]);
+      return out;
+    };
+    const hideCandidate = (c) => {
+      if (!c || typeof c !== 'object') return c;
+      const known = apply(weakGet, hiddenCandidates, [c]);
+      if (known !== undefined) return known;
+      const line = c.candidate;
+      const hidden = candidateLine(line, false);
+      const out = hidden === line ? c : new Candidate({ candidate: hidden, sdpMid: c.sdpMid, sdpMLineIndex: c.sdpMLineIndex, usernameFragment: c.usernameFragment });
+      apply(weakSet, hiddenCandidates, [c, out]);
+      return out;
+    };
+    const hideDesc = (d) => {
+      if (!d || typeof d !== 'object') return d;
+      const known = apply(weakGet, hiddenDescs, [d]);
+      const sdp = d.sdp;
+      if (known !== undefined && known.sdp === sdp) return known.out;
+      const hidden = sdpHidden(sdp);
+      const out = hidden === sdp ? d : new Desc({ type: d.type, sdp: hidden });
+      apply(weakSet, hiddenDescs, [d, { sdp, out }]);
+      return out;
+    };
+    // What a page hands back to the browser: as it was before Pi hid it.
+    const restoreDesc = (d) => {
+      if (!d || typeof d !== 'object') return d;
+      const sdp = d.sdp;
+      const original = typeof sdp === 'string' ? apply(mapGet, made, [sdp]) : undefined;
+      return original === undefined ? d : { type: d.type, sdp: original };
+    };
+    const restoreCandidate = (c) => {
+      if (!c || typeof c !== 'object') return c;
+      const line = c.candidate;
+      const back = candidateLine(line, true);
+      return back === line ? c : { candidate: back, sdpMid: c.sdpMid, sdpMLineIndex: c.sdpMLineIndex, usernameFragment: c.usernameFragment };
+    };
+    const hidingPromise = (promise) => apply(then, promise, [hideDesc]);
+    const P = Peer.prototype;
+    for (const key of ['localDescription', 'currentLocalDescription', 'pendingLocalDescription']) getter(P, key, hideDesc);
+    for (const key of ['createOffer', 'createAnswer']) {
+      method(P, key, (own, self, args, fn) => {
+        // The old form: (success, failure, options).
+        if (typeof args[0] === 'function') {
+          const success = args[0];
+          args[0] = (d) => apply(success, undefined, [hideDesc(d)]);
+          return call(own, self, args, fn);
+        }
+        return hidingPromise(call(own, self, args, fn));
+      });
+    }
+    for (const key of ['setLocalDescription', 'setRemoteDescription']) {
+      method(P, key, (own, self, args, fn) => {
+        if (args.length > 0) args[0] = restoreDesc(args[0]);
+        return call(own, self, args, fn);
+      });
+    }
+    method(P, 'addIceCandidate', (own, self, args, fn) => {
+      if (args.length > 0) args[0] = restoreCandidate(args[0]);
+      return call(own, self, args, fn);
+    });
+    if (self.RTCPeerConnectionIceEvent) getter(RTCPeerConnectionIceEvent.prototype, 'candidate', hideCandidate);
+    // An ICE error's local address: not yet given in a candidate, as the page would see it (null), and its port too.
+    if (self.RTCPeerConnectionIceErrorEvent) {
+      const E = RTCPeerConnectionIceErrorEvent.prototype;
+      const addressOf = describe(E, 'address');
+      getter(E, 'address', (value) => (isIp(value) ? null : value));
+      if (addressOf && addressOf.get) getter(E, 'port', (value, self) => (isIp(apply(addressOf.get, self, [])) ? null : value));
+    }
+    if (self.RTCIceTransport) {
+      method(RTCIceTransport.prototype, 'getSelectedCandidatePair', (own, self, args, fn) => {
+        const pair = call(own, self, args, fn);
+        if (pair && typeof pair === 'object' && pair.local) pair.local = hideCandidate(pair.local);
+        return pair;
+      });
+    }
+    // getStats' local candidates: their address as above, wherever the report is read (get, forEach, its iterators).
+    if (self.RTCStatsReport) {
+      const fix = (stat) => {
+        if (!stat || typeof stat !== 'object' || stat.type !== 'local-candidate') return stat;
+        if (stat.candidateType === 'host') {
+          if (isIp(stat.address)) stat.address = nameFor(stat.address);
+          if (isIp(stat.ip)) stat.ip = nameFor(stat.ip);
+        } else if (isIp(stat.relatedAddress) && stat.relatedAddress !== zero(stat.relatedAddress)) {
+          stat.relatedAddress = zero(stat.relatedAddress);
+          stat.relatedPort = 0;
+        }
+        return stat;
+      };
+      const S = RTCStatsReport.prototype;
+      method(S, 'get', (own, self, args, fn) => fix(call(own, self, args, fn)));
+      method(S, 'forEach', (own, self, args, fn) => {
+        const each = args[0];
+        if (typeof each === 'function') args[0] = (value, key, report) => apply(each, args[1], [fix(value), key, report]);
+        return call(own, self, args, fn);
+      });
+      let nextDone = false;
+      const nextPatched = (iterator) => {
+        if (nextDone || !iterator || typeof iterator !== 'object') return iterator;
+        nextDone = true;
+        method(protoOf(iterator), 'next', (own, self, args, fn) => {
+          const step = call(own, self, args, fn);
+          if (step && !step.done) {
+            if (isArray(step.value)) fix(step.value[1]);
+            else fix(step.value);
+          }
+          return step;
+        });
+        return iterator;
+      };
+      const sameIterator = S[Symbol.iterator] === S.entries;
+      method(S, 'entries', (own, self, args, fn) => nextPatched(call(own, self, args, fn)));
+      method(S, 'values', (own, self, args, fn) => nextPatched(call(own, self, args, fn)));
+      if (sameIterator) define(S, Symbol.iterator, { ...describe(S, Symbol.iterator), value: S.entries });
+    }
+  }
+
   // The permissions a page asks for (Pi's browser's permission watch, PP-376): noted where the page cannot see them,
   // and told to Pi's own world on a channel only it knows the name of (a DOM event of a random name).
   if (config.channel && typeof window !== 'undefined' && self === window) {

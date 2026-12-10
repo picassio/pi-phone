@@ -50,5 +50,5 @@ landing point; typing's keys and codes, and Vietnamese composition (`composition
 - **Behaviour over time**: the pace of reading and acting is Pi's (seconds per step); input is a hand's.
 - **Native `<select>`** is still chosen by setting its value (input and change events not trusted).
 - **Turnstile and Cloudflare's managed challenge**: not measured here (PP-622).
-- **Not covered by this change**: the phone's WebView (PP-620), a person's own Chrome attached (PP-621: there nothing
-  is changed now, not even the size).
+- **Not covered by this change**: the phone's WebView (PP-620: see [phone.md](phone.md)), a person's own Chrome
+  attached (PP-621: there nothing is changed now, not even the size).

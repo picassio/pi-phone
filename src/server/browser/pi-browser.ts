@@ -33,7 +33,7 @@ import {
 } from "./page.ts";
 import { BASE_FLAGS, withStealth } from "./stealth/flags.ts";
 import { type BrowserFacts, desktopIdentity, familyOf, probeEndpoint } from "./stealth/identity.ts";
-import { workerPreload } from "./stealth/preload.ts";
+import { newChannel, phonePreloadConfig, preloadSource, workerPreload } from "./stealth/preload.ts";
 import { coverWorkers } from "./stealth/workers.ts";
 import { type Mark, type MarkArea, markUp } from "../markup.ts";
 import { layoutCheck, type LayoutReport, parseLayout } from "../layout-check.ts";
@@ -177,9 +177,10 @@ export interface BrowserEngine {
     /**
      * Stealth for its pages (PP-619, the setting `browser.stealth`): what its browser shows a page by itself and the
      * family it presents as, read once per browser start; undefined when it is off, or for a browser pi-phone did not
-     * start (the phone's WebView, a person's own Chrome Pi attached to: their identity is theirs).
+     * start (a person's own Chrome Pi attached to: their identity is theirs). The phone's WebView (PP-620): `tab`'s own,
+     * as the app made it (with stealth or not, as the setting was then).
      */
-    stealth?(): Promise<StealthOptions | undefined>;
+    stealth?(tab: string): Promise<StealthOptions | undefined>;
     /**
      * A person's own browser (one Pi attached to that pi-phone did not start, PP-619): its pages keep their window's
      * size, user agent, platform, touch and focus as they are (no emulation of any), and `resize` is refused.
@@ -253,6 +254,11 @@ export function stageLocally(name: string, bytes: Uint8Array): string {
 /**
  * On the phone: the app's service makes a WebView per tab; their DevTools socket is the app's
  * (`\0webview_devtools_remote_<pid>`). A tab's id is the marker its WebView first loaded (`about:blank#<marker>`).
+ *
+ * With stealth (`browser.stealth`, PP-620), each tab the app makes is Chrome on Android: the app sets its user agent and
+ * Client Hints from the WebView's own and the device's (PiBrowser.java), sends no X-Requested-With, and puts the preload
+ * this side builds (`phonePreloadConfig`: `window.chrome`, WebRTC without the device's addresses, the permission watch)
+ * in each frame at its document's start. The tab keeps how it was made; its page reads and acts as `DeviceStealth` says.
  */
 export class PhoneEngine implements BrowserEngine {
     readonly label = "the phone's browser";
@@ -271,11 +277,63 @@ export class PhoneEngine implements BrowserEngine {
     /** A window's tab, until it is connected: the tab whose page opened it, by which its target is found (PP-249). */
     readonly #openers = new Map<string, string>();
     readonly #windowWatchers = new Set<(ask: WindowAsk) => boolean>();
+    /** The setting `browser.stealth` now (PP-620): a tab made while it is on is made with stealth. */
+    readonly #stealthOn: () => boolean;
+    /** The tabs made with stealth: the permission watch's channel in each one's preload. */
+    readonly #channels = new Map<string, string>();
 
-    /** `popups`: the setting `browser.popups` now; the phone's WebView is told it with each request that makes tabs. */
-    constructor(requests: PhoneRequests, popups: () => PopupMode) {
+    /**
+     * `popups`: the setting `browser.popups` now; the phone's WebView is told it with each request that makes tabs.
+     * `stealth`: the setting `browser.stealth` now; without it, no stealth.
+     */
+    constructor(requests: PhoneRequests, popups: () => PopupMode, stealth: () => boolean = () => false) {
         this.#requests = requests;
         this.#popups = popups;
+        this.#stealthOn = stealth;
+    }
+
+    /**
+     * What the app needs to make tab `marker` with stealth, when the setting is on now: the preload for each frame of it,
+     * and its channel, which the app keeps with the tab (a server that restarts finds it again in `tabs`).
+     */
+    #stealthFor(marker: string): { stealth?: { preload: string; channel: string } } {
+        if (!this.#stealthOn()) {
+            return {};
+        }
+
+        const channel = newChannel();
+
+        this.#channels.set(marker, channel);
+
+        return { stealth: { preload: preloadSource(phonePreloadConfig(channel, newChannel())), channel } };
+    }
+
+    async stealth(tab: string): Promise<StealthOptions | undefined> {
+        const channel = this.#channels.get(tab);
+
+        if (channel === undefined) {
+            return undefined;
+        }
+
+        return {
+            device: {
+                channel,
+                dialogs: {
+                    accept: async (accept) => {
+                        await this.#requests.request({ op: "dialogs", marker: tab, accept });
+                    },
+                    take: async () => {
+                        const shown = (await this.#requests.request({ op: "dialogs", marker: tab })).shown;
+
+                        if (!Array.isArray(shown)) {
+                            throw new Error("The phone did not say which dialogs the page showed.");
+                        }
+
+                        return (shown as { text?: unknown; accepted?: unknown }[]).map((each) => ({ text: String(each.text ?? ""), accepted: each.accepted === true }));
+                    },
+                },
+            },
+        };
     }
 
     watchWindows(asked: (ask: WindowAsk) => boolean): () => void {
@@ -294,7 +352,7 @@ export class PhoneEngine implements BrowserEngine {
             tab,
             gesture,
             open: async (size) => {
-                this.#socket(await this.#requests.request({ op: "window", marker: tab, open: true, width: size.width, height: size.height }));
+                this.#socket(await this.#requests.request({ op: "window", marker: tab, open: true, width: size.width, height: size.height, ...this.#stealthFor(tab) }));
                 this.#openers.set(tab, opener);
             },
             refuse: async () => {
@@ -332,12 +390,17 @@ export class PhoneEngine implements BrowserEngine {
 
     async tabs(): Promise<string[]> {
         const answer = await this.#requests.request({ op: "tabs", popups: this.#popups() });
-        const tabs = (answer.tabs ?? []) as { marker: string; url: string }[];
+        const tabs = (answer.tabs ?? []) as { marker: string; url: string; channel?: string }[];
 
         this.#socket(answer);
 
         for (const tab of tabs) {
             this.#urls.set(tab.marker, tab.url);
+
+            // A tab made with stealth before the server restarted: its channel, as the app kept it.
+            if (typeof tab.channel === "string" && tab.channel !== "") {
+                this.#channels.set(tab.marker, tab.channel);
+            }
         }
 
         return tabs.map((tab) => tab.marker);
@@ -346,7 +409,7 @@ export class PhoneEngine implements BrowserEngine {
     async newTab(size: { width: number; height: number } = VIEWPORT): Promise<string> {
         const marker = `pi-browser-${crypto.randomUUID()}`;
 
-        this.#socket(await this.#requests.request({ op: "open", marker, width: size.width, height: size.height, popups: this.#popups() }));
+        this.#socket(await this.#requests.request({ op: "open", marker, width: size.width, height: size.height, popups: this.#popups(), ...this.#stealthFor(marker) }));
         this.#urls.set(marker, `about:blank#${marker}`);
 
         return marker;
@@ -419,6 +482,7 @@ export class PhoneEngine implements BrowserEngine {
         this.#targets.delete(id);
         this.#urls.delete(id);
         this.#openers.delete(id);
+        this.#channels.delete(id);
         await this.#requests.request({ op: "close", marker: id });
     }
 
@@ -426,6 +490,7 @@ export class PhoneEngine implements BrowserEngine {
         this.#targets.clear();
         this.#urls.clear();
         this.#openers.clear();
+        this.#channels.clear();
         await this.#requests.request({ op: "close" }).catch(() => {});
     }
 
@@ -1071,7 +1136,7 @@ export class PiBrowser {
         const page = new BrowserPage(cdp);
         const tab: Tab = { id, page, observed: undefined, elements: [], url: "", title: "" };
 
-        const stealth = await this.#options.engine.stealth?.();
+        const stealth = await this.#options.engine.stealth?.(id);
 
         await page.init(SIZES[this.#state.size], {
             local: this.#options.engine.local,

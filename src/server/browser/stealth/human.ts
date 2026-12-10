@@ -350,6 +350,72 @@ export async function scrollBy(target: InputTarget, at: Point, total: number, rn
     }
 }
 
+/**
+ * The distance a finger moves before a page scrolls with it (Chrome's touch slop): a swipe goes that much further, so the
+ * page scrolls by about what was asked (measured on Chrome 157: a 200 px swipe scrolled 185 px).
+ */
+export const SWIPE_SLOP = 15;
+
+/** One finger's swipe: where it goes down, its moves (each a point and the pause after it), its rest before it lifts. */
+export type Swipe = { from: Point; moves: { point: Point; pause: number }[]; rest: number; pause: number };
+
+/**
+ * A scroll of `total` pixels (positive: down) at `at` as a finger's swipes (PP-620): `scrollPlan`'s gestures, each one
+ * longer than `room` (the height a finger has there) in several; the finger moves the other way to the page, eased, at
+ * the gesture's speed in steps of 12 to 20 ms with a little sideways wander, and rests a moment before it lifts, so the
+ * page does not fling on.
+ */
+export function swipePlan(at: Point, total: number, room: number, rng: Rng): Swipe[] {
+    const most = Math.max(40, Math.round(room * 0.7) - SWIPE_SLOP);
+    const swipes: Swipe[] = [];
+
+    for (const gesture of scrollPlan(total, rng)) {
+        const parts = Math.ceil(Math.abs(gesture.distance) / most);
+
+        for (let part = 0; part < parts; part++) {
+            const share = part === parts - 1 ? gesture.distance - Math.trunc(gesture.distance / parts) * (parts - 1) : Math.trunc(gesture.distance / parts);
+            // Down the page: the finger goes up.
+            const travel = -(share + Math.sign(share) * SWIPE_SLOP);
+            const from = { x: round(at.x + between(rng, -6, 6)), y: round(at.y - travel / 2) };
+            const duration = (Math.abs(travel) / gesture.speed) * 1000;
+            const moves: { point: Point; pause: number }[] = [];
+            let elapsed = 0;
+
+            while (elapsed < duration) {
+                const pause = between(rng, 12, 20);
+
+                elapsed = Math.min(duration, elapsed + pause);
+                const t = easeInOut(elapsed / duration);
+                const end = elapsed >= duration;
+
+                moves.push({ point: { x: end ? from.x : round(from.x + between(rng, -1.5, 1.5)), y: round(from.y + travel * t) }, pause });
+            }
+
+            swipes.push({ from, moves, rest: between(rng, 60, 120), pause: part === parts - 1 ? gesture.pause : between(rng, 60, 140) });
+        }
+    }
+
+    return swipes;
+}
+
+/** Scroll `total` pixels (positive: down) at `at` with a finger's swipes (`swipePlan`; `room`: the height it has there). */
+export async function swipeBy(target: InputTarget, at: Point, total: number, room: number, rng: Rng, wait: Sleep = sleep): Promise<void> {
+    const finger = { radiusX: 11.5, radiusY: 11.5, force: 1 };
+
+    for (const swipe of swipePlan(at, total, room, rng)) {
+        await target.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ ...swipe.from, ...finger }] });
+
+        for (const move of swipe.moves) {
+            await wait(move.pause);
+            await target.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ ...move.point, ...finger }] });
+        }
+
+        await wait(swipe.rest);
+        await target.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+        await wait(swipe.pause);
+    }
+}
+
 /** Type `text` into the control in focus (`typingPlan`). */
 export async function typeText(target: InputTarget, text: string, rng: Rng, wait: Sleep = sleep): Promise<void> {
     for (const stroke of typingPlan(text, rng)) {

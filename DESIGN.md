@@ -3462,9 +3462,9 @@ so Pi changes them through the settings tools; "the last session" is the one the
     CanvasRenderingContext2D.prototype.drawElementImage` detects it: "function" with the setting on devbox-01's
     Chrome 155, "undefined" without (measured 2026-11-08, 0.4 to 0.8 s to start Chrome and read it).
   - **Stealth** (PP-619; `browser/stealth/`, `browser.stealth`, `config.browserStealth`, Settings › Pi's browser ›
-    Chrome on machines, `PUT /api/browser/stealth`, `setting_change`; the owner's; on by default). For the Chrome
-    pi-phone starts (`MachineEngine`, the server edition's `ChromeEngine`, and pi-phone's own profile attached), not the
-    phone's WebView (PP-620) nor a person's own Chrome (PP-621). Mechanisms learnt from AICoworker/crawbot, our own code,
+    Stealth, `PUT /api/browser/stealth`, `setting_change`; the owner's; on by default). For the Chrome
+    pi-phone starts (`MachineEngine`, the server edition's `ChromeEngine`, and pi-phone's own profile attached), and the
+    phone's WebView (PP-620, below); not a person's own Chrome (PP-621). Mechanisms learnt from AICoworker/crawbot, our own code,
     without its mistakes (no `chrome.runtime`, no fixed platformVersion, no colour depth 30, no sensor permissions, no
     `hasFocus()` forced, no input to a hidden tab, coalesced pointer events).
     - **Facts, not made up** (`identity.ts`): `probeBrowser` reads what the browser shows a page by itself, on a tab of
@@ -3524,6 +3524,34 @@ so Pi changes them through the settings tools; "the last session" is the one the
       waits for its next step."), not "Pi is not browsing now.".
     - Measured (`docs/stealth/`, devbox-01, Chrome 157): sannysoft 1 failure → 0 (headless and a window); creepjs
       headless 67 % → 0 % (window 33 % → 0 %), stealth 0 %.
+    - **The phone's WebView** (PP-620): Chrome on Android, not a WebView. A tab keeps how it was made: `PhoneEngine`
+      sends `stealth: {preload, channel}` with `open` and `window` while the setting is on; the app keeps the channel
+      with the tab (`tabs` gives it back to a server that restarted), and a change of the setting closes the phone's tabs.
+      The app (`PiBrowser.java`, `ChromeIdentity.java`) sets, before the tab loads: Chrome's reduced user agent
+      ("Android 10; K", `Chrome/<major>.0.0.0`, "Mobile" as the WebView says, as Chrome on Android sends since 110),
+      Client Hints from the WebView's own (`WebSettingsCompat.getUserAgentMetadata`: same brands, order, versions and
+      GREASE, "Google Chrome" for "Android WebView") with `Build.MODEL` and `Build.VERSION.RELEASE`; no X-Requested-With
+      (`setRequestedWithHeaderOriginAllowList`, empty); Chrome's viewport (wide viewport, overview); the preload in every
+      frame at its document's start (`WebViewCompat.addDocumentStartJavaScript`, origins `*`). It needs the WebView's
+      USER_AGENT_METADATA, REQUESTED_WITH_HEADER_ALLOW_LIST and DOCUMENT_START_SCRIPT: one that lacks them refuses the
+      tab, naming the feature (no tab without stealth in its place). Cores, memory and touch points are the phone's own,
+      Accept-Language its locales, `Sec-Fetch-Dest` already `document` (PP-618's headers): nothing to change there.
+    - Its preload (`phonePreloadConfig`): `window.chrome` as Chrome on Android (`loadTimes` and `csi` as Chrome 157 has
+      them, from the document's navigation timing; no `app`, no `runtime`); WebRTC as Chrome gives it with mDNS: a host
+      candidate's address an `<uuid>.local` name, a related address 0.0.0.0 port 0, on every surface a page reads its
+      own candidates from (the icecandidate event, local descriptions, offers and answers, getStats' local candidates,
+      the selected pair, an ICE error's address); Pi's names go back to the addresses where they are handed to the
+      browser (descriptions set, candidates added), so a page's own two connections still connect (measured). Limits: a
+      peer elsewhere cannot reach the host candidates (as Chrome's outside its network; STUN and TURN candidates
+      work); a frame whose document-start script the WebView does not run would have the WebView's own WebRTC.
+    - Its page (`StealthOptions.device`): no emulation (no metrics, user agent or touch override: the WebView is a
+      phone's, at its display's size; focus emulated, as the app's display never has it); reads in the isolated world;
+      a click is a finger's tap (held 45–130 ms), a double tap two, a long press a held touch; a scroll is a finger's
+      swipes (`swipePlan`: raw touches, `scrollPlan`'s gestures within the room the place has, 15 px of touch slop added,
+      a rest before lifting so it does not fling; `Input.synthesizeScrollGesture` with touch did not scroll a
+      headless Chrome, measured). Dialogs are the app's to answer (the WebView tells DevTools of none): `dialogs`
+      requests set whether they are accepted (only when that changes) and read those shown. At desktop size the
+      phone stays Chrome on Android, 1280 px wide (no desktop is faked).
   - **HTML-in-Canvas in screenshots** (PP-454). The screenshot renderer is Android System WebView, measured on the
     owner's phone (WebView 156.0.8078.47, 2026-11-08, a page reporting it through `screenshot`): `drawElementImage`
     undefined and no `layoutSubtree`, and an app cannot pass it Chrome flags. Decided: keep rendering on the phone

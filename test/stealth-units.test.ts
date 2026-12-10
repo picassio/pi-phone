@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { launchScript } from "../src/server/browser/machine-engine.ts";
 import { refuseAutomation, shellFlags, STEALTH_FLAGS, withStealth } from "../src/server/browser/stealth/flags.ts";
-import { HUMAN, HUMAN_TYPE_MAX, holdMs, landing, mousePath, scrollPlan, telex, typingPlan, typeText, usKey } from "../src/server/browser/stealth/human.ts";
+import { HUMAN, HUMAN_TYPE_MAX, holdMs, landing, mousePath, SWIPE_SLOP, scrollPlan, swipePlan, telex, typingPlan, typeText, usKey } from "../src/server/browser/stealth/human.ts";
 import { acceptLanguageOf, type BrowserFacts, desktopIdentity, factsOf, familyOf, fullVersionOf, osToken, phoneIdentity } from "../src/server/browser/stealth/identity.ts";
 import { preloadConfig, preloadSource, WEBGL_BY_PLATFORM } from "../src/server/browser/stealth/preload.ts";
 
@@ -245,6 +245,33 @@ test("a scroll is uneven gestures at 700 to 1600 px/s that add up to it exactly,
     assert.ok(rests > 0, "now and then a longer rest");
 });
 
+test("on the phone, a scroll is a finger's swipes against the page's way, each within the room it has, resting before it lifts (PP-620)", () => {
+    for (let seed = 1; seed <= 200; seed++) {
+        const rng = seeded(seed);
+        const total = Math.round((rng() - 0.3) * 3000);
+        const room = Math.round(120 + rng() * 800);
+        const at = { x: 206, y: Math.round(room / 2) };
+        const swipes = swipePlan(at, total, room, seeded(seed));
+        // What each moves the page: its travel less the slop, the other way.
+        const moved = swipes.reduce((sum, each) => sum - (each.moves.at(-1)!.point.y - each.from.y) - Math.sign(each.from.y - each.moves.at(-1)!.point.y) * SWIPE_SLOP, 0);
+
+        assert.ok(Math.abs(moved - total) <= swipes.length, `${total} at room ${room}: ${moved}`);
+
+        for (const swipe of swipes) {
+            const ys = [swipe.from.y, ...swipe.moves.map((move) => move.point.y)];
+
+            assert.ok(Math.min(...ys) >= at.y - room / 2 && Math.max(...ys) <= at.y + room / 2, `within the room: ${Math.min(...ys)}..${Math.max(...ys)} of ${room}`);
+            assert.ok(Math.sign(swipe.from.y - swipe.moves.at(-1)!.point.y) === Math.sign(total), "down the page, the finger goes up");
+            assert.ok(swipe.moves.every((move) => move.pause >= 12 && move.pause <= 20));
+            assert.ok(swipe.moves.every((move) => Math.abs(move.point.x - swipe.from.x) <= 1.5));
+            assert.equal(swipe.moves.at(-1)!.point.x, swipe.from.x);
+            assert.ok(swipe.rest >= 60 && swipe.rest <= 120, "still a moment before it lifts: no fling");
+        }
+    }
+
+    assert.deepEqual(swipePlan({ x: 1, y: 1 }, 0, 800, seeded(1)), []);
+});
+
 test("typing is key by key with each key's own key, code and key code, Shift for capitals and symbols, and a pause after words (PP-619)", () => {
     assert.deepEqual(usKey("a"), { key: "a", code: "KeyA", keyCode: 65, shift: false });
     assert.deepEqual(usKey("Q"), { key: "Q", code: "KeyQ", keyCode: 81, shift: true });
@@ -336,7 +363,7 @@ test("the preload is on only where the browser needs it, and its GPU is the plat
 
     const person = preloadConfig({ ...LINUX, webdriver: false, webgl: { vendor: "Google Inc. (NVIDIA)", renderer: "ANGLE (NVIDIA, NVIDIA GeForce RTX 3060)" }, outer: { width: 1280, height: 987 } }, null, "s");
 
-    assert.deepEqual(person, { webdriver: false, webgl: null, outer: null, channel: null, secret: "s" }, "a real GPU and window stay as they are");
+    assert.deepEqual(person, { webdriver: false, webgl: null, outer: null, channel: null, secret: "s", chrome: false, webrtc: false }, "a real GPU and window stay as they are");
     assert.throws(() => preloadConfig({ ...LINUX, platformName: "Plan 9" }, null, "s"), /Plan 9/);
 
     const source = preloadSource(config);
