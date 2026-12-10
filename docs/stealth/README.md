@@ -52,3 +52,6 @@ landing point; typing's keys and codes, and Vietnamese composition (`composition
 - **Turnstile and Cloudflare's managed challenge**: not measured here (PP-622).
 - **Not covered by this change**: the phone's WebView (PP-620: see [phone.md](phone.md)), a person's own Chrome
   attached (PP-621: there nothing is changed now, not even the size).
+
+Your Chrome (the machine's Google Chrome on a copy of your profile, with no flag but a fixed DevTools port) and a
+Chrome of yours attached: [real-chrome.md](real-chrome.md) (PP-621).
