@@ -236,7 +236,8 @@ export class AttachedEngine implements BrowserEngine {
     readonly keepsWindow: boolean;
     readonly oopif = true;
     readonly wholePage = true;
-    readonly grantsPermissions = true;
+    /** The relay's (PP-636) does not: Chrome gives its extension no `Browser.setPermission`. */
+    readonly grantsPermissions: boolean = true;
     readonly reopensToResize = false;
     readonly visibleOn: string | undefined;
     readonly remotePort: number;

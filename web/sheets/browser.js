@@ -241,6 +241,45 @@ function NetworkRow() {
     </div>`;
 }
 
+/** The Chrome relay (PP-636, the setting browser.relay): Off (the default) or On, saved when tapped. */
+function RelayRow() {
+    const [on, setOn] = useState(null);
+    const choices = [
+        [true, t("On")],
+        [false, t("Off")],
+    ];
+
+    useEffect(() => {
+        void attempt(async () => setOn((await api("browser/relay")).on));
+    }, []);
+
+    if (on === null) {
+        return html`<${Loader} label=${t("Reading the setting")} />`;
+    }
+
+    return html`<div class="sheet-list">
+        <${Row}
+            title=${t("Chrome relay")}
+            detail=${on
+                ? t("Pi's browser may use a tab of your own Chrome on a laptop or VM, without its remote debugging flag: load pi-phone's extension there once (Settings › Machines › Chrome relay). Each use asks you on a card for the tab in front; Stop in the extension takes every tab back.")
+                : t("Off: no relay runs, browser_relay refuses, and its machine tool is not offered.")}
+        >
+            <div class="segmented">
+                ${choices.map(
+                    ([key, label]) =>
+                        html`<button
+                            class=${on === key ? "on" : ""}
+                            aria-pressed=${on === key}
+                            onClick=${() => key !== on && attempt(async () => setOn((await api("browser/relay", { on: key }, { method: "PUT" })).on))}
+                        >
+                            ${label}
+                        </button>`,
+                )}
+            </div>
+        <//>
+    </div>`;
+}
+
 /** Stealth for Pi's browser, on the phone and machines (PP-619, PP-620, the setting browser.stealth): On or Off, saved when tapped. */
 function StealthRow() {
     const [on, setOn] = useState(null);
@@ -484,6 +523,8 @@ export function BrowserSheet() {
         <${EvalRow} />
         <div class="label">${t("Network")}</div>
         <${NetworkRow} />
+        <div class="label">${t("Chrome relay")}</div>
+        <${RelayRow} />
         <div class="label">${t("Stealth")}</div>
         <${StealthRow} />
         <div class="label">${t("Chrome on machines")}</div>

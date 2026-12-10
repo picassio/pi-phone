@@ -4286,5 +4286,22 @@
     "{step} · about {n} min left": "{step} · 约剩 {n} 分钟",
     "{step} · past its estimate": "{step} · 已超出预计时间",
     "Step": "步骤",
-    "{a} and {b} both changed {file}. Pi was told.": "{a} 和 {b} 都改了 {file}。已告知 Pi。"
+    "{a} and {b} both changed {file}. Pi was told.": "{a} 和 {b} 都改了 {file}。已告知 Pi。",
+    "Chrome relay": "Chrome 中继",
+    "Pi's browser may use a tab of your own Chrome on a laptop or VM, without its remote debugging flag: load pi-phone's extension there once (Settings › Machines › Chrome relay). Each use asks you on a card for the tab in front; Stop in the extension takes every tab back.": "Pi 的浏览器可以使用你在笔记本或虚拟机上自己的 Chrome 的一个标签页，无需远程调试参数：在那里加载一次 pi-phone 的扩展（设置 › 机器 › Chrome 中继）。每次使用都会在卡片上询问你前台的标签页；扩展中的 Stop 收回所有标签页。",
+    "Off: no relay runs, browser_relay refuses, and its machine tool is not offered.": "关闭：不运行中继，browser_relay 拒绝，也不提供它的机器工具。",
+    "not running": "未运行",
+    "stopped in Chrome": "已在 Chrome 中停止",
+    "waiting for the extension": "正在等待扩展",
+    "connected · used by session {n}": "已连接 · 会话 {n} 正在使用",
+    "Pi's browser in your own Chrome there, without its remote debugging flag: tick Chrome relay under Install tools.": "在那里你自己的 Chrome 中使用 Pi 的浏览器，无需远程调试参数：在“安装工具”中勾选 Chrome 中继。",
+    "In Chrome on {name}, open {page} and turn on Developer mode.": "在 {name} 的 Chrome 中打开 {page} 并开启开发者模式。",
+    "Load unpacked, and choose this folder:": "点“加载已解压的扩展程序”，选择这个文件夹：",
+    "Open folder": "打开文件夹",
+    "Check the connection here. Pi uses a tab only after your card; Stop in the extension's popup takes every tab back.": "在这里检查连接。Pi 只有在你于卡片上同意后才使用标签页；扩展弹窗中的 Stop 收回所有标签页。",
+    "Disconnecting…": "正在断开…",
+    "Disconnect": "断开连接",
+    "Check connection": "检查连接",
+    "Recent commands": "最近的命令",
+    "refused": "已拒绝"
 }

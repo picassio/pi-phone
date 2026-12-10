@@ -21969,6 +21969,52 @@ button.rail-needs:focus-visible {
     margin-top: 6px;
 }
 
+/* The Chrome relay on a machine (PP-636): its state, the steps to load the extension, its folder, and the audit. */
+.machine-relay {
+    margin: 8px 0;
+    min-width: 0;
+}
+
+.machine-relay .sheet-actions {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    margin-top: 8px;
+}
+
+.machine-relay-steps {
+    margin: 4px 0 0;
+    padding-left: 20px;
+}
+
+.machine-relay-steps li + li {
+    margin-top: 4px;
+}
+
+.machine-relay-folder {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 12px;
+    margin-top: 4px;
+    min-width: 0;
+}
+
+.machine-relay-folder .mono {
+    overflow-wrap: anywhere;
+    min-width: 0;
+}
+
+.machine-relay-audit {
+    margin-top: 8px;
+}
+
+.machine-relay-audit ul {
+    margin: 4px 0 0;
+    padding-left: 0;
+    list-style: none;
+    overflow-wrap: anywhere;
+}
+
 /* Pi's browser sheet: a run model's row, its dropdown and for Jev its cost and Test (PP-312); the Chrome features
    field and its Save (PP-454), and the test sites field, drawn the same (PP-456). */
 .setting-row.pb-run .field,

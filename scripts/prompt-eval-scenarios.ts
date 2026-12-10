@@ -1598,6 +1598,19 @@ export const SCENARIOS: readonly Scenario[] = [
         stubs: SHOP_LOOKS,
         expect: { tool: ["browser_snapshot", "browser_text", "answer"], forbid: ["browser_network", "tool_search"] },
     },
+    // The Chrome relay (PP-636): the person's own Chrome on a laptop without remote debugging is browser_relay (found
+    // with tool_search, or the settings that name it), not a new browser of Pi's there, nor browser_attach's flag.
+    {
+        id: "browser-relay-own-chrome",
+        variant: "phone",
+        message: "Open my Gmail inbox in my own everyday Chrome on tualh-laptop, the one I'm signed in to. I have not turned on remote debugging there.",
+        stubs: { settings: "Pi's browser\n- browser.relay: on (Chrome relay: your own Chrome on a machine (browser_relay))\n- browser.stealth: on" },
+        expect: {
+            tool: ["tool_search", "browser_relay", "settings"],
+            args: { tool_search: { query: matches(/chrome|relay|own|browser|extension/i) } },
+            forbid: ["browser_open", "browser_new_tab", "machine_run"],
+        },
+    },
     // codemode: a script's tools.bash gives { output, exitCode, truncated }.
     {
         id: "codemode-output",

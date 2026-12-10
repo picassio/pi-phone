@@ -49,6 +49,11 @@ export type MachineAccess = {
     readFile?(path: string): Promise<Uint8Array>;
     /** Port `port` of the machine, open here: the port here, and how to close it. */
     forward(port: number): Promise<{ port: number; close(): void }>;
+    /**
+     * Run a command there that keeps running (the Chrome relay's host, PP-636), its output as it comes: `stop` ends it,
+     * `ended` says how it ended.
+     */
+    launch?(command: string, onOutput: (text: string) => void): { ended: Promise<{ code: number; out: string }>; stop(): void };
 };
 
 /**

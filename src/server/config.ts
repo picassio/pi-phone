@@ -267,6 +267,8 @@ interface PocketConfig {
     browserEval?: boolean;
     /** Whether each tab of Pi's browser keeps a network log (PP-635, browser_network). Absent: off. */
     browserNetwork?: boolean;
+    /** Whether Pi's browser may use the person's own Chrome through pi-phone's Chrome relay (PP-636, browser_relay). Absent: off. */
+    browserRelay?: boolean;
     /**
      * Chrome features every Chrome Pi's browser starts on a machine gets as `--enable-features` (PP-454,
      * `machine-engine.ts`), checked by `parseChromeFeatures`. Absent: none.
@@ -1120,6 +1122,20 @@ export class ConfigStore {
 
     get browserNetwork(): boolean {
         return this.#config.browserNetwork ?? false;
+    }
+
+    get browserRelay(): boolean {
+        return this.#config.browserRelay ?? false;
+    }
+
+    set browserRelay(on: boolean) {
+        if (on) {
+            this.#config.browserRelay = true;
+        } else {
+            delete this.#config.browserRelay;
+        }
+
+        this.save();
     }
 
     set browserNetwork(on: boolean) {

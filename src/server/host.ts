@@ -534,6 +534,17 @@ export interface PocketHost {
         ask: (request: { subject: string; reason: string }) => Promise<{ allow: boolean; by: string }>,
     ): Promise<string>;
     detachBrowser(session: number): Promise<string>;
+    /** Whether the Chrome relay is on (setting `browser.relay`, PP-636). */
+    browserRelay(): boolean;
+    /**
+     * The Chrome relay (PP-636, browser_relay): attach a session's browser to the person's own Chrome on a machine, after
+     * the owner's card (`ask`) naming the tab in front there; its state, words for Pi; and Disconnect.
+     */
+    attachRelay(session: number, options: { machine: string; tab?: "active" | "none" }, ask: (request: { subject: string; reason: string }) => Promise<{ allow: boolean; by: string }>): Promise<string>;
+    relayReport(machine: string): string;
+    relayCheck(machine: string): Promise<string>;
+    relayOpenFolder(machine: string): Promise<string>;
+    relayDisconnect(machine: string): string;
     /** The run model for a session's `browser_run`: "session", or a Jev model's OpenRouter id (the session's own, else the owner's). */
     browserRunModel(conversationId: ConversationId): string;
     /** The owner's test sites besides the built-in ones (`browser.testSites`, PP-456, `test-sites.ts`). */

@@ -4266,5 +4266,22 @@
     "{step} · about {n} min left": "{step} · còn khoảng {n} phút",
     "{step} · past its estimate": "{step} · đã quá thời gian dự kiến",
     "Step": "Bước",
-    "{a} and {b} both changed {file}. Pi was told.": "{a} và {b} cùng sửa {file}. Đã báo Pi."
+    "{a} and {b} both changed {file}. Pi was told.": "{a} và {b} cùng sửa {file}. Đã báo Pi.",
+    "Chrome relay": "Chrome relay",
+    "Pi's browser may use a tab of your own Chrome on a laptop or VM, without its remote debugging flag: load pi-phone's extension there once (Settings › Machines › Chrome relay). Each use asks you on a card for the tab in front; Stop in the extension takes every tab back.": "Trình duyệt của Pi được dùng một tab trong chính Chrome của bạn trên laptop hay VM, không cần cờ remote debugging: nạp extension của pi-phone ở đó một lần (Cài đặt › Máy › Chrome relay). Mỗi lần dùng sẽ hỏi bạn trên thẻ cho tab đang ở phía trước; Stop trong extension lấy lại mọi tab.",
+    "Off: no relay runs, browser_relay refuses, and its machine tool is not offered.": "Tắt: không relay nào chạy, browser_relay từ chối, và công cụ máy của nó không được đề xuất.",
+    "not running": "không chạy",
+    "stopped in Chrome": "đã dừng trong Chrome",
+    "waiting for the extension": "đang chờ extension",
+    "connected · used by session {n}": "đã kết nối · phiên {n} đang dùng",
+    "Pi's browser in your own Chrome there, without its remote debugging flag: tick Chrome relay under Install tools.": "Trình duyệt của Pi trong chính Chrome của bạn ở đó, không cần cờ remote debugging: tích Chrome relay trong Cài công cụ.",
+    "In Chrome on {name}, open {page} and turn on Developer mode.": "Trong Chrome trên {name}, mở {page} và bật Developer mode.",
+    "Load unpacked, and choose this folder:": "Bấm Load unpacked, rồi chọn thư mục này:",
+    "Open folder": "Mở thư mục",
+    "Check the connection here. Pi uses a tab only after your card; Stop in the extension's popup takes every tab back.": "Kiểm tra kết nối ở đây. Pi chỉ dùng một tab sau khi bạn đồng ý trên thẻ; Stop trong popup của extension lấy lại mọi tab.",
+    "Disconnecting…": "Đang ngắt…",
+    "Disconnect": "Ngắt kết nối",
+    "Check connection": "Kiểm tra kết nối",
+    "Recent commands": "Lệnh gần đây",
+    "refused": "bị từ chối"
 }

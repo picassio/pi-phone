@@ -1,0 +1,8 @@
+{
+    "name": "pi-phone-relay-host",
+    "version": "1.0.0",
+    "private": true,
+    "description": "pi-phone's Chrome relay host (PP-636): Node and nothing else",
+    "type": "module",
+    "license": "MIT"
+}

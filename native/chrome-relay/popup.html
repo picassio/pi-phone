@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <title>pi-phone relay</title>
+        <style>
+            body { font: 13px/1.4 system-ui, sans-serif; width: 320px; margin: 0; padding: 12px; color: #1c1917; }
+            h1 { font-size: 14px; margin: 0 0 4px; }
+            .state { margin: 0 0 12px; color: #57534e; }
+            .state.on { color: #c2410c; }
+            button { font: inherit; padding: 8px 12px; border-radius: 8px; border: 1px solid #d6d3d1; background: #fff; cursor: pointer; }
+            button.stop { background: #b91c1c; border-color: #b91c1c; color: #fff; font-weight: 600; width: 100%; }
+            button.resume { width: 100%; }
+            h2 { font-size: 12px; margin: 16px 0 4px; color: #57534e; font-weight: 600; }
+            ul { list-style: none; margin: 0; padding: 0; }
+            li { padding: 4px 0; border-top: 1px solid #e7e5e4; overflow-wrap: anywhere; }
+            .muted { color: #78716c; }
+            .mono { font-family: ui-monospace, monospace; font-size: 12px; }
+        </style>
+    </head>
+    <body>
+        <h1>pi-phone relay</h1>
+        <p class="state" id="state">…</p>
+        <button class="stop" id="stop" hidden>Stop: take every tab back from Pi</button>
+        <button class="resume" id="resume" hidden>Resume</button>
+        <h2>Pi's tabs</h2>
+        <ul id="tabs"></ul>
+        <h2>Recent commands</h2>
+        <ul id="audit" class="mono"></ul>
+        <script type="module" src="popup.js"></script>
+    </body>
+</html>

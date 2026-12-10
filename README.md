@@ -869,6 +869,17 @@ No Termux, no laptop, no cloud VM.
     that browser runs. Those tabs show in the panel, and every browser tool, Take over, the sign-in and code cards and
     windows its pages open work there; Close closes only the tabs Pi opened; `browser_detach` (or **Detach** in the
     panel) lets go and leaves it running. An attachment lasts until the server restarts.
+  - **Your own Chrome, no flag: the Chrome relay** (`browser_relay`, off by default: **Pi's browser › Chrome relay**):
+    Pi uses a tab of your everyday Chrome on a laptop or VM without remote debugging. Tick **Chrome relay** under the
+    machine's Install tools (Node of its own, the relay host and pi-phone's extension), then load the extension once in
+    that Chrome (**Settings › Machines › Chrome relay** shows its folder, opens it there, and the steps:
+    `chrome://extensions`, Developer mode, Load unpacked) and **Check connection**. Each use asks you on a card that
+    names the tab in front there; only that tab and the tabs Pi opens are Pi's, your others stay yours. Chrome shows its
+    debugging bar on a tab only while Pi uses it (it detaches after two idle minutes); Cancel on the bar, or **Stop** in
+    the extension's popup, takes the tabs back. Cookies and storage are never read through it, every command is noted
+    (who, which tab, which method, when: the popup, the row and `browser_relay status`), and the relay runs only while
+    Pi uses it (`browser_detach` or **Disconnect** stops it). Chrome on Android has no extensions: the phone keeps its
+    WebView.
 - **From any session.** `machine_run` and `machine_copy` run a command or copy a file on a machine (with **Pi asks
   before each command** ticked for a machine in Settings › Machines, each `machine_run` there waits for you to allow it
   on a card that shows the command; off by default, as bash on the phone), and `pi-ssh`
@@ -1247,6 +1258,7 @@ and the new one. Ask "what can you change?" and Pi lists every setting with its 
 | **Jev** as the model for `browser_run` | **Pi's browser › Run model**: pick a Jev model OpenRouter offers (such as *TypeSafe: Jev 1.14*) from the list, for every session or only this one (*The session's own model* uses each session's own model); *Test* asks it one decision | "Use Jev for browser runs" (or "…in this session only") |
 | Scripts that read the page in Pi's browser (`browser_eval`) | **Pi's browser › Scripts**: *On* (the default) or *Off* | "Turn off browser scripts" |
 | The network recorder in Pi's browser (`browser_network`, the panel's Network view) | **Pi's browser › Network**: *Off* (the default) or *On* | "Turn on the network recorder" |
+| The Chrome relay: Pi's browser in your own Chrome on a machine (`browser_relay`) | **Pi's browser › Chrome relay**: *Off* (the default) or *On*; then **Machines › Chrome relay**: its folder, *Open folder*, *Check connection*, *Disconnect* | "Turn on the Chrome relay", "Use my Chrome on the laptop" |
 | Chrome features for Pi's browser on machines (`--enable-features`) | **Pi's browser › Chrome on machines**: names separated by commas, then *Save* | "Turn on CanvasDrawElement in Pi's browser on machines" |
 | Artifacts kept as pages on the rail | **Pages**: your pages (order, *Remove from the rail*); the owner turns pages *On* (the default) or *Off* for everyone | "Keep the paper reader as a page", "Put the budget page first", "Turn off pages" |
 | Permissions pages ask for in Pi's browser (location, camera, microphone, notifications, clipboard) | **Pi's browser › Permissions**: *Deny* (the default; Pi is told and may ask you) or *Ask* (a card as a page asks) | "Ask me when a page wants my location" |

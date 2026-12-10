@@ -3740,6 +3740,54 @@ so Pi changes them through the settings tools; "the last session" is the one the
     (`answerBrowserAsk`) find it by the card's `place`. Its answer is fenced as the page's. Not taken from pi-browser:
     its worker on the machine (`pi-browser-worker.mjs`, which needs node there): pi-phone reaches the loopback port
     through its own ssh forward, so nothing runs or installs on the machine; and its tool surface.
+  - **The Chrome relay** (PP-636; `browser/relay-engine.ts`, `native/chrome-relay/` the extension,
+    `native/chrome-relay-host/` the host, `RELAY_TOOL`, `browser_relay`, Settings › Machines › Chrome relay; the
+    setting `browser.relay`, off by default; ideas from AICoworker's relay extension, read, not copied): the person's
+    everyday Chrome on a laptop or VM, which Chrome lets no DevTools reach without a flag (and not at all on its
+    default profile). Chrome on Android has no extensions: the phone keeps its WebView.
+    - **Only the transport changes.** The relay speaks DevTools' own messages: the extension answers as a browser's
+      connection does (`Browser.getVersion`, `Target.getTargets/createTarget/closeTarget/activateTarget`,
+      `attachToTarget` flattened, `detachFromTarget`) and sends a page session's commands to `chrome.debugger` (frames'
+      and workers' own sessions too, `Target.setAutoAttach` flattened since Chrome 125). So pi-phone connects with
+      `Cdp` itself (`Cdp.connect({ url })` to the forwarded host), and `attach`, `send`, `on`, the wipe guard of
+      PP-637, `BrowserPage`, `tab-render.ts`, `screenshots.ts` and every `browser_*` tool are the ones every engine
+      uses; no second path. `RelayEngine` is `AttachedEngine` (a person's browser: `keepsWindow`, no emulation, stealth
+      `asIs`) with three differences: no `Browser.setPermission` (Chrome gives an extension none), its page sessions
+      noted for the audit, and `release()` gives the tabs back (`Relay.release`) instead of closing a connection it
+      does not own. Its place is `attach:<machine id>:relay`, so the panel's Detach, card fills and the rest are an
+      attached browser's. `Cdp` got two small things for it: an `audit` hook on a browser connection (every command, and
+      why one was refused) and `sessionId`.
+    - **The extension** (MV3; permissions `debugger`, `tabs`, `storage`, `alarms` only; host permissions
+      `http://127.0.0.1/*` only; a `key` fixes its id, which the host lets in by its `Origin`). Every tab gets a target id
+      of its own, random, kept for the tab's life across the worker's restarts (`storage.session`), without the
+      debugger: Chrome's "started debugging" bar shows only from a tab's first command (`chrome.debugger.attach`, then
+      a `Page.getFrameTree` probe), and goes after 2 minutes without one (detached; pi-phone hears its sessions end,
+      and its next action attaches again with a full page set-up). Only Pi's tabs are listed or attachable: those it
+      opened (`Target.createTarget`, in the background), the one the owner's card gave (`Relay.grant`) and windows
+      their pages opened; any other is refused by name. Cancel on Chrome's bar takes that tab back; Stop in the popup
+      takes every tab back, detaches, disconnects and stays stopped until Resume. Refused there too, whatever pi-phone
+      sends: the wipe guard's commands and every read of cookies or storage (`Network.getCookies`, `Storage.getCookies`,
+      DOMStorage, IndexedDB, CacheStorage reads). The popup shows the state, Pi's tabs and the newest 30 commands (who,
+      method, time). It looks for the host every 2 seconds for a minute after its worker wakes (Chrome's 30-second
+      alarm wakes it), so a host just started is found in seconds; the host's pings keep the worker awake.
+    - **The host** (the machine tool `relay`: Node 24 of its own, the host script and the extension beside it in
+      `extension/`, the folder the person loads unpacked; `script` in `ToolSpec` copies both, as skills were copied): an
+      HTTP and WebSocket server written on Node alone (RFC 6455), on 127.0.0.1:47913, where the extension looks. A
+      token of 32 random bytes at each start, printed once with the port as its first line; pi-phone reads it over the
+      machine's pi-env exec (`MachineAccess.launch`, streamed output), forwards the port (`forwards.ts`) and connects
+      at `/pi?token=`. One pi-phone and one extension at a time. It answers `Relay.status` itself and every command
+      while no extension is connected with what to do, and passes the rest through. It lives only while pi-phone holds
+      it: it ends when pi-phone's connection closes or none came within a minute (the server stopped: its ssh, its
+      forward and pi-env's daemon end), and with it the token and the port.
+    - **Safety.** `browser_relay` (default `use`) starts the host, waits up to 45 s for the extension, then asks the
+      owner on a card naming the machine, the browser and the tab in front there (title and address); only that tab
+      (none with `tab: "none"`) is given, kept in `TabOwners` under `relay:<machine id>:<extension instance>`. The
+      audit (who: the session; the tab's target id; the method; the time; refusals) is kept per host (2000) and
+      shown by `browser_relay status` and the row; refusals go to the server's log. `browser_detach` gives every tab
+      back and stops the host; Disconnect (the row, `browser_relay disconnect`) and the setting off stop it too.
+      Settings › Machines › Chrome relay (shown while the setting is on): its state, the steps to load the extension,
+      its folder with Copy and Open folder (the machine's file manager in its desktop: a one-shot scheduled task on
+      Windows, xdg-open after the desktop line on Linux), Check connection, Disconnect and the newest commands.
 - **Onboarding** (PP-232; plan `projects/pi-phone-onboarding`): the first-run welcome's state is per person in
   config.json (`User.welcome`: absent shows it, `done`, `skipped`). A config from before it (no `onboarding: 1`)
   marks everyone done once, so only new pi-phones (a team member's own included) welcome their owner; guests never get
