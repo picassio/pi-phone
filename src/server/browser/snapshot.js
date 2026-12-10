@@ -6,20 +6,22 @@
 (() => {
   if (!document.body) return null;
   const cache = window.__piBrowser ||= {ids:new WeakMap(), nodes:new Map(), next:1};
-  // The document and every open shadow root in it (web components, PP-376), outermost first: their controls and text
-  // are read as the page's. 200 roots at most.
+  // The document and every shadow root in it (web components, PP-376), outermost first: their controls and text are
+  // read as the page's. 200 roots at most. A closed one (Cloudflare Turnstile's checkbox, PP-638) the server found
+  // through DevTools and handed to this world (`cache.closed`, by its host), as no script can reach it.
+  cache.rootOf = e => e.shadowRoot || cache.closed?.get(e) || null;
   cache.roots = () => {
     const found=[document];
     for (let i=0; i<found.length && found.length<200; i++)
-      for (const e of found[i].querySelectorAll('*')) if (e.shadowRoot && found.length<200) found.push(e.shadowRoot);
+      for (const e of found[i].querySelectorAll('*')) { const root=cache.rootOf(e); if (root && found.length<200) found.push(root); }
     return found;
   };
   const all = sel => cache.roots().flatMap(root => [...root.querySelectorAll(sel)]);
   cache.all = all;
-  // The element with the focus, inside open shadow roots too.
+  // The element with the focus, inside shadow roots too.
   cache.active = () => {
     let e=document.activeElement;
-    while (e && e.shadowRoot && e.shadowRoot.activeElement) e=e.shadowRoot.activeElement;
+    for (let i=0, root=e && cache.rootOf(e); i<20 && root && root.activeElement; i++, root=cache.rootOf(e)) e=root.activeElement;
     return e;
   };
   const identity = e => {
@@ -31,6 +33,11 @@
   const listed = e => safe(e) || e.type === 'password' || e.type === 'file';
   const visible = e => !e.closest('[aria-hidden="true"],[inert]') &&
     e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true});
+  // A checkbox or radio made see-through over what the page draws for it, and as large as that (Cloudflare
+  // Turnstile's, PP-638): what a person clicks is it. One shrunk out of sight is clicked through its label.
+  const seeThrough = e => (e.type==='checkbox' || e.type==='radio') && !e.closest('[aria-hidden="true"],[inert]') &&
+    e.checkVisibility({checkVisibilityCSS:true}) && (r => r.width>=8 && r.height>=8)(e.getBoundingClientRect());
+  const shown = e => visible(e) || seeThrough(e);
   const name = (e,seen=new Set()) => {
     if (!e || seen.has(e)) return '';
     seen.add(e);
@@ -101,7 +108,7 @@
     all('input,textarea,select').filter(safe)
       .map(e=>[identity(e),e.value,e.checked,e.selectedIndex,e.disabled,e.readOnly])];
   cache.guard=e=>{
-    if (!e?.isConnected || !visible(e)) return null;
+    if (!e?.isConnected || !shown(e)) return null;
     const scope=e.closest('form,dialog,[role="dialog"],article,li,tr,[role="row"]') || e.parentElement;
     return [identity(e),role(e),name(e),e.type==='password' ? null : e.value??null,e.checked??null,e.selectedIndex??null,
       e.readOnly??null,e.matches(':disabled'),e.getAttribute('aria-disabled'),
@@ -123,7 +130,7 @@
   };
   const actions=[];
   for (const e of all(selector)) {
-    if (!listed(e) || !visible(e) || e.matches(':disabled') || e.closest('[aria-disabled="true"]')) continue;
+    if (!listed(e) || !shown(e) || e.matches(':disabled') || e.closest('[aria-disabled="true"]')) continue;
     const r=e.getBoundingClientRect(), x=r.x+r.width/2, y=r.y+r.height/2, rname=role(e);
     if (!rname || r.width<=0 || r.height<=0) continue;
     if ((x<0 || y<0 || x>=innerWidth || y>=innerHeight) && !inList(e)) continue;

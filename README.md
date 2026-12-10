@@ -397,8 +397,8 @@ No Termux, no laptop, no cloud VM.
   changed what a number names (typing that shows a link above Approve), the call is refused and nothing is done.
   Controls inside frames (a
   payment form's card fields, an embedded sign-in, a consent banner in a frame, another site's frames too) and inside
-  web components' open shadow roots are read and used as the page's own, each named with its frame, and their text is
-  in the page's; sign-in cards and saved secrets work there, and what you type on a card stays hidden there too.
+  web components' shadow roots, closed ones too (Cloudflare's "Verify you are human" checkbox), are read and used as
+  the page's own, each named with its frame, and their text is in the page's; sign-in cards and saved secrets work there, and what you type on a card stays hidden there too.
   `browser_drag` drags a control onto another or by an offset (a slider, a kanban card, a sortable list, a map), with
   the pointer moving in steps and a page's own drag and drop getting its drag events and data; the read marks what can
   be dragged, and `browser_run` drags too. `browser_press` presses chords as well (Ctrl+A, Ctrl+Enter, Shift+Tab,

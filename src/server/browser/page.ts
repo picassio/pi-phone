@@ -40,6 +40,54 @@ export type DeviceStealth = {
 
 const SNAPSHOT = readFileSync(new URL("./snapshot.js", import.meta.url), "utf8");
 /**
+ * An element's shadow root in a script: its open one, or a closed one the server found through DevTools and handed to
+ * this world (`#pierce`, PP-638; `window.__piBrowser.closed`, by its host); null for none.
+ */
+const SHADOW_OF = "(e => e.shadowRoot || window.__piBrowser?.closed?.get(e) || null)";
+/** The objects `#pierce` makes, released together. */
+const PIERCE_GROUP = "pi-pierce";
+/** Closed shadow roots handed to a world in one read, at most. */
+const MAX_CLOSED_ROOTS = 40;
+/**
+ * The most elements a document may have for its closed shadow roots to be looked for (PP-638): 2,700 (a GitHub
+ * repository's page) are 1 MB and 0.1 s; a challenge's frame and page, a few dozen.
+ */
+const MAX_PIERCED_ELEMENTS = 3000;
+
+/** A node as DevTools describes it (`DOM.describeNode`), with what `closedRoots` walks. */
+export type DomNode = {
+    backendNodeId: number;
+    nodeType?: number;
+    children?: DomNode[];
+    shadowRoots?: (DomNode & { shadowRootType?: string })[];
+    contentDocument?: DomNode;
+};
+
+/**
+ * A document's closed shadow roots, by their hosts' and their own backend ids, outermost first (PP-638), nested ones
+ * too; never in a frame's document inside it (`contentDocument`: that frame's own read finds them). `MAX_CLOSED_ROOTS`.
+ */
+export function closedRoots(document: DomNode): { host: number; root: number }[] {
+    const found: { host: number; root: number }[] = [];
+    const queue: DomNode[] = [document];
+
+    for (let at = 0; at < queue.length && found.length < MAX_CLOSED_ROOTS; at++) {
+        const node = queue[at]!;
+
+        for (const root of node.shadowRoots ?? []) {
+            if (root.shadowRootType === "closed" && found.length < MAX_CLOSED_ROOTS) {
+                found.push({ host: node.backendNodeId, root: root.backendNodeId });
+            }
+
+            queue.push(root);
+        }
+
+        queue.push(...(node.children ?? []));
+    }
+
+    return found;
+}
+/**
  * What a click on an element (`enter` false), or Enter in it (`enter` true), submits (PP-455): its form's address (the
  * button's formaction, the form's action, or the page's own address, where a form without one goes) and the name of the
  * button that submits it; null when it submits no form.
@@ -58,8 +106,9 @@ const SUBMIT_OF = `((e, enter) => {
 })`;
 /** The control in focus in this frame (PP-455): its name and what Enter submits; {frame: true} when a frame has it; null for none. */
 const FOCUSED = `(() => {
+  const shadow=${SHADOW_OF};
   let e=document.activeElement;
-  while (e && e.shadowRoot && e.shadowRoot.activeElement) e=e.shadowRoot.activeElement;
+  for (let i=0; i<20 && e && shadow(e)?.activeElement; i++) e=shadow(e).activeElement;
   if (!e || e===document.body || e===document.documentElement) return null;
   if (e.tagName==='IFRAME' || e.tagName==='FRAME') return {frame: true};
   const label = e.labels && e.labels[0] ? e.labels[0].innerText : '';
@@ -138,18 +187,27 @@ function hitGuardScript(node: number): string {
   window.__piHitGuard?.stop();
   const e=node<0 ? null : window.__piBrowser?.nodes.get(node);
   if (node>=0 && !e?.isConnected) return false;
+  const shadow=${SHADOW_OF};
+  // A control in a closed shadow root (PP-638): an event's path, as a script outside sees it, ends at the outermost
+  // host; whether it is the control's is told by its point, in the control's own root.
+  let host=null;
+  for (let root=e?.getRootNode(); root && root!==document && root.host; root=root.host.getRootNode()) host=root.host;
+  const closed=!!host && !(()=>{ for (let root=e.getRootNode(); root!==document && root.host; root=root.host.getRootNode()) if (root.host.shadowRoot!==root) return false; return true; })();
+  const within=(x,y)=>{ const root=e.getRootNode(), hit=(root.elementFromPoint ? root : document).elementFromPoint(x,y); return !!hit && (hit===e || e.contains(hit)); };
+  const pointOf=ev=>ev.changedTouches?.[0] ?? ev;
   const name=t=>{ const el=t instanceof Element ? t : t?.parentElement; if (!el) return 'nothing';
     const label=(el.getAttribute('aria-label')||el.innerText||'').trim().replace(/\\s+/g,' ').slice(0,40);
     return el.tagName.toLowerCase()+(label ? ' "'+label+'"' : ''); };
   const over=(x,y)=>{ let hit=document.elementFromPoint(x,y);
-    for (let i=0; i<8 && hit?.shadowRoot; i++) { const inner=hit.shadowRoot.elementFromPoint(x,y); if (!inner || inner===hit) break; hit=inner; }
-    return !!hit && (hit===e || e.contains(hit) || hit.getRootNode()!==document && hit.getRootNode().host && e.contains(hit.getRootNode().host)); };
+    for (let i=0; i<8 && hit && shadow(hit); i++) { const inner=shadow(hit).elementFromPoint(x,y); if (!inner || inner===hit) break; hit=inner; }
+    return !!hit && (hit===e || e.contains(hit) || hit.getRootNode()!==document && hit.getRootNode().host && e.contains(hit.getRootNode().host)) || within(x,y); };
+  const reached=ev=>{ const path=ev.composedPath(); if (path.includes(e)) return true; const p=pointOf(ev); return closed && path.includes(host) && within(p.clientX, p.clientY); };
   const seen={hits:0, missed:null};
   const on=ev=>{
     if (!ev.isTrusted) return;
     const click=ev.type==='click' || ev.type==='dblclick' || ev.type==='auxclick';
     const up=ev.type==='pointerup' || ev.type==='mouseup';
-    const ok=e && !seen.missed && (click || ev.composedPath().includes(e) || up && over(ev.clientX, ev.clientY));
+    const ok=e && !seen.missed && (click || reached(ev) || up && over(ev.clientX, ev.clientY));
     if (ok) { if (!click) seen.hits++; return; }
     if (!e && click && !seen.missed) return;
     if (!seen.missed) seen.missed={type:ev.type, at:name(ev.composedPath()[0])};
@@ -163,8 +221,8 @@ function hitGuardScript(node: number): string {
 })(${node})`;
 }
 
-/** The document's and its open shadow roots' (PP-376), outermost first, in a script of its own: 200 at most. */
-const ROOTS = `(() => { const found=[document]; for (let i=0; i<found.length && found.length<200; i++) for (const e of found[i].querySelectorAll('*')) if (e.shadowRoot && found.length<200) found.push(e.shadowRoot); return found; })()`;
+/** The document's and its shadow roots' (PP-376; closed ones handed over, PP-638), outermost first, in a script of its own: 200 at most. */
+const ROOTS = `(() => { const shadow=${SHADOW_OF}, found=[document]; for (let i=0; i<found.length && found.length<200; i++) for (const e of found[i].querySelectorAll('*')) { const root=shadow(e); if (root && found.length<200) found.push(root); } return found; })()`;
 
 /** All of a document's text (browser_text): its body's, and its open shadow roots' that the body's does not have. */
 const TEXT_OF = `(() => {
@@ -342,7 +400,7 @@ const SELECT_TEXT = `(async (node, spec) => {
       const walker=document.createTreeWalker(roots[i], NodeFilter.SHOW_TEXT|NodeFilter.SHOW_ELEMENT);
       let n;
       while ((n=walker.nextNode())) {
-        if (n.nodeType===1) { if (n.shadowRoot) roots.push(n.shadowRoot); continue; }
+        if (n.nodeType===1) { const inner=${SHADOW_OF}(n); if (inner) roots.push(inner); continue; }
         const p=n.parentElement;
         if (p && !p.closest('script,style,noscript,template') && visible(p)) out.push(n);
       }
@@ -757,6 +815,8 @@ export class BrowserPage {
     #known = new Map<string, ChildFrame>();
     readonly #slots = new Map<string, number>();
     readonly #slotFrames = new Map<number, string>();
+    /** When each control in a frame was first read, by its number (PP-638): a hand does not click a widget the moment it shows. */
+    readonly #firstShown = new Map<number, number>();
     /** The files this page began to download and Pi has not been told the end of, by id (PP-376). */
     readonly #downloads = new Map<string, Download>();
     /** Where the browser saves them (each named by its id), when this page has them kept (`keepDownloads`). */
@@ -806,6 +866,58 @@ export class BrowserPage {
         this.#readWorld ??= (await this.cdp.send<{ executionContextId: number }>("Page.createIsolatedWorld", { frameId: this.#mainFrame, worldName: READ_WORLD_NAME })).executionContextId;
 
         return this.#readWorld;
+    }
+
+    /**
+     * Hand a frame's closed shadow roots to the world Pi reads it in (PP-638: Cloudflare Turnstile's checkbox is in one,
+     * in a frame of its own site), as no script can reach them: DevTools describes the frame's document with its shadow
+     * roots (`DOM.describeNode`, `pierce`: no node is tracked, nothing runs in the page), and each closed one is put in
+     * `window.__piBrowser.closed` there, by its host, where the read (`snapshot.js`) and the acts find it. `world`: the
+     * frame's isolated world, or none for the main frame's own (without stealth). Frames inside it are theirs to read.
+     */
+    async #pierce(cdp: Cdp, world: number | undefined): Promise<void> {
+        // A large document is not described: its description is megabytes (22,000 elements: 8.5 MB, 0.9 s on devbox-01).
+        const { result } = await cdp.send<{ result: { objectId?: string } }>("Runtime.evaluate", {
+            expression: `document.getElementsByTagName('*').length <= ${MAX_PIERCED_ELEMENTS} ? document : null`,
+            objectGroup: PIERCE_GROUP,
+            ...(world === undefined ? {} : { contextId: world }),
+        });
+
+        if (result.objectId === undefined) {
+            return;
+        }
+
+        try {
+            const { node } = await cdp.send<{ node: DomNode }>("DOM.describeNode", { objectId: result.objectId, depth: -1, pierce: true });
+            const closed = closedRoots(node);
+
+            if (closed.length === 0) {
+                return;
+            }
+
+            const resolve = async (backendNodeId: number) =>
+                (
+                    await cdp.send<{ object: { objectId?: string } }>("DOM.resolveNode", {
+                        backendNodeId,
+                        objectGroup: PIERCE_GROUP,
+                        ...(world === undefined ? {} : { executionContextId: world }),
+                    })
+                ).object.objectId;
+
+            for (const { host, root } of closed) {
+                const [hostObject, rootObject] = await Promise.all([resolve(host), resolve(root)]);
+
+                if (hostObject !== undefined && rootObject !== undefined) {
+                    await cdp.send("Runtime.callFunctionOn", {
+                        objectId: hostObject,
+                        functionDeclaration: "function (root) { const c=window.__piBrowser ||= {ids:new WeakMap(), nodes:new Map(), next:1}; (c.closed ||= new WeakMap()).set(this, root); }",
+                        arguments: [{ objectId: rootObject }],
+                    });
+                }
+            }
+        } finally {
+            void cdp.send("Runtime.releaseObjectGroup", { objectGroup: PIERCE_GROUP }).catch(() => {});
+        }
     }
 
     /** Hear of the downloads a connection's page (or frame) begins, and how they go. */
@@ -968,7 +1080,7 @@ export class BrowserPage {
                 ? await this.#readContext()
                 : (await cdp.send<{ executionContextId: number }>("Page.createIsolatedWorld", { frameId: frame.frameId, worldName: READ_WORLD_NAME })).executionContextId;
         const { result } = await cdp.send<{ result: { objectId?: string } }>("Runtime.evaluate", {
-            expression: "(() => { let e=document.activeElement; while (e && e.shadowRoot && e.shadowRoot.activeElement) e=e.shadowRoot.activeElement; return e; })()",
+            expression: `(() => { const shadow=${SHADOW_OF}; let e=document.activeElement; for (let i=0; i<20 && e && shadow(e)?.activeElement; i++) e=shadow(e).activeElement; return e; })()`,
             ...(world === undefined ? {} : { contextId: world }),
         });
 
@@ -1120,7 +1232,17 @@ export class BrowserPage {
         const boxes = await this.#frameBoxes(frames, { w: main.w, h: main.h });
         const shown = frames.filter((frame) => (boxes.get(frame.frameId) ?? null) !== null).slice(0, MAX_FRAMES);
         // A frame that navigates or goes away while it is read is left out of this read.
-        const reads = await Promise.all(shown.map((frame) => this.#evaluateIn<Observed | null>(frame, SNAPSHOT).catch(() => null)));
+        const reads = await Promise.all(
+            shown.map(async (frame) => {
+                // Its closed shadow roots first, in its isolated world (the same one `#evaluateIn` reads in, by name).
+                await frame.cdp
+                    .send<{ executionContextId: number }>("Page.createIsolatedWorld", { frameId: frame.frameId, worldName: READ_WORLD_NAME })
+                    .then(({ executionContextId }) => this.#pierce(frame.cdp, executionContextId))
+                    .catch(() => {});
+
+                return this.#evaluateIn<Observed | null>(frame, SNAPSHOT).catch(() => null);
+            }),
+        );
         const actions = [...main.actions];
         const guards = { ...main.guards };
         const frameKeys: Record<string, unknown> = {};
@@ -1139,6 +1261,7 @@ export class BrowserPage {
             const slot = this.#slotOf(frame.frameId);
             const name = frameName(read.url);
 
+
             for (const action of read.actions) {
                 const x = box.x + action.rect.x;
                 const y = box.y + action.rect.y;
@@ -1149,7 +1272,13 @@ export class BrowserPage {
                     continue;
                 }
 
-                actions.push({ ...action, node: slot * FRAME_SPAN + action.node, rect: { ...action.rect, x, y }, frame: name });
+                const node = slot * FRAME_SPAN + action.node;
+
+                if (!this.#firstShown.has(node)) {
+                    this.#firstShown.set(node, Date.now());
+                }
+
+                actions.push({ ...action, node, rect: { ...action.rect, x, y }, frame: name });
             }
 
             for (const [node, guard] of Object.entries(read.guards)) {
@@ -2117,6 +2246,11 @@ export class BrowserPage {
 
         for (let attempt = 0; attempt < 30; attempt++) {
             try {
+                // Closed shadow roots, handed to the world the page is read in (PP-638); a read without them on failure.
+                await this.#readContext()
+                    .then((world) => this.#pierce(this.cdp, world))
+                    .catch(() => {});
+
                 const observed = await this.evaluate<Observed | null>(SNAPSHOT);
 
                 if (observed !== null && observed !== undefined) {
@@ -2160,8 +2294,10 @@ export class BrowserPage {
             element.node,
             (local) => `(async (node, fx, fy) => {
             const e=window.__piBrowser?.nodes.get(node);
+            // A see-through checkbox or radio over what the page draws for it is clicked as shown (PP-638).
+            const through=(e?.type==='checkbox' || e?.type==='radio') && e.checkVisibility({checkVisibilityCSS:true});
             if (!e?.isConnected || e.matches(':disabled') || e.closest('[aria-disabled="true"],[inert]') ||
-                !e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})) return null;
+                !e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) && !through) return null;
             const box=()=>{ const r=e.getBoundingClientRect(); return [r.x,r.y,r.width,r.height].join(); };
             const frame=()=>new Promise(done=>{ requestAnimationFrame(()=>done()); setTimeout(done,50); });
             for (let last=box(), until=performance.now()+330; performance.now()<until;) {
@@ -2175,7 +2311,7 @@ export class BrowserPage {
               if (!r.width || !r.height || x<0 || y<0 || x>=innerWidth || y>=innerHeight) return null;
               // Inside a shadow root, its own hit test: the document's names only the host.
               const root=e.getRootNode(), hit=(root.elementFromPoint ? root : document).elementFromPoint(x,y);
-              return e.contains(hit) || (e.shadowRoot && e.shadowRoot.contains(hit)) ? {x,y} : null;
+              return e.contains(hit) || ${SHADOW_OF}(e)?.contains(hit) ? {x,y} : null;
             };
             const now=at();
             if (now) return now;
@@ -2239,9 +2375,10 @@ export class BrowserPage {
             e.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
             e.focus({preventScroll:true});
             await new Promise(done=>{ requestAnimationFrame(()=>requestAnimationFrame(done)); setTimeout(done,150); });
+            const shadow=${SHADOW_OF};
             let active=document.activeElement;
-            while (active && active.shadowRoot && active.shadowRoot.activeElement) active=active.shadowRoot.activeElement;
-            return active===e || e.contains(active) || (e.shadowRoot && e.shadowRoot.contains(active)) ? null : 'focus went to '+(active?.tagName?.toLowerCase() ?? 'nothing');
+            for (let i=0; i<20 && active && shadow(active)?.activeElement; i++) active=shadow(active).activeElement;
+            return active===e || e.contains(active) || shadow(e)?.contains(active) ? null : 'focus went to '+(active?.tagName?.toLowerCase() ?? 'nothing');
           })(${local}, ${typing})`,
             // A frame of another site takes the focus only with a gesture.
             { awaitPromise: true, userGesture: true },
@@ -2345,11 +2482,42 @@ export class BrowserPage {
             throw new StalePage("The page changed since it was read: read it again.");
         }
 
+        await this.#afterShown(element);
+
         const before = this.#loads;
 
         await this.#guarded(element, (point) => this.#clickAt(point, how, ms));
         this.#afterInput = { node: element.node, kind: "click" } as RawAction;
         await this.#followNavigation(before);
+    }
+
+    /**
+     * With stealth, a control in a frame first read a moment ago (a widget just put in the page, as Cloudflare
+     * Turnstile's checkbox is, PP-638) is clicked once a person could have seen it: 1.5 to 3 seconds after it was first
+     * read, never at once.
+     */
+    async #afterShown(element: Element): Promise<void> {
+        const shown = this.#firstShown.get(element.node);
+        const stealth = this.#stealth;
+
+        // Those read more than a minute ago are past waiting for.
+        if (this.#firstShown.size > 2000) {
+            for (const [node, at] of this.#firstShown) {
+                if (Date.now() - at > 60_000) {
+                    this.#firstShown.delete(node);
+                }
+            }
+        }
+
+        if (stealth === undefined || shown === undefined) {
+            return;
+        }
+
+        const wait = shown + 1500 + stealth.rng() * 1500 - Date.now();
+
+        if (wait > 0) {
+            await stealth.wait(wait);
+        }
     }
 
     /**
@@ -3137,7 +3305,7 @@ export class BrowserPage {
      * its open shadow roots, or, when a frame has it, in any of the page's frames (one read as focused when unsure).
      */
     async focusedPassword(): Promise<boolean> {
-        const deep = `(() => { let e=document.activeElement; while (e && e.shadowRoot && e.shadowRoot.activeElement) e=e.shadowRoot.activeElement;
+        const deep = `(() => { const shadow=${SHADOW_OF}; let e=document.activeElement; for (let i=0; i<20 && e && shadow(e)?.activeElement; i++) e=shadow(e).activeElement;
             return {password: !!e && e.tagName==='INPUT' && e.type==='password', frame: !!e && (e.tagName==='IFRAME' || e.tagName==='FRAME')}; })()`;
         const main = await this.evaluate<{ password: boolean; frame: boolean }>(deep);
 

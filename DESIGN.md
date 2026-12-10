@@ -3255,9 +3255,26 @@ so Pi changes them through the settings tools; "the last session" is the one the
   hit-tested in its parent (`#toMain`): covered or out of view there is stale. Input goes to the page's target, which
   Chrome routes into the frame (a click by its point; `Input.insertText` and keys to the focused frame); a file field or
   chooser is its frame's session's. `browser_text`, `browser_wait`, marks and the card's hides (`areasOf`) search the
-  frames too, so a sign-in card or a secret typed into a frame is hidden there as on the page. Not covered: closed
-  shadow roots; browser_eval stays in the main frame (its world makes frames unreachable); dialogs of a frame in the
-  page's process answer as before (declined), a frame of another site's through its session.
+  frames too, so a sign-in card or a secret typed into a frame is hidden there as on the page. Not covered:
+  browser_eval stays in the main frame (its world makes frames unreachable); dialogs of a frame in the page's process
+  answer as before (declined), a frame of another site's through its session.
+- **Closed shadow roots in Pi's browser** (PP-638; `BrowserPage.#pierce`, `closedRoots`): Cloudflare Turnstile's
+  checkbox is in a closed shadow root of its frame (challenges.cloudflare.com), whose element is in a closed shadow root
+  of the page; no script reaches it, so reads listed none. Before each read of a document (the main frame's, each
+  frame's in view), DevTools describes it with its shadow roots (`DOM.describeNode`, `depth -1`, `pierce`: no node
+  tracked, nothing run in the page), and each closed root (40 at most, nested ones too; a frame's document inside is
+  its own read's) is resolved with its host into the world the read runs in (`pi-read`, or the main frame's own without
+  stealth) and kept there by host (`window.__piBrowser.closed`, a WeakMap). `snapshot.js` (`cache.rootOf`), the focus
+  checks, `ROOTS` (text, marks, options) and selection walk them as open ones. Only documents of at most 3,000 elements
+  are described (`MAX_PIERCED_ELEMENTS`): 22,000 (a long Wikipedia article) are 8.5 MB and 0.9 s on devbox-01, 2,700
+  (a GitHub repository) 1 MB and 0.1 s. A checkbox or radio made see-through over what the page draws for it, at least
+  8×8 (Turnstile's: opacity 0 over its whole label), is listed and clicked as shown (`seeThrough`); one shrunk out of
+  sight still goes through its label. The hit guard (`hitGuardScript`) sees a press inside a closed root as its outermost
+  host (the event's path stops there for a script outside), so it lets one through when that host is in the path and
+  the point is the control's in its own root. With stealth, a control in a frame first read less than 1.5 to 3 s ago is
+  clicked after that (`#afterShown`): a hand does not click a widget the moment it shows. Measured on nopecha's
+  Cloudflare demo (devbox-01, Chrome 157 headless with stealth, a new profile each run): `browser_click` on the listed
+  checkbox gave `cf_clearance` 16 of 16 times, no picture puzzle; without a click, 0 of 2 in 40 s.
 - **Drag and drop in Pi's browser** (`browser_drag`, `BrowserPage.drag`, PP-376; as Playwright's `dragTo` in
   Chromium): both points are resolved and hit-tested as a click's (the source again after bringing the target into
   view); an offset (`dx`, `dy`, CSS pixels) must end in the view. With `Input.setInterceptDrags` on, the pointer goes
