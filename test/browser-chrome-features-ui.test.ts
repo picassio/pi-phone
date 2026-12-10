@@ -14,6 +14,7 @@ import { findBrowser } from "./support/browser/discovery.ts";
 import type { BrowserPage } from "./support/browser/page.ts";
 import { VIEWPORTS } from "./support/browser/viewport.ts";
 import { createHandler } from "../src/server/http.ts";
+import { layoutCheck, parseLayout } from "../src/server/layout-check.ts";
 
 const { PocketApp } = await import("../src/server/app.ts");
 
@@ -79,15 +80,56 @@ const type = (value: string) =>
         input.dispatchEvent(new Event('input', { bubbles: true }));
         return "true";`);
 
-async function shot(name: string, width: number): Promise<void> {
+async function shot(name: string, width: number, part = "browser-chrome-features"): Promise<void> {
     if (SHOTS === undefined) {
         return;
     }
 
     mkdirSync(SHOTS, { recursive: true });
-    await page.evaluate(`document.querySelector('[data-part=browser-chrome-features]').scrollIntoView({ block: "center" }); return "true";`);
+    await page.evaluate(`document.querySelector('[data-part=${part}]').scrollIntoView({ block: "center" }); return "true";`);
     await new Promise((resolve) => setTimeout(resolve, 400));
     writeFileSync(join(SHOTS, `${name}-${width}.jpg`), Buffer.from((await page.screenshot()).data, "base64"));
+}
+
+/** The stealth row (PP-619): which choice is on, and what it says. */
+const stealthRow = () =>
+    inPage<{ on: string; text: string } | null>(`
+        const row = document.querySelector('[data-part=browser-stealth]');
+        return JSON.stringify(row ? { on: [...row.querySelectorAll('button[aria-pressed=true]')].map((b) => b.innerText.trim()).join(), text: row.innerText } : null);`);
+
+for (const [width, viewport] of [
+    [390, VIEWPORTS.mobile],
+    [1280, VIEWPORTS.desktop],
+    [1920, { ...VIEWPORTS.desktop, width: 1920, height: 1080 }],
+] as const) {
+    test(`Pi's browser › Chrome on machines › Stealth at ${width} px: on by default, off and on again saved as browser.stealth and said; the sheet's layout check (PP-619)`, real, async () => {
+        await app.setBrowserStealth(owner(app), true);
+        await page.setViewport(viewport);
+        await page.navigate(`${base}/login?token=${encodeURIComponent(app.config.ownerToken)}&next=${encodeURIComponent("/?sheet=browser")}`);
+        await until(async () => (await stealthRow()) !== null, "the stealth row", 30_000);
+
+        const first = (await stealthRow())!;
+
+        assert.equal(first.on, "On");
+        assert.match(first.text, /Stealth/);
+        assert.match(first.text, /a person's: no automation flags/);
+
+        // The layout check the screenshot tool runs, on the sheet as it is (counts by kind, for the report).
+        const report = parseLayout(await page.evaluate(`return ${layoutCheck(width)}`), width);
+
+        assert.ok(report !== undefined, "the layout check answered");
+        console.log(`layout ${width}: issues ${report.issues.length}, ${JSON.stringify(report.totals)}`);
+        await shot("browser-stealth", width, "browser-stealth");
+
+        await page.evaluate(`[...document.querySelectorAll('[data-part=browser-stealth] button')].find((b) => b.innerText.trim() === 'Off').click(); return "true";`);
+        await until(() => app.config.browserStealth === false, "kept as browser.stealth off");
+        await until(async () => (await stealthRow())?.on === "Off", "Off chosen");
+        assert.match((await stealthRow())!.text, /starts without stealth at its next use/);
+        assert.match((await stealthRow())!.text, /presents as a phone/);
+
+        await page.evaluate(`[...document.querySelectorAll('[data-part=browser-stealth] button')].find((b) => b.innerText.trim() === 'On').click(); return "true";`);
+        await until(() => app.config.browserStealth, "on again");
+    });
 }
 
 for (const [width, viewport] of [

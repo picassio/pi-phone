@@ -202,6 +202,51 @@ function EvalRow() {
     </div>`;
 }
 
+/** Stealth for the Chrome Pi's browser starts (PP-619, the setting browser.stealth): On or Off, saved when tapped. */
+function StealthRow() {
+    const [on, setOn] = useState(null);
+    const [note, setNote] = useState("");
+    const choices = [
+        [true, t("On")],
+        [false, t("Off")],
+    ];
+
+    useEffect(() => {
+        void attempt(async () => setOn((await api("browser/stealth")).stealth));
+    }, []);
+
+    if (on === null) {
+        return html`<${Loader} label=${t("Reading the setting")} />`;
+    }
+
+    const save = (key) =>
+        attempt(async () => {
+            const answer = await api("browser/stealth", { stealth: key }, { method: "PUT" });
+
+            setOn(answer.stealth);
+            setNote(answer.note ?? "");
+        });
+
+    return html`<div class="sheet-list" data-part="browser-stealth">
+        <${Row}
+            title=${t("Stealth")}
+            detail=${on
+                ? t("The Chrome Pi's browser starts on a machine shows pages the computer's own Chrome, as a person's: no automation flags, its real user agent, and mouse, scroll and typing as a hand gives them. A phone size is a narrow window, not an emulated phone.")
+                : t("Off: the Chrome Pi's browser starts shows its automation as it is, and a phone size presents as a phone.")}
+        >
+            <div class="segmented">
+                ${choices.map(
+                    ([key, label]) =>
+                        html`<button class=${on === key ? "on" : ""} aria-pressed=${on === key} onClick=${() => key !== on && save(key)}>
+                            ${label}
+                        </button>`,
+                )}
+            </div>
+        <//>
+        ${note !== "" && html`<p class="muted small">${note}</p>`}
+    </div>`;
+}
+
 /** The hosts in a test sites field, as the server keeps them (lower case), to see whether it changed. */
 const siteNames = (text) =>
     text
@@ -399,6 +444,7 @@ export function BrowserSheet() {
         <div class="label">${t("Scripts")}</div>
         <${EvalRow} />
         <div class="label">${t("Chrome on machines")}</div>
+        <${StealthRow} />
         <${ChromeFeaturesRow} />
     <//>`;
 }
