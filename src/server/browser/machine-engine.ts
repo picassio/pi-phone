@@ -22,7 +22,7 @@ import { encodePowerShell } from "../computer-windows.ts";
 import { Cdp } from "./cdp.ts";
 import type { BrowserPage, PictureOptions, StealthOptions } from "./page.ts";
 import { shellFlags, STEALTH_FLAGS } from "./stealth/flags.ts";
-import { type BrowserFacts, type BrowserFamily, desktopIdentity, familyOf, probeEndpoint } from "./stealth/identity.ts";
+import { type BrowserFacts, type BrowserFamily, desktopIdentity, factsOf, familyOf, probeEndpoint } from "./stealth/identity.ts";
 import { workerPreload } from "./stealth/preload.ts";
 import { coverWorkers } from "./stealth/workers.ts";
 import type { BrowserEngine, EngineDownloads } from "./pi-browser.ts";
@@ -53,6 +53,8 @@ export type WindowOptions = {
     features?: () => readonly string[];
     /** The setting `browser.stealth` now (PP-619): Chrome starts with stealth's flags when it is on; without it, never. */
     stealth?: () => boolean;
+    /** The server's log: what stealth could not read, once (its browser works on without that part). */
+    log?: (line: string) => void;
 };
 
 /** Where the browser keeps its things on the machine, under its home. */
@@ -338,6 +340,8 @@ export class MachineEngine implements BrowserEngine {
         | { port: number; remote: number; mode: MachineBrowserMode; features: string; stealth: boolean; facts: BrowserFacts | undefined; family: BrowserFamily; close(): void }
         | undefined;
     #starting: Promise<number> | undefined;
+    /** What was logged already: each problem once while the engine lasts. */
+    readonly #logged = new Set<string>();
 
     /**
      * Downloads (PP-376): saved by Chrome in `~/.pi/mobile/browser/downloads` there (the launch script makes it), shared
@@ -375,7 +379,10 @@ export class MachineEngine implements BrowserEngine {
         return this.#window.mode?.() ?? "headless";
     }
 
-    /** Stealth (PP-619): when the setting is on, what its Chrome (started with stealth) shows a page, and its family. */
+    /**
+     * Stealth (PP-619): when the setting is on, what its Chrome (started with stealth) shows a page, and its family.
+     * When that could not be read (logged at the start), none: its pages are set up as without stealth, and work.
+     */
     async stealth(): Promise<StealthOptions | undefined> {
         if (this.#window.stealth?.() !== true) {
             return undefined;
@@ -385,11 +392,15 @@ export class MachineEngine implements BrowserEngine {
 
         const forward = this.#forward;
 
-        if (forward?.facts === undefined) {
-            throw new Error(`Pi's browser on ${this.#machine.name} has not read what its Chrome shows a page: close Pi's browser (browser_close) and open it again.`);
-        }
+        return forward?.facts === undefined ? undefined : { facts: forward.facts, family: forward.family };
+    }
 
-        return { facts: forward.facts, family: forward.family };
+    /** Log `line` once while the engine lasts. */
+    #logOnce(line: string): void {
+        if (!this.#logged.has(line)) {
+            this.#logged.add(line);
+            this.#window.log?.(line);
+        }
     }
 
     /** In window mode, the machine whose screen shows it: someone there may use the window (PP-274). */
@@ -474,30 +485,51 @@ export class MachineEngine implements BrowserEngine {
             // the machine with it, `FACTS_FILE`). Headless, Chrome then starts again with the user agent it would have with
             // a window (`--user-agent`: its service and shared workers say it too); read before, as the flag blanks Client
             // Hints' high-entropy values. Its own workers are covered while the forward lasts (`coverWorkers`).
+            // None of it stops the browser (Build #580): facts kept that are not facts are read again; a Chrome that
+            // cannot be read works on without stealth's identity (its flags stay), said in the log once.
             if (stealth) {
-                try {
-                    const saved = /^facts (\S+)\s*$/m.exec(started.out)?.[1];
+                const saved = /^facts (\S+)\s*$/m.exec(started.out)?.[1];
 
-                    if (saved !== undefined) {
-                        facts = JSON.parse(Buffer.from(saved, "base64").toString("utf8")) as BrowserFacts;
-                    } else {
+                facts = saved === undefined ? undefined : factsOf(Buffer.from(saved, "base64").toString("utf8"));
+
+                if (saved !== undefined && facts === undefined) {
+                    this.#logOnce(`browser on ${this.#machine.name}: the facts kept in ${FACTS_FILE} are not whole; Chrome is read again`);
+                }
+
+                if (facts === undefined) {
+                    // A Chrome kept running with its user agent given (the server started again, its facts gone) gives no
+                    // full versions in its Client Hints: its version is its product's then (`fullVersionOf`), the rest as
+                    // it shows them; started with the same user agent, the launch script keeps it running.
+                    try {
                         facts = await probeEndpoint(await endpoint(started.forward.port));
 
                         if (mode === "headless") {
-                            started.forward.close();
-                            started = await launch(desktopIdentity(facts, family).userAgent);
-                        }
+                            const agent = desktopIdentity(facts, family).userAgent;
 
-                        await this.#machine.writeFile(`${this.#machine.home}/${FACTS_FILE}`, new TextEncoder().encode(JSON.stringify(facts)));
+                            started.forward.close();
+                            started = await launch(agent);
+                        }
+                    } catch (error) {
+                        facts = undefined;
+                        this.#logOnce(`browser on ${this.#machine.name}: stealth could not read what Chrome shows a page, so its pages go without stealth's identity: ${error instanceof Error ? error.message : String(error)}`);
                     }
 
-                    cover = await Cdp.connect({ url: await endpoint(started.forward.port) });
-                    await coverWorkers(cover, desktopIdentity(facts, family), workerPreload(facts));
-                } catch (error) {
-                    cover?.close();
-                    started.forward.close();
+                    if (facts !== undefined) {
+                        await this.#machine
+                            .writeFile(`${this.#machine.home}/${FACTS_FILE}`, new TextEncoder().encode(JSON.stringify(facts)))
+                            .catch((error: unknown) => this.#logOnce(`browser on ${this.#machine.name}: could not keep ${FACTS_FILE}: ${error instanceof Error ? error.message : String(error)}`));
+                    }
+                }
 
-                    throw new Error(`Chrome runs on ${this.#machine.name}, but Pi's browser could not read what it shows a page, which stealth needs: ${error instanceof Error ? error.message : String(error)}`);
+                if (facts !== undefined) {
+                    try {
+                        cover = await Cdp.connect({ url: await endpoint(started.forward.port) });
+                        await coverWorkers(cover, desktopIdentity(facts, family), workerPreload(facts));
+                    } catch (error) {
+                        cover?.close();
+                        cover = undefined;
+                        this.#logOnce(`browser on ${this.#machine.name}: its service and shared workers are not covered by stealth: ${error instanceof Error ? error.message : String(error)}`);
+                    }
                 }
             }
 

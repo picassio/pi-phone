@@ -20,7 +20,7 @@
 import { Cdp } from "./cdp.ts";
 import { BROWSER_DIR, request } from "./machine-engine.ts";
 import type { BrowserPage, PictureOptions, StealthOptions } from "./page.ts";
-import { type BrowserFacts, desktopIdentity, familyOf } from "./stealth/identity.ts";
+import { type BrowserFacts, desktopIdentity, familyOf, probeBrowser } from "./stealth/identity.ts";
 import { workerPreload } from "./stealth/preload.ts";
 import { coverWorkers } from "./stealth/workers.ts";
 import type { BrowserEngine } from "./pi-browser.ts";
@@ -222,6 +222,8 @@ export type AttachedOptions = {
      * be blank). Stealth on pi-phone's own browser is its full identity; on a person's, only Pi's quiet ways (`asIs`).
      */
     stealth?: { on: () => boolean; binary?: string; facts?: BrowserFacts };
+    /** The server's log: what stealth could not read, once (the browser works on without that part). */
+    log?: (line: string) => void;
 };
 
 export class AttachedEngine implements BrowserEngine {
@@ -244,6 +246,8 @@ export class AttachedEngine implements BrowserEngine {
     readonly #made = new Set<string>();
     /** Its own workers covered (stealth), once. */
     #covered: Promise<void> | undefined;
+    /** pi-phone's own browser's facts when none were kept: read of it once (`probeBrowser`), or none (logged). */
+    #read: Promise<BrowserFacts | undefined> | undefined;
 
     constructor(options: AttachedOptions) {
         this.#options = options;
@@ -271,19 +275,27 @@ export class AttachedEngine implements BrowserEngine {
             return { asIs: true };
         }
 
-        const facts = stealth.facts;
+        // None kept (or not whole): read of the browser itself, its version its product's if its Client Hints have none
+        // (started with its user agent). Unreadable, its pages go without stealth's identity, said once; it works on.
+        this.#read ??= stealth.facts !== undefined
+            ? Promise.resolve(stealth.facts)
+            : probeBrowser(this.#browser).catch((error: unknown) => {
+                  this.#options.log?.(
+                      `browser on ${this.#options.name}: stealth could not read what pi-phone's Chrome shows a page, so its pages go without stealth's identity: ${error instanceof Error ? error.message : String(error)}`,
+                  );
+
+                  return undefined;
+              });
+
+        const facts = await this.#read;
 
         if (facts === undefined) {
-            throw new Error(
-                `Pi's browser on ${this.#options.name} did not keep what its Chrome shows a page, which stealth needs: close it (browser_close in a session browsing there) and open it again, then attach.`,
-            );
+            return undefined;
         }
 
-        // Its own workers covered on its connection from now on (`coverWorkers`).
+        // Its own workers covered on its connection from now on (`coverWorkers`); not covered, its pages still work.
         this.#covered ??= coverWorkers(this.#browser, desktopIdentity(facts, familyOf(stealth.binary)), workerPreload(facts)).catch((error: unknown) => {
-            this.#covered = undefined;
-
-            throw error;
+            this.#options.log?.(`browser on ${this.#options.name}: its service and shared workers are not covered by stealth: ${error instanceof Error ? error.message : String(error)}`);
         });
         await this.#covered;
 

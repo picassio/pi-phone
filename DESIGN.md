@@ -3476,6 +3476,12 @@ so Pi changes them through the settings tools; "the last session" is the one the
       without it, is probed, and starts again with it; the facts stay on the machine (`FACTS_FILE`, printed by the
       launch script for a running one with its agent, removed with a fresh start) for a server started again, and for
       pi-phone's own profile attached (`AttachedOptions.stealth.facts`).
+    - **Facts never stop the browser** (Build #580): kept facts that are not whole (`factsOf`) are read again; a Chrome
+      kept running with its user agent (the server started again, `facts.json` lost or never written) gives no full
+      versions in Client Hints, so the version is `Browser.getVersion`'s product's and the full version list is written
+      from the brands as Chrome writes it (`fullVersionOf`; equal to Chrome's own, tested), the rest as it shows them,
+      and Chrome stays running (its sign-ins with it). A Chrome that cannot be read at all works without stealth's
+      identity (its flags stay): the server's log says why, once per engine.
     - **Workers** (`workers.ts`): the browser's own connection auto-attaches every new target held at its start; a
       service or shared worker gets the identity (`Network.setUserAgentOverride`, kept while its session lasts) and the
       preload (`Runtime.evaluate` before its script: its OffscreenCanvas WebGL), then runs. Dedicated workers the same

@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { launchScript } from "../src/server/browser/machine-engine.ts";
 import { refuseAutomation, shellFlags, STEALTH_FLAGS, withStealth } from "../src/server/browser/stealth/flags.ts";
 import { HUMAN, HUMAN_TYPE_MAX, holdMs, landing, mousePath, scrollPlan, telex, typingPlan, typeText, usKey } from "../src/server/browser/stealth/human.ts";
-import { acceptLanguageOf, type BrowserFacts, desktopIdentity, familyOf, osToken, phoneIdentity } from "../src/server/browser/stealth/identity.ts";
+import { acceptLanguageOf, type BrowserFacts, desktopIdentity, factsOf, familyOf, fullVersionOf, osToken, phoneIdentity } from "../src/server/browser/stealth/identity.ts";
 import { preloadConfig, preloadSource, WEBGL_BY_PLATFORM } from "../src/server/browser/stealth/preload.ts";
 
 /** A seeded random number generator (mulberry32): the same choices each run. */
@@ -102,6 +102,36 @@ test("the identity is the browser's own, with HeadlessChrome made its family's b
 
     assert.equal(phone.userAgent, "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.0.0 Mobile Safari/537.36");
     assert.equal(phone.userAgentMetadata.mobile, true);
+});
+
+test("a Chrome whose Client Hints give no full versions (started with its user agent, its facts not kept) says its version by its product, its full version list as Chrome writes it; facts kept that are not whole are none (PP-619, Build #580)", () => {
+    // What the same Chrome 157 showed a page once started with --user-agent (measured): brands, no high-entropy values.
+    const blank: BrowserFacts = {
+        ...LINUX,
+        userAgent: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.0.0 Safari/537.36",
+        fullVersionList: [],
+        architecture: "",
+        bitness: "",
+        formFactors: [],
+    };
+    const identity = desktopIdentity(blank, "chrome");
+
+    assert.equal(fullVersionOf(blank), "157.0.8103.78", "Browser.getVersion's product");
+    assert.equal(identity.userAgent, desktopIdentity(LINUX, "chrome").userAgent);
+    assert.equal(identity.userAgentMetadata.fullVersion, "157.0.8103.78");
+    assert.deepEqual(identity.userAgentMetadata.fullVersionList, desktopIdentity(LINUX, "chrome").userAgentMetadata.fullVersionList, "as the browser wrote it with its hints");
+    assert.equal(fullVersionOf({ ...blank, product: "" }), "157.0.0.0", "a reduced user agent's, its major right");
+    assert.throws(() => fullVersionOf({ ...blank, product: "", userAgent: "Mozilla/5.0" }), /gave its version nowhere/);
+
+    assert.deepEqual(factsOf(JSON.stringify(LINUX)), LINUX);
+    assert.deepEqual(factsOf(JSON.stringify(blank)), blank);
+    assert.equal(factsOf(JSON.stringify(LINUX).slice(0, 200)), undefined, "cut short");
+    assert.equal(factsOf(""), undefined);
+    assert.equal(factsOf("null"), undefined);
+    assert.equal(factsOf(JSON.stringify({ ...LINUX, fullVersionList: "157" })), undefined, "of another shape");
+    assert.equal(factsOf(JSON.stringify({ ...LINUX, languages: [] })), undefined, "no language to say");
+    assert.equal(factsOf(JSON.stringify({ ...LINUX, platformName: "Plan 9" })), undefined, "no user agent for it");
+    assert.equal(factsOf(JSON.stringify({ ...blank, product: "", userAgent: "Mozilla/5.0" })), undefined, "no version anywhere");
 });
 
 test("the languages are the browser's own, each base language after its regional ones, as Chrome takes them (PP-619)", () => {
