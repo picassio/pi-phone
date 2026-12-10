@@ -175,15 +175,80 @@ export function reducedUserAgent(os: string, version: string, { mobile = false, 
     return `Mozilla/5.0 (${os}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${m}.0.0.0 ${mobile ? "Mobile " : ""}Safari/537.36${family === "edge" ? ` Edg/${m}.0.0.0` : ""}`;
 }
 
-/** The full version the facts give: the Chromium brand's, else the first non-GREASE brand's. */
-function fullVersionOf(facts: BrowserFacts): string {
-    const named = facts.fullVersionList.find((each) => each.brand === "Chromium") ?? facts.fullVersionList.find((each) => /Chrom|Edge/.test(each.brand));
+/** A full version ("158.0.7000.12") in `text` after "Chrome/" (or HeadlessChrome/, Edg/), if it has one. */
+const versionIn = (text: string): string | undefined => /(?:Chrome|Edg)\/(\d+\.\d+\.\d+\.\d+)/.exec(text)?.[1];
 
-    if (named === undefined) {
-        throw new Error("The browser gave no version in its Client Hints: Pi's browser cannot say which Chrome it is.");
+/**
+ * The full version: Client Hints' (the Chromium brand's, else the first Chrome or Edge brand's), else
+ * `Browser.getVersion`'s product ("HeadlessChrome/158.0.7000.12"), else the user agent's. A Chrome started with
+ * `--user-agent` gives Client Hints with no full versions (measured), as a running one does after pi-phone's server
+ * started again without its kept facts (Build #580); its product still says its version. A reduced user agent's
+ * ("158.0.0.0") is the last resort: the major is right.
+ */
+export function fullVersionOf(facts: Pick<BrowserFacts, "fullVersionList" | "product" | "userAgent">): string {
+    const named = facts.fullVersionList.find((each) => each.brand === "Chromium") ?? facts.fullVersionList.find((each) => /Chrom|Edge/.test(each.brand));
+    const version = named?.version ?? versionIn(facts.product) ?? versionIn(facts.userAgent);
+
+    if (version === undefined) {
+        throw new Error("The browser gave its version nowhere (Client Hints, its product, its user agent): Pi's browser cannot say which Chrome it is.");
     }
 
-    return named.version;
+    return version;
+}
+
+/**
+ * Client Hints' full version list: the browser's own, or, when it gave none, its brands with the full version as
+ * Chrome writes it there: the browser's brands the full version, the GREASE brand its major with ".0.0.0".
+ */
+function fullVersionListOf(facts: Pick<BrowserFacts, "fullVersionList" | "brands">, fullVersion: string): Brand[] {
+    if (facts.fullVersionList.length > 0) {
+        return facts.fullVersionList;
+    }
+
+    return facts.brands.map((each) => ({ brand: each.brand, version: /Chrom|Edge/.test(each.brand) ? fullVersion : `${each.version}.0.0.0` }));
+}
+
+/**
+ * Facts kept as JSON (`facts.json` on a machine), when they are facts: anything else (cut short, of another shape) is
+ * none, and the browser is read again.
+ */
+export function factsOf(text: string): BrowserFacts | undefined {
+    let value: unknown;
+
+    try {
+        value = JSON.parse(text);
+    } catch {
+        return undefined;
+    }
+
+    if (typeof value !== "object" || value === null) {
+        return undefined;
+    }
+
+    const facts = value as Record<string, unknown>;
+    const strings = ["product", "userAgent", "platform", "platformName", "platformVersion", "architecture", "bitness", "model"];
+    const brands = (list: unknown) => Array.isArray(list) && list.every((each: unknown) => typeof each === "object" && each !== null && typeof (each as Brand).brand === "string" && typeof (each as Brand).version === "string");
+
+    if (
+        !strings.every((name) => typeof facts[name] === "string") ||
+        !Array.isArray(facts.languages) ||
+        !facts.languages.every((each: unknown) => typeof each === "string") ||
+        !brands(facts.brands) ||
+        !brands(facts.fullVersionList) ||
+        typeof facts.webdriver !== "boolean"
+    ) {
+        return undefined;
+    }
+
+    try {
+        fullVersionOf(value as BrowserFacts);
+        osToken(String(facts.platformName));
+        acceptLanguageOf(facts.languages as string[]);
+    } catch {
+        return undefined;
+    }
+
+    return value as BrowserFacts;
 }
 
 /** The browser on its own computer, as a person's: its facts with the headless brand and user agent made its family's. */
@@ -196,7 +261,7 @@ export function desktopIdentity(facts: BrowserFacts, family: BrowserFamily): Ide
         acceptLanguage: acceptLanguageOf(facts.languages),
         userAgentMetadata: {
             brands: brandsOf(facts.brands, family),
-            fullVersionList: brandsOf(facts.fullVersionList, family),
+            fullVersionList: brandsOf(fullVersionListOf(facts, fullVersion), family),
             fullVersion,
             platform: facts.platformName,
             platformVersion: facts.platformVersion,
@@ -226,7 +291,7 @@ export function phoneIdentity(facts: BrowserFacts, family: BrowserFamily): Ident
         acceptLanguage: acceptLanguageOf(facts.languages),
         userAgentMetadata: {
             brands: brandsOf(facts.brands, family),
-            fullVersionList: brandsOf(facts.fullVersionList, family),
+            fullVersionList: brandsOf(fullVersionListOf(facts, fullVersion), family),
             fullVersion,
             platform: "Android",
             platformVersion: EMULATED_PHONE.platformVersion,

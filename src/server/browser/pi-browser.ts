@@ -567,17 +567,20 @@ export class ChromeEngine implements BrowserEngine {
     /** The browser's own connection, while it runs (stealth's worker cover); and whether it started with stealth. */
     #cover: Cdp | undefined;
     #startedStealthy = false;
+    readonly #log: ((line: string) => void) | undefined;
 
     /**
      * `flags`: more of Chrome's command line (a test maps a name to its local server: `--host-resolver-rules`).
      * `stealth`: the setting `browser.stealth` now (PP-619); Chrome starts with its flags when it is on then, and what it
-     * shows a page is read at each start. Without it, no stealth.
+     * shows a page is read at each start. Without it, no stealth. `log`: what stealth could not read (its pages then go
+     * without stealth's identity, and work).
      */
-    constructor(binary: string, flags: string[] = [], { profile, stealth }: { profile?: string; stealth?: () => boolean } = {}) {
+    constructor(binary: string, flags: string[] = [], { profile, stealth, log }: { profile?: string; stealth?: () => boolean; log?: (line: string) => void } = {}) {
         this.#binary = binary;
         this.#flags = flags;
         this.#kept = profile;
         this.#stealthOn = stealth;
+        this.#log = log;
         withStealth(flags, false);
     }
 
@@ -593,7 +596,7 @@ export class ChromeEngine implements BrowserEngine {
 
         await this.#start();
 
-        return { facts: this.#facts!, family: familyOf(this.#binary) };
+        return this.#facts === undefined ? undefined : { facts: this.#facts, family: familyOf(this.#binary) };
     }
 
     /** Chrome's port: started (and, with stealth's setting, read) first, once at a time. */
@@ -612,16 +615,25 @@ export class ChromeEngine implements BrowserEngine {
             // again with the user agent it would have with a window (`--user-agent`, for its service and shared workers;
             // read before, as the flag blanks Client Hints' high-entropy values), and its own workers are covered
             // (`coverWorkers`) while it runs.
+            // None of it stops the browser (Build #580): one that cannot be read works on without stealth's identity.
             if (this.#stealthOn !== undefined && fresh) {
-                this.#facts = await probeEndpoint(await endpoint(port));
+                const facts = await probeEndpoint(await endpoint(port)).catch((error: unknown) => {
+                    this.#log?.(`browser: stealth could not read what Chrome shows a page, so its pages go without stealth's identity: ${error instanceof Error ? error.message : String(error)}`);
 
-                if (this.#startedStealthy) {
-                    const identity = desktopIdentity(this.#facts, familyOf(this.#binary));
+                    return undefined;
+                });
+
+                this.#facts = facts;
+
+                if (this.#startedStealthy && facts !== undefined) {
+                    const identity = desktopIdentity(facts, familyOf(this.#binary));
 
                     await this.close();
                     port = await this.#launch(identity.userAgent);
                     this.#cover = await Cdp.connect({ url: await endpoint(port) });
-                    await coverWorkers(this.#cover, identity, workerPreload(this.#facts));
+                    await coverWorkers(this.#cover, identity, workerPreload(facts)).catch((error: unknown) =>
+                        this.#log?.(`browser: its service and shared workers are not covered by stealth: ${error instanceof Error ? error.message : String(error)}`),
+                    );
                 } else {
                     this.#cover = await Cdp.connect({ url: await endpoint(port) });
                 }

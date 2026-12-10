@@ -181,7 +181,7 @@ import { BROWSER_DIR, CHROME_FEATURES_MAX, FACTS_FILE, MACHINE_BROWSER_MODES, ty
 import { parseTestSites, TEST_SITES_MAX } from "./test-sites.ts";
 import { BrowserPlaces, BrowserSites, BrowserSizes, renderTabs, SessionEngine, TabOwners } from "./browser/session-engine.ts";
 import { activePortScript, AttachedEngine, type BrowserEndpoint, connectBrowser, inspectScript, isOwnProfile, processKnown, profileFromInspect } from "./browser/attached-engine.ts";
-import type { BrowserFacts } from "./browser/stealth/identity.ts";
+import { factsOf } from "./browser/stealth/identity.ts";
 import { checkPolicy, EXTENSIONS as POLICY_EXTENSIONS, PolicyStore } from "./policy.ts";
 import { installImageGuard } from "./image-guard.ts";
 import { appSettings } from "./settings-registry.ts";
@@ -4834,6 +4834,7 @@ export class PocketApp {
             features: () => this.config.browserChromeFeatures,
             // Stealth (`browser.stealth`, PP-619).
             stealth: () => this.config.browserStealth,
+            log: (line) => this.#log(line),
         });
 
         this.#machineEngines.set(id, engine);
@@ -5172,14 +5173,17 @@ export class PocketApp {
         const kept = own ? (await access.run(`cat "$HOME/${BROWSER_DIR}/binary" 2>/dev/null; echo; echo "facts $(base64 <"$HOME/${FACTS_FILE}" 2>/dev/null | tr -d '\\n\\r')"; true`, 30)).out : "";
         const binary = kept.split("\n")[0]?.trim() ?? "";
         const facts = /^facts (\S+)\s*$/m.exec(kept)?.[1];
+        // Facts kept that are not whole are none: the engine reads the browser itself (PP-619, Build #580).
+        const keptFacts = facts === undefined ? undefined : factsOf(Buffer.from(facts, "base64").toString("utf8"));
         // Who owns which tab, by the browser's identity: a browser started again shares its restored tabs again.
         const engine = new AttachedEngine({
             own,
             stealth: {
                 on: () => this.config.browserStealth,
                 ...(binary === "" ? {} : { binary }),
-                ...(facts === undefined ? {} : { facts: JSON.parse(Buffer.from(facts, "base64").toString("utf8")) as BrowserFacts }),
+                ...(keptFacts === undefined ? {} : { facts: keptFacts }),
             },
+            log: (line) => this.#log(line),
             name: machine.name,
             home: access.home,
             writeFile: access.writeFile,
