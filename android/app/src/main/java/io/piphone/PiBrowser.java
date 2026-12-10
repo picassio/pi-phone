@@ -533,9 +533,12 @@ final class PiBrowser {
         return tab;
     }
 
-    /** What a WebView must support for a tab with stealth (PP-620). */
+    /**
+     * What a WebView must support for a tab with stealth (PP-620). Not the Requested-With allow list: the owner's WebView
+     * 158 lacks it (deprecated in AndroidX WebKit 1.15), and a tab without it only keeps the header (asChrome).
+     */
     private static final String[] STEALTH_FEATURES = {
-        WebViewFeature.USER_AGENT_METADATA, WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST, WebViewFeature.DOCUMENT_START_SCRIPT,
+        WebViewFeature.USER_AGENT_METADATA, WebViewFeature.DOCUMENT_START_SCRIPT,
     };
 
     /**
@@ -565,7 +568,10 @@ final class PiBrowser {
                 .setModel(ChromeIdentity.model(Build.MODEL))
                 .build());
         settings.setUserAgentString(ChromeIdentity.userAgent(WebSettings.getDefaultUserAgent(context)));
-        WebSettingsCompat.setRequestedWithHeaderOriginAllowList(settings, Collections.emptySet());
+        // Where the WebView still has it: a WebView without the feature (158 on the owner's phone) keeps the header.
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST)) {
+            WebSettingsCompat.setRequestedWithHeaderOriginAllowList(settings, Collections.emptySet());
+        }
         // As Chrome lays a page out: its meta viewport, or 980 px wide and zoomed out to fit for a page without one.
         settings.setUseWideViewPort(true);
         settings.setLoadWithOverviewMode(true);
