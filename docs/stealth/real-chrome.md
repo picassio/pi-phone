@@ -70,6 +70,10 @@ window, mode, attach, chrome-features and stealth ones, `stealth-facts`) 46/46 p
 Machines with your Chrome chosen: 0 issues at 390, 1280 and 1920 px, as with a window (its first label, "Your Chrome
 (a copy of your profile)", was cut at 390 px: now "Your Chrome (a copy)").
 
+Again on master `0c522ab0` with the profile chosen (`browser.chromeProfile`): `npm run check` clean; browser-real-chrome,
+the `browser-machine*` files, browser-attach-chrome, stealth-live and browser-panel-size-ui 31/31 pass; the sheet with
+the Chrome profile row 0 issues at 390, 1280 and 1920 px.
+
 ### Bot detectors with your Chrome (devbox-01, `scripts/stealth-detectors.ts --mode user`)
 
 A VM without a GPU, on Xvfb: Chrome with no flags has no WebGL there at all (a person's computer has a GPU); headless
