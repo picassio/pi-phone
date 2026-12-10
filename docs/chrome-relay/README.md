@@ -56,6 +56,7 @@ small text, emoji or tap target (a 28 px Copy link was found and made a button).
 
 ![Settings › Machines › Chrome relay at 390 px](machines-relay-on-390.jpg)
 ![At 1280 px](machines-relay-on-1280.jpg)
+![At 1920 px](machines-relay-on-1920.jpg)
 ![Settings › Pi's browser › Chrome relay](browser-relay-setting-390.jpg)
 
 ## Not measured yet
