@@ -132,7 +132,40 @@ const INPUT = `(() => {
 const screenOf = (name: string) =>
     `<script>fetch('/answer?${name}', { method: 'POST', body: JSON.stringify({ screen: [screen.width, screen.height, screen.availWidth, screen.availHeight], outer: [outerWidth, outerHeight] }) });</script>`;
 
+/**
+ * Cloudflare Turnstile's shape (PP-638): a frame of another site in a closed shadow root of the page, its checkbox in a
+ * closed shadow root of the frame's. The frame hooks what Pi's reads would call in its world once it is set up, and
+ * posts what a click on the checkbox was, with the globals new since its start, under `name` (the page's #part).
+ */
+const CLOSED_FRAME = `(() => {
+  const before = Object.getOwnPropertyNames(window);
+  const root = document.getElementById('w').attachShadow({ mode: 'closed' });
+  // As Turnstile draws it: a see-through checkbox over the whole label, a box of the page's own drawn under it.
+  root.innerHTML = '<label style="position:relative;display:inline-block;margin:12px;padding:4px 8px 4px 36px">' +
+    '<input type="checkbox" id="cb" aria-label="Verify you are human" style="position:absolute;inset:0;margin:0;width:100%;height:100%;opacity:0;z-index:9;cursor:pointer">' +
+    '<span aria-hidden="true" style="position:absolute;left:6px;top:4px;width:18px;height:18px;border:2px solid #555"></span><span aria-hidden="true">Verify you are human</span></label>';
+  const cb = root.getElementById('cb');
+  const seen = []; let downs = 0;
+  cb.addEventListener('mousedown', (e) => { if (e.isTrusted) downs++; });
+  cb.addEventListener('click', (e) => {
+    const globals = Object.getOwnPropertyNames(window).filter((n) => !before.includes(n));
+    fetch('/answer?' + location.hash.slice(1), { method: 'POST', body: JSON.stringify({ trusted: e.isTrusted, checked: cb.checked, downs, seen, globals }) });
+  });
+  const hook = (owner, name) => { const d = Object.getOwnPropertyDescriptor(owner, name); const own = d.value;
+    Object.defineProperty(owner, name, { ...d, value: function (...a) { seen.push(name); return own.apply(this, a); } }); };
+  for (const n of ['getBoundingClientRect', 'checkVisibility', 'getAttribute', 'closest', 'matches', 'querySelectorAll', 'getRootNode', 'contains']) hook(Element.prototype, n);
+  for (const n of ['querySelectorAll', 'elementFromPoint', 'getElementById']) hook(ShadowRoot.prototype, n);
+  for (const n of ['querySelectorAll', 'elementFromPoint', 'createTreeWalker']) hook(Document.prototype, n);
+  hook(window, 'getComputedStyle'); hook(window, 'requestAnimationFrame'); hook(EventTarget.prototype, 'addEventListener');
+})()`;
+
 const PAGES: Record<string, string> = {
+    "/closed": `<!doctype html><title>Closed</title><p>A check</p><div id="host"></div><script>
+        const frame = document.createElement('iframe');
+        frame.src = 'http://other.test/closed-frame' + location.hash;
+        frame.style.cssText = 'width:320px;height:90px;border:0';
+        document.getElementById('host').attachShadow({ mode: 'closed' }).append(frame);</script>`,
+    "/closed-frame": `<!doctype html><title>Check</title><body style="margin:0"><div id="w"></div><script>${CLOSED_FRAME}</script></body>`,
     // A page with a frame of another site (other.test), which a Chrome runs in a process of its own (PP-630).
     "/screens": `<!doctype html><title>Screens</title>${screenOf("screens")}<iframe src="http://other.test/frame-screen"></iframe>`,
     "/frame-screen": `<!doctype html><title>Frame</title>${screenOf("framescreen")}`,
@@ -340,6 +373,41 @@ test("with stealth, a frame of another site, in a process of its own, sees the p
         assert.ok((frame.outer as number[])[0]! <= (frame.screen as number[])[0]! && (frame.outer as number[])[1]! <= (frame.screen as number[])[1]!, `the window fits its screen: ${JSON.stringify(frame)}`);
     } finally {
         await browser.close();
+    }
+});
+
+test("a checkbox in a closed shadow root, in a frame of another site in a closed shadow root (Turnstile's shape), is read and clicked with a trusted click; with stealth, nothing in the frame's world is called or left (PP-638)", real, async () => {
+    for (const stealth of [false, true]) {
+        const name = stealth ? "closedstealth" : "closedplain";
+        const browser = newBrowser(stealth);
+
+        try {
+            let page = await browser.open(1, `http://pi.test/closed#${name}`);
+
+            // The frame loads after the page: read again until its checkbox is listed.
+            for (let tries = 0; tries < 40 && !/checkbox "Verify you are human"/.test(page); tries++) {
+                await new Promise((resolve) => setTimeout(resolve, 150));
+                page = await browser.snapshot(1);
+            }
+
+            assert.match(page, /\[\d+\] checkbox "Verify you are human"/, `listed ${stealth ? "with" : "without"} stealth`);
+            await browser.click(1, indexOf(page, /\[(\d+)\] checkbox "Verify you are human"/), NO_CARD);
+
+            const clicked = (await answerOf(name)) as { trusted: boolean; checked: boolean; downs: number; seen: string[]; globals: string[] };
+
+            assert.equal(clicked.trusted, true);
+            assert.equal(clicked.checked, true);
+            assert.equal(clicked.downs, 1, "one trusted press, which the hit guard let through");
+            assert.deepEqual(clicked.globals, [], "no global in the frame's world");
+
+            if (stealth) {
+                assert.deepEqual(clicked.seen, [], "with stealth, none of the frame's functions called");
+            }
+
+            assert.match(await browser.snapshot(1), /checkbox "Verify you are human"[^\n]*checked=true/, "read again: checked");
+        } finally {
+            await browser.close();
+        }
     }
 });
 

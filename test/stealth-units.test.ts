@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { launchScript } from "../src/server/browser/machine-engine.ts";
-import { BrowserPage } from "../src/server/browser/page.ts";
+import { BrowserPage, closedRoots, type DomNode } from "../src/server/browser/page.ts";
 import { HEADLESS_STEALTH_FLAGS, refuseAutomation, shellFlags, STEALTH_FLAGS, withStealth } from "../src/server/browser/stealth/flags.ts";
 import { HUMAN, HUMAN_TYPE_MAX, holdMs, landing, mousePath, SWIPE_SLOP, scrollPlan, swipePlan, telex, typingPlan, typeText, usKey } from "../src/server/browser/stealth/human.ts";
 import { acceptLanguageOf, type BrowserFacts, desktopIdentity, factsOf, familyOf, fullVersionOf, osToken, phoneIdentity } from "../src/server/browser/stealth/identity.ts";
@@ -404,4 +404,32 @@ test("the preload is on only where the browser needs it, and its GPU is the plat
 
     assert.ok(!/__pi|pi-phone|piphone|sourceURL|Runtime\.evaluate|pptr:|debugger:/i.test(source), "nothing of pi-phone in the page's world");
     assert.ok(!/chrome\.runtime|runtime\s*:/.test(source), "no chrome.runtime");
+});
+
+test("a document's closed shadow roots, as DevTools describes it: by host and root, nested ones too, outermost first; open ones walked, a frame's document left to its own read (PP-638)", () => {
+    const document: DomNode = {
+        backendNodeId: 1,
+        children: [
+            {
+                backendNodeId: 2,
+                shadowRoots: [{ backendNodeId: 3, shadowRootType: "open", children: [{ backendNodeId: 4, shadowRoots: [{ backendNodeId: 5, shadowRootType: "closed" }] }] }],
+            },
+            {
+                backendNodeId: 6,
+                shadowRoots: [{ backendNodeId: 7, shadowRootType: "closed", children: [{ backendNodeId: 8, shadowRoots: [{ backendNodeId: 9, shadowRootType: "closed" }] }] }],
+            },
+            { backendNodeId: 10, contentDocument: { backendNodeId: 11, children: [{ backendNodeId: 12, shadowRoots: [{ backendNodeId: 13, shadowRootType: "closed" }] }] } },
+        ],
+    };
+
+    assert.deepEqual(closedRoots(document), [
+        { host: 6, root: 7 },
+        { host: 4, root: 5 },
+        { host: 8, root: 9 },
+    ]);
+    assert.deepEqual(closedRoots({ backendNodeId: 1, children: [{ backendNodeId: 2, shadowRoots: [{ backendNodeId: 3, shadowRootType: "user-agent" }] }] }), []);
+
+    const many: DomNode = { backendNodeId: 0, children: Array.from({ length: 60 }, (_, at) => ({ backendNodeId: 2 * at + 1, shadowRoots: [{ backendNodeId: 2 * at + 2, shadowRootType: "closed" }] })) };
+
+    assert.equal(closedRoots(many).length, 40, "40 at most");
 });

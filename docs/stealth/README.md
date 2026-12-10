@@ -49,7 +49,9 @@ landing point; typing's keys and codes, and Vietnamese composition (`composition
   desktop page there. Chosen over emulating a phone, which a computer cannot do without many lies.
 - **Behaviour over time**: the pace of reading and acting is Pi's (seconds per step); input is a hand's.
 - **Native `<select>`** is still chosen by setting its value (input and change events not trusted).
-- **Turnstile and Cloudflare's managed challenge**: not measured here (PP-622).
+- **Turnstile and Cloudflare's managed challenge**: Pi's tools list its checkbox (in closed shadow roots, in its
+  frame) and click it as a hand (PP-638): `cf_clearance` 16 of 16 on nopecha's demo from devbox-01, none without a
+  click. A picture puzzle is not solved.
 - **Not covered by this change**: the phone's WebView (PP-620: see [phone.md](phone.md)), a person's own Chrome
   attached (PP-621: there nothing is changed now, not even the size).
 
