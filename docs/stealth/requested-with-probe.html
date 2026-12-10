@@ -1,0 +1,53 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>PP-620 X-Requested-With probe</title>
+</head>
+<body>
+<!--
+  Which requests of Pi's browser on the phone carry X-Requested-With (PP-620, docs/stealth/README.md).
+  Served as HTML from GitHub (raw.githack.com/picassio/pi-phone/<commit>/docs/stealth/requested-with-probe.html):
+  webhook.site's own pages forbid scripts and forms. Open it with ?sink=<webhook.site token>&kind=nav; it requests the
+  sink as an image, a script, fetch, XHR and an iframe, and its link and form go there too. Read the sink's requests
+  (https://webhook.site/token/<token>/requests) for each one's X-Requested-With: `kind` names the request, `from` the
+  page's own load that made it.
+-->
+<h1>PP-620 probe</h1>
+<p><a id="self" href="#">link (this page again)</a></p>
+<p><a id="sink" href="#">link to the sink</a></p>
+<form id="post" method="POST"><input name="a" value="1"><button type="submit">form POST</button></form>
+<form id="get" method="GET"><input name="kind" value="form-get"><button type="submit">form GET</button></form>
+<p id="out"></p>
+<script>
+  var query = new URLSearchParams(location.search);
+  var sink = "https://webhook.site/" + (query.get("sink") || "");
+  var from = encodeURIComponent(query.get("kind") || "none");
+  var out = document.getElementById("out");
+  function to(kind) { return sink + "?kind=" + kind + "&from=" + from; }
+  document.getElementById("self").href = "?sink=" + encodeURIComponent(query.get("sink") || "") + "&kind=link";
+  document.getElementById("sink").href = sink + "?kind=link-sink";
+  document.getElementById("post").action = sink + "?kind=form-post";
+  document.getElementById("get").action = sink;
+  if (query.get("sink")) {
+    new Image().src = to("img");
+    var script = document.createElement("script");
+    script.src = to("script");
+    document.head.appendChild(script);
+    fetch(to("fetch")).then(function (r) { out.textContent += " fetch " + r.status; }, function (e) { out.textContent += " fetch " + e; });
+    var xhr = new XMLHttpRequest();
+    xhr.open("GET", to("xhr"));
+    xhr.onloadend = function () { out.textContent += " xhr " + xhr.status; };
+    xhr.send();
+    var frame = document.createElement("iframe");
+    frame.src = to("iframe");
+    frame.width = 120;
+    frame.height = 40;
+    document.body.appendChild(frame);
+  } else {
+    out.textContent = "Give ?sink=<webhook.site token>";
+  }
+</script>
+</body>
+</html>
