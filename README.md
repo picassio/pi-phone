@@ -813,6 +813,14 @@ No Termux, no laptop, no cloud VM.
     `CanvasDrawElement` turns on HTML-in-Canvas in Chrome 155 and 156. A change stops that Chrome; it starts with them
     at its next use (open tabs there close, sign-ins stay). The phone's browser and the `screenshot` tool use the
     phone's WebView, which takes no flags: a screenshot of a page that uses HTML-in-Canvas says so.
+  - **Stealth**: **Settings › Pi's browser › Chrome on machines › Stealth** (`browser.stealth`: *On*, the default,
+    or *Off*). The Chrome Pi's browser starts on a machine (or the server edition's) shows pages the computer's own
+    Chrome, as a person's: no automation flags (`navigator.webdriver` false), its real user agent and Client Hints
+    without HeadlessChrome (in workers too), a GPU name where WebGL is in software, nothing of Pi's in the page (it reads
+    from a world of its own), and mouse paths, clicks, scrolls and typing (Vietnamese through an input method's
+    composition) as a hand gives them; no input goes to a tab in the background. The phone size is then a narrow
+    window, not an emulated phone. A browser of yours Pi attached to keeps its identity and window (Pi's sizes do not
+    apply there). A change stops each machine's Chrome. Results: `docs/stealth/`.
   - **From a session on the phone**: `browser_open` and `browser_new_tab` with `machine` (or **Browse on** in the
     panel) move a session's browsing to one of your machines, or back to the phone; its tabs stay its own.
   - **Attach to a browser running there**: `browser_attach` (a port, or the path of a DevToolsActivePort file) drives
