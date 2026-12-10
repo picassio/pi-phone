@@ -3458,6 +3458,58 @@ so Pi changes them through the settings tools; "the last session" is the one the
     methods refuse like every other, and `getContext` is not a read), so `typeof
     CanvasRenderingContext2D.prototype.drawElementImage` detects it: "function" with the setting on devbox-01's
     Chrome 155, "undefined" without (measured 2026-11-08, 0.4 to 0.8 s to start Chrome and read it).
+  - **Stealth** (PP-619; `browser/stealth/`, `browser.stealth`, `config.browserStealth`, Settings › Pi's browser ›
+    Chrome on machines, `PUT /api/browser/stealth`, `setting_change`; the owner's; on by default). For the Chrome
+    pi-phone starts (`MachineEngine`, the server edition's `ChromeEngine`, and pi-phone's own profile attached), not the
+    phone's WebView (PP-620) nor a person's own Chrome (PP-621). Mechanisms learnt from AICoworker/crawbot, our own code,
+    without its mistakes (no `chrome.runtime`, no fixed platformVersion, no colour depth 30, no sensor permissions, no
+    `hasFocus()` forced, no input to a hidden tab, coalesced pointer events).
+    - **Facts, not made up** (`identity.ts`): `probeBrowser` reads what the browser shows a page by itself, on a tab of
+      its own at `file:///` (Client Hints need a secure context), before anything lists tabs. The identity is that,
+      with HeadlessChrome made the family's brand (`familyOf` the binary) and the reduced user agent
+      (`Chrome/<major>.0.0.0`, the OS frozen as UA-Reduction freezes it): `Emulation.setUserAgentOverride` with
+      `userAgentMetadata` and `acceptLanguage` (the languages without q values: given with them, they showed in
+      `navigator.languages`, measured). On Linux Chrome's own platformVersion is "" (headed too, measured).
+    - **Two starts** (headless): `--user-agent` is the only way to a service or shared worker's user agent (measured:
+      neither `Network.` nor `Emulation.setUserAgentOverride` on their sessions changes it), and Chrome blanks Client
+      Hints' architecture, bitness, formFactors and fullVersionList with it (measured). So a fresh Chrome starts
+      without it, is probed, and starts again with it; the facts stay on the machine (`FACTS_FILE`, printed by the
+      launch script for a running one with its agent, removed with a fresh start) for a server started again, and for
+      pi-phone's own profile attached (`AttachedOptions.stealth.facts`).
+    - **Workers** (`workers.ts`): the browser's own connection auto-attaches every new target held at its start; a
+      service or shared worker gets the identity (`Network.setUserAgentOverride`, kept while its session lasts) and the
+      preload (`Runtime.evaluate` before its script: its OffscreenCanvas WebGL), then runs. Dedicated workers the same
+      from the page's auto-attach; a service worker the page also attaches goes on at once there (an override on that
+      second session waited on the first, measured).
+    - **Preload** (`preload.ts`, `preload-page.js`): in every frame (`Page.addScriptToEvaluateOnNewDocument`, OOPIFs
+      on their sessions) and worker; only what the probe found off: webdriver, a software WebGL renderer named as the
+      platform's GPU, `outerWidth`/`outerHeight` of a window around the page (headless). Every function it puts in place
+      reads as native (toString, name, length, no prototype, not constructible), from another frame's realm too (each
+      frame's toString swaps its own lookup with the same-origin frames around it, given the tab's random secret as an
+      argument a native toString ignores), and an error through one has a native stack (`captureStackTrace`). The
+      permission watch is wrappers there, its notes told only on a DOM event of a random name to Pi's isolated world.
+    - **Nothing of Pi in the page's world**: every read and script of Pi's (`evaluate`, the hit guard, frame boxes via
+      `DOM.resolveNode` with the isolated world's context, uploads) runs in `READ_WORLD_NAME` of the main frame (a
+      context per document, dropped on `Page.frameNavigated`); dialogs are answered by DevTools (`#answerDialog`, no
+      `__piDialogs`); no `Runtime.enable` (a person's input in a window: a promise awaited in the isolated world, no
+      binding). A test hooks 17 DOM functions in the page's world: Pi's read, type and click call none.
+    - **Input** (`human.ts`): Bezier paths (14–60 steps of 7–22 ms, 1–3 moves per step: Chrome gave up to 3
+      coalesced events), a click at 30–70 % of the control held 45–130 ms (the hit guard as before), a scroll in
+      `Input.synthesizeScrollGesture`s at 700–1600 px/s, typing per key with its code (US layout), 45–165 ms apart,
+      Vietnamese through IME composition as Telex types it; a field is clicked into, not focused by script; text past
+      400 characters goes in as one paste. A hidden tab is brought to the front (`Page.bringToFront`) or input is
+      refused.
+    - **Flags** (`flags.ts`): never `--enable-automation` (refused), AutomationControlled off, the WebRTC policy (ignored
+      by Chrome 157 on Linux, measured: the LAN address hides behind mDNS anyway), a 1280×900 window, software WebGL
+      where there is no GPU, no `--disable-gpu`. Focus is emulated only headless.
+    - **Phone size is a narrow window**: a computer cannot pass for a phone (fonts, GPU features, 32 cores, codecs: each
+      patch one more lie), so with stealth the phone size is a 412-pixel desktop window, no touch, the computer's own
+      identity; UA-sniffing sites serve their desktop page there. Off, it is the Pixel 8 emulation as before.
+    - **A person's own Chrome attached** (`BrowserEngine.keepsWindow`, PP-618's combo 6): no emulation of any kind
+      (size, user agent, touch, focus, no page-world script); `browser_size` is refused; with stealth, only Pi's quiet
+      ways (isolated reads, hand input).
+    - Measured (`docs/stealth/`, devbox-01, Chrome 157): sannysoft 1 failure → 0 (headless and a window); creepjs
+      headless 67 % → 0 % (window 33 % → 0 %), stealth 0 %.
   - **HTML-in-Canvas in screenshots** (PP-454). The screenshot renderer is Android System WebView, measured on the
     owner's phone (WebView 156.0.8078.47, 2026-11-08, a page reporting it through `screenshot`): `drawElementImage`
     undefined and no `layoutSubtree`, and an app cannot pass it Chrome flags. Decided: keep rendering on the phone
