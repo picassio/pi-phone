@@ -1,9 +1,11 @@
 /**
  * Pi's browser against public bot detectors (PP-619), on the computer this runs on, as a machine's: the machine engine
- * (`MachineEngine`) with its real launch script, run here with sh, in a home of its own. Stealth on or off, headless or
- * as a window (on a display: Xvfb's), at desktop size. For each detector: a picture of the whole page and its text.
+ * (`MachineEngine`) with its real launch script, run here with sh, in a home of its own, seen through a session's view of
+ * it (`SessionEngine`) as the app's `browser_open machine:` is (PP-625: the engine alone passed while the app's pages had
+ * no stealth). Stealth on or off, headless or as a window (on a display: Xvfb's), at a desktop's size or a phone's (the
+ * app's default). For each detector: a picture of the whole page and its text.
  *
- *   node scripts/stealth-detectors.ts --stealth on --mode headless --out docs/stealth/after-headless
+ *   node scripts/stealth-detectors.ts --stealth on --mode headless --size phone --out docs/stealth/after-headless
  *   DISPLAY=:99 node scripts/stealth-detectors.ts --stealth off --mode window --out docs/stealth/before-window
  *
  * Detectors: bot.sannysoft.com and arh.antoinevastel.com/bots/areyouheadless by default; --sites a,b for others
@@ -16,6 +18,7 @@ import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
 import { type MachineAccess, MachineEngine } from "../src/server/browser/machine-engine.ts";
 import { PiBrowser } from "../src/server/browser/pi-browser.ts";
+import { SessionEngine, TabOwners } from "../src/server/browser/session-engine.ts";
 
 const SITES: Record<string, { url: string; wait: number }> = {
     sannysoft: { url: "https://bot.sannysoft.com/", wait: 8 },
@@ -30,10 +33,11 @@ const { values } = parseArgs({
         mode: { type: "string", default: "headless" },
         out: { type: "string" },
         sites: { type: "string", default: "sannysoft,areyouheadless" },
+        size: { type: "string", default: "desktop" },
     },
 });
 
-if (values.out === undefined || !["on", "off"].includes(values.stealth) || !["headless", "window"].includes(values.mode)) {
+if (values.out === undefined || !["on", "off"].includes(values.stealth) || !["headless", "window"].includes(values.mode) || !["phone", "desktop"].includes(values.size)) {
     throw new Error("Give --out <folder>, --stealth on|off and --mode headless|window.");
 }
 
@@ -61,12 +65,21 @@ const engine = new MachineEngine(access, {
     prepare: () => (process.env.DISPLAY === undefined ? "" : `export DISPLAY=${process.env.DISPLAY}`),
     stealth: () => values.stealth === "on",
 });
-const browser = new PiBrowser({ engine, changed: () => {}, frame: () => {}, log: (line) => console.error(line) });
+// As the app's `#makeBrowser` makes it for `browser_open machine:`.
+const browser = new PiBrowser({
+    engine: new SessionEngine(engine, "machine:here", 1, new TabOwners(undefined)),
+    place: "machine:here",
+    where: "this computer",
+    session: 1,
+    changed: () => {},
+    frame: () => {},
+    log: (line) => console.error(line),
+});
 
 mkdirSync(out, { recursive: true });
 
 try {
-    await browser.resize(1, "desktop");
+    await browser.resize(1, values.size as "phone" | "desktop");
 
     for (const name of values.sites.split(",")) {
         const site = SITES[name];

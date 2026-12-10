@@ -316,6 +316,14 @@ export async function probeEndpoint(url: string): Promise<BrowserFacts> {
     }
 }
 
+/**
+ * The page `probeBrowser` reads on: an https address answered by DevTools itself (`Fetch.fulfillRequest`), a secure
+ * context on every system with no network and no file. `file:///` was: on Windows it never loads (PP-626:
+ * `net::ERR_TOO_MANY_REDIRECTS`), so a Windows machine's Chrome had no facts and no stealth. `.invalid` never resolves,
+ * should a request ever get past the answer.
+ */
+export const PROBE_URL = "https://pi-phone-probe.invalid/";
+
 /** What `probeBrowser` runs on its blank tab: the page's own view of the browser. */
 const PROBE = `(async () => {
   const ua = navigator.userAgentData;
@@ -345,8 +353,8 @@ const PROBE = `(async () => {
 
 /**
  * Read what the browser shows a page (`BrowserFacts`), over its own connection (`/devtools/browser/…`): on a tab of its
- * own, made in the background and closed after, with no override, at `file:///` (Client Hints' high-entropy values
- * need a secure context, which a blank tab is not; a file is, and needs no network). Throws with what it could not read.
+ * own, made in the background and closed after, with no override, at `PROBE_URL` (Client Hints' high-entropy values
+ * need a secure context, which a blank tab or a `data:` page is not). Throws with what it could not read.
  */
 export async function probeBrowser(browser: Cdp): Promise<BrowserFacts> {
     const version = await browser.send<{ product?: string; userAgent?: string }>("Browser.getVersion");
@@ -356,16 +364,33 @@ export async function probeBrowser(browser: Cdp): Promise<BrowserFacts> {
         const page = await browser.attach(targetId);
 
         try {
-            await page.send("Page.navigate", { url: "file:///" });
+            // Every request of this tab is answered here, never by the network: the probe's address with a blank page,
+            // anything else (its icon) refused.
+            page.on("Fetch.requestPaused", (params) => {
+                const request = params.request as { url?: string } | undefined;
+                const answer =
+                    request?.url === PROBE_URL
+                        ? page.send("Fetch.fulfillRequest", {
+                              requestId: params.requestId,
+                              responseCode: 200,
+                              responseHeaders: [{ name: "Content-Type", value: "text/html; charset=utf-8" }],
+                              body: Buffer.from("<!doctype html><title>pi-phone</title>").toString("base64"),
+                          })
+                        : page.send("Fetch.failRequest", { requestId: params.requestId, errorReason: "BlockedByClient" });
+
+                void answer.catch(() => {});
+            });
+            await page.send("Fetch.enable", { patterns: [{ urlPattern: "*", requestStage: "Request" }] });
+            await page.send("Page.navigate", { url: PROBE_URL });
 
             let last = "no answer";
 
-            // Until the file's document is there (the blank one before it is no secure context).
+            // Until the probe's document is there (the blank one before it is no secure context).
             for (const until = Date.now() + 10_000; Date.now() < until; ) {
                 type Answer = { result?: { value?: unknown }; exceptionDetails?: { exception?: { description?: string }; text?: string } };
                 const answer: Answer = await page
                     .send<Answer>("Runtime.evaluate", {
-                        expression: `location.protocol === 'file:' && document.readyState !== 'loading' ? ${PROBE} : { error: 'not loaded' }`,
+                        expression: `location.href === ${JSON.stringify(PROBE_URL)} && document.readyState !== 'loading' ? ${PROBE} : { error: 'not loaded' }`,
                         awaitPromise: true,
                         returnByValue: true,
                     })
