@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { launchScript } from "../src/server/browser/machine-engine.ts";
-import { refuseAutomation, shellFlags, STEALTH_FLAGS, withStealth } from "../src/server/browser/stealth/flags.ts";
+import { HEADLESS_STEALTH_FLAGS, refuseAutomation, shellFlags, STEALTH_FLAGS, withStealth } from "../src/server/browser/stealth/flags.ts";
 import { HUMAN, HUMAN_TYPE_MAX, holdMs, landing, mousePath, SWIPE_SLOP, scrollPlan, swipePlan, telex, typingPlan, typeText, usKey } from "../src/server/browser/stealth/human.ts";
 import { acceptLanguageOf, type BrowserFacts, desktopIdentity, factsOf, familyOf, fullVersionOf, osToken, phoneIdentity } from "../src/server/browser/stealth/identity.ts";
 import { preloadConfig, preloadSource, WEBGL_BY_PLATFORM } from "../src/server/browser/stealth/preload.ts";
@@ -157,6 +157,9 @@ test("stealth's flags never mark the browser as automated, and merge Blink's fea
     assert.throws(() => refuseAutomation(["--remote-debugging-pipe"]), /remote-debugging-pipe/);
     assert.equal(shellFlags(STEALTH_FLAGS), STEALTH_FLAGS.join(" "));
     assert.throws(() => shellFlags(["--x=$(rm -rf /)"]), /launch script/);
+    assert.equal(shellFlags(HEADLESS_STEALTH_FLAGS), "--screen-info={1920x1080}");
+    assert.throws(() => shellFlags(["--x={a,b}"]), /launch script/, "no brace expansion");
+    assert.throws(() => shellFlags(["--x={$(id)}"]), /launch script/);
 });
 
 test("the machine's launch script with stealth: its flags, no --disable-gpu, the user agent asked for, kept facts, restarted when they change (PP-619)", () => {
@@ -164,8 +167,12 @@ test("the machine's launch script with stealth: its flags, no --disable-gpu, the
     const off = launchScript({});
     const agent = launchScript({ stealth: true, agent: "Mozilla/5.0 (X11; Linux x86_64) it's Chrome" });
 
-    assert.match(on, /STEALTH=on/);
+    assert.match(on, /^STEALTH=on2$/m, "a Chrome running from before the screen flag (PP-630) starts again");
     assert.match(on, /--disable-blink-features=AutomationControlled --force-webrtc-ip-handling-policy=disable_non_proxied_udp --window-size=1280,900/);
+    // A headless one's screen, for every frame (PP-630), the headless shell's too.
+    assert.match(on, /H="--headless=new [^"]*--enable-unsafe-swiftshader --screen-info=\{1920x1080\}";;/);
+    assert.match(on, /\*chrome-headless-shell\*\) H="[^"]*--screen-info=\{1920x1080\}";;/);
+    assert.ok(!off.includes("--screen-info"), "without stealth, as before");
     // A fresh Chrome starts without a user agent (its facts read first: the flag blanks Client Hints), then with one.
     assert.match(on, /AGENT_MODE=keep; AGENT=""/);
     assert.match(agent, /AGENT_MODE=set; AGENT='Mozilla\/5\.0 \(X11; Linux x86_64\) it'\\''s Chrome'/);
@@ -186,6 +193,7 @@ test("the machine's launch script with stealth: its flags, no --disable-gpu, the
     const window = launchScript({ stealth: true, mode: "window" });
 
     assert.match(window, /AutomationControlled/);
+    assert.ok(!window.includes("--screen-info"), "a window has a real screen");
 });
 
 test("the mouse goes along a curve in 14 to 60 steps of 7 to 22 ms, one to three moves each, and ends exactly on the point (PP-619)", () => {

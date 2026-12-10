@@ -30,7 +30,7 @@ import http from "node:http";
 import { encodePowerShell } from "../computer-windows.ts";
 import { Cdp } from "./cdp.ts";
 import type { BrowserPage, PictureOptions, StealthOptions } from "./page.ts";
-import { shellFlags, STEALTH_FLAGS } from "./stealth/flags.ts";
+import { HEADLESS_STEALTH_FLAGS, shellFlags, STEALTH_FLAGS, STEALTH_MARK } from "./stealth/flags.ts";
 import { type BrowserFacts, type BrowserFamily, desktopIdentity, factsOf, familyOf, probeEndpoint } from "./stealth/identity.ts";
 import { workerPreload } from "./stealth/preload.ts";
 import { coverWorkers } from "./stealth/workers.ts";
@@ -481,6 +481,8 @@ export function launchScript({ mode = "headless", windows = false, prepare = "",
     // With stealth (PP-619): its flags, and no --disable-gpu (it makes WebGL software, which no person's Chrome has).
     const flag = `${featuresFlag(features)}${stealth && !user ? ` ${shellFlags(STEALTH_FLAGS)}` : ""}`;
     const gpu = stealth ? "" : " --disable-gpu";
+    // A headless one's screen too, for every frame (PP-630).
+    const headless = stealth ? ` ${shellFlags(HEADLESS_STEALTH_FLAGS)}` : "";
     // The user data dir Chrome runs on: pi-phone's own profile, or your Chrome's copy.
     const dir = user ? `$P/${USER_COPY}` : "$P/profile";
     // Where its DevTools port is written: by Chrome for port 0; by the script for your Chrome's fixed port (Chrome
@@ -513,7 +515,7 @@ export function launchScript({ mode = "headless", windows = false, prepare = "",
         `P="$HOME/${checkBrowserDir(browserDir)}"`,
         `MODE=${mode}`,
         `FEATURES="${features.join(",")}"`,
-        `STEALTH=${stealth ? "on" : "off"}`,
+        `STEALTH=${stealth ? STEALTH_MARK : "off"}`,
         // Your Chrome: the profile folder its copy is of; another chosen, it starts again on that one's copy.
         `COPIED=${word(user ? (profile ?? "") : "")}`,
         agent === undefined ? 'AGENT_MODE=keep; AGENT=""' : `AGENT_MODE=set; AGENT=${word(agent)}`,
@@ -622,7 +624,7 @@ export function launchScript({ mode = "headless", windows = false, prepare = "",
                       : [
                             // Chrome refuses to run as root with its sandbox; the headless shell is headless already.
                             'F=""; [ "$(id -u 2>/dev/null)" = "0" ] && F="--no-sandbox"',
-                            window ? `H="${WINDOW_FLAGS}${flag}"` : `case "$C" in *chrome-headless-shell*) H="${gpu.trim()}${flag}";; *) H="--headless=new${gpu}${flag}";; esac`,
+                            window ? `H="${WINDOW_FLAGS}${flag}"` : `case "$C" in *chrome-headless-shell*) H="${gpu.trim()}${flag}${headless}";; *) H="--headless=new${gpu}${flag}${headless}";; esac`,
                             'S=""; command -v setsid >/dev/null 2>&1 && S=setsid',
                             "start() {",
                             '  ( $S "$C" $H $F --remote-debugging-port=0 --user-data-dir="$P/profile" --no-first-run --no-default-browser-check ${AGENT:+"--user-agent=$AGENT"} about:blank >"$P/chrome.log" 2>&1 </dev/null & echo $! >"$P/chrome.pid" )',

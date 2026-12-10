@@ -55,3 +55,6 @@ landing point; typing's keys and codes, and Vietnamese composition (`composition
 
 Your Chrome (the machine's Google Chrome on a copy of your profile, with no flag but a fixed DevTools port) and a
 Chrome of yours attached: [real-chrome.md](real-chrome.md) (PP-621).
+
+DataDome on g2.com, and Cloudflare's checkbox on nopecha, measured one variable at a time on tualh-laptop:
+[datadome.md](datadome.md) (PP-630).
