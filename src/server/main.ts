@@ -251,7 +251,8 @@ const opened = await App.open({
     ...(options.platform === "server"
         ? {
               // Its profile in the home folder: sign-ins stay across restarts.
-              browserEngine: new ChromeEngine(chrome, chromeFlags, { profile: join(process.env.HOME || homedir(), ".pi", "mobile", "browser") }),
+              // Stealth (`browser.stealth`, PP-619): read when Chrome starts and as tabs open, once the app runs.
+              browserEngine: new ChromeEngine(chrome, chromeFlags, { profile: join(process.env.HOME || homedir(), ".pi", "mobile", "browser"), stealth: () => app!.config.browserStealth }),
               officecli: { binary: join(native, "officecli", "officecli"), runs: existsSync(join(native, "officecli", "officecli")) },
           }
         : {}),

@@ -1385,6 +1385,17 @@ export function createApi(options: HttpOptions, auth: Auth) {
                 return json(response, 200, { eval: app.config.browserEval });
             }
 
+            // Stealth for the Chrome pi-phone starts (Settings › Pi's browser, PP-619).
+            if (second === "stealth" && third === undefined && method === "GET") {
+                return json(response, 200, { stealth: app.config.browserStealth });
+            }
+
+            if (second === "stealth" && third === undefined && method === "PUT") {
+                const note = await app.setBrowserStealth(user, (await readJson<{ stealth?: unknown }>(request)).stealth);
+
+                return json(response, 200, { stealth: app.config.browserStealth, note });
+            }
+
             // The Chrome features Pi's browser's Chrome on machines starts with (Settings › Pi's browser, PP-454).
             if (second === "chrome-features" && third === undefined && method === "GET") {
                 return json(response, 200, { features: app.config.browserChromeFeatures });

@@ -29,7 +29,12 @@ import {
     SHORT_VALUE_NOTE,
     shortCardValueShowing,
     StalePage,
+    type StealthOptions,
 } from "./page.ts";
+import { BASE_FLAGS, withStealth } from "./stealth/flags.ts";
+import { type BrowserFacts, desktopIdentity, familyOf, probeEndpoint } from "./stealth/identity.ts";
+import { workerPreload } from "./stealth/preload.ts";
+import { coverWorkers } from "./stealth/workers.ts";
 import { type Mark, type MarkArea, markUp } from "../markup.ts";
 import { layoutCheck, type LayoutReport, parseLayout } from "../layout-check.ts";
 
@@ -169,6 +174,17 @@ export interface BrowserEngine {
      * attached to): that machine's name; undefined for a headless one or the phone's (PP-274).
      */
     readonly visibleOn?: string | undefined;
+    /**
+     * Stealth for its pages (PP-619, the setting `browser.stealth`): what its browser shows a page by itself and the
+     * family it presents as, read once per browser start; undefined when it is off, or for a browser pi-phone did not
+     * start (the phone's WebView, a person's own Chrome Pi attached to: their identity is theirs).
+     */
+    stealth?(): Promise<StealthOptions | undefined>;
+    /**
+     * A person's own browser (one Pi attached to that pi-phone did not start, PP-619): its pages keep their window's
+     * size, user agent, platform, touch and focus as they are (no emulation of any), and `resize` is refused.
+     */
+    readonly keepsWindow?: boolean;
     /** Pi's tabs there now (kept from before the server restarted, or opened by pages), by id, oldest first. */
     tabs(): Promise<string[]>;
     /** Make a new tab, laid out at `size` (CSS pixels; the phone's by default): its id. */
@@ -544,11 +560,25 @@ export class ChromeEngine implements BrowserEngine {
         drop: async (path) => rmSync(path, { force: true }),
     };
 
-    /** `flags`: more of Chrome's command line (a test maps a name to its local server: `--host-resolver-rules`). */
-    constructor(binary: string, flags: string[] = [], { profile }: { profile?: string } = {}) {
+    /** The setting `browser.stealth` (PP-619), when this engine takes it; and what its Chrome shows a page, read at its start. */
+    readonly #stealthOn: (() => boolean) | undefined;
+    #facts: BrowserFacts | undefined;
+    #starting: Promise<number> | undefined;
+    /** The browser's own connection, while it runs (stealth's worker cover); and whether it started with stealth. */
+    #cover: Cdp | undefined;
+    #startedStealthy = false;
+
+    /**
+     * `flags`: more of Chrome's command line (a test maps a name to its local server: `--host-resolver-rules`).
+     * `stealth`: the setting `browser.stealth` now (PP-619); Chrome starts with its flags when it is on then, and what it
+     * shows a page is read at each start. Without it, no stealth.
+     */
+    constructor(binary: string, flags: string[] = [], { profile, stealth }: { profile?: string; stealth?: () => boolean } = {}) {
         this.#binary = binary;
         this.#flags = flags;
         this.#kept = profile;
+        this.#stealthOn = stealth;
+        withStealth(flags, false);
     }
 
     /** Chrome asks about no window: it opens one a click opens, and blocks one without. */
@@ -556,7 +586,76 @@ export class ChromeEngine implements BrowserEngine {
         return () => {};
     }
 
+    async stealth(): Promise<StealthOptions | undefined> {
+        if (this.#stealthOn?.() !== true) {
+            return undefined;
+        }
+
+        await this.#start();
+
+        return { facts: this.#facts!, family: familyOf(this.#binary) };
+    }
+
+    /** Chrome's port: started (and, with stealth's setting, read) first, once at a time. */
     async #start(): Promise<number> {
+        if (this.#starting === undefined && this.#child !== undefined && this.#child.exitCode === null && this.#port !== undefined) {
+            return this.#port;
+        }
+
+        this.#starting ??= (async () => {
+            const fresh = this.#cover === undefined || this.#cover.closed;
+            let port = await this.#launch();
+            const endpoint = async (at: number) =>
+                `ws://127.0.0.1:${at}${new URL(String(((await getJson({ host: "127.0.0.1", port: at, path: "/json/version", headers: { host: `127.0.0.1:${at}` } })) as { webSocketDebuggerUrl?: string }).webSocketDebuggerUrl)).pathname}`;
+
+            // A Chrome just started: what it shows a page, read before anything lists its tabs. With stealth, it starts
+            // again with the user agent it would have with a window (`--user-agent`, for its service and shared workers;
+            // read before, as the flag blanks Client Hints' high-entropy values), and its own workers are covered
+            // (`coverWorkers`) while it runs.
+            if (this.#stealthOn !== undefined && fresh) {
+                this.#facts = await probeEndpoint(await endpoint(port));
+
+                if (this.#startedStealthy) {
+                    const identity = desktopIdentity(this.#facts, familyOf(this.#binary));
+
+                    await this.close();
+                    port = await this.#launch(identity.userAgent);
+                    this.#cover = await Cdp.connect({ url: await endpoint(port) });
+                    await coverWorkers(this.#cover, identity, workerPreload(this.#facts));
+                } else {
+                    this.#cover = await Cdp.connect({ url: await endpoint(port) });
+                }
+            }
+
+            return port;
+        })().finally(() => {
+            this.#starting = undefined;
+        });
+
+        return this.#starting;
+    }
+
+    /**
+     * Chrome's command line: headless, its DevTools on a port of its own, its profile; with stealth (the setting now), its
+     * flags (`withStealth`) and the GPU it has (no `--disable-gpu`, which makes WebGL software).
+     */
+    #arguments(profile: string, agent: string | undefined): string[] {
+        const stealthy = this.#stealthOn?.() === true;
+
+        this.#startedStealthy = stealthy;
+
+        return [
+            "--headless=new",
+            "--remote-debugging-port=0",
+            `--user-data-dir=${profile}`,
+            ...(stealthy ? [] : ["--disable-gpu"]),
+            ...withStealth([...BASE_FLAGS, ...this.#flags], stealthy),
+            ...(stealthy && agent !== undefined ? [`--user-agent=${agent}`] : []),
+            "about:blank",
+        ];
+    }
+
+    async #launch(agent?: string): Promise<number> {
         if (this.#child !== undefined && this.#child.exitCode === null && this.#port !== undefined) {
             return this.#port;
         }
@@ -571,7 +670,7 @@ export class ChromeEngine implements BrowserEngine {
         this.#port = undefined;
         this.#child = spawn(
             this.#binary,
-            ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${this.#profile}`, "--no-first-run", "--no-default-browser-check", "--disable-gpu", ...this.#flags, "about:blank"],
+            this.#arguments(this.#profile, agent),
             // A group of its own, so close() can wait for its helpers too: they write the profile's cache after the
             // browser process has gone (PP-329: ENOTEMPTY on Default/Cache, and the test file never exited).
             { stdio: "ignore", detached: GROUPS },
@@ -656,6 +755,8 @@ export class ChromeEngine implements BrowserEngine {
 
         this.#child = undefined;
         this.#port = undefined;
+        this.#cover?.close();
+        this.#cover = undefined;
 
         // Chrome and its helpers write to the profile until they have all gone: wait for them (5 s at most), then remove
         // the profile. Those that do not stop are killed: a Chrome left running keeps this process alive (a CI job hung
@@ -949,7 +1050,15 @@ export class PiBrowser {
         const page = new BrowserPage(cdp);
         const tab: Tab = { id, page, observed: undefined, elements: [], url: "", title: "" };
 
-        await page.init(SIZES[this.#state.size], { local: this.#options.engine.local, phone: this.#options.engine.actAsPhone, oopif: this.#options.engine.oopif === true });
+        const stealth = await this.#options.engine.stealth?.();
+
+        await page.init(SIZES[this.#state.size], {
+            local: this.#options.engine.local,
+            phone: this.#options.engine.actAsPhone,
+            oopif: this.#options.engine.oopif === true,
+            keep: this.#options.engine.keepsWindow === true,
+            ...(stealth === undefined ? {} : { stealth }),
+        });
 
         // Downloads go where the engine's browser keeps them, to be taken into the session's folder (PP-376).
         if (this.#options.engine.downloads !== undefined && this.#options.saveDownload !== undefined) {
@@ -2709,6 +2818,13 @@ export class PiBrowser {
      * Pi's tool and the panel's Phone/Desktop both come here. Answers the page as it is, for Pi.
      */
     async resize(session: Caller, size: BrowserSize): Promise<string> {
+        // A person's own browser keeps its window as it is (PP-619): its size and identity are theirs.
+        if (this.#options.engine.keepsWindow === true) {
+            throw new Error(
+                `Pi's browser is attached to a browser of yours (${this.#options.engine.label}): its pages keep the window's own size and identity, so Pi does not lay them out as a ${size}. Resize the window there if needed.`,
+            );
+        }
+
         const resized = this.#queue.then(async () => {
             this.#usedAt = Date.now();
             this.#set({ size, viewport: { width: SIZES[size].width, height: SIZES[size].height } });

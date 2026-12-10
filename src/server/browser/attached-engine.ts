@@ -19,7 +19,10 @@
  */
 import { Cdp } from "./cdp.ts";
 import { BROWSER_DIR, request } from "./machine-engine.ts";
-import type { BrowserPage, PictureOptions } from "./page.ts";
+import type { BrowserPage, PictureOptions, StealthOptions } from "./page.ts";
+import { type BrowserFacts, desktopIdentity, familyOf } from "./stealth/identity.ts";
+import { workerPreload } from "./stealth/preload.ts";
+import { coverWorkers } from "./stealth/workers.ts";
 import type { BrowserEngine } from "./pi-browser.ts";
 
 /** A shell word: the text in single quotes, safe in sh and Git Bash. */
@@ -208,6 +211,17 @@ export type AttachedOptions = {
     session: number;
     owners: Owners;
     ownerKey: string;
+    /**
+     * Whether it is pi-phone's own browser on the machine (its profile, started by `MachineEngine`), not a person's: a
+     * person's keeps its window, identity and flags as they are (PP-619: attached, nothing is changed).
+     */
+    own: boolean;
+    /**
+     * The setting `browser.stealth` now (PP-619), and for pi-phone's own browser its binary and what it showed a page
+     * before it started with its user agent (`FACTS_FILE`, kept by `MachineEngine`: read again now, Client Hints would
+     * be blank). Stealth on pi-phone's own browser is its full identity; on a person's, only Pi's quiet ways (`asIs`).
+     */
+    stealth?: { on: () => boolean; binary?: string; facts?: BrowserFacts };
 };
 
 export class AttachedEngine implements BrowserEngine {
@@ -215,7 +229,9 @@ export class AttachedEngine implements BrowserEngine {
     readonly popups = true;
     readonly asksWindows = false;
     readonly local = true;
-    readonly actAsPhone = true;
+    /** pi-phone's own browser presents its pages as a phone's at phone size, as on a machine; a person's never. */
+    readonly actAsPhone: boolean;
+    readonly keepsWindow: boolean;
     readonly oopif = true;
     readonly wholePage = true;
     readonly grantsPermissions = true;
@@ -226,6 +242,8 @@ export class AttachedEngine implements BrowserEngine {
     readonly #browser: Cdp;
     /** The tabs Pi made there: the only ones closing Pi's browser closes. */
     readonly #made = new Set<string>();
+    /** Its own workers covered (stealth), once. */
+    #covered: Promise<void> | undefined;
 
     constructor(options: AttachedOptions) {
         this.#options = options;
@@ -233,10 +251,43 @@ export class AttachedEngine implements BrowserEngine {
         this.label = `${options.label} on ${options.name}`;
         this.remotePort = options.remotePort;
         this.visibleOn = options.endpoint.headless ? undefined : options.name;
+        this.actAsPhone = options.own;
+        this.keepsWindow = !options.own;
     }
 
     watchWindows(): () => void {
         return () => {};
+    }
+
+    /** Stealth (`AttachedOptions.stealth`): on pi-phone's own browser, its kept facts; on a person's, only Pi's quiet ways (`asIs`). */
+    async stealth(): Promise<StealthOptions | undefined> {
+        const stealth = this.#options.stealth;
+
+        if (stealth === undefined || !stealth.on()) {
+            return undefined;
+        }
+
+        if (!this.#options.own) {
+            return { asIs: true };
+        }
+
+        const facts = stealth.facts;
+
+        if (facts === undefined) {
+            throw new Error(
+                `Pi's browser on ${this.#options.name} did not keep what its Chrome shows a page, which stealth needs: close it (browser_close in a session browsing there) and open it again, then attach.`,
+            );
+        }
+
+        // Its own workers covered on its connection from now on (`coverWorkers`).
+        this.#covered ??= coverWorkers(this.#browser, desktopIdentity(facts, familyOf(stealth.binary)), workerPreload(facts)).catch((error: unknown) => {
+            this.#covered = undefined;
+
+            throw error;
+        });
+        await this.#covered;
+
+        return { facts, family: familyOf(stealth.binary) };
     }
 
     /** Its pages (not DevTools' own), as the browser lists them. */

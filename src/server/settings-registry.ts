@@ -711,6 +711,16 @@ export function appSettings(app: PocketApp): { settings: Setting[]; actions: App
             apply: (user, value) => app.setBrowserChromeFeatures(user, value),
         },
         {
+            id: "browser.stealth",
+            area: "browser",
+            title: "Stealth for the Chrome Pi's browser starts",
+            help: "on (the default: a Chrome Pi's browser starts on a machine, or the server edition's, shows pages the computer's own Chrome as a person's: no automation flags, its real user agent and Client Hints without HeadlessChrome, a GPU name for software WebGL, no local address over WebRTC, Pi's reads in a world of their own the page cannot see, and mouse, scroll and typing as a hand gives them, a phone size being a narrow window) or off (as before: a phone size presents as Chrome on a Pixel 8). Not the phone's browser, nor a person's own Chrome Pi attached to. A change stops each machine's Chrome now (open tabs there close, sign-ins stay); it starts as set at its next use. Settings › Pi's browser.",
+            owner: true,
+            read: () => (app.config.browserStealth ? "on" : "off"),
+            choices: () => ["on", "off"],
+            apply: (user, value) => app.setBrowserStealth(user, onOff(value)),
+        },
+        {
             id: "browser.testSites",
             area: "browser",
             title: "Test sites, where Pi may pick the run model without a card",

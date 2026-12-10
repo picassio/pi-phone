@@ -177,10 +177,11 @@ import { type CrdRun, CrdError } from "./crd.ts";
 import { renderRequest, type RenderOptions, Screenshots, type Shot } from "./screenshots.ts";
 import { renderInTabs } from "./tab-render.ts";
 import { FilePages } from "./file-pages.ts";
-import { CHROME_FEATURES_MAX, MACHINE_BROWSER_MODES, type MachineAccess, type MachineBrowserMode, MachineEngine, parseChromeFeatures } from "./browser/machine-engine.ts";
+import { BROWSER_DIR, CHROME_FEATURES_MAX, FACTS_FILE, MACHINE_BROWSER_MODES, type MachineAccess, type MachineBrowserMode, MachineEngine, parseChromeFeatures } from "./browser/machine-engine.ts";
 import { parseTestSites, TEST_SITES_MAX } from "./test-sites.ts";
 import { BrowserPlaces, BrowserSites, BrowserSizes, renderTabs, SessionEngine, TabOwners } from "./browser/session-engine.ts";
 import { activePortScript, AttachedEngine, type BrowserEndpoint, connectBrowser, inspectScript, isOwnProfile, processKnown, profileFromInspect } from "./browser/attached-engine.ts";
+import type { BrowserFacts } from "./browser/stealth/identity.ts";
 import { checkPolicy, EXTENSIONS as POLICY_EXTENSIONS, PolicyStore } from "./policy.ts";
 import { installImageGuard } from "./image-guard.ts";
 import { appSettings } from "./settings-registry.ts";
@@ -4831,6 +4832,8 @@ export class PocketApp {
             prepare: () => this.computerControl.prepareOf(id),
             // The owner's Chrome features (`browser.chromeFeatures`, PP-454), as `--enable-features`.
             features: () => this.config.browserChromeFeatures,
+            // Stealth (`browser.stealth`, PP-619).
+            stealth: () => this.config.browserStealth,
         });
 
         this.#machineEngines.set(id, engine);
@@ -5023,6 +5026,40 @@ export class PocketApp {
     }
 
     /**
+     * Stealth for the Chrome pi-phone starts (Settings › Pi's browser, PP-619): on (the default) or off. The owner's. Each
+     * machine's Chrome stops (its flags change), and starts as the setting is at Pi's browser's next use there.
+     */
+    async setBrowserStealth(user: User, on: unknown): Promise<string> {
+        if (user.role !== "owner") {
+            throw new HttpError(403, "Only the owner can do that");
+        }
+
+        if (typeof on !== "boolean") {
+            throw new HttpError(400, "Stealth is on (true) or off (false).");
+        }
+
+        if (on === this.config.browserStealth) {
+            return "Unchanged.";
+        }
+
+        this.config.browserStealth = on;
+
+        const stopped: string[] = [];
+        const machines = this.browserMachines();
+
+        for (const [id, engine] of this.#machineEngines) {
+            const name = machines.find((each) => each.id === id)?.name ?? id;
+
+            await engine.close().then(
+                () => stopped.push(name),
+                (error: unknown) => this.#log(`browser: stopping Chrome on ${name}: ${describe(error)}`),
+            );
+        }
+
+        return `${stopped.length === 0 ? "" : `Pi's browser's Chrome on ${stopped.join(", ")} stopped (its tabs closed, sign-ins stay). `}Pi's browser starts ${on ? "with" : "without"} stealth at its next use.`;
+    }
+
+    /**
      * Attach a session's browser to a browser on a machine (`browser_attach`, PP-274): its DevTools on the machine's
      * 127.0.0.1, at `port`, or the port a DevToolsActivePort file there names (with neither, a default profile's: what
      * Chrome's `chrome://inspect/#remote-debugging` opt-in writes), reached through the app's ssh forward. Pi owns the
@@ -5129,8 +5166,20 @@ export class PocketApp {
             }
         }
 
+        // pi-phone's own browser there (its profile, started with stealth's flags) gets stealth's identity too (PP-619); a
+        // person's own browser keeps its window, identity and flags, and gets only Pi's quiet ways. The binary and the
+        // facts, as the machine's engine kept them, say its family and what it shows a page.
+        const kept = own ? (await access.run(`cat "$HOME/${BROWSER_DIR}/binary" 2>/dev/null; echo; echo "facts $(base64 <"$HOME/${FACTS_FILE}" 2>/dev/null | tr -d '\\n\\r')"; true`, 30)).out : "";
+        const binary = kept.split("\n")[0]?.trim() ?? "";
+        const facts = /^facts (\S+)\s*$/m.exec(kept)?.[1];
         // Who owns which tab, by the browser's identity: a browser started again shares its restored tabs again.
         const engine = new AttachedEngine({
+            own,
+            stealth: {
+                on: () => this.config.browserStealth,
+                ...(binary === "" ? {} : { binary }),
+                ...(facts === undefined ? {} : { facts: JSON.parse(Buffer.from(facts, "base64").toString("utf8")) as BrowserFacts }),
+            },
             name: machine.name,
             home: access.home,
             writeFile: access.writeFile,
