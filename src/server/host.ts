@@ -540,6 +540,8 @@ export interface PocketHost {
     browserTestSites(): readonly string[];
     /** Whether browser_eval runs scripts that read the page (setting `browser.eval`, Settings › Pi's browser; PP-244). */
     browserEval(): boolean;
+    /** Whether Pi's browser's tabs keep a network log (setting `browser.network`, Settings › Pi's browser; PP-635). */
+    browserNetwork(): boolean;
     /** Whether a hook runs now (Settings › Hooks, setting `hooks.<id>`; PP-419, `hooks.ts`). */
     hookOn(id: HookId): boolean;
     /** A provider's API key from the app's sign-ins (OpenRouter's, for Jev), or undefined when it is not signed in. */

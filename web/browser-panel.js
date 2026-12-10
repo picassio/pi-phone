@@ -570,10 +570,146 @@ function Tabs({ state }) {
     </div>`;
 }
 
+/** How often the Network view reads the log while it shows. */
+const NETWORK_POLL_MS = 2000;
+/** The most rows the Network view draws, the newest first. */
+const NETWORK_ROWS = 200;
+
+/** A size in words, as browser_network gives it. */
+const sizeWords = (bytes) => (bytes < 1024 ? `${bytes} B` : bytes < 1024 * 1024 ? `${(bytes / 1024).toFixed(1)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`);
+
+/** A request's address as the view shows it: its path on the page's own origin, else the whole address. */
+function pathOf(url, page) {
+    try {
+        const at = new URL(url);
+        const origin = new URL(page).origin;
+
+        return at.origin === origin && origin !== "null" ? `${at.pathname}${at.search}` : url;
+    } catch {
+        return url;
+    }
+}
+
+/** A request's status in a word: its code, failed, a redirect, or under way. */
+function statusOf(entry) {
+    if (entry.failed !== undefined) {
+        return { text: t("failed"), tone: "bad" };
+    }
+
+    if (entry.status === undefined) {
+        return { text: "…", tone: "" };
+    }
+
+    return { text: `${entry.status}${entry.redirected ? " →" : ""}`, tone: entry.status >= 400 ? "bad" : entry.status >= 300 ? "warn" : "ok" };
+}
+
+/**
+ * The Network view (PP-635): the tab in front's network log, the same that browser_network reads, the newest first;
+ * read again every 2 s while it shows (each read keeps the tab recording). API calls only, and Clear.
+ */
+function NetworkView() {
+    const [view, setView] = useState(null);
+    const [error, setError] = useState("");
+    const [apiOnly, setApiOnly] = useState(false);
+    const place = browserPlace();
+    const session = store.state.conversationId;
+
+    useEffect(() => {
+        let alive = true;
+        let timer;
+        const read = async () => {
+            try {
+                const answer = await api(browserPath("browser/network"));
+
+                if (alive) {
+                    setView(answer);
+                    setError("");
+                }
+            } catch (failed) {
+                if (alive) {
+                    setError(failed instanceof Error ? failed.message : String(failed));
+                }
+            }
+
+            if (alive) {
+                timer = setTimeout(read, NETWORK_POLL_MS);
+            }
+        };
+
+        void read();
+
+        return () => {
+            alive = false;
+            clearTimeout(timer);
+        };
+    }, [place, session]);
+
+    const API = new Set(["XHR", "Fetch", "EventSource", "WebSocket"]);
+    const entries = (view?.entries ?? []).filter((entry) => !apiOnly || API.has(entry.type)).slice(-NETWORK_ROWS).reverse();
+
+    return html`<div class="pb-net" data-part="browser-network">
+        <div class="pb-net-bar">
+            <span class=${`pb-net-state ${view?.recording ? "on" : ""}`}>
+                ${view === null
+                    ? t("Reading the log…")
+                    : view.recording
+                      ? t("Recording: {seen} requests, {kept} kept, {size}", { seen: view.seen, kept: view.entries.length, size: sizeWords(view.bytes) })
+                      : view.note}
+            </span>
+            <label class="pb-net-api">
+                <input type="checkbox" checked=${apiOnly} onChange=${(event) => setApiOnly(event.currentTarget.checked)} />
+                ${t("API calls only")}
+            </label>
+            <button class="link small" type="button" onClick=${() => attempt(async () => {
+                await api(browserPath("browser/network/clear"), {});
+                setView((now) => (now === null ? now : { ...now, entries: [] }));
+            })}>${t("Clear")}</button>
+        </div>
+        ${error !== "" && html`<div class="pb-net-error" role="status">${error}</div>`}
+        ${
+            entries.length === 0
+                ? html`<p class="pb-net-empty">${view === null ? "" : apiOnly ? t("No API calls in the log yet.") : t("No requests in the log yet: load the page again to see what it asks for.")}</p>`
+                : html`<ol class="pb-net-list" aria-label=${t("Requests, the newest first")}>
+                      ${entries.map((entry) => {
+                          const status = statusOf(entry);
+
+                          return html`<li class="pb-net-row" key=${entry.seq}>
+                              <div class="pb-net-line">
+                                  <b class="pb-net-method">${entry.method}</b>
+                                  <span class=${`pb-net-status ${status.tone}`}>${status.text}</span>
+                                  <span class="pb-net-path" title=${entry.url}>${pathOf(entry.url, view?.url ?? "")}</span>
+                              </div>
+                              <div class="pb-net-meta">
+                                  ${[`#${entry.seq}`, entry.type, entry.ms === undefined ? "" : `${entry.ms} ms`, entry.size === undefined ? "" : sizeWords(entry.size), entry.mime ?? "", entry.fromCache ? t("cache") : "", entry.failed ?? ""]
+                                      .filter((part) => part !== "")
+                                      .map((part) => html`<span>${part}</span>`)}
+                              </div>
+                          </li>`;
+                      })}
+                  </ol>`
+        }
+    </div>`;
+}
+
+/** Page or Network (PP-635), while the network recorder is on: what the panel's body shows. */
+function ViewSwitch({ view, setView }) {
+    return html`<div class="segmented pb-views" role="group" aria-label=${t("What the panel shows")}>
+        ${[
+            ["page", t("Page")],
+            ["network", t("Network")],
+        ].map(
+            ([key, label]) => html`<button class=${view === key ? "on" : ""} aria-pressed=${view === key} onClick=${() => setView(key)}>${label}</button>`,
+        )}
+    </div>`;
+}
+
 export function BrowserPanel({ leaving = false }) {
     const state = piBrowserState();
     const beside = panelsBeside();
     const takenOver = state?.takenOver === true;
+    const [shown, setShown] = useState("page");
+    // The Network view, while the recorder is on and the person is not using the page.
+    const network = shown === "network" && state?.network === true && state.open && !takenOver;
 
     useBack(!beside && !leaving, () => setBrowserOpen(false));
 
@@ -624,9 +760,12 @@ export function BrowserPanel({ leaving = false }) {
             }
         </div>
         ${state?.windowInUse && html`<div class="pb-in-use" role="status">${t("Someone is using this browser's window on {where}.", { where: state.where })}</div>`}
-        <div class="pb-body">
+        ${state?.network === true && state.open && !takenOver && html`<div class="pb-view-row"><${ViewSwitch} view=${network ? "network" : "page"} setView=${setShown} /></div>`}
+        <div class=${`pb-body ${network ? "pb-body-net" : ""}`}>
             ${
-                state?.open
+                network
+                    ? html`<${NetworkView} />`
+                    : state?.open
                     ? html`<${Frame} interactive=${takenOver} onWheel=${(point) => send({ type: "scroll", ...point })} />`
                     : html`<div class="pb-empty">
                           <${Icon} name="globe" size=${24} />

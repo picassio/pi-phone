@@ -278,6 +278,12 @@
   运行期间页面自己的脚本暂停。仍可检测页面能做什么：`typeof CanvasRenderingContext2D.prototype.drawElementImage`、`typeof MediaRecorder`
   和 `MediaRecorder.isTypeSupported("video/webm")` 都会回答，而创建录制器、`captureStream()` 和用 context 绘图都会被拒绝。密码字段和你在卡片上输入的内容读出来是空的，你在卡片上输入的值也会从它的回答中去掉。
   **设置 › Pi 的浏览器 › 脚本**（`browser.eval`）：*开启*（默认）或 *关闭*。
+  **网络记录器**（`browser_network`，默认关闭）：每个标签页记录其页面发出的请求，Pi 据此回答页面调用了哪些 API，而不是去猜。
+  `list` 给出简表（seq、method、path、status、ms、size、mime；`api` 只列页面自己的 XHR 和 fetch 调用），`get` 查看一个请求（header 名称，
+  加 `body` 时还有响应 body，最多 64 KB），`clear` 清空；面板的 **Network** 视图显示同一份记录，最新的在前。地址保留路径；token、key、code
+  和 session 的值会被遮蔽，header 的值、Cookie 和请求 body 从不保存，你的密钥和你在卡片上输入的内容也不会。每个标签页最多 500 条，标签页关闭即清除。
+  它会在标签页中开启 DevTools 的 Network 域，网站的机器人检测可能察觉，所以在你开启前一直关闭；10 分钟无人读取的标签页会停止记录，直到下次读取。
+  **设置 › Pi 的浏览器 › Network**（`browser.network`）：*关闭*（默认）或 *开启*。适用于手机、机器和附着的浏览器。
   **每个会话有自己的标签页**，面板只显示本会话的；登录状态则由手机上（或某台机器上）的所有会话共享。会话的标签页闲置 30 分钟后关闭
   （你正在观看或已接管时除外），会话归档或删除时立即关闭；登录状态保留。页面可以按手机布局，也可以按桌面布局（1280 px、桌面版 Chrome、无触控），
   用面板里的 **手机 / 桌面** 或 `browser_size` 切换。

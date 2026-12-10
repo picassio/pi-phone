@@ -22022,6 +22022,154 @@ button.rail-needs:focus-visible {
     color: var(--warn);
 }
 
+/* Page or Network (PP-635), while the network recorder is on. */
+.pb-view-row {
+    display: flex;
+    flex: none;
+    padding: 8px 16px;
+    border-bottom: 1px solid var(--hair);
+}
+
+/* The Network view: the tab's requests, the newest first, filling the body. */
+.pb-body.pb-body-net {
+    display: flex;
+    align-items: stretch;
+    justify-content: stretch;
+    padding: 0;
+    container-type: normal;
+}
+
+.pb-net {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+}
+
+.pb-net-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    flex: none;
+    padding: 8px 16px;
+    border-bottom: 1px solid var(--hair);
+    font-size: 13px;
+    color: var(--muted);
+}
+
+.pb-net-state {
+    flex: 1 1 200px;
+    min-width: 0;
+}
+
+.pb-net-state.on {
+    color: var(--text);
+}
+
+.pb-net-api {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 40px;
+    white-space: nowrap;
+}
+
+.pb-net-bar .link {
+    min-width: 40px;
+    min-height: 40px;
+    padding: 0 8px;
+}
+
+.pb-net-error {
+    flex: none;
+    padding: 4px 16px;
+    font-size: 12px;
+    color: var(--err);
+    background: var(--warn-soft);
+}
+
+.pb-net-empty {
+    margin: 0;
+    padding: 24px 16px;
+    font-size: 13px;
+    color: var(--muted);
+    text-align: center;
+}
+
+.pb-net-list {
+    flex: 1;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    list-style: none;
+}
+
+.pb-net-row {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 8px 16px;
+    border-bottom: 1px solid var(--hair);
+}
+
+.pb-net-line {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    min-width: 0;
+    font-size: 13px;
+}
+
+.pb-net-method {
+    flex: none;
+    font-size: 12px;
+    color: var(--text);
+}
+
+.pb-net-status {
+    flex: none;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    color: var(--muted);
+}
+
+.pb-net-status.ok {
+    color: var(--ok);
+}
+
+.pb-net-status.warn {
+    color: var(--warn);
+}
+
+.pb-net-status.bad {
+    color: var(--err);
+}
+
+/* A long address is cut with … on purpose: the whole one is its title, and browser_network get gives it. */
+.pb-net-path {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 13px;
+    color: var(--text);
+}
+
+.pb-net-meta {
+    display: flex;
+    gap: 12px;
+    overflow: hidden;
+    white-space: nowrap;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    color: var(--muted);
+}
+
 /* Pi's tabs, when it has more than one: a row that scrolls sideways, the one in front raised. */
 .pb-tabs {
     display: flex;

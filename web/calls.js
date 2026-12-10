@@ -151,6 +151,13 @@ export function describeCall(call) {
             return { icon: "globe", label: t("Looks at"), subject: args.full_page ? t("the whole page") : t("the page") };
         case "browser_layout_check":
             return { icon: "globe", label: t("Measures"), subject: t("the page's layout") };
+        // The tab's network log (PP-635).
+        case "browser_network":
+            return args.op === "clear"
+                ? { icon: "globe", label: t("Clears"), subject: t("the network log") }
+                : args.op === "get"
+                  ? { icon: "globe", label: t("Reads"), subject: args.body ? t("request {seq} and its body", { seq: args.seq ?? "" }) : t("request {seq}", { seq: args.seq ?? "" }) }
+                  : { icon: "globe", label: t("Reads"), subject: args.api ? t("the page's API calls") : t("the network log") };
         case "browser_redline":
             return { icon: "globe", label: t("Redlines"), subject: args.selector ?? t("the page"), mono: args.selector !== undefined };
         case "browser_click":

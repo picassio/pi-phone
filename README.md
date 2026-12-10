@@ -440,6 +440,15 @@ No Termux, no laptop, no cloud VM.
   `typeof MediaRecorder` and `MediaRecorder.isTypeSupported("video/webm")` answer, while making a recorder,
   `captureStream()` and a context's drawing are refused. Password fields and what you typed on a card read as empty, and your card values are taken out of its answer.
   **Settings › Pi's browser › Scripts** (`browser.eval`): *On* (the default) or *Off*.
+  **The network recorder** (`browser_network`, off by default): each tab keeps a log of the requests its page makes,
+  so Pi answers which API a page calls from what it called. `list` gives a compact table (seq, method, path, status,
+  ms, size, mime; `api` for the page's own XHR and fetch calls), `get` one request (header names, and with `body` its
+  response body, 64 KB at most), `clear` empties it; the panel's **Network** view shows the same log, newest first.
+  Addresses keep their path; values of tokens, keys, codes and sessions are masked, and header values, cookies and
+  request bodies are never kept, nor your secrets or what you typed on a card. 500 requests a tab, gone when it closes.
+  It turns on DevTools' Network domain in the tab, which a site's bot check may notice, so it is off until you turn it
+  on, and a tab unread for 10 minutes stops recording until the next read. **Settings › Pi's browser › Network**
+  (`browser.network`): *Off* (the default) or *On*. On the phone, on machines and in an attached browser.
   **Each session has its own tabs**, and its panel shows only those; sign-ins are shared by every session on the phone
   (or on a machine). pi-phone never sends a browser a DevTools command that deletes its cookies or a site's data
   (clear cookies, clear a site's storage, cache or databases): it is refused, nothing sent. A script run outside
@@ -1237,6 +1246,7 @@ and the new one. Ask "what can you change?" and Pi lists every setting with its 
 | **OpenRouter** (needed for Jev, the wiki's search by meaning, and OpenRouter web search) | **Providers › OpenRouter**: sign in, or **API key** | No, signing in is yours |
 | **Jev** as the model for `browser_run` | **Pi's browser › Run model**: pick a Jev model OpenRouter offers (such as *TypeSafe: Jev 1.14*) from the list, for every session or only this one (*The session's own model* uses each session's own model); *Test* asks it one decision | "Use Jev for browser runs" (or "…in this session only") |
 | Scripts that read the page in Pi's browser (`browser_eval`) | **Pi's browser › Scripts**: *On* (the default) or *Off* | "Turn off browser scripts" |
+| The network recorder in Pi's browser (`browser_network`, the panel's Network view) | **Pi's browser › Network**: *Off* (the default) or *On* | "Turn on the network recorder" |
 | Chrome features for Pi's browser on machines (`--enable-features`) | **Pi's browser › Chrome on machines**: names separated by commas, then *Save* | "Turn on CanvasDrawElement in Pi's browser on machines" |
 | Artifacts kept as pages on the rail | **Pages**: your pages (order, *Remove from the rail*); the owner turns pages *On* (the default) or *Off* for everyone | "Keep the paper reader as a page", "Put the budget page first", "Turn off pages" |
 | Permissions pages ask for in Pi's browser (location, camera, microphone, notifications, clipboard) | **Pi's browser › Permissions**: *Deny* (the default; Pi is told and may ask you) or *Ask* (a card as a page asks) | "Ask me when a page wants my location" |

@@ -202,6 +202,45 @@ function EvalRow() {
     </div>`;
 }
 
+/** The network recorder (PP-635, the setting browser.network): Off (the default) or On, saved when tapped. */
+function NetworkRow() {
+    const [on, setOn] = useState(null);
+    const choices = [
+        [true, t("On")],
+        [false, t("Off")],
+    ];
+
+    useEffect(() => {
+        void attempt(async () => setOn((await api("browser/network-recorder")).on));
+    }, []);
+
+    if (on === null) {
+        return html`<${Loader} label=${t("Reading the setting")} />`;
+    }
+
+    return html`<div class="sheet-list">
+        <${Row}
+            title=${t("Network recorder")}
+            detail=${on
+                ? t("Each tab keeps a log of the requests its page makes (addresses with sensitive values masked, header names only, no cookies or request bodies), for browser_network and the panel's Network view. A site's bot check may notice it; a tab unread for 10 minutes stops recording.")
+                : t("Off: no tab records its requests, and browser_network refuses.")}
+        >
+            <div class="segmented">
+                ${choices.map(
+                    ([key, label]) =>
+                        html`<button
+                            class=${on === key ? "on" : ""}
+                            aria-pressed=${on === key}
+                            onClick=${() => key !== on && attempt(async () => setOn((await api("browser/network-recorder", { on: key }, { method: "PUT" })).on))}
+                        >
+                            ${label}
+                        </button>`,
+                )}
+            </div>
+        <//>
+    </div>`;
+}
+
 /** Stealth for Pi's browser, on the phone and machines (PP-619, PP-620, the setting browser.stealth): On or Off, saved when tapped. */
 function StealthRow() {
     const [on, setOn] = useState(null);
@@ -443,6 +482,8 @@ export function BrowserSheet() {
         <${PermissionsRow} />
         <div class="label">${t("Scripts")}</div>
         <${EvalRow} />
+        <div class="label">${t("Network")}</div>
+        <${NetworkRow} />
         <div class="label">${t("Stealth")}</div>
         <${StealthRow} />
         <div class="label">${t("Chrome on machines")}</div>

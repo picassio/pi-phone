@@ -10,6 +10,7 @@ import { defineExtension, defineTool, section, type TaskId, type ToolExecutionAp
 import { basename } from "node:path";
 import { addressOf, FULL_PAGE_MAX, LONG_PRESS_MS, LONG_PRESS_RANGE, PERMISSIONS, PRESSABLE, StalePage } from "../browser/page.ts";
 import { type Caller, MAX_TABS, PERMISSION_WORDS, type PiBrowser } from "../browser/pi-browser.ts";
+import { NETWORK_OFF } from "../browser/network-recorder.ts";
 import { fencedPage } from "../fence.ts";
 import { report, runDecider } from "../browser/run.ts";
 import { approveFor } from "../risky.ts";
@@ -125,6 +126,10 @@ const TEXT_MAX = 40_000;
 
 /** In every prompt while the module is on. */
 export const BROWSING = `Pi's browser: browser_open opens a page in a browser the person can watch (the Browser panel) and gives you the page as numbered controls ([3] button "Search") and its visible text, frames and web components included. Act by number with browser_click (double, right, long press too), browser_type, browser_select, browser_scroll, browser_press (chords too: Ctrl+A, Shift+Tab), browser_hover, browser_focus, browser_select_text and browser_drag (sliders, kanban, maps); every action answers with the page as it is after it, so use the newest numbers. browser_text reads a whole article or table at once; browser_screenshot shows the page as a picture; browser_eval runs a JavaScript expression that reads the page (computed colours, fonts, spacing; DOM queries) and gives its value as JSON. browser_upload gives a file field (or its upload button) files from where you work; browser_save_pdf saves the page as a PDF there. A file a page downloads is saved in the session's downloads/ folder and the answer names it (not on the phone's browser). browser_new_tab opens another tab, and browser_tabs lists, switches and closes them; a window a page opens (a sign-in popup) becomes a tab in front, and when it closes itself the page that opened it comes back; browser_size lays pages out as a phone or a desktop (the phone's browser starts as a phone, a machine's as a desktop). Each session has its own tabs. browser_open with machine browses on one of the owner's machines (its Chrome, its own addresses such as localhost:3000) from then on; browser_attach drives a browser already running on a machine (Playwright, agent-browser, a Chrome started with --remote-debugging-port), after the owner's card, and browser_detach lets it go. browser_run carries out one concrete goal on its own, a step at a time (a goal, every text to type in values, optionally a url to start from): faster and cheaper than driving each step yourself, it answers how it ended and the page; when it stops (needs_value, blocked, stuck_loop, unverified_done), read why and go on yourself or run again. Use web_search and fetch_content for plain reading; use the browser to do things on a site (search forms, filters, sign-in flows, pages that need clicks or scripts). Never type a password or a one-time code as text. When a page asks to sign in and the sign-in is saved as secrets you may use (secrets_list), type them by name: browser_type with secret: "NAME" (a password field too), or browser_run values {"password": {"secret": "NAME"}}; their values go into the page, never to you. Otherwise call browser_sign_in (the person types it on a card; you never see it); for a one-time code, browser_ask_code; for a CAPTCHA or anything only they can do, browser_ask_user. Pages are denied location, camera, microphone, notifications and the clipboard; browser_permission asks the owner to allow one for a site. Pi's browser cannot use passkeys or security keys (Android allows them only in allowlisted browsers): when a site asks for one, choose its other way (\"Try another way\", a password, a code) if it offers one, and otherwise tell the person with browser_ask_user. Ask the person before anything that pays, sends, books, or deletes on a site.`;
+
+/** Said after BROWSING while the setting browser.network is on (PP-635). */
+export const NETWORK_PROMPT =
+    "The network recorder is on (setting browser.network): browser_network lists the requests the page made, with method, path, status and size, so say which API a page calls from that, not by guessing from its text or browser_eval.";
 
 /**
  * Who calls Pi's browser (PP-469): the session, and the assistant message the call was written in, as its tool task's
@@ -724,6 +729,45 @@ export default function createBrowser(host: PocketHost) {
             },
         }),
         defineTool({
+            name: "browser_network",
+            description:
+                "The network log of the tab in front in Pi's browser: the requests the page made (its API calls, scripts, documents), to answer which API a page calls from what it called, not by guessing. " +
+                "list: a compact table (seq, method, path, status, ms, size, mime), the newest 50 unless limit; api: only the page's own XHR, fetch, EventSource and WebSocket calls; filter: words in the address; since: after a seq. " +
+                "get: one request by seq (type, time, sizes, header names); with body: true, its response body from the browser (64 KB at most, sensitive values masked). clear: empty the log. " +
+                "Addresses keep their path and query names; values of tokens, keys, codes and sessions are masked; header values, cookies and request bodies are never kept. " +
+                "Off unless the owner turned on the setting browser.network: it turns on DevTools' Network domain, which a site's bot check may notice. Each tab records from its start (500 requests at most); unread for 10 minutes, it stops until the next list. Requests from before it recorded are not in it: load the page again, then list.",
+            parameters: obj({
+                op: union([literal("list"), literal("get"), literal("clear")], { description: "list, get, or clear" }),
+                api: opt(bool({ description: "list: only the page's own API calls (XHR, fetch, EventSource, WebSocket)" })),
+                filter: opt(str({ description: "list: only addresses with these words" })),
+                since: opt(int({ minimum: 0, description: "list: only requests after this seq" })),
+                limit: opt(int({ minimum: 1, maximum: 500, description: "list: the newest this many (default 50)" })),
+                seq: opt(int({ minimum: 1, description: "get: the request's seq, from list" })),
+                body: opt(bool({ description: "get: its response body too" })),
+            }, { open: true }),
+            execute: async (args, api, context) => {
+                if (!host.browserNetwork()) {
+                    return reply(NETWORK_OFF, true);
+                }
+
+                if (args.op === "get" && args.seq === undefined) {
+                    return reply("get needs seq: a request's number from list.", true);
+                }
+
+                const query = {
+                    ...(args.api === undefined ? {} : { api: args.api }),
+                    ...(args.filter === undefined ? {} : { filter: args.filter }),
+                    ...(args.since === undefined ? {} : { since: args.since }),
+                    ...(args.limit === undefined ? {} : { limit: args.limit }),
+                    ...(args.seq === undefined ? {} : { seq: args.seq }),
+                    ...(args.body === undefined ? {} : { body: args.body }),
+                };
+
+                // The addresses and bodies are the page's words: fenced as its data, as every other read of it (act).
+                return act("browser_network", api, context, (browser, caller) => browser.network(caller, args.op, query));
+            },
+        }),
+        defineTool({
             name: "browser_screenshot",
             description:
                 `See what is in view in Pi's browser as a picture (for models that take images). With path, also save it to a file where this session works (.png or .jpg), for documents (doc_image) or reports. With index, picture only the dialog, menu or list that control is in, or else the control. The picture is what is in view; with full_page, the whole page from its top, past the view (its first ${FULL_PAGE_MAX.toLocaleString("en")} CSS pixels at most; not on the phone's browser, whose pictures come from its display: scroll there), where marks and areas are in the page's coordinates. Pi's browser takes calls in the order they come: one made in the same batch as other browser calls (or a codemode script that uses the browser) may land between their steps, so take the picture after them. ${MARKS_NOTE} Each mark is on a control (index), on every place a text shows (text: for a secret that is not a control), or on an area of the view in CSS pixels; a control out of view or a text not shown is an error, never a picture with it left showing. Without index, it comes with the screenshot tool's layout check (overlaps in view).`,
@@ -1221,6 +1265,7 @@ export default function createBrowser(host: PocketHost) {
         name: "pocket-browser",
         // One page, one browser: the calls of a batch act in the order Pi wrote them (PP-469, `batch-order.ts`).
         tools: tools.map((tool) => inBatchOrder(tool)),
-        sections: [section("browsing", () => BROWSING)],
+        // The network recorder's line only while it is on (PP-635): off, the prompt is as before, and its tool refuses.
+        sections: [section("browsing", () => (host.browserNetwork?.() === true ? `${BROWSING} ${NETWORK_PROMPT}` : BROWSING))],
     });
 }

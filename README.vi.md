@@ -411,6 +411,15 @@ dự án thật.</sub>
   `typeof MediaRecorder` và `MediaRecorder.isTypeSupported("video/webm")` đều trả lời, còn việc tạo bộ ghi,
   `captureStream()` và vẽ bằng context thì bị từ chối. Ô mật khẩu và những gì bạn gõ trên thẻ đọc ra là rỗng, và giá trị bạn gõ trên thẻ bị lấy ra khỏi câu trả
   lời của nó. **Cài đặt › Trình duyệt của Pi › Đoạn mã** (`browser.eval`): *Bật* (mặc định) hoặc *Tắt*.
+  **Bộ ghi mạng** (`browser_network`, mặc định tắt): mỗi tab giữ nhật ký các request trang của nó gửi đi, để Pi trả lời
+  trang gọi API nào từ những gì nó đã gọi. `list` cho một bảng gọn (seq, method, path, status, ms, size, mime; `api` chỉ
+  lấy các lời gọi XHR và fetch của chính trang), `get` một request (tên header, và với `body` thì cả body của response,
+  tối đa 64 KB), `clear` xoá nhật ký; mục **Network** trong khung trình duyệt hiện cùng nhật ký đó, mới nhất trước.
+  Địa chỉ giữ nguyên path; giá trị của token, key, code và session bị che, còn giá trị header, cookie và body của request
+  không bao giờ được giữ, kể cả secret của bạn hay những gì bạn gõ trên thẻ. Mỗi tab 500 request, mất khi tab đóng. Nó
+  bật domain Network của DevTools trong tab, thứ mà bộ chặn bot của trang có thể nhận ra, nên nó tắt cho đến khi bạn bật,
+  và một tab không ai đọc trong 10 phút sẽ ngừng ghi đến lần đọc sau. **Cài đặt › Trình duyệt của Pi › Network**
+  (`browser.network`): *Tắt* (mặc định) hoặc *Bật*. Trên điện thoại, trên các máy và trong trình duyệt được gắn vào.
   **Mỗi phiên có các tab riêng**, và khung của nó chỉ hiện các tab đó; đăng nhập thì dùng chung cho mọi phiên trên
   điện thoại (hoặc trên một máy). Tab của một phiên đóng sau 30 phút không dùng (không đóng khi bạn đang xem hoặc đang
   tiếp quản), và đóng ngay khi phiên bị lưu trữ hoặc xóa; đăng nhập vẫn giữ. Trang được dàn trang như trên điện
@@ -1201,6 +1210,7 @@ hiện tại và giá trị mới. Hỏi “bạn đổi được những gì?�
 | **OpenRouter** (cần cho Jev, tìm kiếm theo ngữ nghĩa của wiki, và tìm kiếm web qua OpenRouter) | **Nhà cung cấp › OpenRouter**: đăng nhập, hoặc **Khóa API** | Không, đăng nhập là việc của bạn |
 | **Jev** làm mô hình cho `browser_run` | **Trình duyệt của Pi › Mô hình chạy**: *Jev*, id `typesafe/jev-1.13`, cho mọi phiên hoặc chỉ phiên này (*Mô hình của phiên* dùng mô hình riêng của từng phiên) | “Dùng Jev cho browser run” (hoặc “…chỉ trong phiên này”) |
 | Đoạn mã đọc trang trong trình duyệt của Pi (`browser_eval`) | **Trình duyệt của Pi › Đoạn mã**: *Bật* (mặc định) hoặc *Tắt* | “Tắt đoạn mã trong trình duyệt” |
+| Bộ ghi mạng trong trình duyệt của Pi (`browser_network`, mục Network trong khung) | **Trình duyệt của Pi › Network**: *Tắt* (mặc định) hoặc *Bật* | “Bật bộ ghi mạng” |
 | Tính năng Chrome cho trình duyệt của Pi trên các máy (`--enable-features`) | **Trình duyệt của Pi › Chrome trên các máy**: các tên cách nhau bằng dấu phẩy, rồi *Lưu* | “Bật CanvasDrawElement cho trình duyệt của Pi trên các máy” |
 | Artifact giữ thành trang trên thanh bên | **Trang**: các trang của bạn (thứ tự, *Gỡ khỏi thanh bên*); chủ sở hữu *Bật* (mặc định) hoặc *Tắt* trang cho mọi người | “Giữ paper reader thành trang”, “Đưa trang budget lên đầu”, “Tắt trang” |
 | Quyền mà trang xin trong trình duyệt của Pi (vị trí, máy ảnh, micrô, thông báo, bảng tạm) | **Trình duyệt của Pi › Quyền**: *Từ chối* (mặc định; Pi được báo và có thể hỏi bạn) hoặc *Hỏi* (một thẻ khi trang xin) | “Hỏi tôi khi trang muốn biết vị trí của tôi” |

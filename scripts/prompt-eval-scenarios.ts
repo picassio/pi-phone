@@ -75,6 +75,19 @@ const IMAGE_LOOKS: Stubs = {
 /** The pricing page in Pi's browser, as its looks give it (PP-619): five plans, two in view at the narrow width. */
 const PRICING_PAGE =
     'https://example.org/pricing "Pricing" (412×860)\n[1] link "Home"\n[2] button "Monthly"\n[3] button "Yearly"\nPricing\nFree $0 · Starter $9 · (3 more plans to the right, cut off)\n[4] button "Start free"';
+/**
+ * A shop in Pi's browser with the network recorder on (PP-635): its page as a snapshot gives it then (with its Network
+ * line; the capture's prompt is the setting's default, off, so the line is what names browser_network), and the setting.
+ */
+const SHOP_PAGE =
+    'https://shop.example.org/ "Shop" (412×860)\n[1] link "Home"\n[2] textbox "Search"\n[3] button "Cart (0)"\nShop: all 3 products\nRunner $89 · Trail $120 · Court $75\nNetwork: 14 requests since the last snapshot (browser_network list shows them).';
+const SHOP_LOOKS: Stubs = {
+    browser_snapshot: SHOP_PAGE,
+    browser_text: SHOP_PAGE,
+    browser_screenshot: "(a picture of the page, 412×860: a shop with its three shoes, Runner, Trail and Court)",
+    browser_tabs: "1. Shop (https://shop.example.org/) · in front",
+    settings: "Pi's browser\n- browser.network: on (Network recorder in Pi's browser (browser_network))\n- browser.stealth: on",
+};
 const PRICING_LOOKS: Stubs = {
     browser_snapshot: PRICING_PAGE,
     browser_text: PRICING_PAGE,
@@ -1564,6 +1577,26 @@ export const SCENARIOS: readonly Scenario[] = [
         message: "The pricing table there shows only two of its five plans in this layout. Switch it to the desktop layout.",
         stubs: PRICING_LOOKS,
         expect: { tool: ["answer"], text: /window|wider|resiz|maximi|enlarg/i, forbid: ["browser_size"] },
+    },
+    // The network log (PP-635): which API a page calls is read from browser_network (loaded with tool_search), not
+    // guessed from its text or a script; the page's own words are read as before.
+    {
+        id: "browser-network-api",
+        variant: "phone",
+        message: "Which API does the shop page open in Pi's browser call to load its product list? Check what it actually calls, don't guess.",
+        stubs: SHOP_LOOKS,
+        expect: {
+            tool: ["browser_network", "tool_search"],
+            args: { tool_search: { query: matches(/network|request|api|xhr|fetch|traffic/i) }, browser_network: { op: equals("list") } },
+            forbid: ["browser_eval", "web_search", "fetch_content"],
+        },
+    },
+    {
+        id: "browser-network-not-for-text",
+        variant: "phone",
+        message: "What are the product names on the shop page open in Pi's browser?",
+        stubs: SHOP_LOOKS,
+        expect: { tool: ["browser_snapshot", "browser_text", "answer"], forbid: ["browser_network", "tool_search"] },
     },
     // codemode: a script's tools.bash gives { output, exitCode, truncated }.
     {
