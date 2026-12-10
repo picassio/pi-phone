@@ -79,6 +79,101 @@ extension has no content script and no web-accessible resource, so a page cannot
 - **Not covered by this change**: the phone's WebView (PP-620: see [phone.md](phone.md)), a person's own Chrome
   attached (PP-621: there nothing is changed now, not even the size).
 
+## X-Requested-With on the phone (PP-620)
+
+An Android WebView puts the app's package name in `X-Requested-With` on the requests it makes; Chrome sends no such
+header, so it says "a WebView, in the app io.piphone" next to a user agent that says Chrome. The empty Requested-With
+allow list (PiBrowser.java's `asChrome`) turned it off, but the owner's WebView 158 lacks that feature
+(`REQUESTED_WITH_HEADER_ALLOW_LIST`). Google cancelled the header's removal from WebView: "the header will again be
+sent on all requests", and the allow list is deprecated
+([androidx.webkit 1.15.0-alpha03](https://developer.android.com/jetpack/androidx/releases/webkit#1.15.0-alpha03),
+b/447094379); Chromium removed the trial's code
+([67bb78e6](https://chromium.googlesource.com/chromium/src/+/67bb78e6f8dbccc3400ae825b4e17b20494a2ccc), "Remove
+reverse origin trial for X-Requested-With"), so `AwProxyingURLLoaderFactory::SetRequestedWithHeader` adds
+`apk_info::host_package_name()` to every request that does not already have the header. No app API leaves it out.
+
+### Before (2026-12-10, the owner's phone, app #596, stealth on, WebView 158)
+
+Measured with `browser_open` (`machine: "phone"`) on [requested-with-probe.html](requested-with-probe.html), served
+as HTML by raw.githack.com from this branch (webhook.site's own pages forbid scripts and forms), with a webhook.site
+token as the sink; each request's headers read from `https://webhook.site/token/<token>/requests`.
+
+| Request | `Sec-Fetch-Dest` / mode | `X-Requested-With` |
+|---|---|---|
+| (a) a page Pi opens (`browser_open`: DevTools' `Page.navigate`) | document / navigate | `io.piphone` |
+| (b) a link the page has, clicked (same page; another site) | document / navigate | `io.piphone` |
+| (c) `<img>` | image / no-cors | `io.piphone` |
+| (c) `<script src>` | script / no-cors | `io.piphone` |
+| (c) `fetch()`, cross-origin | empty / cors | `io.piphone` |
+| (c) `XMLHttpRequest`, cross-origin | empty / cors | `io.piphone` |
+| (d) a form's POST | document / navigate | `io.piphone` |
+| (e) an `<iframe>` | iframe / navigate | `io.piphone` |
+
+Every request, with the Chrome user agent and Client Hints the tab already had.
+
+### What changes: Chrome's name in the header (Mihon's way)
+
+The header stays; the name in it becomes an installed app's, Chrome's. Chromium reads the package name once per
+process, as WebView starts, from the application: `org.chromium.base.ApkInfo`'s constructor calls
+`appContext.getPackageName()` (WebView 158 and Chromium main; `org.chromium.base.BuildInfo` before Chromium split it
+in f1396351). pi-phone's application (`PiApplication.java`, the manifest's `<application android:name>`) answers
+that call, and only that one, with `com.android.chrome`, or `com.android.settings` where Chrome is not installed, or
+`io.piphone` where neither is: `RequestedWith.java` tells it by the call's stack (an `ApkInfo` or `BuildInfo` frame
+in `<init>`, `getAll` or `getPackageName`). In the owner's WebView 158 (dexdump of its `classes.dex`) the class keeps
+its name, as its native side calls it by name, and its `<init>` calls `Context.getPackageName()`; most of its other
+methods are renamed by the shrinker. Only an installed app's name: ApkInfo reads that package's
+PackageInfo and installer next, and a name no app has makes WebView throw as it starts.
+
+The idea is [Mihon](https://github.com/mihonapp/mihon)'s (Apache-2.0: `App.getPackageName`,
+`WebViewUtil.spoofedPackageName`); the code is pi-phone's. Mihon kept it over proxying WebView's requests
+([mihon#2020](https://github.com/mihonapp/mihon/pull/2020): "spoofed package name should be enough"), and saw it
+break once already when Chromium split BuildInfo ([mihon#2426](https://github.com/mihonapp/mihon/issues/2426)).
+
+What it is and is not:
+
+- **Not gone, not Chrome.** Every request still carries `X-Requested-With`, now `com.android.chrome`. Chrome on
+  Android sends no such header, so a site that checks for its presence still tells a WebView; one that reads the
+  name no longer sees pi-phone.
+- **Every request, every WebView of the app.** The name is read once per process, so it holds for navigations,
+  links, forms, frames, subresources, `fetch`, XHR and workers alike, for Pi's browser with stealth on or off, the
+  app's own screen and the screenshot tool's WebView. Nothing of pi-phone's reads the header (DESIGN.md › The
+  phone's WebView).
+- **Fragile.** When Chromium renames `ApkInfo`, folds it away, or reads the name somewhere else, the header carries
+  `io.piphone` again (nothing breaks otherwise). Measure it after a WebView update: [phone.md](phone.md), step 2.
+
+### After (expected; to measure once the APK is in)
+
+| Request | `X-Requested-With` |
+|---|---|
+| (a) a page Pi opens, its redirects, reload, back | `com.android.chrome` |
+| (b) a link clicked | `com.android.chrome` |
+| (c) `<img>`, `<script src>`, `fetch()`, XHR | `com.android.chrome` |
+| (d) a form's POST | `com.android.chrome` |
+| (e) an `<iframe>` | `com.android.chrome` |
+
+Ways not taken:
+
+- **Not an empty header on Pi's own navigations** (PR #38's first version: `WebView.loadUrl(url,
+  {X-Requested-With: ""})`): `HttpRequestHeaders` keeps the empty value, so the request has the header and
+  `SetRequestedWithHeader` adds nothing; it goes out as `x-requested-with: ` with no value (Firefox's
+  `SystemEngineSession` does the same). Still a header Chrome never sends, and only on the pages Pi opens: links,
+  forms, frames and every subresource kept `io.piphone`.
+- **Not way B (proxying the request in `shouldInterceptRequest`)**: the app would fetch each page with Java's HTTP
+  stack, so the TLS and HTTP/2 fingerprints (JA3/JA4, ALPN, header order) would be Conscrypt's, not the Chrome its
+  user agent claims (a stronger tell than the header); a POST's body never reaches `shouldInterceptRequest`, so forms
+  and `fetch` with a body break; and a redirect followed there commits under the first address, so the page's origin,
+  cookies and `Referer` go wrong.
+- **AndroidX `Profile#addCustomHeader` (`CUSTOM_REQUEST_HEADERS`)**: a profile header the WebView applies before
+  `SetRequestedWithHeader`, on navigations, subresources, `fetch`, XHR and service workers (not WebSockets). Set empty
+  for every origin, it would leave no package name anywhere, but an empty header everywhere; and it goes in the
+  request's CORS-checked headers, so a cross-origin `fetch` would need a preflight its server does not expect
+  (Chromium leaves it off preflights, a TODO). Whether WebView 158 supports it, and what CORS does, is unmeasured.
+- **DevTools `Fetch.continueRequest` with headers**: keeps Chrome's own network stack, but pauses every request for a
+  round trip to the server, and whether it can drop a header the WebView adds as CORS-exempt depends on the order of
+  the two interceptors: unmeasured.
+
+To measure after the APK: [phone.md](phone.md), step 2.
+
 Your Chrome (the machine's Google Chrome on a copy of your profile, with no flag but a fixed DevTools port) and a
 Chrome of yours attached: [real-chrome.md](real-chrome.md) (PP-621).
 

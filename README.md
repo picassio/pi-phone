@@ -845,7 +845,8 @@ No Termux, no laptop, no cloud VM.
     phone's WebView, which takes no flags: a screenshot of a page that uses HTML-in-Canvas says so.
   - **Stealth**: **Settings › Pi's browser › Stealth** (`browser.stealth`: *On*, the default, or *Off*). On the
     phone, Pi's browser is Chrome on Android: Chrome's user agent and Client Hints for the phone (no `; wv`, no
-    "Android WebView" brand), no X-Requested-With header, `window.chrome` as Chrome has it, no local address over
+    "Android WebView" brand), an X-Requested-With header that names Chrome (`com.android.chrome`), not pi-phone
+    (Android's WebView sends it on every request, for the whole app), `window.chrome` as Chrome has it, no local address over
     WebRTC (mDNS names, as Chrome gives them), nothing of Pi's in the page, a finger's taps and swipes, and dialogs
     answered by the app; its tabs close when the setting changes. The Chrome Pi's browser starts on a machine (or the
     server edition's) shows pages the computer's own
