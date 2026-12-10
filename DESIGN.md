@@ -3562,6 +3562,11 @@ so Pi changes them through the settings tools; "the last session" is the one the
     - **Phone size is a narrow window**: a computer cannot pass for a phone (fonts, GPU features, 32 cores, codecs: each
       patch one more lie), so with stealth the phone size is a 412-pixel desktop window, no touch, the computer's own
       identity; UA-sniffing sites serve their desktop page there. Off, it is the Pixel 8 emulation as before.
+    - **A machine starts at desktop** (PP-628, `defaultSize`): every place but the phone (`machine:<id>`,
+      `attach:<id>:<port>`) lays pages out at 1280×800 until a session picks Phone (kept in `browser-sizes.json`, as
+      a choice of the place's default is not); a 412-pixel desktop Chrome was a sign in itself. Its screen and window
+      agree: headless, a 1280×887 window on `STEALTH_SCREEN`; with a window, the computer's own screen (no screen in
+      the metrics override, which reaches only the page's process: frames of other sites read the real one).
     - **A person's own Chrome attached** (`BrowserEngine.keepsWindow`, PP-618's combo 6): no emulation of any kind
       (size, user agent, touch, focus, no page-world script); `browser_size` is refused; with stealth, only Pi's quiet
       ways (isolated reads, hand input). Its view (`BrowserState.viewport`, PP-627) is the window's own, `innerWidth` ×

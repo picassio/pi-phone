@@ -60,6 +60,15 @@ const FOCUS_SCRIPT = `(() => {
 /** The two sizes a session's browser lays pages out at (PP-15). */
 export const SIZES = { phone: VIEWPORT, desktop: { width: 1280, height: 800, mobile: false } } as const;
 export type BrowserSize = keyof typeof SIZES;
+
+/**
+ * The size a place's browser lays pages out at until a session picks one (PP-628): the phone's is Phone; a computer's
+ * (`machine:<id>`, a Chrome attached there `attach:<id>:<port>`) is Desktop, as a computer's Chrome is (a 412-pixel
+ * desktop Chrome is a sign in itself, and sites squeeze their desktop pages into it).
+ */
+export function defaultSize(place: string): BrowserSize {
+    return place === "phone" ? "phone" : "desktop";
+}
 /** Tabs open at once, at most (each is a WebView on the phone). */
 export const MAX_TABS = 6;
 
@@ -1095,7 +1104,7 @@ export class PiBrowser {
     constructor(options: PiBrowserOptions) {
         this.#options = options;
         this.#tuning = { ...FRAME_TUNING, ...options.frames };
-        const size = options.size ?? "phone";
+        const size = options.size ?? defaultSize(options.place ?? "phone");
 
         this.#state = { ...this.#state, place: options.place ?? "phone", where: options.where ?? "the phone", session: options.session ?? null, size, viewport: { width: SIZES[size].width, height: SIZES[size].height }, attached: options.attached ?? null };
         options.engine.watchWindows((ask) => this.#windowAsked(ask));
