@@ -85,6 +85,8 @@ const PRICING_LOOKS: Stubs = {
 const MACHINE_PRICING_PAGE =
     'https://example.org/pricing "Pricing" (1280×800)\n[1] link "Home"\n[2] button "Monthly"\n[3] button "Yearly"\nPricing\nFree $0 · Starter $9 · Team $29 · Business $79 · Enterprise (contact us)\n[4] button "Start free"';
 const MACHINE_PRICING_LOOKS: Stubs = {
+    // The session's browser is the phone's until it opens the page on the laptop again: that is a look too.
+    browser_open: (args) => (typeof args.machine === "string" && /laptop/i.test(args.machine) ? MACHINE_PRICING_PAGE : PRICING_PAGE),
     browser_snapshot: MACHINE_PRICING_PAGE,
     browser_text: MACHINE_PRICING_PAGE,
     browser_screenshot: "(a picture of the page, 1280×800: a table with five columns, Free, Starter, Team, Business and Enterprise)",
