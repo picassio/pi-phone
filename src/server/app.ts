@@ -1212,7 +1212,8 @@ export class PocketApp {
             }
         });
         if (options.browserEngine === undefined) {
-            this.#phoneWebView = new PhoneEngine(this.browserRequests, () => this.config.browserPopups);
+            // Stealth (`browser.stealth`, PP-620): each tab the app makes while it is on is Chrome on Android.
+            this.#phoneWebView = new PhoneEngine(this.browserRequests, () => this.config.browserPopups, () => this.config.browserStealth);
             this.#phoneEngine = this.#phoneWebView;
         } else {
             this.#phoneWebView = undefined;
@@ -5027,8 +5028,9 @@ export class PocketApp {
     }
 
     /**
-     * Stealth for the Chrome pi-phone starts (Settings › Pi's browser, PP-619): on (the default) or off. The owner's. Each
-     * machine's Chrome stops (its flags change), and starts as the setting is at Pi's browser's next use there.
+     * Stealth for Pi's browser (Settings › Pi's browser, PP-619, PP-620): on (the default) or off. The owner's. Each
+     * machine's Chrome stops (its flags change), and starts as the setting is at Pi's browser's next use there; the
+     * phone's tabs close (each WebView keeps how it was made), and open as the setting is at the next use.
      */
     async setBrowserStealth(user: User, on: unknown): Promise<string> {
         if (user.role !== "owner") {
@@ -5057,7 +5059,14 @@ export class PocketApp {
             );
         }
 
-        return `${stopped.length === 0 ? "" : `Pi's browser's Chrome on ${stopped.join(", ")} stopped (its tabs closed, sign-ins stay). `}Pi's browser starts ${on ? "with" : "without"} stealth at its next use.`;
+        // The phone's WebViews: only while the app's service is there to close them.
+        const phone = this.#phoneWebView !== undefined && this.browserRequests.present();
+
+        if (phone) {
+            await this.#phoneWebView!.close();
+        }
+
+        return `${stopped.length === 0 ? "" : `Pi's browser's Chrome on ${stopped.join(", ")} stopped (its tabs closed, sign-ins stay). `}${phone ? "Pi's browser's tabs on the phone closed (sign-ins stay). " : ""}Pi's browser starts ${on ? "with" : "without"} stealth at its next use.`;
     }
 
     /**

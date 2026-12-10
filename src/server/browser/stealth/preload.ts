@@ -15,10 +15,18 @@
  *   from another same-origin frame's realm (each frame's toString asks the frames around it, with the tab's `secret`),
  *   and an error thrown through one has the stack a native one has: no frame of this script.
  *
+ * On the phone (PP-620, `phonePreloadConfig`: the WebView puts it in each frame at its document's start), two more parts:
+ * - `window.chrome` as Chrome on Android has it (`loadTimes` and `csi`; no `app`, no `runtime`): the WebView has none.
+ * - WebRTC without the device's addresses: host candidates as mDNS names (`<uuid>.local`), related addresses 0.0.0.0, on
+ *   every surface a page reads its own candidates from, as Chrome does by itself; the WebView gives its LAN addresses.
+ *
  * What it never does (the reference's mistakes, PP-617): `chrome.runtime` (a Chrome with no extension has none),
  * `Permissions.query` granting sensors with no data, `document.hasFocus()` always true, a colour depth of 30. Plugins,
- * `window.chrome` and the notification permission are left as the browser has them: a current Chrome's headless mode
- * has them as a person's does (measured, Chrome 157).
+ * `window.chrome` and the notification permission are left as a machine's Chrome has them: a current Chrome's headless
+ * mode has them as a person's does (measured, Chrome 157). The phone's WebView has no plugins, as Chrome on Android.
+ *
+ * Undone where the browser has it as it is: the user agent and Client Hints of the phone are the WebView's own settings
+ * (PiBrowser.java), not the preload's.
  *
  * Nothing of pi-phone is left in the page's world: no global, no `__pi` name, no source address, no `Runtime.evaluate`
  * in a stack. Pi reads and acts from an isolated world (`BrowserPage`, `READ_WORLD_NAME`), which the page cannot see.
@@ -54,6 +62,10 @@ export type PreloadConfig = {
      * so their functions read as native from its realm too.
      */
     secret: string;
+    /** `window.chrome` as Chrome on Android has it, where the browser has none (the phone's WebView, PP-620). */
+    chrome: boolean;
+    /** WebRTC's host candidates as mDNS names, where the browser gives its addresses (the phone's WebView, PP-620). */
+    webrtc: boolean;
 };
 
 /** A channel name: letters only, random, a new one for each tab. */
@@ -76,7 +88,18 @@ export function preloadConfig(facts: BrowserFacts, channel: string | null, secre
         outer: facts.outer.height - facts.inner.height < 20 ? { ...WINDOW_FRAME } : null,
         channel,
         secret,
+        // Chrome has both by itself: window.chrome, and mDNS names for its host candidates.
+        chrome: false,
+        webrtc: false,
     };
+}
+
+/**
+ * The preload's settings for the phone's WebView (PP-620): no webdriver, a real GPU and a real screen to keep, so only
+ * what a WebView lacks against Chrome on Android (`window.chrome`) and its WebRTC addresses; and the permission watch.
+ */
+export function phonePreloadConfig(channel: string, secret: string): PreloadConfig {
+    return { webdriver: false, webgl: null, outer: null, channel, secret, chrome: true, webrtc: true };
 }
 
 /** The preload's source for `Page.addScriptToEvaluateOnNewDocument`: one expression, no name it leaves behind. */

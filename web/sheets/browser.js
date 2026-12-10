@@ -202,7 +202,7 @@ function EvalRow() {
     </div>`;
 }
 
-/** Stealth for the Chrome Pi's browser starts (PP-619, the setting browser.stealth): On or Off, saved when tapped. */
+/** Stealth for Pi's browser, on the phone and machines (PP-619, PP-620, the setting browser.stealth): On or Off, saved when tapped. */
 function StealthRow() {
     const [on, setOn] = useState(null);
     const [note, setNote] = useState("");
@@ -229,10 +229,10 @@ function StealthRow() {
 
     return html`<div class="sheet-list" data-part="browser-stealth">
         <${Row}
-            title=${t("Stealth")}
+            title=${t("The phone and machines")}
             detail=${on
-                ? t("The Chrome Pi's browser starts on a machine shows pages the computer's own Chrome, as a person's: no automation flags, its real user agent, and mouse, scroll and typing as a hand gives them. A phone size is a narrow window, not an emulated phone.")
-                : t("Off: the Chrome Pi's browser starts shows its automation as it is, and a phone size presents as a phone.")}
+                ? t("Pages see Pi's browser as a person's Chrome: on the phone, Chrome on Android (no WebView signs, no local address over WebRTC, a finger's taps); on a machine, the computer's own Chrome (no automation flags, its real user agent, mouse, scroll and typing as a hand gives them; a phone size is a narrow window).")
+                : t("Off: the phone's browser shows itself as a WebView, and the Chrome Pi's browser starts on a machine shows its automation as it is; a phone size there presents as a phone.")}
         >
             <div class="segmented">
                 ${choices.map(
@@ -443,8 +443,9 @@ export function BrowserSheet() {
         <${PermissionsRow} />
         <div class="label">${t("Scripts")}</div>
         <${EvalRow} />
-        <div class="label">${t("Chrome on machines")}</div>
+        <div class="label">${t("Stealth")}</div>
         <${StealthRow} />
+        <div class="label">${t("Chrome on machines")}</div>
         <${ChromeFeaturesRow} />
     <//>`;
 }

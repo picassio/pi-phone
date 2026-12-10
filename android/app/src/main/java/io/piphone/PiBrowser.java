@@ -13,6 +13,7 @@ import android.hardware.display.VirtualDisplay;
 import android.media.Image;
 import android.media.ImageReader;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.Message;
@@ -33,6 +34,8 @@ import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 
 import androidx.webkit.ProfileStore;
+import androidx.webkit.UserAgentMetadata;
+import androidx.webkit.WebSettingsCompat;
 import androidx.webkit.WebViewCompat;
 import androidx.webkit.WebViewFeature;
 
@@ -49,9 +52,12 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
@@ -78,6 +84,13 @@ import java.util.function.Supplier;
  * same profile, handed to the page through its WebViewTransport so window.opener and postMessage work. The server decides
  * first (`POST /api/phone/browser-window`; the setting browser.popups, perhaps the person's card) and answers with a
  * `window` request; a window that closes itself (window.close) closes its tab.
+ *
+ * With stealth (the setting browser.stealth, PP-620: the server sends `stealth` with the request that makes a tab), the
+ * tab is Chrome on Android: Chrome's user agent and Client Hints for this device (ChromeIdentity), no X-Requested-With
+ * header, Chrome's viewport (a page's meta viewport, 980 px for a page without one), and the server's preload in each
+ * frame at its document's start (window.chrome, WebRTC without the device's addresses, the permission watch). Its
+ * dialogs are answered here as the server says (`dialogs`), and kept for it to read: the WebView tells DevTools of none,
+ * and with stealth no script of Pi's answers them in the page.
  */
 final class PiBrowser {
 
@@ -100,7 +113,15 @@ final class PiBrowser {
         ImageReader frames;
         Image latest;
         Presentation window;
+        /** With stealth: the permission watch's channel in its preload (the server finds it again in `tabs`); null without. */
+        String channel;
+        /** With stealth: whether its page's dialogs are accepted now, and those shown since the server last read them. */
+        boolean acceptDialogs;
+        final JSONArray shown = new JSONArray();
     }
+
+    /** The most dialogs kept for the server to read, the newest. */
+    private static final int DIALOGS_KEPT = 5;
 
     /** Pi's tabs by marker, oldest first (main thread). */
     private final Map<String, Tab> tabs = new LinkedHashMap<>();
@@ -164,19 +185,42 @@ final class PiBrowser {
 
         @Override
         public boolean onJsAlert(WebView view, String url, String message, JsResult result) {
-            result.cancel();
+            Tab tab = stealthy(view);
+
+            if (tab == null) {
+                result.cancel();
+            } else {
+                shown(tab, "alert", message, true);
+                result.confirm();
+            }
             return true;
         }
 
         @Override
         public boolean onJsConfirm(WebView view, String url, String message, JsResult result) {
-            result.cancel();
+            Tab tab = stealthy(view);
+
+            if (tab != null && tab.acceptDialogs) {
+                shown(tab, "confirm", message, true);
+                result.confirm();
+            } else {
+                if (tab != null) shown(tab, "confirm", message, false);
+                result.cancel();
+            }
             return true;
         }
 
         @Override
         public boolean onJsPrompt(WebView view, String url, String message, String defaultValue, JsPromptResult result) {
-            result.cancel();
+            Tab tab = stealthy(view);
+
+            if (tab != null && tab.acceptDialogs) {
+                shown(tab, "prompt", message, true);
+                result.confirm(defaultValue == null ? "" : defaultValue);
+            } else {
+                if (tab != null) shown(tab, "prompt", message, false);
+                result.cancel();
+            }
             return true;
         }
 
@@ -192,6 +236,27 @@ final class PiBrowser {
             callback.invoke(origin, false, false);
         }
     };
+
+    /** The tab of `view` when it was made with stealth (its dialogs are answered here), else null (main thread). */
+    private Tab stealthy(WebView view) {
+        for (Tab tab : tabs.values()) {
+            if (tab.page == view) return tab.channel == null ? null : tab;
+        }
+        return null;
+    }
+
+    /** Keep a dialog the page showed, as the server words it ("confirm: Leave?"), the newest DIALOGS_KEPT (main thread). */
+    private static void shown(Tab tab, String type, String message, boolean accepted) {
+        String text = message == null ? "" : message;
+
+        if (text.length() > 300) text = text.substring(0, 300);
+        try {
+            tab.shown.put(new JSONObject().put("text", type + ": " + text).put("accepted", accepted));
+        } catch (JSONException e) {
+            Log.w(TAG, "browser dialog: " + e);
+        }
+        while (tab.shown.length() > DIALOGS_KEPT) tab.shown.remove(0);
+    }
 
     PiBrowser(Context context, Supplier<String> token, BooleanSupplier serving) {
         this.context = context;
@@ -257,18 +322,32 @@ final class PiBrowser {
                         JSONArray list = new JSONArray();
                         for (Map.Entry<String, Tab> tab : tabs.entrySet()) {
                             String url = tab.getValue().page.getUrl();
-                            list.put(new JSONObject().put("marker", tab.getKey()).put("url", url == null ? "" : url));
+                            JSONObject each = new JSONObject().put("marker", tab.getKey()).put("url", url == null ? "" : url);
+                            if (tab.getValue().channel != null) each.put("channel", tab.getValue().channel);
+                            list.put(each);
                         }
                         reply.put("tabs", list);
                         popups(request.getString("popups"));
                     } else if (op.equals("open")) {
                         popups(request.getString("popups"));
-                        open(request.getString("marker"), request.getInt("width"), request.getInt("height"));
+                        open(request.getString("marker"), request.getInt("width"), request.getInt("height"), request.optJSONObject("stealth"));
                     } else if (op.equals("popups")) {
                         popups(request.getString("popups"));
                     } else if (op.equals("window")) {
                         boolean open = request.getBoolean("open");
-                        window(request.getString("marker"), open, open ? request.getInt("width") : 0, open ? request.getInt("height") : 0);
+                        window(request.getString("marker"), open, open ? request.getInt("width") : 0, open ? request.getInt("height") : 0,
+                                open ? request.optJSONObject("stealth") : null);
+                    } else if (op.equals("dialogs")) {
+                        // A tab with stealth: accept its dialogs (or not) from now, or read those shown since the last read.
+                        Tab tab = tabs.get(request.getString("marker"));
+                        if (tab == null) throw new IllegalArgumentException("there is no such tab");
+                        if (tab.channel == null) throw new IllegalStateException("the tab was made without stealth: its page answers its dialogs");
+                        if (request.has("accept")) {
+                            tab.acceptDialogs = request.getBoolean("accept");
+                        } else {
+                            reply.put("shown", new JSONArray(tab.shown.toString()));
+                            while (tab.shown.length() > 0) tab.shown.remove(0);
+                        }
                     } else if (op.equals("close")) {
                         if (request.has("marker")) close(request.getString("marker"));
                         else for (String marker : tabs.keySet().toArray(new String[0])) close(marker);
@@ -316,9 +395,9 @@ final class PiBrowser {
     }
 
     /** Make a tab, and load its marker: the server finds its page by it (main thread). */
-    private void open(String marker, int width, int height) {
+    private void open(String marker, int width, int height, JSONObject stealth) throws JSONException {
         if (tabs.containsKey(marker)) return;
-        make(marker, width, height).page.loadUrl("about:blank#" + marker);
+        make(marker, width, height, stealth).page.loadUrl("about:blank#" + marker);
     }
 
     /** What pages may do with window.open (browser.popups): allow, ask or off (main thread). */
@@ -342,7 +421,7 @@ final class PiBrowser {
      * The server's answer to a window a page asked to open: a tab of its own, at `width` × `height`, given to the page
      * (window.opener stays), or none, and the page's window closes (main thread).
      */
-    private void window(String marker, boolean open, int width, int height) {
+    private void window(String marker, boolean open, int width, int height, JSONObject stealth) throws JSONException {
         Window asked = windows.remove(marker);
         if (asked == null) throw new IllegalArgumentException("no window waits as " + marker);
         WebView.WebViewTransport transport = (WebView.WebViewTransport) asked.message.obj;
@@ -355,8 +434,8 @@ final class PiBrowser {
         Tab tab;
         try {
             // Not loaded: the page that opened it loads it.
-            tab = make(marker, width, height);
-        } catch (RuntimeException failed) {
+            tab = make(marker, width, height, stealth);
+        } catch (RuntimeException | JSONException failed) {
             transport.setWebView(null);
             asked.message.sendToTarget();
             throw failed;
@@ -377,9 +456,17 @@ final class PiBrowser {
      * Make a tab: a WebView of its own, on a display of its own, not loaded yet (a window's WebView must be fresh for the
      * page that opens it). Main thread.
      */
-    private Tab make(String marker, int width, int height) {
+    private Tab make(String marker, int width, int height, JSONObject stealth) throws JSONException {
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
             throw new IllegalStateException("Pi's browser needs a newer Android System WebView (110 or later): update it in the Play Store");
+        }
+        if (stealth != null) {
+            for (String feature : STEALTH_FEATURES) {
+                if (!WebViewFeature.isFeatureSupported(feature)) {
+                    throw new IllegalStateException("Pi's browser with stealth needs a newer Android System WebView (it lacks " + feature
+                            + "): update it in the Play Store, or turn stealth off in Settings › Pi's browser");
+                }
+            }
         }
         Tab tab = new Tab();
         float density = context.getResources().getDisplayMetrics().density;
@@ -419,6 +506,7 @@ final class PiBrowser {
         settings.setSupportMultipleWindows(true);
         settings.setJavaScriptCanOpenWindowsAutomatically(!"off".equals(popups));
         settings.setMediaPlaybackRequiresUserGesture(true);
+        if (stealth != null) asChrome(view, settings, stealth.getString("preload"));
         view.setWebChromeClient(chrome);
         view.setWebViewClient(new WebViewClient() {
             @Override
@@ -440,8 +528,48 @@ final class PiBrowser {
         tab.display = display;
         tab.frames = frames;
         tab.window = window;
+        tab.channel = stealth == null ? null : stealth.getString("channel");
         tabs.put(marker, tab);
         return tab;
+    }
+
+    /** What a WebView must support for a tab with stealth (PP-620). */
+    private static final String[] STEALTH_FEATURES = {
+        WebViewFeature.USER_AGENT_METADATA, WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST, WebViewFeature.DOCUMENT_START_SCRIPT,
+    };
+
+    /**
+     * A tab with stealth (PP-620), before it loads anything: Chrome on Android's user agent and Client Hints for this
+     * device, no X-Requested-With (the app's package name, on every request a WebView makes), Chrome's viewport, and
+     * `preload` in every frame at its document's start (main thread).
+     *
+     * The Requested-With allow list is deprecated in AndroidX WebKit 1.15 (WebView's removal of the header was
+     * cancelled, so apps no longer need it to keep it); an empty one is still how an app has WebView leave it out.
+     */
+    @SuppressWarnings("removal")
+    private void asChrome(WebView view, WebSettings settings, String preload) {
+        // The WebView's own Client Hints first: Chrome's are the same but for the brand (and Build's model and version).
+        UserAgentMetadata own = WebSettingsCompat.getUserAgentMetadata(settings);
+        List<ChromeIdentity.Brand> brands = new ArrayList<>();
+        for (UserAgentMetadata.BrandVersion brand : own.getBrandVersionList()) {
+            brands.add(new ChromeIdentity.Brand(brand.getBrand(), brand.getMajorVersion(), brand.getFullVersion()));
+        }
+        List<UserAgentMetadata.BrandVersion> chrome = new ArrayList<>();
+        for (ChromeIdentity.Brand brand : ChromeIdentity.brands(brands)) {
+            chrome.add(new UserAgentMetadata.BrandVersion.Builder().setBrand(brand.name).setMajorVersion(brand.major).setFullVersion(brand.full).build());
+        }
+        WebSettingsCompat.setUserAgentMetadata(settings, new UserAgentMetadata.Builder(own)
+                .setBrandVersionList(chrome)
+                .setPlatform("Android")
+                .setPlatformVersion(ChromeIdentity.platformVersion(Build.VERSION.RELEASE))
+                .setModel(ChromeIdentity.model(Build.MODEL))
+                .build());
+        settings.setUserAgentString(ChromeIdentity.userAgent(WebSettings.getDefaultUserAgent(context)));
+        WebSettingsCompat.setRequestedWithHeaderOriginAllowList(settings, Collections.emptySet());
+        // As Chrome lays a page out: its meta viewport, or 980 px wide and zoomed out to fit for a page without one.
+        settings.setUseWideViewPort(true);
+        settings.setLoadWithOverviewMode(true);
+        WebViewCompat.addDocumentStartJavaScript(view, preload, Collections.singleton("*"));
     }
 
     /** This device or its local network, by the address written: the app's server, the owner's machines. */

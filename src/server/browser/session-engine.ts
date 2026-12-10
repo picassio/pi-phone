@@ -350,9 +350,9 @@ export class SessionEngine implements EveryMember<BrowserEngine> {
         return this.#engine.keepsWindow === true;
     }
 
-    /** The engine's stealth for its pages, if it has any (PP-619): this session's tabs are its pages too. */
-    async stealth(): Promise<StealthOptions | undefined> {
-        return await this.#engine.stealth?.();
+    /** The engine's stealth for its page `tab`, if it has any (PP-619; per tab on the phone, PP-620): this session's tabs are its pages too. */
+    async stealth(tab: string): Promise<StealthOptions | undefined> {
+        return await this.#engine.stealth?.(tab);
     }
 
     /** This session's tabs, oldest first: its own, and any nobody owns (taken now). */

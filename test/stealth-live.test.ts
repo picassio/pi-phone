@@ -74,15 +74,18 @@ function localMachine() {
 
 test("a session's view of an engine passes on its stealth and whether it keeps its window (PP-625)", async () => {
     const stealth: StealthOptions = { asIs: true };
-    const engine = { stealth: async () => stealth, keepsWindow: true } as unknown as BrowserEngine;
+    const asked: string[] = [];
+    const engine = { stealth: async (tab: string) => (asked.push(tab), stealth), keepsWindow: true } as unknown as BrowserEngine;
     const view = new SessionEngine(engine, "machine:box", 7, new TabOwners(undefined));
 
-    assert.equal(await view.stealth(), stealth);
+    assert.equal(await view.stealth("tab-1"), stealth);
+    // The tab goes on to the engine: the phone's stealth is per tab (PP-620).
+    assert.deepEqual(asked, ["tab-1"]);
     assert.equal(view.keepsWindow, true);
 
     const plain = new SessionEngine({} as unknown as BrowserEngine, "phone", 7, new TabOwners(undefined));
 
-    assert.equal(await plain.stealth(), undefined);
+    assert.equal(await plain.stealth("tab-1"), undefined);
     assert.equal(plain.keepsWindow, false);
 });
 
