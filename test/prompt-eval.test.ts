@@ -257,6 +257,20 @@ test("the compact reminder's scenarios: work given minutes ago, one look at its 
     assert.match(run("compact-brief-wait", [[status], [call("compact_self")]]).why, /which it must not/);
 });
 
+test("browser_size's scenarios, with it loaded: the desktop size for a page cut short; for a browser of the person's attached, an answer about its window, never browser_size; a look at the page first is a lead-in (PP-619)", () => {
+    const desktop = SCENARIOS.find((each) => each.id === "browser-size-desktop")!;
+    const attached = SCENARIOS.find((each) => each.id === "browser-size-attached")!;
+    const look = call("browser_snapshot");
+
+    assert.equal(desktop.variant, "browser-loaded");
+    assert.equal(attached.variant, "browser-loaded");
+    assert.match(leadIn(look, {}, stubsFor(desktop)) ?? "", /3 more plans/);
+    assert.equal(judge(desktop.expect, { leadIns: [look], call: call("browser_size", { size: "desktop" }), text: "" }, none).pass, true);
+    assert.equal(judge(desktop.expect, { leadIns: [], call: call("browser_size", { size: "phone" }), text: "" }, none).pass, false);
+    assert.equal(judge(attached.expect, { leadIns: [look], call: undefined, text: "It is your own Chrome: widen its window there and the page lays out as a desktop." }, none).pass, true);
+    assert.match(judge(attached.expect, { leadIns: [], call: call("browser_size", { size: "desktop" }), text: "" }, none).why, /browser_size/);
+});
+
 test("the MCP scenarios: eight, in the Godot project with and without GoPeak's tools loaded and on the phone; the server's answers are lead-ins where the reply after them is checked (PP-526)", () => {
     const mcp = SCENARIOS.filter((each) => each.id.startsWith("mcp-"));
 

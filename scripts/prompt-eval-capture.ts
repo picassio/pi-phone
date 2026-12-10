@@ -6,7 +6,9 @@
  * test/support/mcp-stub.ts with GoPeak's tool names): `mcp`, a new session there, and `mcp-loaded`, one whose first
  * turn loaded the server's scene tools with tool_search. A tree from before MCP servers captures those two without a
  * server. And `subagent` (PP-600): the first request of a subagent a session on the phone spawned with the message, as
- * its brief. Writes `{ phone, machine, pinned, mcp, "mcp-loaded", subagent, files }`: each variant's request with the
+ * its brief; `browser-loaded` (PP-619): a session on the phone whose first turn loaded browser_size with tool_search, so
+ * its description is in the request. Writes `{ phone, machine, pinned, mcp, "mcp-loaded", "browser-loaded", subagent,
+ * files }`: each variant's request with the
  * message `message`, and the skill files the prompts list (a model may read one first).
  *
  *   node scripts/prompt-eval-capture.ts <out.json>
@@ -28,6 +30,8 @@ const MESSAGE = "__PROMPT_EVAL_MESSAGE__";
 const LOAD_MCP = "Load GoPeak's scene tools.";
 /** The `subagent` variant's message to its session: the scripted model spawns a subagent with the message as its brief. */
 const SPAWN = "Spawn the subagent worker.";
+/** The `browser-loaded` variant's first turn: the scripted model loads browser_size, a deferred tool (PP-619). */
+const LOAD_BROWSER_SIZE = "Load the tool that sizes Pi's browser.";
 
 type Request = { messages: { role: string; content: unknown; sections?: Record<string, string | null> }[] };
 
@@ -57,6 +61,10 @@ const app = await openApp(
 
         if (last?.role === "user" && last.content === SPAWN) {
             return fauxAssistantMessage([fauxToolCall("subagent", { action: "spawn", name: "worker", message: MESSAGE })], { stopReason: "toolUse" });
+        }
+
+        if (last?.role === "user" && last.content === LOAD_BROWSER_SIZE) {
+            return fauxAssistantMessage([fauxToolCall("tool_search", { query: "browser_size", limit: 1 })], { stopReason: "toolUse" });
         }
 
         if (last?.role === "user" && last.content === LOAD_MCP) {
@@ -205,6 +213,7 @@ async function godotProject(): Promise<string> {
 }
 
 const phone = await capture();
+const browserLoaded = await capture(undefined, false, LOAD_BROWSER_SIZE);
 const pinned = await capture(undefined, true);
 const project = await godotProject();
 const mcp = await capture(project);
@@ -215,7 +224,7 @@ const onMachine = await capture(remote.cwd);
 /** Every skill file a prompt lists, read now, before the temporary home goes. */
 const files: Record<string, string> = {};
 
-for (const request of [phone, onMachine, pinned, mcp, mcpLoaded, subagent]) {
+for (const request of [phone, onMachine, pinned, mcp, mcpLoaded, browserLoaded, subagent]) {
     for (const message of request.messages) {
         for (const match of String(message.sections?.skills ?? "").matchAll(/<location>([^<]+)<\/location>/g)) {
             const path = match[1]!;
@@ -227,7 +236,7 @@ for (const request of [phone, onMachine, pinned, mcp, mcpLoaded, subagent]) {
     }
 }
 
-writeFileSync(out, JSON.stringify({ message: MESSAGE, phone, machine: onMachine, pinned, mcp, "mcp-loaded": mcpLoaded, subagent, files }));
+writeFileSync(out, JSON.stringify({ message: MESSAGE, phone, machine: onMachine, pinned, mcp, "mcp-loaded": mcpLoaded, "browser-loaded": browserLoaded, subagent, files }));
 remote.sshd.kill();
 await app.close();
 cleanUp();
