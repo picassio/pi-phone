@@ -36,7 +36,7 @@ import { UsageLimits, type UsageWindow, windowsOf } from "./usage-limits.ts";
 import { LimitGate, type LimitTuning, noWait, type WaitView, type Waiting } from "./limit-gate.ts";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
-import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/chord/context";
 import { clampThinkingLevel, getCurrentSystemMessage, type ModelThinkingLevel } from "@earendil-works/pi-ai";
 import {
     formatSkillsForPrompt,
@@ -168,7 +168,8 @@ import { Para } from "./para.ts";
 import { CAPTURE_EXTENSION, ParaCapture } from "./para-capture.ts";
 import { PiSessions } from "./pi-sessions.ts";
 import { type Machine, Machines } from "./machines.ts";
-import { exportsOf, MachineTools, machineSkillsDir, sessionEnvOf, TOOLS, TOOLS_BIN } from "./machine-tools.ts";
+import { exportsOf, MachineTools, machineSkillsDir, RELAY_TOOL, sessionEnvOf, TOOLS_BIN, toolsOffered } from "./machine-tools.ts";
+import { type ExtensionState, extensionFolder, openFolderScript, type RelayAccess, RelayEngine, RelayHost, relayPlace, relayReport, type RelayStatus } from "./browser/relay-engine.ts";
 import { MachineSkills, machineSkillsText, type SkillBundle, skillBundle } from "./machine-skills.ts";
 import { FORMAL_MODULE, FORMAL_SKILLS } from "./formal-checks.ts";
 import { BUILDER_MODULE, BUILDER_SKILLS } from "./extension-builder.ts";
@@ -476,7 +477,16 @@ function countSubagents(
 }
 
 /** A machine as Pi's browser needs it (PP-274): connected or not, its system, and its setting `browser.machineMode`. */
-export type BrowserMachineInfo = { id: string; name: string; connected: boolean; platform?: string; browserMode?: MachineBrowserMode; chromeProfile?: string };
+export type BrowserMachineInfo = {
+    id: string;
+    name: string;
+    connected: boolean;
+    platform?: string;
+    browserMode?: MachineBrowserMode;
+    chromeProfile?: string;
+    /** The Chrome relay machine tool's version installed there (PP-636). */
+    relay?: string;
+};
 
 export interface OpenOptions {
     dataDir: string;
@@ -643,6 +653,9 @@ export class PocketApp {
     readonly #browserPlaces: BrowserPlaces;
     /** Browsers Pi attached to (`browser_attach`, PP-274), by session: one each, while the server runs. */
     readonly #attached = new Map<number, { place: string; engine: AttachedEngine; machine: string }>();
+    /** The Chrome relay's hosts (PP-636), by machine id: one each, while pi-phone holds it; and those starting. */
+    readonly #relays = new Map<string, RelayHost>();
+    readonly #relayStarts = new Map<string, Promise<RelayHost>>();
     /**
      * Web account providers (PP-632), while the setting `webauth.providers` is on; and the sign-ins' browsers the
      * Browser panel shows (`webauth:<site>#<session>`), none of them in `#browsers` or `TabOwners`.
@@ -1214,7 +1227,14 @@ export class PocketApp {
             now: () => this.now(),
         });
         this.officecli = new OfficeCli({ dataDir: options.dataDir, ...options.officecli });
-        this.machineTools = new MachineTools(this.places, (id) => this.machines.get(id), (id, tools) => this.machines.setTools(id, tools), TOOLS, options.crdRun);
+        this.machineTools = new MachineTools(
+            this.places,
+            (id) => this.machines.get(id),
+            (id, tools) => this.machines.setTools(id, tools),
+            // The Chrome relay is offered only while its setting is on (PP-636).
+            () => toolsOffered(this.config.browserRelay),
+            options.crdRun,
+        );
         this.machineSkills = new MachineSkills(this.places);
         this.library = new Library(options.dataDir);
         this.officecli.install();
@@ -1765,6 +1785,12 @@ export class PocketApp {
             browserWhere: (place) => this.browserWhere(place),
             attachBrowser: (cwd, session, options, ask) => this.attachBrowser(cwd, session, options, ask),
             detachBrowser: (session) => this.detachBrowser(session),
+            browserRelay: () => this.config.browserRelay,
+            attachRelay: (session, options, ask) => this.attachRelay(session, options, ask),
+            relayReport: (machine) => relayReport(this.relayStatus(machine, 30)),
+            relayCheck: async (machine) => relayReport(await this.relayConnect(machine)),
+            relayOpenFolder: (machine) => this.relayOpenFolder(machine),
+            relayDisconnect: (machine) => relayReport(this.relayDisconnect(machine)),
             browserRunModel: (id) => this.sessionMeta(this.rootOf(id))?.browserRunModel ?? this.config.browserRunModel,
             browserTestSites: () => this.config.browserTestSites,
             browserEval: () => this.config.browserEval,
@@ -4768,6 +4794,7 @@ export class PocketApp {
             ...(machine.remote === undefined ? {} : { platform: machine.remote.platform }),
             ...(machine.browserMode === undefined ? {} : { browserMode: machine.browserMode }),
             ...(machine.chromeProfile === undefined ? {} : { chromeProfile: machine.chromeProfile }),
+            ...(machine.tools?.[RELAY_TOOL.id] === undefined ? {} : { relay: machine.tools[RELAY_TOOL.id] }),
         }));
     }
 
@@ -4836,7 +4863,7 @@ export class PocketApp {
         }
 
         if (place.startsWith("attach:")) {
-            throw new HttpError(404, "That browser is no longer attached: attach it again (browser_attach).");
+            throw new HttpError(404, place.endsWith(":relay") ? "Pi's browser no longer uses that Chrome: use it again (browser_relay)." : "That browser is no longer attached: attach it again (browser_attach).");
         }
 
         const machine = place === "phone" ? undefined : /^machine:(.+)$/.exec(place)?.[1];
@@ -4925,6 +4952,25 @@ export class PocketApp {
                     if (!written.ok) {
                         throw new Error(`Could not copy the file to ${machine.name}: ${written.error.message}`);
                     }
+                },
+                // A program that keeps running there (the Chrome relay's host, PP-636), through pi-env's daemon: stopping
+                // it cancels its command there; the daemon ends what it started when its ssh ends (the server stopped).
+                launch: (command, onOutput) => {
+                    const abort = new AbortController();
+                    let out = "";
+                    const ended = env()
+                        .exec(remote.platform === "windows" ? command : ["sh", "-c", command], {
+                            cwd: remote.home,
+                            // As long as pi-phone holds it: the host ends with pi-phone's connection, or when stopped here.
+                            timeout: 7 * 86_400,
+                            onOutput: (chunk) => {
+                                out += chunk;
+                                onOutput(chunk);
+                            },
+                        }, withAbortSignal(abort.signal, context))
+                        .then((result) => (result.ok ? { code: result.value.exitCode, out } : { code: -1, out: `${out}\n${result.error.message}` }));
+
+                    return { ended, stop: () => abort.abort() };
                 },
                 forward: async (port) => {
                     // Chrome's DevTools listens on 127.0.0.1 alone: `localhost` there may be ::1 (Windows).
@@ -5526,7 +5572,261 @@ export class PocketApp {
         this.#browserPlacesChanged();
         this.#log(`browser: session ${session} detached from ${attached.engine.label}`);
 
+        // Through the relay (PP-636): the person's tabs are theirs again, and its host ends there with its token.
+        if (attached.place === relayPlace(attached.machine)) {
+            this.#relays.get(attached.machine)?.stop("Pi's browser let go");
+
+            return `Pi's browser let go of ${attached.engine.label}: every tab there is the person's again, and the relay stopped. This session browses where it did before it attached.`;
+        }
+
         return `Pi's browser let go of ${attached.engine.label}: it runs on, with its tabs. This session browses where it did before it attached.`;
+    }
+
+    /** The Chrome relay on a machine (PP-636): only while the setting browser.relay is on. */
+    #relayMachine(wanted: string): BrowserMachineInfo {
+        if (!this.config.browserRelay) {
+            throw new HttpError(409, "The Chrome relay is off: the owner turns it on with the setting browser.relay (Settings › Pi's browser).");
+        }
+
+        return this.#browserMachine(wanted);
+    }
+
+    /** What the relay needs of a machine: its host started there (output as it comes), a port forwarded, its desktop. */
+    #relayAccess(id: string): RelayAccess {
+        const access = this.#machineAccess(id);
+        const launch = access.launch;
+
+        if (launch === undefined) {
+            throw new HttpError(409, `pi-phone cannot start a program that keeps running on ${access.name}.`);
+        }
+
+        return {
+            name: access.name,
+            home: access.home,
+            windows: this.#browserMachine(id).platform === "windows",
+            run: access.run,
+            writeFile: access.writeFile,
+            forward: access.forward,
+            launch,
+        };
+    }
+
+    /** The relay's host on a machine: the one running, or started now (its extension may connect after). */
+    async #relayHost(id: string): Promise<RelayHost> {
+        const running = this.#relays.get(id);
+
+        if (running !== undefined && !running.ended) {
+            return running;
+        }
+
+        let starting = this.#relayStarts.get(id);
+
+        if (starting === undefined) {
+            // One just stopped lets go of its port there first (Disconnect, then Check connection).
+            const previous = running?.exited ?? Promise.resolve();
+
+            starting = Promise.race([previous, new Promise((resolve) => setTimeout(resolve, 5000))]).then(() => RelayHost.start(this.#relayAccess(id), (line) => this.#log(line)).then((host) => {
+                this.#relays.set(id, host);
+                host.onEnd = () => {
+                    // A session driving it lets go: its tabs are the person's (they were, the relay is gone).
+                    for (const [session, each] of this.#attached) {
+                        if (each.place === relayPlace(id)) {
+                            void this.detachBrowser(session).catch((error: unknown) => this.#log(`browser: detaching session ${session} from the relay: ${describe(error)}`));
+                        }
+                    }
+
+                    this.#relayChanged(id);
+                };
+                host.cdp.on("Relay.extension", () => this.#relayChanged(id));
+                this.#relayChanged(id);
+
+                return host;
+            }));
+            this.#relayStarts.set(id, starting);
+            void starting.finally(() => this.#relayStarts.delete(id)).catch(() => {});
+        }
+
+        return starting;
+    }
+
+    /** The owner's tabs hear that a machine's relay changed (Settings › Machines › Chrome relay reads it again). */
+    #relayChanged(id: string): void {
+        for (const client of this.#clients) {
+            if (client.user.role === "owner") {
+                client.send("relay-changed", { machine: id });
+            }
+        }
+    }
+
+    /**
+     * The Chrome relay on a machine (Settings › Machines › Chrome relay, browser_relay status): installed, where its
+     * extension's folder is there, whether its host runs and the extension is connected, which session drives it, and the
+     * newest commands of its audit.
+     */
+    relayStatus(wanted: string, auditLimit = 20): RelayStatus {
+        const machine = this.#relayMachine(wanted);
+        const installed = machine.relay;
+        const host = this.#relays.get(machine.id);
+        const driver = [...this.#attached].find(([, each]) => each.place === relayPlace(machine.id));
+
+        return {
+            machine: machine.name,
+            platform: machine.platform ?? "",
+            installed: installed ?? null,
+            extensionFolder: installed === undefined ? null : extensionFolder(this.#machineAccess(machine.id).home, installed),
+            running: host !== undefined && !host.ended,
+            // The last host's audit stays after it ended (until the next starts).
+            ...(host === undefined ? {} : host.ended ? { audit: host.audit(auditLimit) } : { port: host.port, startedAt: host.startedAt, extension: host.extension, audit: host.audit(auditLimit) }),
+            session: driver?.[0] ?? null,
+        };
+    }
+
+    /** Start the relay's host on a machine and wait for the extension (Settings' Check connection, browser_relay connect). */
+    async relayConnect(wanted: string): Promise<RelayStatus> {
+        const machine = this.#relayMachine(wanted);
+        const host = await this.#relayHost(machine.id);
+
+        await host.extensionReady().catch((error: unknown) => {
+            throw new HttpError(409, describe(error));
+        });
+
+        return this.relayStatus(machine.id);
+    }
+
+    /** Stop the relay on a machine (Settings' Disconnect, browser_relay disconnect): a session driving it lets go. */
+    relayDisconnect(wanted: string): RelayStatus {
+        const machine = this.#relayMachine(wanted);
+
+        this.#relays.get(machine.id)?.stop("disconnected by the owner");
+
+        return this.relayStatus(machine.id);
+    }
+
+    /** Open the extension's folder in the machine's file manager, in its desktop (Settings' Open folder). */
+    async relayOpenFolder(wanted: string): Promise<string> {
+        const status = this.relayStatus(wanted);
+        const machine = this.#relayMachine(wanted);
+
+        if (status.extensionFolder === null) {
+            throw new HttpError(409, `The Chrome relay is not installed on ${machine.name}: install it there first (Settings › Machines › Install tools).`);
+        }
+
+        const { code } = await this.#machineAccess(machine.id).run(openFolderScript(status.extensionFolder, machine.platform ?? "linux", this.computerControl.prepareOf(machine.id)), 60);
+
+        if (code !== 0) {
+            throw new HttpError(
+                409,
+                code === 21
+                    ? `Nobody is signed in to a desktop on ${machine.name}: sign in there, or open ${status.extensionFolder} yourself.`
+                    : code === 7
+                      ? `${machine.name} has no desktop display for pi-phone (the desktop setup line in Menu › Computer control): open ${status.extensionFolder} there yourself.`
+                      : `Could not open the folder on ${machine.name} (exit ${code}): open ${status.extensionFolder} there yourself.`,
+            );
+        }
+
+        return `The extension's folder is open on ${machine.name}: ${status.extensionFolder}.`;
+    }
+
+    /**
+     * Attach a session's browser to the person's own Chrome on a machine through the Chrome relay (PP-636, browser_relay):
+     * its host started there, pi-phone's extension connected from that Chrome, then the owner's card naming the tab in
+     * front there (`tab: "active"`, the default) or none (`"none"`: only the tabs Pi opens there). Allowed, that tab and
+     * the tabs Pi opens are this session's; the person's other tabs stay theirs. browser_detach lets go (and stops it).
+     */
+    async attachRelay(
+        session: number,
+        options: { machine: string; tab?: "active" | "none" },
+        ask: (request: { subject: string; reason: string }) => Promise<{ allow: boolean; by: string }>,
+    ): Promise<string> {
+        const machine = this.#relayMachine(options.machine);
+        const place = relayPlace(machine.id);
+
+        if (this.#attached.has(session)) {
+            throw new HttpError(409, `This session's browser is attached to ${this.#attached.get(session)!.engine.label} already: detach it first (browser_detach).`);
+        }
+
+        const holder = [...this.#attached].find(([, each]) => each.place === place);
+
+        if (holder !== undefined) {
+            throw new HttpError(409, `Session ${holder[0]} uses the Chrome relay on ${machine.name}: only one session drives it at a time.`);
+        }
+
+        const host = await this.#relayHost(machine.id).catch((error: unknown) => {
+            throw new HttpError(502, describe(error));
+        });
+        let extension: ExtensionState;
+
+        try {
+            extension = await host.extensionReady();
+        } catch (error) {
+            host.stop("the extension did not connect");
+
+            throw new HttpError(409, describe(error));
+        }
+
+        const front = options.tab === "none" ? {} : await host.cdp.send<{ targetId?: string; title?: string; url?: string }>("Relay.activeTab");
+        const answer = await ask({
+            subject: [
+                `Let Pi's browser use your Chrome on ${machine.name}`,
+                `Machine: ${machine.name}`,
+                `Browser: ${extension.browser ?? "Chrome"} (pi-phone's relay extension)`,
+                front.targetId === undefined
+                    ? options.tab === "none"
+                        ? "Tabs: only those Pi opens there; yours stay yours"
+                        : "Tabs: only those Pi opens there (the tab in front is no web page); yours stay yours"
+                    : `Tab: ${(front.title ?? "").slice(0, 120) || "(untitled)"} — ${(front.url ?? "").slice(0, 200)}, and those Pi opens there`,
+            ].join("\n"),
+            reason: "This is your own Chrome with your sign-ins: Pi acts as you on the tab it gets. Chrome shows its debugging bar on a tab while Pi uses it; Cancel there, or Stop in the extension, takes it back.",
+        });
+
+        if (!answer.allow) {
+            host.stop("the owner said no");
+
+            return `${answer.by === "superseded" ? "The request was replaced" : `${answer.by} said no`}: Pi's browser does not use that Chrome.`;
+        }
+
+        host.who = `session ${session}`;
+        await host.cdp.send("Relay.who", { who: host.who });
+
+        const ownerKey = `relay:${machine.id}:${extension.instance ?? "chrome"}`;
+        const access = this.#machineAccess(machine.id);
+
+        if (front.targetId !== undefined) {
+            await host.cdp.send("Relay.grant", { targetId: front.targetId });
+            this.#tabOwners.set(ownerKey, front.targetId, session);
+        }
+
+        const label = `Your Chrome (relay)`;
+        const engine = new RelayEngine(
+            {
+                own: false,
+                stealth: { on: () => this.config.browserStealth },
+                log: (line) => this.#log(line),
+                name: machine.name,
+                home: access.home,
+                writeFile: access.writeFile,
+                // The host keeps its forward: it ends with it.
+                forward: { port: host.port, close: () => {} },
+                endpoint: { cdp: host.cdp, id: extension.instance ?? "chrome", browser: extension.browser ?? "Chrome", userAgent: extension.userAgent ?? "", headless: false },
+                remotePort: host.port,
+                label,
+                session,
+                owners: this.#tabOwners,
+                ownerKey,
+            },
+            host,
+        );
+        const browser = this.#makeBrowser(engine, place, machine.name, session, label);
+
+        this.#attached.set(session, { place, engine, machine: machine.id });
+        this.#browsers.set(`${place}#${session}`, browser);
+        this.#browserPlacesChanged();
+        this.#relayChanged(machine.id);
+        this.#log(`browser: session ${session} uses the Chrome relay on ${machine.name}${front.targetId === undefined ? "" : " (the tab in front, given)"}`);
+
+        return `Pi's browser uses your Chrome on ${machine.name} through the relay. ${
+            front.targetId === undefined ? "This session has only the tabs it opens there (browser_new_tab or browser_open)." : "This session has the tab that was in front there, and those it opens; the person's other tabs stay theirs."
+        } Every browser_* tool works there now; browser_detach lets go and stops the relay.`;
     }
 
     /** Send a tab's board its subagents, unless they are what it last got. */
@@ -8526,6 +8826,28 @@ export class PocketApp {
         }
     }
 
+    /**
+     * The Chrome relay (Settings › Pi's browser, PP-636, the setting browser.relay): off stops every relay (a session
+     * using one lets go) and hides its machine tool. The owner's.
+     */
+    setBrowserRelay(user: User, on: unknown): void {
+        if (user.role !== "owner") {
+            throw new HttpError(403, "Only the owner can do that");
+        }
+
+        if (typeof on !== "boolean") {
+            throw new HttpError(400, "The Chrome relay is on (true) or off (false).");
+        }
+
+        this.config.browserRelay = on;
+
+        if (!on) {
+            for (const host of this.#relays.values()) {
+                host.stop("the setting browser.relay is off");
+            }
+        }
+    }
+
     /** Settings › Hooks (PP-419, `hooks.ts`): each hook, on or off, and the built-in behaviours beside them. The owner's. */
     hooksView(user: User): HooksView {
         if (user.role !== "owner") {
@@ -9497,6 +9819,11 @@ export class PocketApp {
             this.mediaSync.close();
             this.phoneControl.close();
             this.computerControl.close();
+
+            // The Chrome relay's hosts end with pi-phone, their tokens with them (PP-636).
+            for (const host of this.#relays.values()) {
+                host.stop("pi-phone's server stopped");
+            }
             this.voice.endAll();
             // Each call's connection closed (bounded: one that OpenAI does not answer is ended) and what was said kept,
             // before the storage closes: a stopping server waits for no socket (PP-198).

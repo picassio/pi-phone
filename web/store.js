@@ -1226,6 +1226,8 @@ const handlers = {
     browser: (data) => setPiBrowser(data),
     // A session chose where it browses, or attached to a browser on a machine, or let it go (PP-274).
     "browser-places": (data) => setChanged({ browserPlaces: kept(store.state.browserPlaces, data.places ?? {}) }),
+    // A machine's Chrome relay changed (PP-636): its row in Settings › Machines reads it again.
+    "relay-changed": (data) => store.set((state) => ({ relayRev: { ...state.relayRev, [data.machine]: (state.relayRev?.[data.machine] ?? 0) + 1 } })),
     "browser-frame": (data) => {
         for (const listener of browserFrameListeners) {
             listener(data);

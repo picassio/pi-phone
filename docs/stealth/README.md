@@ -34,6 +34,30 @@ hooked in the page's world; a click's path (at least 14 trusted moves, up to 3 c
 landing point; typing's keys and codes, and Vietnamese composition (`compositionupdate` "Tiê", `compositionend`
 "Tiếng"); a scroll in several wheel events; no input to a hidden tab.
 
+## Every tier and browser (PP-617), with the Chrome relay (PP-636)
+
+Three tiers × two browsers, and the relay: the person's own Chrome with no flag. Each row's numbers are where its
+link says; the relay's are new (devbox-01, Playwright's Chromium 159 as a window on Xvfb with pi-phone's extension
+loaded unpacked and no other flag, no DevTools port, Pi's browser through the relay on the tab in front:
+`DISPLAY=… node scripts/stealth-detectors.ts --mode relay`).
+
+| Tier | Browser | How Pi reaches it | sannysoft | creepjs headless / like headless / stealth | Measured in |
+|---|---|---|---|---|---|
+| Phone | pi-phone's WebView | DevTools over the app's socket | 4 red of 11 before; after once the APK is in | 0 % / 50 % / 0 % before | [phone.md](phone.md) |
+| Phone | Your Chrome | None: Chrome on Android has no extensions, and gives an app no DevTools | n/a | n/a | |
+| Machine or VM | Chrome pi-phone starts, headless | the machine engine, stealth's flags | **0** failed | **0 %** / 50 % / 0 % | the table above |
+| Machine or VM | Chrome pi-phone starts, a window | the same, as a window | **0** failed | **0 %** / 50 % / 0 % | the table above |
+| Laptop or VM | Your Chrome (a copy of your profile) | a fixed DevTools port, nothing else | WebDriver passed, 0 FAIL/WARN (2 red: no WebGL on the VM) | 0 % / 50 % / 0 % | [real-chrome.md](real-chrome.md) |
+| Laptop or VM | Your Chrome, attached (`browser_attach`) | its remote debugging, turned on by you | as your Chrome is: nothing changed | as your Chrome is | [real-chrome.md](real-chrome.md) |
+| Laptop or VM | **Your Chrome through the relay** (`browser_relay`) | **pi-phone's extension (`chrome.debugger`): no flag, no DevTools port** | **WebDriver missing (passed), WebDriver Advanced passed, Chrome present, 0 FAIL/WARN** (WebGL: none, no GPU on the VM) | **0 % / 44 % / 0 %** | this table; `sannysoft-relay.jpg`, `creepjs-relay.jpg` |
+
+Through the relay `navigator.webdriver` is false in Pi's tab while the debugger is attached (also checked on every
+run of `test/chrome-relay-chrome.test.ts`, with its observer on a fixed port: port 0 alone would make it true).
+areyouheadless answered 502 (the site was down, as above). What the relay leaves to see: Chrome's "started debugging
+this browser" bar, shown to the person on the tab Pi uses (not to the page), and gone two idle minutes after; the
+extension has no content script and no web-accessible resource, so a page cannot find it; Pi's browser sends no
+`Runtime.enable` there and keeps the person's window, user agent and flags (as an attached browser: `keepsWindow`).
+
 ## What still shows
 
 - **"Like headless" 50 %** in creepjs: Linux desktop traits a person's Chrome on Linux has too (no Web Share, no

@@ -83,6 +83,12 @@ export type ToolSpec = {
      */
     npm?: { dir: string; bin: string };
     /**
+     * A Node program with no packages, run by the Node of its download (`whole`, `member` its node): `dir` (relative to
+     * APP_ROOT, or absolute in tests) is copied whole into `<version>/app/` and `main` there is what the wrapper runs;
+     * `with` (the same) is copied into `<version>/<its name>/` beside it (the relay's Chrome extension, PP-636).
+     */
+    script?: { dir: string; main: string; with?: { dir: string; name: string } };
+    /**
      * Installed by its own code, not by `installScript`: Chrome Remote Desktop (`crd.ts`), whose `assets` are empty, as
      * its download is checked by `signer` (its Authenticode signature) rather than a pinned sha256 (a rolling address).
      */
@@ -346,6 +352,36 @@ export const TLC_TOOL: ToolSpec = {
     },
 };
 
+/**
+ * The Chrome relay (PP-636): its host (`native/chrome-relay-host/relay-host.mjs`, no packages) run by Node 24.22.2 LTS of
+ * its own (nodejs.org's release, sums from its SHASUMS256.txt, as HyperFrames'), and pi-phone's Chrome extension
+ * (`native/chrome-relay/`) beside it in `extension/`, the folder the person loads unpacked in their Chrome. pi-phone
+ * starts the host only while Pi's browser uses it (`browser/relay-engine.ts`). Bumping Node, the host or the extension
+ * bumps `version`.
+ */
+export const RELAY_TOOL: ToolSpec = {
+    id: "relay",
+    name: "Chrome relay",
+    command: "pi-relay-host",
+    version: "1.0.0",
+    description: "Pi uses tabs of your own Chrome here that you give it, through pi-phone's Chrome extension: no remote debugging flag. The host runs only while Pi uses it.",
+    size: "about 110 MB (Node of its own)",
+    optIn: true,
+    whole: true,
+    script: { dir: "native/chrome-relay-host", main: "relay-host.mjs", with: { dir: "native/chrome-relay", name: "extension" } },
+    assets: {
+        "linux-x64": { url: `${NODE}/node-v24.22.2-linux-x64.tar.gz`, sha256: "361718c444e49af2ca5a110c83ba6a8901143f23ab285ebbef0341f391f482a9", member: "node-v24.22.2-linux-x64/bin/node" },
+        "linux-arm64": { url: `${NODE}/node-v24.22.2-linux-arm64.tar.gz`, sha256: "95c264150aceb7f3437a29fd6984924f5f8d1511ea3cbd6c508b83f6c555dae2", member: "node-v24.22.2-linux-arm64/bin/node" },
+        "darwin-arm64": { url: `${NODE}/node-v24.22.2-darwin-arm64.tar.gz`, sha256: "aa9549349e47dffaa42dcf95d6e06ade8c4bdafc980979883b88767670df385a", member: "node-v24.22.2-darwin-arm64/bin/node" },
+        "darwin-x64": { url: `${NODE}/node-v24.22.2-darwin-x64.tar.gz`, sha256: "d5e336d588c45be0c37dbd52cc29895593009ca4997a77a1fd02815131ed0e52", member: "node-v24.22.2-darwin-x64/bin/node" },
+        "windows-x64": { url: `${NODE}/node-v24.22.2-win-x64.zip`, sha256: "ca1bff5d8ead13c9f2ea404a176db46bd430704d5b5113734049fa365e7799e2", member: "node-v24.22.2-win-x64/node.exe" },
+        "windows-arm64": { url: `${NODE}/node-v24.22.2-win-arm64.zip`, sha256: "f47968c213105077f64c6510f007632c0ca2574802a0b5067c327c49abe1c468", member: "node-v24.22.2-win-arm64/node.exe" },
+    },
+};
+
+/** The tools offered: every one, but the Chrome relay only while its setting (`browser.relay`, PP-636) is on. */
+export const toolsOffered = (relay: boolean): readonly ToolSpec[] => (relay ? TOOLS : TOOLS.filter((tool) => tool.id !== RELAY_TOOL.id));
+
 /** The tools, as the list shows them. Versions and sums are pinned: OfficeCLI's and rg's from their releases' own sums. */
 export const TOOLS: readonly ToolSpec[] = [
     {
@@ -416,6 +452,7 @@ export const TOOLS: readonly ToolSpec[] = [
     HYPERFRAMES_TOOL,
     TLC_TOOL,
     CRD_TOOL,
+    RELAY_TOOL,
 ];
 
 /** One tool on one machine, as the list shows it. */
@@ -551,6 +588,10 @@ export function installScript(tool: ToolSpec, asset: Asset, home: string, window
         throw new Error(`${tool.name} is an npm app: its download must be Node's, unpacked whole, with bin/node as its member.`);
     }
 
+    if (tool.script !== undefined && (!whole || !/(\/bin\/node|\/node\.exe)$/.test(asset.member!))) {
+        throw new Error(`${tool.name} is a Node program: its download must be Node's, unpacked whole, with its node as its member.`);
+    }
+
     // Each download once, by its url: the asset's, and those of further programs that have their own.
     const downloads: (Download & { path: string })[] = [{ url: asset.url, sha256: asset.sha256, path: "$tmp/download" }];
 
@@ -609,7 +650,12 @@ export function installScript(tool: ToolSpec, asset: Asset, home: string, window
     const wrappers = [
         {
             command: tool.command,
-            text: wrapperOf(tool, `${base}/${program}`, home, npm === undefined ? (tool.args ?? []).map((arg) => arg.replaceAll("{dir}", base)) : [`${base}/app/${npm.bin}`]),
+            text: wrapperOf(
+                tool,
+                `${base}/${program}`,
+                home,
+                npm !== undefined ? [`${base}/app/${npm.bin}`] : tool.script !== undefined ? [`${base}/app/${tool.script.main}`] : (tool.args ?? []).map((arg) => arg.replaceAll("{dir}", base)),
+            ),
         },
         ...(asset.more ?? []).map((more) => ({ command: more.command, text: wrapperOf(tool, `${base}/${fileOf(more.command)}`, home) })),
     ];
@@ -668,6 +714,12 @@ export function installScript(tool: ToolSpec, asset: Asset, home: string, window
             : [...extract(), ...programs.map((each) => `chmod 755 ${dir}/${each.to}`)]),
         // An npm app: its pinned lockfile, installed by its own Node's npm, every package checked by its integrity, no
         // install scripts; npm's cache is the download folder's, gone after.
+        ...(tool.script === undefined
+            ? []
+            : [
+                  step("checking its program"),
+                  `if [ ! -f ${dir}/app/${q(tool.script.main)} ]; then echo "${tool.name}'s ${tool.script.main} is not in ${base}/app: nothing was installed." >&2; exit 5; fi`,
+              ]),
         ...(npm === undefined
             ? []
             : [
@@ -742,8 +794,8 @@ export class MachineTools {
     readonly #places: Places;
     readonly #machine: (id: string) => Machine;
     readonly #record: (id: string, tools: Record<string, string>) => void;
-    /** The tools offered: `TOOLS`; tests stand in their own. */
-    readonly catalog: readonly ToolSpec[];
+    /** The tools offered: `TOOLS` (as `toolsOffered` says, now); tests stand in their own. */
+    readonly #catalog: readonly ToolSpec[] | (() => readonly ToolSpec[]);
     /** Chrome Remote Desktop on the machines (`crd.ts`): installed from here, connected and removed by the app. */
     readonly crd: ChromeRemoteDesktop;
 
@@ -752,15 +804,20 @@ export class MachineTools {
         machine: (id: string) => Machine,
         /** Keep what is installed on the machine (`Machine.tools`), for the prompt of sessions there. */
         record: (id: string, tools: Record<string, string>) => void,
-        catalog: readonly ToolSpec[] = TOOLS,
+        catalog: readonly ToolSpec[] | (() => readonly ToolSpec[]) = TOOLS,
         /** How Chrome Remote Desktop's scripts run on a machine: through its pi-env daemon, unless a test stands in. */
         crdRun?: CrdRun,
     ) {
         this.#places = places;
         this.#machine = machine;
         this.#record = record;
-        this.catalog = catalog;
+        this.#catalog = catalog;
         this.crd = new ChromeRemoteDesktop((id) => this.#connected(id), crdRun ?? ((found, script, timeout, env) => this.#run(found, script, timeout, env)));
+    }
+
+    /** The tools offered now (the relay only while its setting is on, PP-636). */
+    get catalog(): readonly ToolSpec[] {
+        return typeof this.#catalog === "function" ? this.#catalog() : this.#catalog;
     }
 
     /** The machine's connected record, or why not. */
@@ -905,6 +962,15 @@ export class MachineTools {
                 await this.#placeApp(machine, tool, tool.npm.dir);
             }
 
+            // A Node program's folder, and what goes beside it (the relay's extension), before the script checks it.
+            if (tool.script !== undefined) {
+                await this.#placeFolder(machine, tool, tool.script.dir, "app");
+
+                if (tool.script.with !== undefined) {
+                    await this.#placeFolder(machine, tool, tool.script.with.dir, tool.script.with.name);
+                }
+            }
+
             const { code, out } = await this.#run(
                 machine,
                 installScript(tool, asset, machine.remote.home, machine.remote.platform === "windows"),
@@ -1014,18 +1080,24 @@ export class MachineTools {
 
     /** A tool's skills, from the phone's copy, beside it on the machine: `<tool>/<version>/skills/`. */
     async #placeSkills(machine: Machine & { remote: NonNullable<Machine["remote"]> }, tool: ToolSpec): Promise<void> {
-        const work = mkdtempSync(join(tmpdir(), "tool-skills-"));
+        await this.#placeFolder(machine, tool, tool.skills!, "skills");
+    }
+
+    /** A folder of the phone's copy (relative to APP_ROOT, or absolute), whole in `<tool>/<version>/<name>/` there. */
+    async #placeFolder(machine: Machine & { remote: NonNullable<Machine["remote"]> }, tool: ToolSpec, from: string, name: string): Promise<void> {
+        const work = mkdtempSync(join(tmpdir(), "tool-folder-"));
 
         try {
-            const archive = join(work, "skills.tar.gz");
+            const archive = join(work, `${name}.tar.gz`);
 
-            execFileSync("tar", ["-czf", archive, "-C", resolve(APP_ROOT, tool.skills!), "."]);
+            execFileSync("tar", ["-czf", archive, "-C", resolve(APP_ROOT, from), "."]);
             const env = this.#places.env(`machine:${machine.id}:${machine.remote.home}`);
-            const remote = `${machine.remote.home}/${TOOLS_DIR}/${tool.id}/${tool.version}/skills.tar.gz`;
-            const written = await env.writeFile(remote, readFileSync(archive), BACKGROUND_CONTEXT);
+            const folder = `${machine.remote.home}/${TOOLS_DIR}/${tool.id}/${tool.version}`;
+            const made = await env.createDir(folder, { recursive: true }, BACKGROUND_CONTEXT);
+            const written = made.ok ? await env.writeFile(`${folder}/${name}.tar.gz`, readFileSync(archive), BACKGROUND_CONTEXT) : made;
 
             if (!written.ok) {
-                throw new HttpError(502, `Could not copy ${tool.name}'s skills to ${machine.name}: ${written.error.message}`);
+                throw new HttpError(502, `Could not copy ${tool.name}'s ${name} to ${machine.name}: ${written.error.message}`);
             }
 
             const { code, out } = await this.#run(
@@ -1033,15 +1105,15 @@ export class MachineTools {
                 [
                     "set -e",
                     `D="$HOME/${TOOLS_DIR}/${tool.id}/${tool.version}"`,
-                    'rm -rf "$D/skills"',
-                    'mkdir -p "$D/skills"',
-                    'tar -xzf "$D/skills.tar.gz" -C "$D/skills"',
-                    'rm -f "$D/skills.tar.gz"',
+                    `rm -rf "$D/${name}"`,
+                    `mkdir -p "$D/${name}"`,
+                    `tar -xzf "$D/${name}.tar.gz" -C "$D/${name}"`,
+                    `rm -f "$D/${name}.tar.gz"`,
                 ].join("\n"),
             );
 
             if (code !== 0) {
-                throw new HttpError(502, `Could not unpack ${tool.name}'s skills on ${machine.name}: ${out.trim()}`);
+                throw new HttpError(502, `Could not unpack ${tool.name}'s ${name} on ${machine.name}: ${out.trim()}`);
             }
         } finally {
             rmSync(work, { recursive: true, force: true });

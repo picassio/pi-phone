@@ -47,7 +47,8 @@ test("ffmpeg 9.0.2: BtbN's GPL builds for Linux and Windows, Martin Riedl's for 
     assert.deepEqual(
         TOOLS.filter((tool) => toolOffer(tool).optIn).map((tool) => tool.id),
         // TLC (PP-316, 165 MB) and Chrome Remote Desktop (PP-263: it connects a machine to a Google account) neither.
-        ["ffmpeg", "hyperframes", "tlc", "crd"],
+        // The Chrome relay (PP-636): offered only while browser.relay is on, and never ticked.
+        ["ffmpeg", "hyperframes", "tlc", "crd", "relay"],
         "the others stay ticked",
     );
 });

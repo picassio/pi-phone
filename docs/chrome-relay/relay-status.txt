@@ -1,0 +1,34 @@
+browser_relay status, after browser_snapshot and browser_screenshot (test/chrome-relay-chrome.test.ts, devbox-01, 2026-12-10):
+
+The Chrome relay 1.0.0 is installed on devbox; its extension's folder there: ~/.pi/mobile/tools/relay/1.0.0/extension (Chrome: chrome://extensions, Developer mode, Load unpacked).
+Its host runs (port 47913 on 127.0.0.1 there, since 11:56:53 UTC); the extension is connected (Chrome/159.0.0.0).
+Session 3 uses it.
+Newest commands (UTC time, who, tab, method):
+11:56:53 pi-phone browser Relay.status
+11:56:53 pi-phone browser Relay.activeTab
+11:56:54 session 3 browser Relay.who
+11:56:54 session 3 browser Relay.grant
+11:56:54 session 3 browser Target.getTargets
+11:56:54 session 3 browser Target.attachToTarget
+11:56:54 session 3 E7690559CE32157F Page.enable
+11:56:54 session 3 E7690559CE32157F Page.getFrameTree
+11:56:54 session 3 E7690559CE32157F Page.createIsolatedWorld
+11:56:54 session 3 E7690559CE32157F Runtime.evaluate
+11:56:54 session 3 E7690559CE32157F Target.setAutoAttach
+11:56:54 session 3 E7690559CE32157F Runtime.evaluate
+11:56:54 session 3 E7690559CE32157F Page.addScriptToEvaluateOnNewDocument
+11:56:54 session 3 E7690559CE32157F Runtime.evaluate
+11:56:54 session 3 E7690559CE32157F Runtime.evaluate
+11:56:54 session 3 E7690559CE32157F Runtime.evaluate
+11:56:54 session 3 E7690559CE32157F Runtime.evaluate
+11:56:54 session 3 browser Target.getTargets
+11:56:54 session 3 E7690559CE32157F Runtime.evaluate
+11:56:54 session 3 E7690559CE32157F Runtime.evaluate
+11:56:54 session 3 E7690559CE32157F DOM.describeNode
+11:56:54 session 3 E7690559CE32157F Runtime.releaseObjectGroup
+11:56:54 session 3 E7690559CE32157F Runtime.evaluate
+11:56:54 session 3 E7690559CE32157F Page.getFrameTree
+11:56:54 session 3 E7690559CE32157F Runtime.evaluate
+11:56:54 session 3 browser Target.activateTarget
+11:56:54 session 3 E7690559CE32157F Page.captureScreenshot
+11:56:54 session 3 E7690559CE32157F Runtime.evaluate

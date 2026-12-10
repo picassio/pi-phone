@@ -701,6 +701,16 @@ export function appSettings(app: PocketApp): { settings: Setting[]; actions: App
             apply: (user, value) => app.setBrowserNetwork(user, onOff(value)),
         },
         {
+            id: "browser.relay",
+            area: "browser",
+            title: "Chrome relay: your own Chrome on a machine (browser_relay)",
+            help: "off (the default) or on: Pi's browser may use a tab of your own Chrome on a laptop or VM, without its remote debugging flag, through pi-phone's Chrome extension and the relay machine tool (Settings › Machines › Chrome relay). Each attach asks you on a card, and only the tab you chose (the one in front) and those Pi opens are Pi's; the extension's Stop takes every tab back. Off stops every relay and hides its machine tool.",
+            owner: true,
+            read: () => (app.config.browserRelay ? "on" : "off"),
+            choices: () => ["on", "off"],
+            apply: (user, value) => app.setBrowserRelay(user, onOff(value)),
+        },
+        {
             id: "browser.machineMode",
             area: "browser",
             title: "How Pi's browser runs on a machine",

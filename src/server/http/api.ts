@@ -3,7 +3,7 @@
  * which a form on another site cannot send. A conversation's routes are in `conversation-routes.ts`.
  */
 import { createReadStream, readdirSync, rmSync, statSync } from "node:fs";
-import { TOOLS, toolOffer } from "../machine-tools.ts";
+import { toolOffer } from "../machine-tools.ts";
 import { crdWord } from "../crd.ts";
 import type { ContextPart } from "../context-policy.ts";
 import type { SubagentPart } from "../subagent-defaults.ts";
@@ -1396,6 +1396,17 @@ export function createApi(options: HttpOptions, auth: Auth) {
                 return json(response, 200, { on: app.config.browserNetwork });
             }
 
+            // The Chrome relay's setting (Settings › Pi's browser › Chrome relay, PP-636).
+            if (second === "relay" && third === undefined && method === "GET") {
+                return json(response, 200, { on: app.config.browserRelay });
+            }
+
+            if (second === "relay" && third === undefined && method === "PUT") {
+                app.setBrowserRelay(user, (await readJson<{ on?: unknown }>(request)).on);
+
+                return json(response, 200, { on: app.config.browserRelay });
+            }
+
             // The panel's Network view of the tab in front (PP-635): the log browser_network reads, and its Clear.
             if (second === "network" && third === undefined && method === "GET") {
                 try {
@@ -2441,7 +2452,8 @@ export function createApi(options: HttpOptions, auth: Auth) {
             requireOwner(user);
 
             return json(response, 200, {
-                tools: TOOLS.map(toolOffer),
+                // The Chrome relay only while its setting is on (PP-636).
+                tools: app.machineTools.catalog.map(toolOffer),
             });
         }
 
@@ -2609,6 +2621,19 @@ export function createApi(options: HttpOptions, auth: Auth) {
                 const state = await failing(() => (body.remove === true ? app.machineTools.removeCrd(second) : crd.status(second)));
 
                 return json(response, 200, { state, word: crdWord(state) });
+            }
+
+            // The Chrome relay there (PP-636, Settings › Machines › Chrome relay): how it stands, and the owner's Check
+            // connection (starts its host, waits for the extension), Open folder (the extension's, in its file manager) and
+            // Disconnect (stops it; a session using it lets go). browser_relay does the same.
+            if (third === "relay") {
+                const body = await readJson<{ check?: unknown; disconnect?: unknown; openFolder?: unknown }>(request);
+
+                if (body.openFolder === true) {
+                    return json(response, 200, { said: await app.relayOpenFolder(second), status: app.relayStatus(second) });
+                }
+
+                return json(response, 200, body.check === true ? await app.relayConnect(second) : body.disconnect === true ? app.relayDisconnect(second) : app.relayStatus(second));
             }
 
             if (third === "tools") {

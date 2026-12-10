@@ -823,6 +823,17 @@ dự án thật.</sub>
     Các thẻ đó hiện trong khung, và mọi công cụ trình duyệt, Tiếp quản, thẻ đăng nhập và mã cùng cửa sổ trang mở
     đều dùng được; Đóng chỉ đóng các thẻ Pi mở; `browser_detach` (hoặc **Tách ra** trong khung) buông nó ra và để nó
     chạy tiếp. Việc gắn kéo dài đến khi máy chủ khởi động lại.
+  - **Chrome của chính bạn, không cần cờ: Chrome relay** (`browser_relay`, mặc định tắt: **Trình duyệt của Pi ›
+    Chrome relay**): Pi dùng một thẻ trong Chrome hằng ngày của bạn trên laptop hay VM mà không cần bật remote
+    debugging. Tích **Chrome relay** trong Cài công cụ của máy (Node riêng, relay host và extension của pi-phone), rồi
+    nạp extension một lần vào Chrome đó (**Cài đặt › Máy › Chrome relay** hiện thư mục của nó, mở thư mục ở đó, và các
+    bước: `chrome://extensions`, Developer mode, Load unpacked) và bấm **Kiểm tra kết nối**. Mỗi lần dùng, bạn duyệt trên
+    một thẻ ghi tab đang ở phía trước ở đó; chỉ tab đó và các tab Pi mở là của Pi, các tab khác vẫn của bạn. Chrome chỉ
+    hiện thanh debug trên tab khi Pi đang dùng (tự gỡ sau hai phút rảnh); Cancel trên thanh, hoặc **Stop** trong popup
+    của extension, lấy lại các tab. Không bao giờ đọc cookie hay storage qua nó, mọi lệnh đều được ghi lại (ai, tab
+    nào, method nào, lúc nào: trong popup, trong mục của máy và `browser_relay status`), và relay chỉ chạy khi Pi đang
+    dùng (`browser_detach` hoặc **Ngắt kết nối** sẽ dừng nó). Chrome trên Android không có extension: điện thoại vẫn
+    dùng WebView.
 - **Từ bất kỳ phiên nào.** `machine_run` và `machine_copy` chạy một lệnh hoặc chép một tệp trên máy (khi một máy
   được chọn **Pi hỏi trước mỗi lệnh** trong Cài đặt › Máy, mỗi `machine_run` ở đó chờ bạn cho phép trên một thẻ hiện
   lệnh; mặc định tắt, như bash trên điện thoại), và `pi-ssh` cho bash dùng ssh, rsync, scp và tunnel bằng khóa của ứng
@@ -1211,6 +1222,7 @@ hiện tại và giá trị mới. Hỏi “bạn đổi được những gì?�
 | **Jev** làm mô hình cho `browser_run` | **Trình duyệt của Pi › Mô hình chạy**: *Jev*, id `typesafe/jev-1.13`, cho mọi phiên hoặc chỉ phiên này (*Mô hình của phiên* dùng mô hình riêng của từng phiên) | “Dùng Jev cho browser run” (hoặc “…chỉ trong phiên này”) |
 | Đoạn mã đọc trang trong trình duyệt của Pi (`browser_eval`) | **Trình duyệt của Pi › Đoạn mã**: *Bật* (mặc định) hoặc *Tắt* | “Tắt đoạn mã trong trình duyệt” |
 | Bộ ghi mạng trong trình duyệt của Pi (`browser_network`, mục Network trong khung) | **Trình duyệt của Pi › Network**: *Tắt* (mặc định) hoặc *Bật* | “Bật bộ ghi mạng” |
+| Chrome relay: trình duyệt của Pi trong Chrome của chính bạn trên một máy (`browser_relay`) | **Trình duyệt của Pi › Chrome relay**: *Tắt* (mặc định) hoặc *Bật*; rồi **Máy › Chrome relay**: thư mục, *Mở thư mục*, *Kiểm tra kết nối*, *Ngắt kết nối* | “Bật Chrome relay”, “Dùng Chrome của tôi trên laptop” |
 | Tính năng Chrome cho trình duyệt của Pi trên các máy (`--enable-features`) | **Trình duyệt của Pi › Chrome trên các máy**: các tên cách nhau bằng dấu phẩy, rồi *Lưu* | “Bật CanvasDrawElement cho trình duyệt của Pi trên các máy” |
 | Artifact giữ thành trang trên thanh bên | **Trang**: các trang của bạn (thứ tự, *Gỡ khỏi thanh bên*); chủ sở hữu *Bật* (mặc định) hoặc *Tắt* trang cho mọi người | “Giữ paper reader thành trang”, “Đưa trang budget lên đầu”, “Tắt trang” |
 | Quyền mà trang xin trong trình duyệt của Pi (vị trí, máy ảnh, micrô, thông báo, bảng tạm) | **Trình duyệt của Pi › Quyền**: *Từ chối* (mặc định; Pi được báo và có thể hỏi bạn) hoặc *Hỏi* (một thẻ khi trang xin) | “Hỏi tôi khi trang muốn biết vị trí của tôi” |

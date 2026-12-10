@@ -1,0 +1,12 @@
+{
+    "manifest_version": 3,
+    "name": "pi-phone relay",
+    "version": "1.0.0",
+    "description": "Lets Pi on your phone use tabs of this Chrome you give it, through pi-phone's relay on this computer (127.0.0.1). Stop takes every tab back.",
+    "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtg5uij89ZT/OFyaK8hX2pc0EsvOe/GLohfm1qrvDs3XE3mxGM5cVB35YfybrOrvfgXSL3WGJBJ3ep5kD8xFNnPuOJANfisjgrStBh6OxCXO/T4XdsSKUqkqIrvtgwUw2FPH8mi/gOUymeeBVP7LlI/96gfzh3XNgMbKE78VmGIJ0/w6UJ6Lc6Jl/eUdgWbGG4tcGfZlhWGrJJXfexDm0CaAjfvGeQUQsHb0DEdbMuPPEBZNY9S3P/UcjnKSCs1xAu4/sNSSEyeAjGGdlYoAA4uDN0A41+Swf4p5yHl1bvtsTND+juihFebYqWCvDeYZoIz2dvl8Ni6MumKiTJADQ3wIDAQAB",
+    "minimum_chrome_version": "125",
+    "permissions": ["debugger", "tabs", "storage", "alarms"],
+    "host_permissions": ["http://127.0.0.1/*"],
+    "background": { "service_worker": "background.js", "type": "module" },
+    "action": { "default_title": "pi-phone relay", "default_popup": "popup.html" }
+}

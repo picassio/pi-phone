@@ -131,6 +131,10 @@ export const BROWSING = `Pi's browser: browser_open opens a page in a browser th
 export const NETWORK_PROMPT =
     "The network recorder is on (setting browser.network): browser_network lists the requests the page made, with method, path, status and size, so say which API a page calls from that, not by guessing from its text or browser_eval.";
 
+/** Said after BROWSING while the setting browser.relay is on (PP-636). */
+export const RELAY_PROMPT =
+    "The Chrome relay is on (setting browser.relay): browser_relay uses the owner's own Chrome on a laptop or VM (their sign-ins, no remote debugging flag), after their card for the tab in front there; use it when they ask for their own Chrome there.";
+
 /**
  * Who calls Pi's browser (PP-469): the session, and the assistant message the call was written in, as its tool task's
  * input names it (Pi Durable's `ToolTaskInput`: a model's call names its assistant entry; a script's call, code mode's,
@@ -1224,6 +1228,74 @@ export default function createBrowser(host: PocketHost) {
             },
         }),
         defineTool({
+            name: "browser_relay",
+            description:
+                "Pi's browser in the owner's own Chrome on a laptop or VM through pi-phone's Chrome relay: their real Chrome and sign-ins, no remote debugging flag (the relay machine tool and pi-phone's Chrome extension, loaded there once). " +
+                'use (the default): the owner approves on a card that names the tab in front in that Chrome; that tab and the tabs you open there are this session\'s, the others stay theirs (tab "none": only the tabs you open). Then every browser_* tool works there; browser_detach lets go and stops the relay. ' +
+                "status: whether it is installed, the extension's folder there, connected, and the newest commands of its audit. check: start it and wait for the extension. open_folder: open the extension's folder in that machine's file manager. disconnect: stop it. " +
+                "Off unless the owner turned on the setting browser.relay. Cookies and storage are never read through it, and the extension's Stop takes every tab back.",
+            parameters: obj({
+                machine: str({ description: "The machine's name" }),
+                op: opt(union([literal("use"), literal("status"), literal("check"), literal("open_folder"), literal("disconnect")], { description: "use (the default), status, check, open_folder, or disconnect" })),
+                tab: opt(union([literal("active"), literal("none")], { description: "use: active (the default): the tab in front there, named on the card; none: only the tabs you open" })),
+            }, { open: true }),
+            execute: async (args, api, context) => {
+                const owner = mayBrowse(api.conversationId);
+
+                if (owner !== true) {
+                    return reply(owner, true);
+                }
+
+                if (!host.browserRelay()) {
+                    return reply("The Chrome relay is off: the owner turns it on with the setting browser.relay (Settings › Pi's browser).", true);
+                }
+
+                try {
+                    const op = args.op ?? "use";
+
+                    if (op === "status") {
+                        // Tab titles and addresses in the audit are the person's browser's words.
+                        return reply(fencedPage(host.relayReport(args.machine)));
+                    }
+
+                    if (op === "check") {
+                        return reply(fencedPage(await host.relayCheck(args.machine)));
+                    }
+
+                    if (op === "open_folder") {
+                        return reply(await host.relayOpenFolder(args.machine));
+                    }
+
+                    if (op === "disconnect") {
+                        return reply(fencedPage(host.relayDisconnect(args.machine)));
+                    }
+
+                    const said = await host.attachRelay(
+                        Number(api.conversationId),
+                        { machine: args.machine, ...(args.tab === undefined ? {} : { tab: args.tab }) },
+                        (request) =>
+                            host.approvals.request(
+                                {
+                                    id: `browser-relay-${String(api.taskId)}-${String(api.callId)}`,
+                                    conversationId: api.conversationId as never,
+                                    taskId: api.taskId as never,
+                                    ...(api.callId === undefined ? {} : { callId: api.callId }),
+                                    tool: "browser_relay",
+                                    subject: request.subject,
+                                    reason: request.reason,
+                                    createdAt: Date.now(),
+                                },
+                                context as never,
+                            ),
+                    );
+
+                    return reply(fencedPage(said));
+                } catch (error) {
+                    return reply(fencedPage(error instanceof Error ? error.message : String(error)), true);
+                }
+            },
+        }),
+        defineTool({
             name: "browser_detach",
             description: "Let go of the browser this session attached to (browser_attach): it runs on, with every tab; this session browses where it did before.",
             parameters: obj({}, { open: true }),
@@ -1266,6 +1338,11 @@ export default function createBrowser(host: PocketHost) {
         // One page, one browser: the calls of a batch act in the order Pi wrote them (PP-469, `batch-order.ts`).
         tools: tools.map((tool) => inBatchOrder(tool)),
         // The network recorder's line only while it is on (PP-635): off, the prompt is as before, and its tool refuses.
-        sections: [section("browsing", () => (host.browserNetwork?.() === true ? `${BROWSING} ${NETWORK_PROMPT}` : BROWSING))],
+        // The relay's line only while it is on (PP-636), as the recorder's: off, the prompt is as before.
+        sections: [
+            section("browsing", () =>
+                [BROWSING, ...(host.browserNetwork?.() === true ? [NETWORK_PROMPT] : []), ...(host.browserRelay?.() === true ? [RELAY_PROMPT] : [])].join(" "),
+            ),
+        ],
     });
 }

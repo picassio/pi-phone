@@ -12,16 +12,24 @@
  * `--mode user` (PP-621, your Chrome): the home gets a person's Google Chrome profile first, made by Google Chrome itself
  * (a window for a few seconds, then closed), which Pi's browser copies as it would a person's.
  *
+ * `--mode relay` (PP-636, the Chrome relay): a person's Chromium as a window with pi-phone's extension loaded unpacked
+ * and no other flag (no DevTools port at all; Chromium, as Google Chrome no longer loads an extension from the command
+ * line: PI_RELAY_CHROMIUM, else Playwright's), the relay host started as its machine tool's wrapper starts it, and Pi's
+ * browser through the relay on the tab in front, as `browser_relay` gives it after the owner's card.
+ *
+ *   DISPLAY=:99 node scripts/stealth-detectors.ts --mode relay --out docs/stealth/relay
+ *
  * Detectors: bot.sannysoft.com and arh.antoinevastel.com/bots/areyouheadless by default; --sites a,b for others
  * (creepjs, browserleaks-webrtc).
  */
 import { execFile, spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
 import { type MachineAccess, MachineEngine } from "../src/server/browser/machine-engine.ts";
 import { PiBrowser } from "../src/server/browser/pi-browser.ts";
+import { RelayEngine, RelayHost } from "../src/server/browser/relay-engine.ts";
 import { SessionEngine, TabOwners } from "../src/server/browser/session-engine.ts";
 
 const SITES: Record<string, { url: string; wait: number }> = {
@@ -44,7 +52,7 @@ const { values } = parseArgs({
     },
 });
 
-if (values.out === undefined || !["on", "off"].includes(values.stealth) || !["headless", "window", "user"].includes(values.mode) || !["phone", "desktop"].includes(values.size)) {
+if (values.out === undefined || !["on", "off"].includes(values.stealth) || !["headless", "window", "user", "relay"].includes(values.mode) || !["phone", "desktop"].includes(values.size)) {
     throw new Error("Give --out <folder>, --stealth on|off, --mode headless|window|user and --size phone|desktop.");
 }
 
@@ -83,29 +91,132 @@ if (values.mode === "user") {
     renameSync(made, join(home, ".config/google-chrome"));
 }
 
+/** The relay (PP-636): the person's Chromium with the extension, the host, and Pi's browser through it. */
+async function relayBrowser(): Promise<{ browser: PiBrowser; close: () => Promise<void> }> {
+    const cache = join(homedir(), ".cache/ms-playwright");
+    const chromium =
+        process.env.PI_RELAY_CHROMIUM ??
+        readdirSync(cache)
+            .filter((name) => /^chromium-\d+$/.test(name))
+            .sort()
+            .reverse()
+            .map((dir) => join(cache, dir, "chrome-linux64/chrome"))
+            .find((path) => existsSync(path));
+
+    if (chromium === undefined) {
+        throw new Error("No Chromium that loads an extension: set PI_RELAY_CHROMIUM.");
+    }
+
+    const extension = new URL("../native/chrome-relay", import.meta.url).pathname;
+    const bin = join(home, ".pi/mobile/tools/bin");
+
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(join(bin, "pi-relay-host"), `#!/bin/sh\nexec '${process.execPath}' '${new URL("../native/chrome-relay-host/relay-host.mjs", import.meta.url).pathname}' "$@"\n`);
+    chmodSync(join(bin, "pi-relay-host"), 0o755);
+
+    // The person's Chromium: its own profile, the extension, a blank tab in front; nothing else.
+    const person = spawn(
+        chromium,
+        [
+            `--user-data-dir=${join(home, "person")}`,
+            "--no-first-run",
+            `--load-extension=${extension}`,
+            `--disable-extensions-except=${extension}`,
+            // A machine where Chrome's sandbox cannot start (the devbox: PI_CHROME_NO_SANDBOX=1).
+            ...(process.env.PI_CHROME_NO_SANDBOX === "1" ? ["--no-sandbox"] : []),
+            "about:blank",
+        ],
+        { env: { ...process.env, HOME: home }, stdio: ["ignore", "ignore", "pipe"] },
+    );
+
+    person.stderr.on("data", (chunk: Buffer) => process.env.PI_RELAY_DEBUG === "1" && process.stderr.write(chunk));
+    const host = await RelayHost.start(
+        {
+            ...access,
+            windows: false,
+            launch: (command, onOutput) => {
+                const child = spawn("sh", ["-c", command], { env: { ...process.env, HOME: home } });
+
+                child.stdout.on("data", (chunk: Buffer) => onOutput(chunk.toString()));
+                child.stderr.on("data", (chunk: Buffer) => onOutput(chunk.toString()));
+
+                return { ended: new Promise((resolve) => child.on("close", (code) => resolve({ code: code ?? 1, out: "" }))), stop: () => child.kill() };
+            },
+        },
+        (line) => console.error(line),
+    );
+    const extensionState = await host.extensionReady(60_000);
+    const front = await host.cdp.send<{ targetId?: string }>("Relay.activeTab");
+    const owners = new TabOwners(undefined);
+    const key = `relay:here:${extensionState.instance ?? "x"}`;
+
+    await host.cdp.send("Relay.who", { who: "session 1" });
+
+    if (front.targetId !== undefined) {
+        await host.cdp.send("Relay.grant", { targetId: front.targetId });
+        owners.set(key, front.targetId, 1);
+    }
+
+    const engine = new RelayEngine(
+        {
+            own: false,
+            stealth: { on: () => values.stealth === "on" },
+            name: "this computer",
+            home,
+            writeFile: access.writeFile,
+            forward: { port: host.port, close: () => {} },
+            endpoint: { cdp: host.cdp, id: extensionState.instance ?? "x", browser: extensionState.browser ?? "Chrome", userAgent: extensionState.userAgent ?? "", headless: false },
+            remotePort: host.port,
+            label: "Your Chrome (relay)",
+            session: 1,
+            owners,
+            ownerKey: key,
+        },
+        host,
+    );
+    // As the app's `#makeBrowser` makes it for `browser_relay`.
+    const browser = new PiBrowser({ engine, place: "attach:here:relay", where: "this computer", session: 1, changed: () => {}, frame: () => {}, log: (line) => console.error(line), attached: "Your Chrome (relay)" });
+
+    return {
+        browser,
+        close: async () => {
+            await browser.detach();
+            engine.release();
+            host.stop("done");
+            person.kill("SIGTERM");
+        },
+    };
+}
+
 const engine = new MachineEngine(access, {
-    mode: () => values.mode as "headless" | "window" | "user",
+    mode: () => (values.mode === "relay" ? "headless" : (values.mode as "headless" | "window" | "user")),
     platform: "linux",
     prepare: () => (process.env.DISPLAY === undefined ? "" : `export DISPLAY=${process.env.DISPLAY}`),
     stealth: () => values.stealth === "on",
     // Your Chrome copies the profile chosen, never one it picks: the one Google Chrome made above, by its folder.
     chromeProfile: () => "Default",
 });
-// As the app's `#makeBrowser` makes it for `browser_open machine:`.
-const browser = new PiBrowser({
-    engine: new SessionEngine(engine, "machine:here", 1, new TabOwners(undefined)),
-    place: "machine:here",
-    where: "this computer",
-    session: 1,
-    changed: () => {},
-    frame: () => {},
-    log: (line) => console.error(line),
-});
+// As the app's `#makeBrowser` makes it for `browser_open machine:`, or through the relay.
+const relay = values.mode === "relay" ? await relayBrowser() : undefined;
+const browser =
+    relay?.browser ??
+    new PiBrowser({
+        engine: new SessionEngine(engine, "machine:here", 1, new TabOwners(undefined)),
+        place: "machine:here",
+        where: "this computer",
+        session: 1,
+        changed: () => {},
+        frame: () => {},
+        log: (line) => console.error(line),
+    });
 
 mkdirSync(out, { recursive: true });
 
 try {
-    await browser.resize(1, values.size as "phone" | "desktop");
+    // A person's window keeps its own size (the relay's, as an attached browser's).
+    if (relay === undefined) {
+        await browser.resize(1, values.size as "phone" | "desktop");
+    }
 
     for (const name of values.sites.split(",")) {
         const site = SITES[name];
@@ -129,6 +240,10 @@ try {
         console.log(`${name}: saved`);
     }
 } finally {
-    await browser.close();
-    await engine.close();
+    if (relay !== undefined) {
+        await relay.close();
+    } else {
+        await browser.close();
+        await engine.close();
+    }
 }

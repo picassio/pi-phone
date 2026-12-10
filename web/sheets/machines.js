@@ -461,11 +461,112 @@ function CrdRow({ machine, onChanged }) {
     </div>`;
 }
 
+/** The relay's state in a few words (PP-636). */
+function relayWord(relay) {
+    if (relay.installed === null) {
+        return t("not installed");
+    }
+
+    if (!relay.running) {
+        return t("not running");
+    }
+
+    if (relay.extension?.stopped) {
+        return t("stopped in Chrome");
+    }
+
+    if (!relay.extension?.connected) {
+        return t("waiting for the extension");
+    }
+
+    return relay.session === null ? t("connected") : t("connected · used by session {n}", { n: relay.session });
+}
+
+/**
+ * The Chrome relay on a machine (PP-636, the setting browser.relay): Pi's browser in the person's own Chrome there,
+ * through pi-phone's extension (loaded unpacked once) and the relay machine tool. Where the extension's folder is, the
+ * steps to load it, Check connection (starts the host and waits for the extension), Disconnect, and the newest commands.
+ * browser_relay does the same.
+ */
+function RelayRow({ machine }) {
+    const [relay, setRelay] = useState(null);
+    const [busy, setBusy] = useState(null);
+    const path = `machines/${encodeURIComponent(machine.id)}/relay`;
+    const rev = store.state.relayRev?.[machine.id] ?? 0;
+    const call = (what, body) =>
+        attempt(async () => {
+            setBusy(what);
+
+            try {
+                const answer = await api(path, body);
+
+                setRelay(answer.status ?? answer);
+
+                if (answer.said) {
+                    notify("info", answer.said);
+                }
+            } finally {
+                setBusy(null);
+            }
+        });
+
+    useEffect(() => {
+        api(path, {}).then(setRelay, (error) => setRelay({ problem: error.message }));
+    }, [path, rev, machine.tools?.relay]);
+
+    if (relay === null) {
+        return html`<div class="machine-relay small muted">${t("Chrome relay")} · ${t("looking…")}</div>`;
+    }
+
+    if (relay.problem) {
+        return html`<div class="machine-relay small"><strong>${t("Chrome relay")}</strong> <span class="muted">· ${t("unknown: {problem}", { problem: relay.problem })}</span></div>`;
+    }
+
+    return html`<div class="machine-relay" data-part="machine-relay">
+        <div class="small">
+            <strong>${t("Chrome relay")}</strong>
+            <span class="muted"> · ${relayWord(relay)}${relay.extension?.browser ? ` · ${relay.extension.browser}` : ""}</span>
+        </div>
+        ${
+            relay.installed === null
+                ? html`<div class="muted small">${t("Pi's browser in your own Chrome there, without its remote debugging flag: tick Chrome relay under Install tools.")}</div>`
+                : html`<ol class="machine-relay-steps small">
+                      <li>${tx("In Chrome on {name}, open {page} and turn on Developer mode.", { name: machine.name, page: html`<span class="mono">chrome://extensions</span>` })}</li>
+                      <li>
+                          ${t("Load unpacked, and choose this folder:")}
+                          <div class="machine-relay-folder">
+                              <span class="mono">${relay.extensionFolder}</span>
+                              <button class="button small ghost" onClick=${() => copyText(relay.extensionFolder)}>${t("Copy")}</button>
+                              <button class="button small ghost" disabled=${busy !== null} onClick=${() => call("open", { openFolder: true })}>${busy === "open" ? t("Opening…") : t("Open folder")}</button>
+                          </div>
+                      </li>
+                      <li>${t("Check the connection here. Pi uses a tab only after your card; Stop in the extension's popup takes every tab back.")}</li>
+                  </ol>
+                  <div class="sheet-actions">
+                      ${relay.running && html`<button class="button small ghost" disabled=${busy !== null} onClick=${() => call("disconnect", { disconnect: true })}>${busy === "disconnect" ? t("Disconnecting…") : t("Disconnect")}</button>`}
+                      <button class="button small primary" disabled=${busy !== null} onClick=${() => call("check", { check: true })}>${busy === "check" ? t("Checking…") : t("Check connection")}</button>
+                  </div>`
+        }
+        ${
+            relay.audit?.length > 0 &&
+            html`<details class="machine-relay-audit small">
+                <summary>${t("Recent commands")}</summary>
+                <ul class="mono">
+                    ${relay.audit
+                        .slice(-8)
+                        .reverse()
+                        .map((each) => html`<li>${new Date(each.at).toLocaleTimeString()} ${each.who} ${each.method}${each.refused ? ` (${t("refused")})` : ""}</li>`)}
+                </ul>
+            </details>`
+        }
+    </div>`;
+}
+
 /**
  * One machine and where it stands: added (scan its host key), host key accepted (install and connect), connected
  * (test, edit, remove). Each step is the owner's tap; nothing runs on the machine before "Install and connect".
  */
-function MachineRow({ machine, keys, onChanged, health, onRecheck }) {
+function MachineRow({ machine, keys, onChanged, health, onRecheck, relayOn }) {
     const [editing, setEditing] = useState(false);
     const [scan, setScan] = useState(null);
     const [busy, setBusy] = useState(null);
@@ -667,6 +768,7 @@ function MachineRow({ machine, keys, onChanged, health, onRecheck }) {
                 html`<div class="muted small">${t("Tools: {list}", { list: Object.entries(machine.tools).map(([tool, version]) => `${tool} ${version}`).join(", ") })}</div>`
             }
             ${state === "connected" && !team && machine.remote.platform === "windows" && machine.remote.arch === "x64" && html`<${CrdRow} machine=${machine} onChanged=${onChanged} />`}
+            ${state === "connected" && !team && relayOn && html`<${RelayRow} machine=${machine} />`}
             ${state === "connected" && toolsOpen && html`<${MachineToolsPanel} machine=${machine} onClose=${() => { setToolsOpen(false); onChanged(); }} />`}
             ${
                 // PP-230: off by default, as bash on the phone runs without asking; Pi's tool is the setting machines.askRun.
@@ -879,12 +981,15 @@ export function MachinesSheet() {
             (answer) => setHealth(answer.health),
             () => {},
         );
+    // Whether the Chrome relay is on (PP-636, the setting browser.relay): its row shows on each connected machine.
+    const [relayOn, setRelayOn] = useState(false);
     const load = async () => {
-        const [list, keyList] = await Promise.all([api("machines"), api("ssh-keys")]);
+        const [list, keyList, relay] = await Promise.all([api("machines"), api("ssh-keys"), api("browser/relay").catch(() => ({ on: false }))]);
 
         setMachines(list.machines);
         setTeam(list.team ?? { available: false, manage: false });
         setKeys(keyList.keys);
+        setRelayOn(relay.on === true);
     };
     const own = (machines ?? []).filter((machine) => !machine.team);
     const teams = (machines ?? []).filter((machine) => machine.team);
@@ -894,7 +999,7 @@ export function MachinesSheet() {
         attempt(load);
         recheck();
     };
-    const row = (machine) => html`<${MachineRow} key=${machine.id} machine=${machine} keys=${keys} health=${health[machine.id]} onRecheck=${recheck} onChanged=${changed} />`;
+    const row = (machine) => html`<${MachineRow} key=${machine.id} machine=${machine} keys=${keys} health=${health[machine.id]} onRecheck=${recheck} onChanged=${changed} relayOn=${relayOn} />`;
     // The connected machines as `hello` brings them: a change made in another tab, or by Pi, comes here too.
     const connections = (store.state.server?.machines ?? []).map((machine) => `${machine.id}:${machine.connectedAt}`).join(",");
 

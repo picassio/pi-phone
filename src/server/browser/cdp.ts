@@ -79,6 +79,11 @@ export class Cdp {
     #closed = false;
     /** Called once when the connection ends, for whatever reason. */
     onClose: (() => void) | undefined;
+    /**
+     * Told of every command on this connection and its page sessions (a browser connection's; PP-636, the relay's audit):
+     * its method, the page session it went on (undefined: the browser's), and why it was refused (PP-637) when it was.
+     */
+    audit: ((method: string, sessionId: string | undefined, refused?: string) => void) | undefined;
 
     private constructor(ws: WebSocket, on?: { root: Cdp; sessionId: string }) {
         this.#ws = ws;
@@ -169,6 +174,11 @@ export class Cdp {
         return this.#closed;
     }
 
+    /** A page session's id on its browser connection (`attach`, `adopt`); undefined for a connection of its own. */
+    get sessionId(): string | undefined {
+        return this.#on?.sessionId;
+    }
+
     /** Send a command; resolves with its result, or rejects with the protocol's error. */
     send<T extends Record<string, unknown> = Record<string, unknown>>(method: string, params: Record<string, unknown> = {}, timeoutMs = 30_000): Promise<T> {
         if (this.#closed) {
@@ -178,6 +188,9 @@ export class Cdp {
         // Every command pi-phone sends comes here, on every engine (the phone's WebView, a machine's Chrome, one
         // attached, a page session or a frame's): one that deletes a profile's stored data never goes (PP-637).
         const wipe = wipeOf(method, params);
+        const root = this.#on?.root ?? this;
+
+        root.audit?.(method, this.#on?.sessionId, wipe);
 
         if (wipe !== undefined) {
             return Promise.reject(new WipeRefused(`pi-phone does not send ${method}: it deletes ${wipe}, which cannot be undone. Nothing was sent (PP-637).`));
