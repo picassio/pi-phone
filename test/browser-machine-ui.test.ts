@@ -299,7 +299,7 @@ test("Settings › Machines offers your Chrome (PP-621): chosen, it is sent as u
         { folder: "Profile 5", name: "Shop" },
     ];
     /** Settings › Machines at `viewport`, with a Windows machine whose Pi's browser runs as `browserMode`. */
-    const load = async (viewport: typeof VIEWPORTS.mobile, browserMode: string, chromeProfile?: string) => {
+    const load = async (viewport: typeof VIEWPORTS.mobile, browserMode: string, chromeProfile?: string, unreadable = false) => {
         const machine = {
             id: "m1",
             name: "sandbox-01",
@@ -325,7 +325,7 @@ test("Settings › Machines offers your Chrome (PP-621): chosen, it is sent as u
                 const url = String(input);
                 if (url === "api/machines") return Response.json({ machines: [${JSON.stringify(machine)}], team: { available: false, manage: false } });
                 if (url.startsWith("api/machines/health")) return Response.json({ health: {} });
-                if (url === "api/machines/m1/chrome-profiles") return Response.json({ profiles: ${JSON.stringify(profiles)} });
+                if (url === "api/machines/m1/chrome-profiles") return ${unreadable} ? Response.json({ error: "sandbox-01 has no Google Chrome profile to copy (C:/Users/me/AppData/Local/Google/Chrome/User Data): open Google Chrome there once." }, { status: 409 }) : Response.json({ profiles: ${JSON.stringify(profiles)} });
                 if (url === "api/machines/m1" && init?.method === "POST") { window.posted.push(JSON.parse(init.body)); return Response.json({ ...${JSON.stringify(machine)}, ...JSON.parse(init.body) }); }
                 return fetched(input, init);
             };
@@ -405,6 +405,23 @@ test("Settings › Machines offers your Chrome (PP-621): chosen, it is sent as u
         assert.ok(report !== undefined, "the layout check answered");
         console.log(`layout profile ${width}: issues ${report.issues.length}, ${JSON.stringify(report.totals)}`);
         await shot(`mbrowser-machines-profile-${width}`);
+    }
+
+    // A machine whose profiles cannot be read: said in the row, the one chosen still shown.
+    for (const [width, viewport] of [
+        [390, VIEWPORTS.mobile],
+        [1280, VIEWPORTS.desktop],
+        [1920, { ...VIEWPORTS.desktop, width: 1920, height: 1080 }],
+    ] as const) {
+        await load(viewport, "user", "Tuấn", true);
+        await until(async () => await inPage<boolean>(`return JSON.stringify(document.querySelector(".machine-chrome-profile .machine-problem") !== null)`), "the problem said");
+        await page.evaluate(`document.querySelector(".machine-chrome-profile")?.scrollIntoView({ block: "center" })`);
+        assert.match(await inPage<string>(`return JSON.stringify(document.querySelector(".machine-chrome-profile").innerText)`), /Tuấn[\s\S]*Could not read its Chrome profiles: sandbox-01 has no Google Chrome profile to copy/);
+
+        const report = parseLayout(await page.evaluate(`return ${layoutCheck(width)}`), width);
+
+        console.log(`layout profile-unreadable ${width}: issues ${report?.issues.length}, ${JSON.stringify(report?.totals)}`);
+        await shot(`mbrowser-machines-profile-unreadable-${width}`);
     }
 
     // The list open, at a phone's width.
