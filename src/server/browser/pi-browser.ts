@@ -31,7 +31,7 @@ import {
     StalePage,
     type StealthOptions,
 } from "./page.ts";
-import { BASE_FLAGS, withStealth } from "./stealth/flags.ts";
+import { BASE_FLAGS, HEADLESS_STEALTH_FLAGS, withStealth } from "./stealth/flags.ts";
 import { type BrowserFacts, desktopIdentity, familyOf, probeEndpoint } from "./stealth/identity.ts";
 import { newChannel, phonePreloadConfig, preloadSource, workerPreload } from "./stealth/preload.ts";
 import { coverWorkers } from "./stealth/workers.ts";
@@ -727,6 +727,8 @@ export class ChromeEngine implements BrowserEngine {
             `--user-data-dir=${profile}`,
             ...(stealthy ? [] : ["--disable-gpu"]),
             ...withStealth([...BASE_FLAGS, ...this.#flags], stealthy),
+            // Its screen for every frame, not only the page's (PP-630).
+            ...(stealthy ? HEADLESS_STEALTH_FLAGS : []),
             ...(stealthy && agent !== undefined ? [`--user-agent=${agent}`] : []),
             "about:blank",
         ];

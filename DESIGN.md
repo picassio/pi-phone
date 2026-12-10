@@ -3533,6 +3533,13 @@ so Pi changes them through the settings tools; "the last session" is the one the
       from the brands as Chrome writes it (`fullVersionOf`; equal to Chrome's own, tested), the rest as it shows them,
       and Chrome stays running (its sign-ins with it). A Chrome that cannot be read at all works without stealth's
       identity (its flags stay): the server's log says why, once per engine.
+    - **One screen in every frame** (PP-630, `HEADLESS_STEALTH_FLAGS`): a headless Chrome's screen is 800×600, and
+      `Emulation.setDeviceMetricsOverride` (1920×1080, `STEALTH_SCREEN`) reaches only the page's process, so a frame of
+      another site (a process of its own) read 800×600 under a 1280×900 window. DataDome's device check runs in such a
+      frame: g2.com gave Pi's browser on tualh-laptop its slider ("Automated activity… developer or inspection tools")
+      5 of 5 times, and its page 6 of 6 with `--screen-info={1920x1080}`, nothing else changed (`docs/stealth/datadome.md`).
+      Headless only (a window has a real screen); the launch script's stealth mark (`STEALTH_MARK`) changed with it, so
+      a Chrome running from before starts again.
     - **Workers** (`workers.ts`): the browser's own connection auto-attaches every new target held at its start; a
       service or shared worker gets the identity (`Network.setUserAgentOverride`, kept while its session lasts) and the
       preload (`Runtime.evaluate` before its script: its OffscreenCanvas WebGL), then runs. Dedicated workers the same

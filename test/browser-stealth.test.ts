@@ -128,7 +128,14 @@ const INPUT = `(() => {
   addEventListener('input', write, true);
 })()`;
 
+/** A page's (or frame's) screen and window, posted under `name`. */
+const screenOf = (name: string) =>
+    `<script>fetch('/answer?${name}', { method: 'POST', body: JSON.stringify({ screen: [screen.width, screen.height, screen.availWidth, screen.availHeight], outer: [outerWidth, outerHeight] }) });</script>`;
+
 const PAGES: Record<string, string> = {
+    // A page with a frame of another site (other.test), which a Chrome runs in a process of its own (PP-630).
+    "/screens": `<!doctype html><title>Screens</title>${screenOf("screens")}<iframe src="http://other.test/frame-screen"></iframe>`,
+    "/frame-screen": `<!doctype html><title>Frame</title>${screenOf("framescreen")}`,
     "/probe": `<!doctype html><title>Probe</title><body><script>${PROBE}</script></body>`,
     "/sw.js": `self.onmessage = async (e) => { const u = navigator.userAgentData; const h = u ? await u.getHighEntropyValues(['platformVersion']) : null; e.source.postMessage({ ua: navigator.userAgent, platformVersion: h && h.platformVersion, gpu: ${WORKER_GPU} }); };`,
     "/hooks": `<!doctype html><title>Hooks</title><button id="start">Start</button><label>Name <input id="name"></label><button id="done">Done</button><pre id="out">waiting</pre><script>${HOOKS}</script>`,
@@ -175,7 +182,7 @@ after(() => server?.close());
 
 /** Pi's browser on a Chrome of its own, with stealth or without; pi.test is the test server (a secure origin, for Client Hints). */
 function newBrowser(stealth: boolean): PiBrowser {
-    const flags = [`--host-resolver-rules=MAP pi.test 127.0.0.1:${port}`, "--unsafely-treat-insecure-origin-as-secure=http://pi.test", "--no-sandbox"];
+    const flags = [`--host-resolver-rules=MAP pi.test 127.0.0.1:${port},MAP other.test 127.0.0.1:${port}`, "--unsafely-treat-insecure-origin-as-secure=http://pi.test", "--no-sandbox"];
 
     return new PiBrowser({ engine: new ChromeEngine(chrome!, flags, stealth ? { stealth: () => true } : {}), changed: () => {}, frame: () => {}, log: () => {} });
 }
@@ -314,6 +321,25 @@ test("with stealth, the page sees a person's Chrome on this computer, and every 
     } finally {
         await plain.close();
         await stealthy.close();
+    }
+});
+
+test("with stealth, a frame of another site, in a process of its own, sees the page's screen, not a headless Chrome's 800×600 (PP-630)", real, async () => {
+    const browser = newBrowser(true);
+
+    try {
+        await browser.open(1, "http://pi.test/screens");
+
+        const page = await answerOf("screens");
+        const frame = await answerOf("framescreen");
+
+        // DataDome's device check runs in such a frame (geo.captcha-delivery.com): an 800×600 screen there, under a
+        // 1280×900 window, gave g2.com's slider every time on tualh-laptop.
+        assert.deepEqual(page.screen, [1920, 1080, 1920, 1080], "the page's screen");
+        assert.deepEqual(frame.screen, page.screen, "the frame's screen is the page's");
+        assert.ok((frame.outer as number[])[0]! <= (frame.screen as number[])[0]! && (frame.outer as number[])[1]! <= (frame.screen as number[])[1]!, `the window fits its screen: ${JSON.stringify(frame)}`);
+    } finally {
+        await browser.close();
     }
 });
 

@@ -255,8 +255,8 @@ test("your Chrome's launch script: no flag of stealth, automation, headless or f
 
     assert.equal(start, '( $S "$C" --remote-debugging-port=$PORT --user-data-dir="$U" about:blank >"$P/chrome.log" 2>&1 </dev/null & echo $! >"$P/chrome.pid" )');
     assert.match(script, /for p in 40001 40002; do/);
-    assert.doesNotMatch(script, /--headless|--enable-automation|--disable-blink-features|--enable-unsafe-swiftshader|--window-size|--no-first-run|--no-sandbox|--user-agent|--enable-features|--disable-gpu|--remote-debugging-port=0/);
-    assert.match(script, /^STEALTH=on$/m, "stealth stays in the page's world only");
+    assert.doesNotMatch(script, /--headless|--enable-automation|--disable-blink-features|--enable-unsafe-swiftshader|--window-size|--no-first-run|--no-sandbox|--user-agent|--enable-features|--disable-gpu|--remote-debugging-port=0|--screen-info/);
+    assert.match(script, /^STEALTH=on2$/m, "stealth stays in the page's world only");
     assert.throws(() => launchScript({ mode: "user", features: ["CanvasDrawElement"], source: "/s", profile: "Default", ports: [40001] }), /no Chrome features/);
     assert.throws(() => launchScript({ mode: "user", ports: [40001] }), /needs where it is and which/);
     assert.throws(() => launchScript({ mode: "user", source: "/s", profile: "Default" }), /fixed DevTools port/);
