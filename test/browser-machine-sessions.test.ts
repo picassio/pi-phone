@@ -28,6 +28,7 @@ const calls: Record<string, [string, Record<string, unknown>]> = {
     "new tab": ["browser_new_tab", { url: "https://pi.test/" }],
     "close tabs": ["browser_close", {}],
     "detach it": ["browser_detach", {}],
+    "size phone": ["browser_size", { size: "phone" }],
 };
 const route: FauxResponseStep = (request) => {
     const { role, text } = lastText(request as never);
@@ -133,6 +134,9 @@ before(async () => {
             }),
         },
     });
+    // The stand-in Chromes answer no stealth probe (PP-619, `browser-stealth.test.ts` tests it in a real Chrome); the
+    // test of a person's Chrome turns it on, as nothing there is probed or changed.
+    app.config.browserStealth = false;
 });
 
 after(async () => {
@@ -229,6 +233,9 @@ test("browser_attach to a browser that is not pi-phone's own waits for the owner
     assert.equal(forwards.closed, before + 1, "the forward closed on a no");
     assert.equal(app.browserPlaces()[String(id)], undefined);
 
+    // Stealth on (the default): a person's own browser keeps its identity and window (PP-619).
+    app.config.browserStealth = true;
+
     const attached = await turn(id, "attach to chrome", true);
 
     assert.match(attached.said, /Pi's browser is attached to Owner's Chrome on sandbox \(port 9333, profile \/home\/u\/\.config\/google-chrome\)/);
@@ -241,6 +248,18 @@ test("browser_attach to a browser that is not pi-phone's own waits for the owner
     assert.doesNotMatch((await turn(id, "read it")).said, /Inbox/);
     assert.ok(owners.commands.some((each) => each.target === "browser" && each.method === "Target.createTarget" && each.params.background === true));
     assert.ok(!owners.commands.some((each) => each.target === "t1"), "the owner's tab is never touched");
+
+    // Nothing of its identity or window changes in Pi's tabs there either, and browser_size does not change it (PP-619).
+    const emulated = /^Emulation\.(setUserAgentOverride|setDeviceMetricsOverride|setTouchEmulationEnabled|setFocusEmulationEnabled)$|^Network\.setUserAgentOverride$|^Runtime\.enable$/;
+
+    assert.deepEqual(owners.commands.filter((each) => emulated.test(each.method)).map((each) => each.method), []);
+    assert.match((await turn(id, "size phone")).said, /attached to a browser of yours .*keep the window's own size and identity, so Pi does not lay them out as a phone/);
+    assert.deepEqual(owners.commands.filter((each) => emulated.test(each.method)).map((each) => each.method), [], "not after browser_size either");
+    assert.ok(
+        !owners.commands.some((each) => each.method === "Page.addScriptToEvaluateOnNewDocument" && each.params.worldName === undefined),
+        "no script in its pages' own world (the input watch is in Pi's isolated world)",
+    );
+    app.config.browserStealth = false;
     const state = app.browserFor(app.cwdOf(id), id).state();
 
     assert.equal(state.attached, "Owner's Chrome");

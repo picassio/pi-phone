@@ -8,6 +8,22 @@
 import { readFileSync } from "node:fs";
 import { type Cdp, CdpError } from "./cdp.ts";
 import type { Submit } from "../risky.ts";
+import { STEALTH_SCREEN } from "./stealth/flags.ts";
+import { holdMs, landing, moveMouse, pressMouse, type Rng, scrollBy, type Sleep, sleep, typeText } from "./stealth/human.ts";
+import { type BrowserFacts, type BrowserFamily, desktopIdentity, type Identity, isHeadless } from "./stealth/identity.ts";
+import { newChannel, permissionsRead, preloadConfig, preloadSource } from "./stealth/preload.ts";
+
+/**
+ * Stealth (PP-619, the setting `browser.stealth`): what the browser shows a page by itself (`probeBrowser`), and the
+ * family it presents as. With it, a page's identity is the computer's own (`desktopIdentity`), the preload fixes what
+ * the browser gives away, Pi reads and acts only from an isolated world, and input comes as a hand gives it
+ * (`stealth/human.ts`). `rng` and `wait`: a test's.
+ *
+ * `asIs`: a person's own browser Pi attached to (`BrowserEngine.keepsWindow`): nothing of its identity changes and no
+ * preload goes in (the owner's rule: attached, nothing is changed), only Pi's own ways are quiet (reads in an isolated
+ * world, no script in the page's world, input as a hand gives it, none to a hidden tab).
+ */
+export type StealthOptions = ({ facts: BrowserFacts; family: BrowserFamily } | { asIs: true }) & { rng?: Rng; wait?: Sleep };
 
 const SNAPSHOT = readFileSync(new URL("./snapshot.js", import.meta.url), "utf8");
 /**
@@ -592,6 +608,14 @@ export const PRESSABLE = Object.keys(KEYS);
 /** Modifiers a key may be pressed with (PP-376), by name, as DevTools' bits: Alt 1, Ctrl 2, Meta (Cmd) 4, Shift 8. */
 const MODIFIERS: Record<string, number> = { alt: 1, option: 1, ctrl: 2, control: 2, meta: 4, cmd: 4, command: 4, super: 4, win: 4, shift: 8 };
 
+/** The modifier keys a chord holds (stealth presses them as keys too), in the order a hand presses them. */
+const MODIFIER_KEYS = [
+    { bit: 2, key: "Control", code: "ControlLeft", keyCode: 17 },
+    { bit: 8, key: "Shift", code: "ShiftLeft", keyCode: 16 },
+    { bit: 1, key: "Alt", code: "AltLeft", keyCode: 18 },
+    { bit: 4, key: "Meta", code: "MetaLeft", keyCode: 91 },
+];
+
 /** A part of the view, in CSS pixels. */
 export type PictureClip = { x: number; y: number; width: number; height: number };
 /** How to take a picture of a page: PNG instead of JPEG, and only a part of the view. */
@@ -722,9 +746,39 @@ export class BrowserPage {
     readonly #downloads = new Map<string, Download>();
     /** Where the browser saves them (each named by its id), when this page has them kept (`keepDownloads`). */
     downloadDir: string | undefined;
+    /** Stealth, while it is on for this page (`init`): its options, identity, permission channel and choices. */
+    #stealth: { identity: Identity | undefined; preload: string | undefined; channel: string | null; rng: Rng; wait: Sleep; mac: boolean } | undefined;
+    /** A person's own browser (`init`'s `keep`): its window, identity, touch and focus stay as they are. */
+    #keep = false;
+    /** The main frame's isolated world Pi reads in with stealth, while its document lasts (`#readContext`). */
+    #readWorld: number | undefined;
+    /** Where the mouse is, as Pi last moved it (stealth). */
+    #cursor: { x: number; y: number } | undefined;
+    /** The dialogs DevTools answered since the last read, with stealth (no script in the page answers them). */
+    readonly #answered: { text: string; accepted: boolean }[] = [];
 
     constructor(cdp: Cdp) {
         this.cdp = cdp;
+    }
+
+    /** Whether stealth is on for this page. */
+    get stealthy(): boolean {
+        return this.#stealth !== undefined;
+    }
+
+    /**
+     * The main frame's isolated world (`READ_WORLD_NAME`), with stealth: Pi's reads and scripts run there, never in the
+     * page's own world, so the page sees none of them (no global, no hooked function called, no stack). Made once per
+     * document; undefined without stealth (the page's own world, as on the phone).
+     */
+    async #readContext(): Promise<number | undefined> {
+        if (this.#stealth === undefined) {
+            return undefined;
+        }
+
+        this.#readWorld ??= (await this.cdp.send<{ executionContextId: number }>("Page.createIsolatedWorld", { frameId: this.#mainFrame, worldName: READ_WORLD_NAME })).executionContextId;
+
+        return this.#readWorld;
     }
 
     /** Hear of the downloads a connection's page (or frame) begins, and how they go. */
@@ -850,7 +904,14 @@ export class BrowserPage {
         }
 
         const { backendNodeId } = await parent.send<{ backendNodeId: number }>("DOM.getFrameOwner", { frameId: frame.frameId });
-        const { object } = await parent.send<{ object: { objectId?: string } }>("DOM.resolveNode", { backendNodeId });
+        // With stealth, in the parent's isolated world: the frame element's box is read where the page cannot see it.
+        const world =
+            this.#stealth === undefined
+                ? undefined
+                : frame.parentId === this.#mainFrame
+                  ? await this.#readContext()
+                  : (await parent.send<{ executionContextId: number }>("Page.createIsolatedWorld", { frameId: frame.parentId, worldName: READ_WORLD_NAME })).executionContextId;
+        const { object } = await parent.send<{ object: { objectId?: string } }>("DOM.resolveNode", { backendNodeId, ...(world === undefined ? {} : { executionContextId: world }) });
 
         if (object.objectId === undefined) {
             return null;
@@ -875,7 +936,10 @@ export class BrowserPage {
     /** The element with the focus in a frame (the main one without `frame`), inside open shadow roots too: its backend node id. */
     async #activeNode(frame: ChildFrame | undefined): Promise<number | undefined> {
         const cdp = frame?.cdp ?? this.cdp;
-        const world = frame === undefined ? undefined : (await cdp.send<{ executionContextId: number }>("Page.createIsolatedWorld", { frameId: frame.frameId, worldName: READ_WORLD_NAME })).executionContextId;
+        const world =
+            frame === undefined
+                ? await this.#readContext()
+                : (await cdp.send<{ executionContextId: number }>("Page.createIsolatedWorld", { frameId: frame.frameId, worldName: READ_WORLD_NAME })).executionContextId;
         const { result } = await cdp.send<{ result: { objectId?: string } }>("Runtime.evaluate", {
             expression: "(() => { let e=document.activeElement; while (e && e.shadowRoot && e.shadowRoot.activeElement) e=e.shadowRoot.activeElement; return e; })()",
             ...(world === undefined ? {} : { contextId: world }),
@@ -1296,6 +1360,12 @@ export class BrowserPage {
      * Pi acted. Every document gets the listeners, through a DevTools binding.
      */
     async watchInput(heard: () => void): Promise<void> {
+        if (this.#stealth !== undefined) {
+            await this.#watchInputQuietly(heard);
+
+            return;
+        }
+
         this.cdp.on("Runtime.bindingCalled", (params) => {
             if (params.name === INPUT_BINDING) {
                 heard();
@@ -1306,6 +1376,45 @@ export class BrowserPage {
         await this.cdp.send("Runtime.addBinding", { name: INPUT_BINDING });
         await this.cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: INPUT_WATCH });
         await this.evaluate<unknown>(INPUT_WATCH).catch(() => {});
+    }
+
+    /**
+     * The person's input, with stealth (PP-619): without the Runtime domain on (`Runtime.enable` is what pages look for
+     * to tell DevTools drive them) and with nothing in the page's world. Listeners in Pi's isolated world, from each
+     * document's start, resolve a promise Pi waits on (`Runtime.evaluate` awaiting it, no timer), and Pi waits again.
+     */
+    async #watchInputQuietly(heard: () => void): Promise<void> {
+        const watch = `(() => {
+  if (window.__piInputWait) return;
+  let last = 0, waiting = null;
+  window.__piInputWait = () => new Promise((resolve) => { waiting = resolve; });
+  const on = (event) => {
+    if (!event.isTrusted) return;
+    const now = Date.now();
+    if (now - last < 400) return;
+    last = now;
+    if (waiting) { const done = waiting; waiting = null; done(event.type); }
+  };
+  for (const type of ['pointerdown', 'keydown', 'wheel']) addEventListener(type, on, { capture: true, passive: true });
+})()`;
+
+        await this.cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: watch, worldName: READ_WORLD_NAME });
+        await this.evaluate<unknown>(watch).catch(() => {});
+
+        void (async () => {
+            while (!this.cdp.closed) {
+                try {
+                    const context = await this.#readContext();
+
+                    await this.cdp.send("Runtime.evaluate", { expression: `${watch}, window.__piInputWait()`, contextId: context, awaitPromise: true, returnByValue: true }, 3_600_000);
+                    heard();
+                } catch {
+                    // The document went (a navigation), or the wait ran an hour: wait in the next one.
+                    this.#readWorld = undefined;
+                    await new Promise((resolve) => setTimeout(resolve, 250));
+                }
+            }
+        })();
     }
 
     /** Whether pictures come from the GPU surface (a desktop Chrome: at the device scale) or the view (the phone's WebView). */
@@ -1322,13 +1431,43 @@ export class BrowserPage {
      * `oopif`: a Chrome, whose frames of other sites run in processes of their own: each is attached as it comes, so Pi
      * reads and acts on them (PP-376). The phone's WebView keeps every frame in the page's process.
      */
+    /**
+     * `stealth` (PP-619, a Chrome pi-phone starts: `BrowserEngine.stealth`): the page is the computer's own Chrome, at
+     * either size (`desktopIdentity`; a phone's size is a narrow window, not an emulated phone: the computer cannot pass
+     * for one, DESIGN.md), with the preload in every document and frame, Pi's reads in an isolated world, no script of
+     * Pi's in the page's world (dialogs are answered by DevTools), the focus emulated only in a headless browser (one with
+     * a window has its own), and input as a hand gives it.
+     */
     async init(
         viewport: { width: number; height: number; mobile: boolean },
-        { local = false, phone = false, oopif = false }: { local?: boolean; phone?: boolean; oopif?: boolean } = {},
+        {
+            local = false,
+            phone = false,
+            oopif = false,
+            keep = false,
+            stealth,
+        }: { local?: boolean; phone?: boolean; oopif?: boolean; keep?: boolean; stealth?: StealthOptions } = {},
     ): Promise<void> {
         await this.cdp.send("Page.enable");
         this.#blockLocal = !local;
+        this.#keep = keep;
         this.#watchDownloads(this.cdp);
+
+        if (keep && stealth !== undefined && !("asIs" in stealth)) {
+            throw new Error("A person's own browser keeps its identity: stealth there is as it is (asIs).");
+        }
+
+        if (stealth !== undefined) {
+            await this.#initStealth(viewport, { local, phone, oopif, stealth });
+
+            return;
+        }
+
+        if (keep) {
+            await this.#initKept({ local, oopif });
+
+            return;
+        }
 
         if (phone) {
             await this.#actAsPhone();
@@ -1355,17 +1494,7 @@ export class BrowserPage {
 
         await this.cdp.send("Emulation.setFocusEmulationEnabled", { enabled: true }).catch(() => {});
         this.#mainFrame = ((await this.cdp.send<{ frameTree: { frame: { id: string } } }>("Page.getFrameTree")).frameTree.frame.id);
-        this.cdp.on("Page.frameStartedLoading", (params) => {
-            if (params.frameId === this.#mainFrame) {
-                this.#loading = true;
-                this.#loads += 1;
-            }
-        });
-        this.cdp.on("Page.frameStoppedLoading", (params) => {
-            if (params.frameId === this.#mainFrame) {
-                this.#loading = false;
-            }
-        });
+        this.#watchLoads();
         // Dialogs are answered in the page (PP-79): the phone's WebView has no dialog UI, and answers confirm() with false
         // before DevTools hears of it. Every document gets alert, confirm and prompt that answer as Pi asked and say what
         // they showed; DevTools' dialogs (beforeunload, a page that kept the originals) are still answered below.
@@ -1383,6 +1512,118 @@ export class BrowserPage {
         }
     }
 
+    /** Follow the main frame's loads (`#loading`, `#loads`). */
+    #watchLoads(): void {
+        this.cdp.on("Page.frameStartedLoading", (params) => {
+            if (params.frameId === this.#mainFrame) {
+                this.#loading = true;
+                this.#loads += 1;
+            }
+        });
+        this.cdp.on("Page.frameStoppedLoading", (params) => {
+            if (params.frameId === this.#mainFrame) {
+                this.#loading = false;
+            }
+        });
+    }
+
+    /** Refuse the local addresses (`init`'s, without `local`). */
+    async #blockLocalAddresses(): Promise<void> {
+        this.cdp.on("Fetch.requestPaused", (params) => {
+            void this.cdp.send("Fetch.failRequest", { requestId: params.requestId, errorReason: "BlockedByClient" }).catch(() => {});
+        });
+        await this.cdp.send("Fetch.enable", { patterns: BLOCKED_URLS.map((urlPattern) => ({ urlPattern })) });
+    }
+
+    /**
+     * `init` for a person's own browser without stealth (`keep`, PP-619): no emulation of any kind (its window's size,
+     * its user agent and platform, touch, focus stay its own); dialogs and the permission watch as everywhere.
+     */
+    async #initKept({ local, oopif }: { local: boolean; oopif: boolean }): Promise<void> {
+        this.#touch = false;
+        this.#fromSurface = true;
+
+        if (!local) {
+            await this.#blockLocalAddresses();
+        }
+
+        this.#mainFrame = (await this.cdp.send<{ frameTree: { frame: { id: string } } }>("Page.getFrameTree")).frameTree.frame.id;
+        this.#watchLoads();
+        await this.cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: DIALOGS }).catch(() => {});
+        await this.evaluate<unknown>(DIALOGS).catch(() => {});
+        await this.cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: PERMISSION_WATCH }).catch(() => {});
+        await this.evaluate<unknown>(PERMISSION_WATCH).catch(() => {});
+        this.cdp.on("Page.javascriptDialogOpening", (params) => {
+            this.dialog = `${String(params.type)}: ${String(params.message ?? "").slice(0, 300)}`;
+            void this.cdp.send("Page.handleJavaScriptDialog", { accept: this.acceptDialogs }).catch(() => {});
+        });
+
+        if (oopif) {
+            await this.#attachFrames(this.cdp);
+        }
+    }
+
+    /** `init` with stealth (its doc); `asIs`, a person's own browser: nothing of its identity or window changes. */
+    async #initStealth(
+        viewport: { width: number; height: number; mobile: boolean },
+        { local, phone, oopif, stealth }: { local: boolean; phone: boolean; oopif: boolean; stealth: StealthOptions },
+    ): Promise<void> {
+        const facts = "asIs" in stealth ? undefined : stealth.facts;
+        const identity = "asIs" in stealth ? undefined : desktopIdentity(stealth.facts, stealth.family);
+        const channel = facts === undefined ? null : newChannel();
+        const preload = facts === undefined ? undefined : preloadSource(preloadConfig(facts, channel, newChannel()));
+
+        this.#stealth = { identity, preload, channel, rng: stealth.rng ?? Math.random, wait: stealth.wait ?? sleep, mac: false };
+        this.#fromSurface = phone || facts === undefined;
+        this.#touch = false;
+        this.#mainFrame = (await this.cdp.send<{ frameTree: { frame: { id: string } } }>("Page.getFrameTree")).frameTree.frame.id;
+        this.#watchLoads();
+        // A new document in the main frame: its isolated world is a new one.
+        this.cdp.on("Page.frameNavigated", (params) => {
+            const frame = params.frame as { id?: string; parentId?: string } | undefined;
+
+            if (frame?.id === this.#mainFrame) {
+                this.#readWorld = undefined;
+            }
+        });
+
+        if (!local) {
+            await this.#blockLocalAddresses();
+        }
+
+        if (facts !== undefined && identity !== undefined && preload !== undefined) {
+            this.#stealth.mac = facts.platformName === "macOS";
+            await this.cdp.send("Emulation.setUserAgentOverride", identity);
+            await this.#metrics(viewport, phone);
+            await this.cdp.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+
+            // A headless browser has no window to have the focus: the page Pi acts in has it, as the window in front
+            // would. A window has its own focus, which the page tells as it is.
+            if (isHeadless(facts)) {
+                await this.cdp.send("Emulation.setFocusEmulationEnabled", { enabled: true });
+            }
+
+            await this.cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: preload });
+        } else {
+            this.#stealth.mac = /Mac/.test(await this.evaluate<string>("navigator.platform"));
+        }
+
+        this.cdp.on("Page.javascriptDialogOpening", (params) => this.#answerDialog(this.cdp, params));
+
+        if (oopif) {
+            await this.#attachFrames(this.cdp);
+        }
+    }
+
+    /** Answer a dialog with DevTools, as Pi asked (stealth: no script in the page answers it), and keep what it showed. */
+    #answerDialog(cdp: Cdp, params: Record<string, unknown>): void {
+        const accept = this.acceptDialogs;
+
+        this.#answered.push({ text: `${String(params.type)}: ${String(params.message ?? "").slice(0, 300)}`, accepted: accept });
+        this.#answered.splice(0, Math.max(0, this.#answered.length - 5));
+        void cdp.send("Page.handleJavaScriptDialog", { accept, ...(accept && params.type === "prompt" ? { promptText: String(params.defaultPrompt ?? "") } : {}) }).catch(() => {});
+    }
+
     /**
      * Attach the frames of other sites a connection's page (or frame) has and will have, each paused until it is set up
      * as the page is: the local addresses refused, its dialogs answered, its own such frames attached (PP-376).
@@ -1398,11 +1639,27 @@ export class BrowserPage {
 
             void (async () => {
                 if (info?.type !== "iframe" || info.targetId === undefined) {
-                    if (params.waitingForDebugger === true) {
-                        await child.send("Runtime.runIfWaitingForDebugger");
-                    }
+                    // With stealth, a dedicated worker says what the page says (PP-619): its override lasts while its
+                    // session does, so the session stays until the worker ends. It runs whether or not the override took.
+                    // A service or shared worker is the browser's, set on its own connection (`coverWorkers`): here it
+                    // goes on at once (an override on this second session waits on the worker held by the first one).
+                    const worker = this.#stealth?.identity !== undefined && info?.type === "worker";
 
-                    child.close();
+                    try {
+                        if (worker && this.#stealth!.identity !== undefined) {
+                            await child.send("Network.setUserAgentOverride", this.#stealth!.identity, 5000);
+                            // The preload in the worker too, before its script (its WebGL in an OffscreenCanvas).
+                            await child.send("Runtime.evaluate", { expression: this.#stealth!.preload!, returnByValue: true }, 5000);
+                        }
+                    } finally {
+                        if (params.waitingForDebugger === true) {
+                            await child.send("Runtime.runIfWaitingForDebugger");
+                        }
+
+                        if (!worker) {
+                            child.close();
+                        }
+                    }
 
                     return;
                 }
@@ -1427,11 +1684,22 @@ export class BrowserPage {
                 }
 
                 this.#watchDownloads(child);
-                await child.send("Page.addScriptToEvaluateOnNewDocument", { source: PERMISSION_WATCH });
-                child.on("Page.javascriptDialogOpening", (dialog) => {
-                    this.dialog = `${String(dialog.type)}: ${String(dialog.message ?? "").slice(0, 300)}`;
-                    void child.send("Page.handleJavaScriptDialog", { accept: this.acceptDialogs }).catch(() => {});
-                });
+
+                if (this.#stealth === undefined) {
+                    await child.send("Page.addScriptToEvaluateOnNewDocument", { source: PERMISSION_WATCH });
+                    child.on("Page.javascriptDialogOpening", (dialog) => {
+                        this.dialog = `${String(dialog.type)}: ${String(dialog.message ?? "").slice(0, 300)}`;
+                        void child.send("Page.handleJavaScriptDialog", { accept: this.acceptDialogs }).catch(() => {});
+                    });
+                } else {
+                    // The frame is the page's browser too: the same identity and preload (PP-619).
+                    if (this.#stealth.identity !== undefined && this.#stealth.preload !== undefined) {
+                        await child.send("Emulation.setUserAgentOverride", this.#stealth.identity);
+                        await child.send("Page.addScriptToEvaluateOnNewDocument", { source: this.#stealth.preload });
+                    }
+                    child.on("Page.javascriptDialogOpening", (dialog) => this.#answerDialog(child, dialog));
+                }
+
                 await this.#attachFrames(child);
                 await child.send("Runtime.runIfWaitingForDebugger");
             })().catch(() => {
@@ -1476,7 +1744,13 @@ export class BrowserPage {
     #ownAgent = "";
     /** Lay the page out at `viewport` (a desktop Chrome at twice its CSS pixels, as a phone has them). */
     async #metrics(viewport: { width: number; height: number; mobile: boolean }, phone: boolean): Promise<void> {
-        await this.cdp.send("Emulation.setDeviceMetricsOverride", { width: viewport.width, height: viewport.height, deviceScaleFactor: phone ? 2 : 0, mobile: viewport.mobile });
+        // With stealth, a window on a desktop's screen at either size (`STEALTH_SCREEN`, larger than the window).
+        const window =
+            this.#stealth === undefined
+                ? { mobile: viewport.mobile }
+                : { mobile: false, screenWidth: Math.max(STEALTH_SCREEN.width, viewport.width), screenHeight: Math.max(STEALTH_SCREEN.height, viewport.height) };
+
+        await this.cdp.send("Emulation.setDeviceMetricsOverride", { width: viewport.width, height: viewport.height, deviceScaleFactor: phone ? 2 : 0, ...window });
     }
 
     /**
@@ -1487,14 +1761,19 @@ export class BrowserPage {
     #touch = true;
 
     async resize(viewport: { width: number; height: number; mobile: boolean }, { phone = false }: { phone?: boolean } = {}): Promise<void> {
-        this.#touch = viewport.mobile;
+        if (this.#keep) {
+            throw new Error("This page is a person's own browser's: it keeps its window's size and identity.");
+        }
+
+        this.#touch = viewport.mobile && this.#stealth === undefined;
         await this.#metrics(viewport, phone);
 
-        if (!viewport.mobile) {
+        // With stealth the identity stays the computer's own at every size; else it follows the size.
+        if (this.#stealth === undefined && !viewport.mobile) {
             await this.#actAsDesktop();
-        } else if (phone) {
+        } else if (this.#stealth === undefined && phone) {
             await this.#actAsPhone();
-        } else {
+        } else if (this.#stealth === undefined) {
             await this.cdp.send("Emulation.setUserAgentOverride", { userAgent: this.#ownAgent });
             await this.cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
         }
@@ -1540,6 +1819,11 @@ export class BrowserPage {
     /** Accept dialogs (or not) from now: here, for DevTools' dialogs, and in the page, for its own. */
     async setAcceptDialogs(accept: boolean): Promise<void> {
         this.acceptDialogs = accept;
+
+        if (this.#stealth !== undefined) {
+            return;
+        }
+
         await this.evaluate<unknown>(`window.__piDialogs && (window.__piDialogs.accept = ${accept})`).catch(() => {});
     }
 
@@ -1548,15 +1832,24 @@ export class BrowserPage {
      * main frame's list (which frames of its own site add to), and each frame of another site's own; then none.
      */
     async takePermissions(): Promise<{ name: PermissionName; origin: string }[]> {
-        const take = "(() => { const p = window.__piPermissions; if (!Array.isArray(p)) return []; const s = p.slice(); p.length = 0; return s; })()";
+        // With stealth, the preload's channel, from Pi's isolated world in each (PP-619).
+        const take =
+            this.#stealth === undefined
+                ? "(() => { const p = window.__piPermissions; if (!Array.isArray(p)) return []; const s = p.slice(); p.length = 0; return s; })()"
+                : this.#stealth.channel === null
+                  ? "[]"
+                  : permissionsRead(this.#stealth.channel);
+        const inFrame = async (frameId: string, cdp: Cdp) => {
+            const world =
+                this.#stealth === undefined ? undefined : (await cdp.send<{ executionContextId: number }>("Page.createIsolatedWorld", { frameId, worldName: READ_WORLD_NAME })).executionContextId;
+            const answer = await cdp.send<{ result?: { value?: unknown } }>("Runtime.evaluate", { expression: take, returnByValue: true, ...(world === undefined ? {} : { contextId: world }) });
+
+            return answer.result?.value;
+        };
         const lists = await Promise.all([
             this.evaluate<unknown>(take).catch(() => []),
             // A frame of another site's session: its own world, by default.
-            ...[...this.#oopifs.values()].map((cdp) =>
-                cdp
-                    .send<{ result?: { value?: unknown } }>("Runtime.evaluate", { expression: take, returnByValue: true })
-                    .then((answer) => answer.result?.value, () => []),
-            ),
+            ...[...this.#oopifs].map(([frameId, cdp]) => inFrame(frameId, cdp).catch(() => [])),
         ]);
         const seen = new Set<string>();
 
@@ -1595,6 +1888,10 @@ export class BrowserPage {
 
     /** The dialogs the page showed since the last time, each with how it was answered; then none. */
     async takeDialogs(): Promise<{ text: string; accepted: boolean }[]> {
+        if (this.#stealth !== undefined) {
+            return this.#answered.splice(0);
+        }
+
         const shown = await this.evaluate<{ text: string; accepted: boolean }[] | null>("(() => { const d = window.__piDialogs; if (!d) return null; const s = d.shown.slice(); d.shown.length = 0; return s; })()").catch(() => null);
 
         return shown ?? [];
@@ -1608,10 +1905,19 @@ export class BrowserPage {
         let answer: Answer;
 
         try {
-            answer = await this.cdp.send<Answer>("Runtime.evaluate", { expression, returnByValue: true, awaitPromise }, this.answerMs);
+            const context = await this.#readContext();
+
+            answer = await this.cdp.send<Answer>("Runtime.evaluate", { expression, returnByValue: true, awaitPromise, ...(context === undefined ? {} : { contextId: context }) }, this.answerMs);
         } catch (error) {
             if (error instanceof CdpError && /took longer than/.test(error.message)) {
                 throw new PageNotAnswering(await this.#whyNoAnswer());
+            }
+
+            // The document the isolated world was in is gone (a navigation Pi has not heard of yet): read it again.
+            if (error instanceof CdpError && this.#stealth !== undefined && /Cannot find context|context was destroyed|Cannot find default execution context/i.test(error.message)) {
+                this.#readWorld = undefined;
+
+                throw new StalePage("The page went to another document while it was read.");
             }
 
             throw error;
@@ -1760,9 +2066,11 @@ export class BrowserPage {
      * third of a second at most.
      */
     async #point(element: Element): Promise<{ x: number; y: number }> {
+        // With stealth, where a hand lands: in the middle 30–70 % of the control, not its exact centre (PP-619).
+        const { fx, fy } = this.#stealth === undefined ? { fx: 0.5, fy: 0.5 } : landing(this.#stealth.rng);
         let point = await this.#evaluateAt<{ x: number; y: number } | null>(
             element.node,
-            (local) => `(async node => {
+            (local) => `(async (node, fx, fy) => {
             const e=window.__piBrowser?.nodes.get(node);
             if (!e?.isConnected || e.matches(':disabled') || e.closest('[aria-disabled="true"],[inert]') ||
                 !e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})) return null;
@@ -1775,7 +2083,7 @@ export class BrowserPage {
               last=now;
             }
             const at=()=>{
-              const r=e.getBoundingClientRect(), x=r.x+r.width/2, y=r.y+r.height/2;
+              const r=e.getBoundingClientRect(), x=r.x+r.width*fx, y=r.y+r.height*fy;
               if (!r.width || !r.height || x<0 || y<0 || x>=innerWidth || y>=innerHeight) return null;
               // Inside a shadow root, its own hit test: the document's names only the host.
               const root=e.getRootNode(), hit=(root.elementFromPoint ? root : document).elementFromPoint(x,y);
@@ -1786,7 +2094,7 @@ export class BrowserPage {
             e.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
             await new Promise(done=>{ requestAnimationFrame(()=>requestAnimationFrame(done)); setTimeout(done,150); });
             return at();
-          })(${local})`,
+          })(${local}, ${fx}, ${fy})`,
             { awaitPromise: true },
         );
         const slot = Math.floor(element.node / FRAME_SPAN);
@@ -1852,7 +2160,56 @@ export class BrowserPage {
         );
     }
 
+    /**
+     * With stealth, input goes only to a tab the page sees in front (PP-619): a hidden one (in the background of a
+     * window) is brought to the front first; one that stays hidden is refused, nothing sent.
+     */
+    async #shown(): Promise<void> {
+        if (this.#stealth === undefined) {
+            return;
+        }
+
+        const hidden = async () => (await this.evaluate<string>("document.visibilityState")) === "hidden";
+
+        if (!(await hidden())) {
+            return;
+        }
+
+        await this.cdp.send("Page.bringToFront");
+
+        for (const until = Date.now() + 2000; Date.now() < until; ) {
+            await new Promise((resolve) => setTimeout(resolve, 50));
+
+            if (!(await hidden())) {
+                return;
+            }
+        }
+
+        throw new Error("This tab is hidden (in the background of its window) and did not come to the front: Pi sends no input to a hidden tab. Bring it to the front with browser_tabs switch_to, then try again.");
+    }
+
+    /** With stealth: the mouse moves to `point` along a hand's path from where it was (a point in view, the first time). */
+    async #moveTo(point: { x: number; y: number }, buttons = 0): Promise<void> {
+        const stealth = this.#stealth!;
+        let from = this.#cursor;
+
+        if (from === undefined) {
+            const view = await this.evaluate<{ w: number; h: number }>("({w: innerWidth, h: innerHeight})");
+
+            from = { x: Math.round(view.w * (0.2 + stealth.rng() * 0.6)), y: Math.round(view.h * (0.2 + stealth.rng() * 0.6)) };
+        }
+
+        this.#cursor = await moveMouse(this.cdp, from, point, stealth.rng, { buttons, wait: stealth.wait });
+    }
+
     async #click(point: { x: number; y: number }): Promise<void> {
+        if (this.#stealth !== undefined) {
+            await this.#moveTo(point);
+            await pressMouse(this.cdp, point, holdMs(this.#stealth.rng), { wait: this.#stealth.wait });
+
+            return;
+        }
+
         await this.cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: point.x, y: point.y });
 
         for (const type of ["mousePressed", "mouseReleased"]) {
@@ -1907,6 +2264,8 @@ export class BrowserPage {
      * it kept moving, the action is refused as stale. Never anything else is clicked.
      */
     async #guarded(element: Element, input: (point: { x: number; y: number }) => Promise<void>): Promise<void> {
+        await this.#shown();
+
         for (let attempt = 1; ; attempt++) {
             const point = await this.#point(element);
             const stop = await this.#guard(element);
@@ -1973,6 +2332,24 @@ export class BrowserPage {
 
     /** One click of a kind at a point (`click`'s). */
     async #clickAt(point: { x: number; y: number }, how: ClickKind, ms: number): Promise<void> {
+        const stealth = this.#stealth;
+
+        // With stealth, as a hand: the mouse comes along a path, each button held a moment, a double click's second
+        // press a moment after the first (PP-619).
+        if (stealth !== undefined && how !== "single") {
+            await this.#moveTo(point);
+
+            if (how === "double") {
+                await pressMouse(this.cdp, point, holdMs(stealth.rng), { wait: stealth.wait });
+                await stealth.wait(60 + stealth.rng() * 90);
+                await pressMouse(this.cdp, point, holdMs(stealth.rng), { clickCount: 2, wait: stealth.wait });
+            } else {
+                await pressMouse(this.cdp, point, how === "right" ? holdMs(stealth.rng) : ms, { button: how === "right" ? "right" : "left", wait: stealth.wait });
+            }
+
+            return;
+        }
+
         if (how === "single") {
             await this.#click(point);
         } else if (how === "double") {
@@ -2007,9 +2384,16 @@ export class BrowserPage {
             throw new StalePage("The page changed since it was read: read it again.");
         }
 
+        await this.#shown();
+
         const point = await this.#point(element);
 
-        await this.cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: point.x, y: point.y });
+        if (this.#stealth !== undefined) {
+            await this.#moveTo(point);
+        } else {
+            await this.cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: point.x, y: point.y });
+        }
+
         this.#afterInput = { node: element.node, kind: "click" } as RawAction;
     }
 
@@ -2056,10 +2440,16 @@ export class BrowserPage {
         const pause = () => new Promise((resolve) => setTimeout(resolve, 16));
         let entered = false;
 
+        await this.#shown();
         await this.cdp.send("Input.setInterceptDrags", { enabled: true });
 
         try {
-            await this.cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: start.x, y: start.y });
+            if (this.#stealth !== undefined) {
+                await this.#moveTo(start);
+            } else {
+                await this.cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: start.x, y: start.y });
+            }
+
             await this.cdp.send("Input.dispatchMouseEvent", { type: "mousePressed", x: start.x, y: start.y, button: "left", buttons: 1, clickCount: 1 });
             await pause();
 
@@ -2087,6 +2477,7 @@ export class BrowserPage {
             }
 
             await this.cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: end.x, y: end.y, button: "left", buttons: 0, clickCount: 1 });
+            this.#cursor = this.#stealth === undefined ? undefined : end;
         } finally {
             off();
             await this.cdp.send("Input.setInterceptDrags", { enabled: false }).catch(() => {});
@@ -2115,7 +2506,9 @@ export class BrowserPage {
             await this.#point(element);
 
             const world =
-                frame === undefined ? undefined : (await frame.cdp.send<{ executionContextId: number }>("Page.createIsolatedWorld", { frameId: frame.frameId, worldName: READ_WORLD_NAME })).executionContextId;
+                frame === undefined
+                    ? await this.#readContext()
+                    : (await frame.cdp.send<{ executionContextId: number }>("Page.createIsolatedWorld", { frameId: frame.frameId, worldName: READ_WORLD_NAME })).executionContextId;
             const field = await cdp.send<{ result: { objectId?: string } }>("Runtime.evaluate", {
                 expression: `window.__piBrowser?.nodes.get(${element.node % FRAME_SPAN})`,
                 ...(world === undefined ? {} : { contextId: world }),
@@ -2211,20 +2604,65 @@ export class BrowserPage {
         // opening or a form still loading moves things between a read and a click, which then landed on something else
         // (a breadcrumb link: the page went away), and Select All then took the whole page. Only once the focus is in
         // the field do the keys go.
-        await this.#focus(element);
+        if (this.#stealth !== undefined) {
+            await this.#typeAsHand(element, text, clear);
+        } else {
+            await this.#focus(element);
 
-        if (clear) {
-            for (const type of ["keyDown", "keyUp"]) {
-                await this.cdp.send("Input.dispatchKeyEvent", { type, key: "a", code: "KeyA", modifiers: 2, windowsVirtualKeyCode: 65, ...(type === "keyDown" ? { commands: ["selectAll"] } : {}) });
+            if (clear) {
+                for (const type of ["keyDown", "keyUp"]) {
+                    await this.cdp.send("Input.dispatchKeyEvent", { type, key: "a", code: "KeyA", modifiers: 2, windowsVirtualKeyCode: 65, ...(type === "keyDown" ? { commands: ["selectAll"] } : {}) });
+                }
             }
+
+            await this.cdp.send("Input.insertText", { text });
         }
 
-        await this.cdp.send("Input.insertText", { text });
         this.#afterInput = { node: element.node, kind: "fill" } as RawAction;
 
         if (submit) {
             await this.press("Enter");
         }
+    }
+
+    /**
+     * Typing with stealth (PP-619): the field is clicked as a hand clicks it (checked where it lands, as every click is),
+     * must then have the focus (as without stealth), and the text goes key by key (`typeText`). Clearing is Select All
+     * with the platform's own modifier held (Cmd on a Mac); without clearing, the caret goes to the end first, where the
+     * focus alone left it before.
+     */
+    async #typeAsHand(element: Element, text: string, clear: boolean): Promise<void> {
+        const stealth = this.#stealth!;
+
+        await this.#guarded(element, (point) => this.#click(point));
+        await this.#focus(element);
+
+        const mac = stealth.mac;
+        const modifier = mac ? { key: "Meta", code: "MetaLeft", windowsVirtualKeyCode: 91 } : { key: "Control", code: "ControlLeft", windowsVirtualKeyCode: 17 };
+        const bit = mac ? 4 : 2;
+        const chord = async (key: { key: string; code: string; windowsVirtualKeyCode: number }, command: string) => {
+            await this.cdp.send("Input.dispatchKeyEvent", { type: "rawKeyDown", ...modifier, modifiers: bit });
+            await stealth.wait(40 + stealth.rng() * 60);
+            await this.cdp.send("Input.dispatchKeyEvent", { type: "rawKeyDown", ...key, modifiers: bit, commands: [command] });
+            await stealth.wait(holdMs(stealth.rng));
+            await this.cdp.send("Input.dispatchKeyEvent", { type: "keyUp", ...key, modifiers: bit });
+            await this.cdp.send("Input.dispatchKeyEvent", { type: "keyUp", ...modifier, modifiers: 0 });
+            await stealth.wait(60 + stealth.rng() * 120);
+        };
+
+        if (clear) {
+            await chord({ key: "a", code: "KeyA", windowsVirtualKeyCode: 65 }, "selectAll");
+
+            // Nothing to type over the selection: it is deleted, as typing over it would have.
+            if (text === "") {
+                await this.cdp.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 });
+                await this.cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 });
+            }
+        } else {
+            await chord({ key: "End", code: "End", windowsVirtualKeyCode: 35 }, "moveToEndOfDocument");
+        }
+
+        await typeText(this.cdp, text, stealth.rng, stealth.wait);
     }
 
     /** Choose an option of a drop-down list, by its text (or value), as a person picking it would. */
@@ -2387,6 +2825,21 @@ export class BrowserPage {
 
         const delta = Math.round(area.h * 0.85 * screens) * (direction === "down" ? 1 : -1);
 
+        // With stealth, a hand's scroll: the mouse comes over the place (somewhere in its middle, for the page), and the
+        // wheel turns in a few uneven gestures (PP-619).
+        if (this.#stealth !== undefined) {
+            const stealth = this.#stealth;
+
+            await this.#shown();
+
+            const at = within === undefined ? { x: area.x * (0.6 + stealth.rng() * 0.8), y: area.y * (0.6 + stealth.rng() * 0.8) } : { x: area.x, y: area.y };
+
+            await this.#moveTo(at);
+            await scrollBy(this.cdp, at, delta, stealth.rng, { wait: stealth.wait });
+
+            return;
+        }
+
         await this.cdp.send("Input.dispatchMouseEvent", { type: "mouseWheel", x: Math.round(area.x), y: Math.round(area.y), deltaX: 0, deltaY: delta });
         await new Promise((resolve) => setTimeout(resolve, 250));
     }
@@ -2408,6 +2861,34 @@ export class BrowserPage {
         const keys = { key: known.key, code: known.code, windowsVirtualKeyCode: known.keyCode, modifiers: known.modifiers };
         // Select All as a field's own command too, as typing's clearing does: a page's editor takes it so on every system.
         const commands = known.modifiers & 6 && known.code === "KeyA" ? { commands: ["selectAll"] } : {};
+        // With stealth, Pi's keys as a hand presses them: each modifier down first, the key held a moment (PP-619).
+        if (follow && this.#stealth !== undefined) {
+            const stealth = this.#stealth;
+            const held = MODIFIER_KEYS.filter((each) => known.modifiers & each.bit);
+            let mods = 0;
+
+            await this.#shown();
+
+            for (const each of held) {
+                mods |= each.bit;
+                await this.cdp.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: each.key, code: each.code, windowsVirtualKeyCode: each.keyCode, modifiers: mods });
+                await stealth.wait(30 + stealth.rng() * 50);
+            }
+
+            await this.cdp.send("Input.dispatchKeyEvent", known.text === undefined ? { type: "rawKeyDown", ...keys, ...commands } : { type: "keyDown", ...keys, text: known.text });
+            await stealth.wait(holdMs(stealth.rng));
+            await this.cdp.send("Input.dispatchKeyEvent", { type: "keyUp", ...keys });
+
+            for (const each of [...held].reverse()) {
+                mods &= ~each.bit;
+                await this.cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: each.key, code: each.code, windowsVirtualKeyCode: each.keyCode, modifiers: mods });
+            }
+
+            await this.#followNavigation(before);
+
+            return;
+        }
+
         const down = this.cdp.send("Input.dispatchKeyEvent", known.text === undefined ? { type: "rawKeyDown", ...keys, ...commands } : { type: "keyDown", ...keys, text: known.text });
 
         if (follow) {

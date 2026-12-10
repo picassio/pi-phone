@@ -20,7 +20,11 @@
 import http from "node:http";
 import { encodePowerShell } from "../computer-windows.ts";
 import { Cdp } from "./cdp.ts";
-import type { BrowserPage, PictureOptions } from "./page.ts";
+import type { BrowserPage, PictureOptions, StealthOptions } from "./page.ts";
+import { shellFlags, STEALTH_FLAGS } from "./stealth/flags.ts";
+import { type BrowserFacts, type BrowserFamily, desktopIdentity, familyOf, probeEndpoint } from "./stealth/identity.ts";
+import { workerPreload } from "./stealth/preload.ts";
+import { coverWorkers } from "./stealth/workers.ts";
 import type { BrowserEngine, EngineDownloads } from "./pi-browser.ts";
 
 /** What the engine needs of the machine: run a script there, write a file there, and open one of its ports here. */
@@ -42,7 +46,14 @@ export type MachineAccess = {
  * The machine's window mode setting, its system, and its desktop setup line, as they are now (PP-274); and the Chrome
  * features its Chrome starts with (`browser.chromeFeatures`, PP-454).
  */
-export type WindowOptions = { mode?: () => MachineBrowserMode; platform?: string; prepare?: () => string; features?: () => readonly string[] };
+export type WindowOptions = {
+    mode?: () => MachineBrowserMode;
+    platform?: string;
+    prepare?: () => string;
+    features?: () => readonly string[];
+    /** The setting `browser.stealth` now (PP-619): Chrome starts with stealth's flags when it is on; without it, never. */
+    stealth?: () => boolean;
+};
 
 /** Where the browser keeps its things on the machine, under its home. */
 export const BROWSER_DIR = ".pi/mobile/browser";
@@ -62,7 +73,7 @@ const STOP = [
 
 /** The script that stops the browser's Chrome on the machine (its profile stays). */
 export function stopScript(): string {
-    return [`P="$HOME/${BROWSER_DIR}"`, ...STOP, 'rm -f "$P/mode" "$P/features"', "true"].join("\n");
+    return [`P="$HOME/${BROWSER_DIR}"`, ...STOP, 'rm -f "$P/mode" "$P/features" "$P/stealth" "$P/binary" "$P/agent" "$P/facts.json"', "true"].join("\n");
 }
 
 /** At most this many Chrome features (`browser.chromeFeatures`, PP-454). */
@@ -143,21 +154,44 @@ export function windowsWindowCommands(): string {
  * How the launch script is made: the mode, the machine's system, its desktop setup line (Linux, window mode), and the
  * Chrome features (PP-454, checked by `parseChromeFeatures`).
  */
-export type LaunchOptions = { mode?: MachineBrowserMode; windows?: boolean; prepare?: string; features?: readonly string[] };
+export type LaunchOptions = {
+    mode?: MachineBrowserMode;
+    windows?: boolean;
+    prepare?: string;
+    features?: readonly string[];
+    stealth?: boolean;
+    /**
+     * With stealth, headless (PP-619): the user agent Chrome starts with (`--user-agent`), so its service and shared
+     * workers, which no DevTools override reaches (measured), say it too. Without it, a Chrome running in this mode is
+     * kept whatever its user agent; a fresh one starts with none, for its facts to be read (Chrome blanks Client Hints'
+     * high-entropy values with the flag: measured), and the script prints `facts <base64>` of those kept with it.
+     */
+    agent?: string;
+};
+
+/** A shell word: the text in single quotes. */
+const word = (text: string) => `'${text.replace(/'/g, `'\\''`)}'`;
+
+/** Where the facts read of the running Chrome are kept on the machine (`facts.json`, `probeBrowser`'s), under its home. */
+export const FACTS_FILE = `${BROWSER_DIR}/facts.json`;
 
 /**
  * The script that finds Chrome on the machine and starts it with a DevTools port, unless it runs already in this mode:
  * its last line is `port <n>`, or it exits 5 with `nochrome` when the machine has none, or 6 with the end of Chrome's
  * log; in window mode, with one of `LAUNCH_EXIT` when it cannot show a window.
  */
-export function launchScript({ mode = "headless", windows = false, prepare = "", features = [] }: LaunchOptions = {}): string {
+export function launchScript({ mode = "headless", windows = false, prepare = "", features = [], stealth = false, agent }: LaunchOptions = {}): string {
     const window = mode === "window";
-    const flag = featuresFlag(features);
+    // With stealth (PP-619): its flags, and no --disable-gpu (it makes WebGL software, which no person's Chrome has).
+    const flag = `${featuresFlag(features)}${stealth ? ` ${shellFlags(STEALTH_FLAGS)}` : ""}`;
+    const gpu = stealth ? "" : " --disable-gpu";
 
     return [
         `P="$HOME/${BROWSER_DIR}"`,
         `MODE=${mode}`,
         `FEATURES="${features.join(",")}"`,
+        `STEALTH=${stealth ? "on" : "off"}`,
+        agent === undefined ? 'AGENT_MODE=keep; AGENT=""' : `AGENT_MODE=set; AGENT=${word(agent)}`,
         'mkdir -p "$P/profile" "$P/uploads" "$P/downloads"',
         // Running already when its DevTools answer on the port it wrote. Not by its pid: on Windows, Git Bash cannot see
         // a pid an earlier shell started, and a second Chrome on the profile then aborts ("Lock file can not be
@@ -170,11 +204,16 @@ export function launchScript({ mode = "headless", windows = false, prepare = "",
         "}",
         // Running in the other mode, or with other features (a setting changed while pi-phone was away): stopped, and
         // started as they are now.
-        'if alive && [ "$(cat "$P/mode" 2>/dev/null || echo headless)" = "$MODE" ] && [ "$(cat "$P/features" 2>/dev/null)" = "$FEATURES" ]; then echo "port $D"; exit 0; fi',
+        // With stealth, also with another user agent than the one asked for (one asked for at all).
+        'if alive && [ "$(cat "$P/mode" 2>/dev/null || echo headless)" = "$MODE" ] && [ "$(cat "$P/features" 2>/dev/null)" = "$FEATURES" ] && [ "$(cat "$P/stealth" 2>/dev/null || echo off)" = "$STEALTH" ] && { [ "$AGENT_MODE" = keep ] || [ "$(cat "$P/agent" 2>/dev/null)" = "$AGENT" ]; }; then',
+        '  echo "binary $(cat "$P/binary" 2>/dev/null)"',
+        '  if [ -s "$P/facts.json" ] && [ -s "$P/agent" ]; then echo "facts $(base64 <"$P/facts.json" | tr -d "\\n\\r")"; fi',
+        '  echo "port $D"; exit 0',
+        "fi",
         // A Chrome still holding this profile whose DevTools do not answer (its port file lost, or stuck) is stopped: a new
         // one could not take the profile.
         ...STOP,
-        'rm -f "$P/mode" "$P/features"',
+        'rm -f "$P/mode" "$P/features" "$P/stealth" "$P/binary" "$P/agent" "$P/facts.json"',
         // Uploads a day old go.
         'find "$P/uploads" -mindepth 1 -maxdepth 1 -mtime +0 -exec rm -rf {} + 2>/dev/null || true',
         // Linux, window mode: the desktop the machine's setup line names (computer control's), before Chrome is looked
@@ -219,10 +258,10 @@ export function launchScript({ mode = "headless", windows = false, prepare = "",
                   ...(window ? [`if [ -z "$DISPLAY" ] && [ -z "$WAYLAND_DISPLAY" ]; then echo nodisplay; exit ${LAUNCH_EXIT.noDisplay}; fi`] : []),
                   // Chrome refuses to run as root with its sandbox; the headless shell is headless already.
                   'F=""; [ "$(id -u 2>/dev/null)" = "0" ] && F="--no-sandbox"',
-                  window ? `H="${WINDOW_FLAGS}${flag}"` : `case "$C" in *chrome-headless-shell*) H="--disable-gpu${flag}";; *) H="--headless=new --disable-gpu${flag}";; esac`,
+                  window ? `H="${WINDOW_FLAGS}${flag}"` : `case "$C" in *chrome-headless-shell*) H="${gpu.trim()}${flag}";; *) H="--headless=new${gpu}${flag}";; esac`,
                   'S=""; command -v setsid >/dev/null 2>&1 && S=setsid',
                   "start() {",
-                  '  ( $S "$C" $H $F --remote-debugging-port=0 --user-data-dir="$P/profile" --no-first-run --no-default-browser-check about:blank >"$P/chrome.log" 2>&1 </dev/null & echo $! >"$P/chrome.pid" )',
+                  '  ( $S "$C" $H $F --remote-debugging-port=0 --user-data-dir="$P/profile" --no-first-run --no-default-browser-check ${AGENT:+"--user-agent=$AGENT"} about:blank >"$P/chrome.log" 2>&1 </dev/null & echo $! >"$P/chrome.pid" )',
                   "  i=0",
                   '  while [ $i -lt 200 ] && [ ! -s "$P/profile/DevToolsActivePort" ] && kill -0 "$(cat "$P/chrome.pid")" 2>/dev/null; do sleep 0.2; i=$((i+1)); done',
                   "}",
@@ -234,6 +273,10 @@ export function launchScript({ mode = "headless", windows = false, prepare = "",
               ]),
         'echo "$MODE" >"$P/mode"',
         'echo "$FEATURES" >"$P/features"',
+        'echo "$STEALTH" >"$P/stealth"',
+        'printf "%s" "$AGENT" >"$P/agent"',
+        'echo "$C" >"$P/binary"',
+        'echo "binary $C"',
         'echo "port $(head -n 1 "$P/profile/DevToolsActivePort")"',
     ].join("\n");
 }
@@ -291,7 +334,9 @@ export class MachineEngine implements BrowserEngine {
     readonly #machine: MachineAccess;
     readonly #window: WindowOptions;
     /** The forward of Chrome's DevTools port, while it lasts, and the mode and features Chrome was started with. */
-    #forward: { port: number; remote: number; mode: MachineBrowserMode; features: string; close(): void } | undefined;
+    #forward:
+        | { port: number; remote: number; mode: MachineBrowserMode; features: string; stealth: boolean; facts: BrowserFacts | undefined; family: BrowserFamily; close(): void }
+        | undefined;
     #starting: Promise<number> | undefined;
 
     /**
@@ -330,6 +375,23 @@ export class MachineEngine implements BrowserEngine {
         return this.#window.mode?.() ?? "headless";
     }
 
+    /** Stealth (PP-619): when the setting is on, what its Chrome (started with stealth) shows a page, and its family. */
+    async stealth(): Promise<StealthOptions | undefined> {
+        if (this.#window.stealth?.() !== true) {
+            return undefined;
+        }
+
+        await this.#port();
+
+        const forward = this.#forward;
+
+        if (forward?.facts === undefined) {
+            throw new Error(`Pi's browser on ${this.#machine.name} has not read what its Chrome shows a page: close Pi's browser (browser_close) and open it again.`);
+        }
+
+        return { facts: forward.facts, family: forward.family };
+    }
+
     /** In window mode, the machine whose screen shows it: someone there may use the window (PP-274). */
     get visibleOn(): string | undefined {
         return this.#mode() === "window" ? this.#machine.name : undefined;
@@ -345,10 +407,11 @@ export class MachineEngine implements BrowserEngine {
         this.#starting ??= (async () => {
             const mode = this.#mode();
             const features = this.#window.features?.() ?? [];
+            const stealth = this.#window.stealth?.() === true;
 
-            // A Chrome started in the other mode, or with other features, is started again as they are now (the launch
-            // script stops it).
-            if (this.#forward !== undefined && (this.#forward.mode !== mode || this.#forward.features !== features.join(","))) {
+            // A Chrome started in the other mode, or with other features or stealth, is started again as they are now (the
+            // launch script stops it).
+            if (this.#forward !== undefined && (this.#forward.mode !== mode || this.#forward.features !== features.join(",") || this.#forward.stealth !== stealth)) {
                 this.#forward.close();
                 this.#forward = undefined;
             }
@@ -368,28 +431,92 @@ export class MachineEngine implements BrowserEngine {
                 throw new Error(`Pi's browser as a window on macOS is not built yet: set Pi's browser on ${this.#machine.name} to headless in Settings › Machines.`);
             }
 
-            const script = launchScript({ mode, windows: this.#window.platform === "windows", prepare: mode === "window" ? (this.#window.prepare?.() ?? "") : "", features });
-            const { code, out } = await this.#machine.run(script, 90);
-            const port = Number(/^port (\d+)\s*$/m.exec(out)?.[1]);
+            /** Start Chrome there (or keep the one running as asked), and forward its DevTools port. */
+            const launch = async (agent?: string) => {
+                const script = launchScript({
+                    mode,
+                    windows: this.#window.platform === "windows",
+                    prepare: mode === "window" ? (this.#window.prepare?.() ?? "") : "",
+                    features,
+                    stealth,
+                    ...(agent === undefined ? {} : { agent }),
+                });
+                const { code, out } = await this.#machine.run(script, 90);
+                const port = Number(/^port (\d+)\s*$/m.exec(out)?.[1]);
 
-            if (code !== 0 || !Number.isInteger(port) || port <= 0) {
-                throw new Error(launchProblem(this.#machine.name, code, out));
+                if (code !== 0 || !Number.isInteger(port) || port <= 0) {
+                    throw new Error(launchProblem(this.#machine.name, code, out));
+                }
+
+                const forward = await this.#machine.forward(port);
+
+                // Chrome answers through the forward, or this says where it broke (not a bare "socket hang up" later).
+                try {
+                    await request(forward.port, "/json/version");
+                } catch (error) {
+                    forward.close();
+
+                    throw new Error(
+                        `Chrome runs on ${this.#machine.name} (DevTools port ${port}), but it did not answer through the ssh forward: ${error instanceof Error ? error.message : String(error)}`,
+                    );
+                }
+
+                return { out, port, forward };
+            };
+            const endpoint = async (local: number) =>
+                `ws://127.0.0.1:${local}${new URL(String((JSON.parse(await request(local, "/json/version")) as { webSocketDebuggerUrl?: string }).webSocketDebuggerUrl)).pathname}`;
+            let started = await launch();
+            const family = familyOf(/^binary (.*)$/m.exec(started.out)?.[1]?.trim());
+            let facts: BrowserFacts | undefined;
+            let cover: Cdp | undefined;
+
+            // With stealth (PP-619): what this Chrome shows a page, read before anything else may list its tabs (kept on
+            // the machine with it, `FACTS_FILE`). Headless, Chrome then starts again with the user agent it would have with
+            // a window (`--user-agent`: its service and shared workers say it too); read before, as the flag blanks Client
+            // Hints' high-entropy values. Its own workers are covered while the forward lasts (`coverWorkers`).
+            if (stealth) {
+                try {
+                    const saved = /^facts (\S+)\s*$/m.exec(started.out)?.[1];
+
+                    if (saved !== undefined) {
+                        facts = JSON.parse(Buffer.from(saved, "base64").toString("utf8")) as BrowserFacts;
+                    } else {
+                        facts = await probeEndpoint(await endpoint(started.forward.port));
+
+                        if (mode === "headless") {
+                            started.forward.close();
+                            started = await launch(desktopIdentity(facts, family).userAgent);
+                        }
+
+                        await this.#machine.writeFile(`${this.#machine.home}/${FACTS_FILE}`, new TextEncoder().encode(JSON.stringify(facts)));
+                    }
+
+                    cover = await Cdp.connect({ url: await endpoint(started.forward.port) });
+                    await coverWorkers(cover, desktopIdentity(facts, family), workerPreload(facts));
+                } catch (error) {
+                    cover?.close();
+                    started.forward.close();
+
+                    throw new Error(`Chrome runs on ${this.#machine.name}, but Pi's browser could not read what it shows a page, which stealth needs: ${error instanceof Error ? error.message : String(error)}`);
+                }
             }
 
-            const forward = await this.#machine.forward(port);
+            const { forward, port } = started;
+            const kept = cover;
 
-            // Chrome answers through the forward, or this says where it broke (not a bare "socket hang up" later).
-            try {
-                await request(forward.port, "/json/version");
-            } catch (error) {
-                forward.close();
-
-                throw new Error(
-                    `Chrome runs on ${this.#machine.name} (DevTools port ${port}), but it did not answer through the ssh forward: ${error instanceof Error ? error.message : String(error)}`,
-                );
-            }
-
-            this.#forward = { port: forward.port, remote: port, mode, features: features.join(","), close: forward.close };
+            this.#forward = {
+                port: forward.port,
+                remote: port,
+                mode,
+                features: features.join(","),
+                stealth,
+                facts,
+                family,
+                close: () => {
+                    kept?.close();
+                    forward.close();
+                },
+            };
 
             return forward.port;
         })().finally(() => {

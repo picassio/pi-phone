@@ -271,6 +271,11 @@ interface PocketConfig {
      */
     browserChromeFeatures?: string[];
     /**
+     * Stealth for the Chrome pi-phone starts, on machines and the server edition (PP-619, `browser/stealth/`): false
+     * turns it off. Absent: on.
+     */
+    browserStealth?: boolean;
+    /**
      * The owner's test sites besides the built-in ones (PP-456, `test-sites.ts`): hosts, or `*.suffix` patterns, where
      * browser_run may take Pi's run model without a card. Absent: none.
      */
@@ -1052,6 +1057,21 @@ export class ConfigStore {
 
     get browserChromeFeatures(): readonly string[] {
         return this.#config.browserChromeFeatures ?? [];
+    }
+
+    /** Stealth for the Chrome pi-phone starts (PP-619): on by default. */
+    get browserStealth(): boolean {
+        return this.#config.browserStealth ?? true;
+    }
+
+    set browserStealth(on: boolean) {
+        if (on) {
+            delete this.#config.browserStealth;
+        } else {
+            this.#config.browserStealth = false;
+        }
+
+        this.save();
     }
 
     set browserChromeFeatures(features: readonly string[]) {

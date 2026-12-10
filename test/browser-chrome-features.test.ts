@@ -87,7 +87,12 @@ before(async () => {
             }),
         },
     });
+    // Stealth is on by default (PP-619); the stand-in Chrome answers no stealth probe, so these tests run without it.
+    stealthByDefault = app.config.browserStealth;
+    app.config.browserStealth = false;
 });
+
+let stealthByDefault: boolean | undefined;
 
 after(async () => {
     await app?.close();
@@ -389,4 +394,24 @@ test("the layout check finds HTML-in-Canvas in a Chrome without it (a canvas wit
     } finally {
         server.close();
     }
+});
+
+test("browser.stealth: on by default; the owner's to change; a change stops each machine's Chrome, which starts as set (PP-619)", async () => {
+    assert.equal(stealthByDefault, true);
+
+    const id = await newSession(app);
+
+    await turn(id, "open on sandbox");
+
+    const launched = launches().length;
+
+    assert.match(launches().at(-1)!, /STEALTH=off/);
+    await assert.rejects(async () => app.setBrowserStealth({ ...owner(app), role: "member" } as never, true), /Only the owner/);
+    await assert.rejects(async () => app.setBrowserStealth(owner(app), "yes"), /Stealth is on \(true\) or off \(false\)/);
+    assert.equal(await app.setBrowserStealth(owner(app), false), "Unchanged.");
+    assert.match(await app.setBrowserStealth(owner(app), true), /Pi's browser's Chrome on sandbox stopped \(its tabs closed, sign-ins stay\)\. Pi's browser starts with stealth at its next use\./);
+    assert.ok(scripts.some((each) => /pkill -f -- "user-data-dir=\$P\/profile"/.test(each) && each.includes('rm -f "$P/mode" "$P/features" "$P/stealth"')), "the machine's Chrome stopped");
+    assert.equal(app.config.browserStealth, true);
+    assert.match(await app.setBrowserStealth(owner(app), false), /starts without stealth/);
+    assert.equal(launches().length, launched, "it starts again only at its next use");
 });
