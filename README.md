@@ -810,6 +810,13 @@ No Termux, no laptop, no cloud VM.
     scheduled task as you (no password, not elevated, removed once Chrome runs), and says so when nobody is signed in
     or the screen is locked. The headless machine tool has no window; macOS comes later. When someone clicks, types or
     scrolls in that window (not Pi, not the panel), the panel says the window is in use on the machine, and Pi is told.
+  - **As your Chrome**: *Your Chrome (a copy)* in the same place (`browser.machineMode` `user`) opens
+    the machine's Google Chrome as a window on a copy of the Chrome profile you used last there, so Pi browses with
+    your sign-ins in a real Chrome that pages cannot tell from yours: its command line has DevTools' port (a free fixed
+    one) and the copy's folder, nothing else (no headless, no automation flag). The copy leaves out caches, the last
+    session's tabs and lock files, is made again at each start and removed when Pi's browser there stops; your own
+    profile is only read. On Windows close Chrome there first (it locks its cookies while it runs); it needs Google
+    Chrome itself, a display on Linux, and curl.
   - **Chrome features**: **Settings › Pi's browser › Chrome on machines** (`browser.chromeFeatures`) gives every
     Chrome Pi's browser starts on a machine feature names as `--enable-features` (at most 10, separated by commas);
     `CanvasDrawElement` turns on HTML-in-Canvas in Chrome 155 and 156. A change stops that Chrome; it starts with them

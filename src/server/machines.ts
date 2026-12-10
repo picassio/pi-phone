@@ -70,10 +70,11 @@ export type Machine = {
      */
     askRun?: boolean;
     /**
-     * How Pi's browser runs here (PP-274, the setting `browser.machineMode`): as a window on the machine's screen, or
-     * headless (unset, the default).
+     * How Pi's browser runs here (PP-274, the setting `browser.machineMode`): as a window on the machine's screen, as
+     * your Chrome (a window of the machine's Google Chrome on a copy of your profile, PP-621), or headless (unset, the
+     * default).
      */
-    browserMode?: "window";
+    browserMode?: "window" | "user";
     /**
      * A team machine (PP-82): the team server's, with its id there, who may change it, which roles use it, and its key's
      * public half. Its key is the team server's; its connection and sign-in go through it (`team-machines.ts`).
@@ -467,12 +468,12 @@ export class Machines {
             throw new HttpError(400, "askRun is true or false.");
         }
 
-        if (body.browserMode !== undefined && body.browserMode !== "window" && body.browserMode !== "headless") {
-            throw new HttpError(400, "browserMode is headless or window.");
+        if (body.browserMode !== undefined && body.browserMode !== "window" && body.browserMode !== "user" && body.browserMode !== "headless") {
+            throw new HttpError(400, "browserMode is headless, window or user.");
         }
 
-        if (body.browserMode === "window") {
-            machine.browserMode = "window";
+        if (body.browserMode === "window" || body.browserMode === "user") {
+            machine.browserMode = body.browserMode;
         } else if (body.browserMode === "headless") {
             delete machine.browserMode;
         }
