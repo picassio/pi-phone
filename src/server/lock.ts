@@ -177,11 +177,21 @@ function lockHolder(lockFile: string, lock: Lock): boolean {
     try {
         process.kill(lock.pid, 0);
     } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === "ESRCH") {
+        const code = (error as NodeJS.ErrnoException).code;
+
+        if (code === "ESRCH") {
             return false;
         }
 
-        // EPERM and other uncertain failures do not show that the holder has stopped.
+        // EPERM: the pid is another user's process. pi-phone runs as its own user (on Android, its app's), so it cannot
+        // be the server that wrote this lock: the pid was reused after that one died. Android hides other apps' /proc
+        // too, so no start time could tell it apart below, and the lock would stay held for good (a friend's phone,
+        // 2026-12-11: "still stopping its earlier server (pid 15635)", its command line ENOENT).
+        if (code === "EPERM") {
+            return false;
+        }
+
+        // Other uncertain failures do not show that the holder has stopped.
     }
 
     const saved = readIdentity(lockFile, lock);
