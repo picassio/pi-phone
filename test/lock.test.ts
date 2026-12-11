@@ -103,6 +103,20 @@ test("an older release's lock goes by whether its live Node process started afte
     assertTakenOver(lock);
 });
 
+// A friend's phone (2026-12-11, #597): the old server had died and its pid went to another app's process. Android hides
+// other apps' /proc (cmdline ENOENT) and kill(pid, 0) answers EPERM, so the lock read as held, and every start failed
+// with "still stopping its earlier server … Restart the app". pi-phone runs as its own user: a process it may not
+// signal is not its server. Pid 1 stands in for it here (root's, EPERM to anyone else).
+const asRoot = process.getuid?.() === 0;
+
+test("a lock whose pid is another user's process (EPERM) is taken over, as the reused pid it is", { skip: asRoot ? "runs as root: kill(1, 0) is allowed" : false }, (t) => {
+    const { lock } = fixture(t);
+
+    assert.throws(() => process.kill(1, 0), (error: NodeJS.ErrnoException) => error.code === "EPERM");
+    writeFileSync(lock, "1\n");
+    assertTakenOver(lock);
+});
+
 test("an empty lock is taken over when old, and not when young", (t) => {
     const { lock } = fixture(t);
     const young = new Date(Date.now() - 1000);
