@@ -33,11 +33,62 @@ export const EXTENSION_WAIT_MS = 45_000;
 /** The audit kept per host. */
 export const AUDIT_MAX = 2000;
 
-/** One command of the audit: when, who (a session), which tab (its target id), which method; why it was refused. */
-export type AuditEntry = { at: number; who: string; tab: string; method: string; refused?: string };
+/** One command of the audit: when, who (a session), which Chrome profile (its name), which tab (its target id), which method; why it was refused. */
+export type AuditEntry = { at: number; who: string; profile?: string; tab: string; method: string; refused?: string };
 
-/** What the extension said of itself and its Chrome (`Relay.extension`, `Relay.status`). */
-export type ExtensionState = { connected: boolean; stopped: boolean; version?: string; browser?: string; userAgent?: string; instance?: string; tabs?: number };
+/**
+ * One Chrome profile's extension connected to the host (PP-642): its id (random, kept in that profile), the name the
+ * person gave it in the popup (or "Profile" and 4 of its id), `legacy` for an extension of before profiles (1.0.0).
+ */
+export type ProfileState = { profile: string; label: string; legacy?: boolean; stopped: boolean; version?: string; browser?: string; userAgent?: string; instance?: string; tabs?: number };
+
+/** A profile with its tab in front (a web page's), as `Relay.profiles` gives it for the card. */
+export type ProfileChoice = ProfileState & { front: { targetId: string; title: string; url: string } | null };
+
+/**
+ * What the host says of its extensions (`Relay.extension`, `Relay.status`): the profile pi-phone uses (the one chosen,
+ * `selected`, or the only one connected) spread at the top, as one extension's state was before profiles, and every
+ * profile connected (`profiles`).
+ */
+export type ExtensionState = {
+    connected: boolean;
+    stopped: boolean;
+    profile?: string;
+    label?: string;
+    legacy?: boolean;
+    version?: string;
+    browser?: string;
+    userAgent?: string;
+    instance?: string;
+    tabs?: number;
+    selected?: string;
+    profiles?: ProfileState[];
+};
+
+/** The relay host's version from which it takes several Chrome profiles (`Relay.profiles`, `Relay.select`). */
+export const PROFILES_SINCE = "1.1.0";
+
+/** Whether a host's version (`1.2.3`) is at least another. */
+export function versionAtLeast(version: string | undefined, least: string): boolean {
+    const parts = (text: string) => text.split(".").map((part) => Number.parseInt(part, 10) || 0);
+    const have = parts(version ?? "0");
+    const want = parts(least);
+
+    for (let i = 0; i < Math.max(have.length, want.length); i++) {
+        if ((have[i] ?? 0) !== (want[i] ?? 0)) {
+            return (have[i] ?? 0) > (want[i] ?? 0);
+        }
+    }
+
+    return true;
+}
+
+/** The profile a name or id means among those connected: its id, or its name (any case); undefined when none. */
+export function findProfile<T extends ProfileState>(profiles: readonly T[], wanted: string): T | undefined {
+    const text = wanted.trim();
+
+    return profiles.find((each) => each.profile === text) ?? profiles.find((each) => each.label.toLowerCase() === text.toLowerCase());
+}
 
 /** Where a session's browser is while it uses the relay on a machine: an attached browser's place (PP-274), the panel's Detach. */
 export const relayPlace = (machineId: string) => `attach:${machineId}:relay`;
@@ -57,11 +108,24 @@ export type RelayStatus = {
     audit?: AuditEntry[];
     /** The session that drives it, or null. */
     session: number | null;
+    /** The Chrome profile it uses (its name), while a session drives it. */
+    profile?: string;
 };
 
-/** The relay's state in words, for Pi (browser_relay status): where it stands, the extension, and the newest commands. */
-export function relayReport(status: RelayStatus): string {
+/** One profile in a line: its name, its Chrome, and its tab in front when known. */
+export function profileLine(each: ProfileState & { front?: ProfileChoice["front"] }): string {
+    const front = each.front === undefined ? "" : each.front === null ? "; tab in front: none that is a web page" : `; tab in front: ${each.front.title.slice(0, 120) || "(untitled)"} — ${each.front.url.slice(0, 200)}`;
+
+    return `"${each.label}" (${each.browser ?? "Chrome"}${each.legacy ? ", an extension of before profiles: update it" : ""}${each.stopped ? ", stopped by the person" : ""})${front}`;
+}
+
+/**
+ * The relay's state in words, for Pi (browser_relay status): where it stands, the Chrome profiles connected (with each
+ * one's tab in front, `fronts`, when read), and the newest commands.
+ */
+export function relayReport(status: RelayStatus, fronts?: readonly ProfileChoice[]): string {
     const time = (at: number) => new Date(at).toISOString().slice(11, 19);
+    const profiles: readonly (ProfileState & { front?: ProfileChoice["front"] })[] = fronts ?? status.extension?.profiles ?? [];
 
     return [
         status.installed === null
@@ -70,10 +134,14 @@ export function relayReport(status: RelayStatus): string {
         !status.running
             ? "Its host is not running: browser_relay starts it."
             : `Its host runs (port ${status.port} on 127.0.0.1 there, since ${time(status.startedAt!)} UTC); the extension is ${status.extension?.stopped ? "stopped (the person pressed Stop)" : status.extension?.connected ? `connected (${status.extension.browser ?? "Chrome"})` : "not connected"}.`,
-        status.session === null ? "No session uses it." : `Session ${status.session} uses it.`,
+        ...(status.running && profiles.length > 0 ? [`Chrome profiles connected (${profiles.length}):`, ...profiles.map((each) => `- ${profileLine(each)}`)] : []),
+        status.session === null ? "No session uses it." : `Session ${status.session} uses it${status.profile === undefined ? "" : `, in the profile "${status.profile}"`}.`,
         ...(status.audit === undefined || status.audit.length === 0
             ? []
-            : ["Newest commands (UTC time, who, tab, method):", ...status.audit.map((each) => `${time(each.at)} ${each.who} ${each.tab || "browser"} ${each.method}${each.refused === undefined ? "" : ` (refused: ${each.refused})`}`)]),
+            : [
+                  "Newest commands (UTC time, who, profile, tab, method):",
+                  ...status.audit.map((each) => `${time(each.at)} ${each.who} ${each.profile === undefined ? "" : `"${each.profile}" `}${each.tab || "browser"} ${each.method}${each.refused === undefined ? "" : ` (refused: ${each.refused})`}`),
+              ]),
     ].join("\n");
 }
 
@@ -176,8 +244,12 @@ export class RelayHost {
     readonly #waiting = new Set<() => void>();
     readonly #log: (line: string) => void;
     extension: ExtensionState = { connected: false, stopped: false };
+    /** The host's version there (`Relay.status`): several profiles from `PROFILES_SINCE`. */
+    version = "";
     /** Who drives it now, for the audit ("session 12"). */
     who = "pi-phone";
+    /** The Chrome profile it uses (`select`), for the audit. */
+    profile: { id: string; label: string } | undefined;
     /** Called once when it ended (stopped, or its connection closed). */
     onEnd: (() => void) | undefined;
     /** Resolves when its process there has exited (its port free again), or 5 seconds after it was told to stop. */
@@ -192,17 +264,31 @@ export class RelayHost {
         this.#process = process;
         this.#log = log;
         cdp.audit = (method, sessionId, refused) => {
-            this.#audit.push({ at: Date.now(), who: this.who, tab: sessionId === undefined ? "" : (this.#tabs.get(sessionId) ?? "a frame"), method, ...(refused === undefined ? {} : { refused }) });
+            this.#audit.push({
+                at: Date.now(),
+                who: this.who,
+                ...(this.profile === undefined ? {} : { profile: this.profile.label }),
+                tab: sessionId === undefined ? "" : (this.#tabs.get(sessionId) ?? "a frame"),
+                method,
+                ...(refused === undefined ? {} : { refused }),
+            });
             this.#audit.splice(0, Math.max(0, this.#audit.length - AUDIT_MAX));
 
             if (refused !== undefined) {
-                log(`relay on ${machine}: ${this.who} sent ${method}, refused (${refused})`);
+                log(`relay on ${machine}: ${this.who}${this.profile === undefined ? "" : ` (profile ${this.profile.label})`} sent ${method}, refused (${refused})`);
             }
         };
         cdp.on("Relay.extension", (params) => {
             this.extension = params as ExtensionState;
 
-            for (const each of this.#waiting) {
+            // The profile it uses renamed in its popup: the audit names it so from now on.
+            const used = this.extension.profiles?.find((each) => each.profile === this.profile?.id);
+
+            if (this.profile !== undefined && used !== undefined) {
+                this.profile = { id: used.profile, label: used.label };
+            }
+
+            for (const each of [...this.#waiting]) {
                 each();
             }
         });
@@ -280,9 +366,10 @@ export class RelayHost {
         }
 
         const host = new RelayHost(access.name, cdp, port, forward, process, log);
-        const status = await cdp.send<{ extension?: ExtensionState }>("Relay.status").catch(() => ({ extension: undefined }));
+        const status = await cdp.send<{ extension?: ExtensionState; version?: string }>("Relay.status").catch(() => ({ extension: undefined, version: undefined }));
 
         host.extension = status.extension ?? host.extension;
+        host.version = status.version ?? "";
         host.exited = ended.then(() => {});
         void ended.then(({ code }) => host.#end(`its process ended (exit ${code})`));
         log(`relay on ${access.name}: started on port ${port} (127.0.0.1 there)`);
@@ -306,20 +393,61 @@ export class RelayHost {
         }
     }
 
+    /** Whether its host takes several Chrome profiles (1.1.0 and later). */
+    get profilesKnown(): boolean {
+        return versionAtLeast(this.version, PROFILES_SINCE);
+    }
+
+    /** Wait until `ready` says so (checked now and at each `Relay.extension`), or `ms` passed. */
+    async waitFor(ready: () => boolean, ms: number): Promise<void> {
+        if (ready()) {
+            return;
+        }
+
+        await new Promise<void>((resolve) => {
+            const check = () => ready() && done();
+            const done = () => {
+                clearTimeout(timer);
+                this.#waiting.delete(check);
+                resolve();
+            };
+            const timer = setTimeout(done, ms);
+
+            this.#waiting.add(check);
+        });
+    }
+
+    /**
+     * Wait for the Chrome profiles pi-phone saw on this machine before (`expected`, their ids) to connect too, up to
+     * `ms`: each profile's extension finds the host on its own time (every 2 seconds while its worker is awake, Chrome's
+     * 30-second alarm otherwise). Then `settleMs` more, for one not seen before.
+     */
+    async profilesReady(expected: readonly string[], ms: number, settleMs = 0): Promise<ProfileState[]> {
+        const connected = () => new Set((this.extension.profiles ?? []).map((each) => each.profile));
+
+        await this.waitFor(() => expected.every((id) => connected().has(id)), ms);
+
+        if (settleMs > 0) {
+            await new Promise((resolve) => setTimeout(resolve, settleMs));
+        }
+
+        return this.extension.profiles ?? [];
+    }
+
+    /** Every Chrome profile connected now, with its tab in front (`Relay.profiles`). */
+    async profiles(): Promise<ProfileChoice[]> {
+        return (await this.cdp.send<{ profiles: ProfileChoice[] }>("Relay.profiles")).profiles;
+    }
+
+    /** Use one Chrome profile from now on: pi-phone's commands go to its extension (`Relay.select`). */
+    async select(profile: ProfileState): Promise<void> {
+        await this.cdp.send("Relay.select", { profile: profile.profile });
+        this.profile = { id: profile.profile, label: profile.label };
+    }
+
     /** Resolves once the extension is connected (now or within `ms`); rejects with what to do when it is not. */
     async extensionReady(ms = EXTENSION_WAIT_MS): Promise<ExtensionState> {
-        if (!this.extension.connected) {
-            await new Promise<void>((resolve) => {
-                const done = () => {
-                    clearTimeout(timer);
-                    this.#waiting.delete(done);
-                    resolve();
-                };
-                const timer = setTimeout(done, ms);
-
-                this.#waiting.add(() => this.extension.connected && done());
-            });
-        }
+        await this.waitFor(() => this.extension.connected, ms);
 
         if (this.extension.stopped) {
             throw new Error(`The person pressed Stop in pi-phone's relay in Chrome on ${this.machine}: Resume is in its popup there.`);

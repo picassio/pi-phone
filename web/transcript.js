@@ -1737,6 +1737,8 @@ function waitingRow(approval) {
             return { icon: "monitor", title: t("Add {name} to your machines?", { name: form.name }), detail: more(form.address) };
         case "machine-rekey":
             return { icon: "monitor", title: t("Replace {name}'s host key?", { name: form.name }), detail: more(form.address) };
+        case "relay-profile":
+            return { icon: "monitor", title: t("Which Chrome profile on {name} may Pi use?", { name: form.machineName }), detail: more(form.profiles.map((each) => each.label).join(", ")) };
         case "mcp-server":
             return { icon: "shield", title: t("Change the MCP server {name}?", { name: form.name }), detail: more(form.runs) };
         default:
@@ -2796,9 +2798,74 @@ function RunModelCard({ approval }) {
     </div>`;
 }
 
+/**
+ * browser_relay with several Chrome profiles connected (PP-642): the owner chooses the profile Pi uses there, each
+ * named (the extension popup's Profile name) with its Chrome and its tab in front. Use this profile is the owner's.
+ */
+function RelayProfileCard({ approval }) {
+    const { me } = store.state;
+    const form = approval.form;
+    const [busy, setBusy] = useState(false);
+    const [chosen, setChosen] = useState(null);
+    const owner = me?.role === "owner";
+    const answer = (allow) => {
+        setBusy(true);
+        attempt(() => actions.approve(approval.id, allow, allow ? { profile: chosen } : {})).finally(() => setBusy(false));
+    };
+
+    return html`<div class="approval relay-profile-card" data-part="approval" data-relay-profile>
+        <div class="approval-head">
+            <span class="approval-shield" aria-hidden="true"><${Icon} name="monitor" size=${16} /></span>
+            <div class="approval-title">
+                <span class="approval-ask">${tx("Which Chrome profile on {name} may Pi use?", { name: html`<span class="mono">${form.machineName}</span>` })}</span>
+                <span class="approval-reason"><${Linked} text=${approval.reason} /></span>
+            </div>
+        </div>
+        <div class="relay-profiles" role="radiogroup" aria-label=${t("Chrome profiles")}>
+            ${form.profiles.map(
+                (each) => html`<label class="check relay-profile" key=${each.id}>
+                    <input
+                        type="radio"
+                        name=${`relay-profile-${approval.id}`}
+                        value=${each.id}
+                        checked=${chosen === each.id}
+                        disabled=${busy || !owner || each.stopped}
+                        onChange=${() => setChosen(each.id)}
+                    />
+                    <span>
+                        <strong>${each.label}</strong> <span class="muted small">· ${each.browser}${each.stopped ? ` · ${t("stopped in its popup")}` : ""}${each.legacy ? ` · ${t("an older extension")}` : ""}</span>
+                        <div class="muted small relay-profile-tab">
+                            ${
+                                form.tab === "none"
+                                    ? t("Pi gets only the tabs it opens there.")
+                                    : each.front === null
+                                      ? t("No web page in front: Pi gets only the tabs it opens there.")
+                                      : t("Tab in front: {title} — {url}", { title: each.front.title || t("(untitled)"), url: each.front.url })
+                            }
+                        </div>
+                    </span>
+                </label>`,
+            )}
+        </div>
+        ${
+            !canSteer()
+                ? html`<div class="muted small">${t("Waiting for someone who can steer to answer.")}</div>`
+                : html`${!owner && html`<div class="muted small">${t("Only the owner approves this. You can deny it.")}</div>`}
+                      <div class="approval-actions">
+                          <button class="button deny" disabled=${busy} onClick=${() => answer(false)}>${t("Deny")}</button>
+                          ${owner && html`<button class="button primary" disabled=${busy || chosen === null} onClick=${() => answer(true)}>${t("Use this profile")}</button>`}
+                      </div>`
+        }
+    </div>`;
+}
+
 function ApprovalCard({ approval }) {
     const { me, server, users } = store.state;
     const [busy, setBusy] = useState(false);
+
+    if (approval.form?.type === "relay-profile") {
+        return html`<${RelayProfileCard} approval=${approval} />`;
+    }
 
     if (approval.form?.type === "risky") {
         return html`<${RiskyCard} approval=${approval} />`;

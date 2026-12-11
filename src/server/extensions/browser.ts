@@ -1234,12 +1234,14 @@ export default function createBrowser(host: PocketHost) {
             description:
                 "Pi's browser in the owner's own Chrome on a laptop or VM through pi-phone's Chrome relay: their real Chrome and sign-ins, no remote debugging flag (the relay machine tool and pi-phone's Chrome extension, loaded there once). " +
                 'use (the default): the owner approves on a card that names the tab in front in that Chrome; that tab and the tabs you open there are this session\'s, the others stay theirs (tab "none": only the tabs you open). Then every browser_* tool works there; browser_detach lets go and stops the relay. ' +
-                "status: whether it is installed, the extension's folder there, connected, and the newest commands of its audit. check: start it and wait for the extension. open_folder: open the extension's folder in that machine's file manager. disconnect: stop it. " +
+                "With the extension in several Chrome profiles there, name one (profile); otherwise the card asks the owner to choose. " +
+                "status: whether it is installed, the extension's folder there, the Chrome profiles connected (each with its tab in front), and the newest commands of its audit. check: start it and wait for the extension. open_folder: open the extension's folder in that machine's file manager. disconnect: stop it. " +
                 "Off unless the owner turned on the setting browser.relay. Cookies and storage are never read through it, and the extension's Stop takes every tab back.",
             parameters: obj({
                 machine: str({ description: "The machine's name" }),
                 op: opt(union([literal("use"), literal("status"), literal("check"), literal("open_folder"), literal("disconnect")], { description: "use (the default), status, check, open_folder, or disconnect" })),
                 tab: opt(union([literal("active"), literal("none")], { description: "use: active (the default): the tab in front there, named on the card; none: only the tabs you open" })),
+                profile: opt(str({ maxLength: 64, description: "use: the Chrome profile, by the name its extension's popup gives it (status lists them)" })),
             }, { open: true }),
             execute: async (args, api, context) => {
                 const owner = mayBrowse(api.conversationId);
@@ -1257,7 +1259,7 @@ export default function createBrowser(host: PocketHost) {
 
                     if (op === "status") {
                         // Tab titles and addresses in the audit are the person's browser's words.
-                        return reply(fencedPage(host.relayReport(args.machine)));
+                        return reply(fencedPage(await host.relayReport(args.machine)));
                     }
 
                     if (op === "check") {
@@ -1274,7 +1276,7 @@ export default function createBrowser(host: PocketHost) {
 
                     const said = await host.attachRelay(
                         Number(api.conversationId),
-                        { machine: args.machine, ...(args.tab === undefined ? {} : { tab: args.tab }) },
+                        { machine: args.machine, ...(args.tab === undefined ? {} : { tab: args.tab }), ...(args.profile === undefined ? {} : { profile: args.profile }) },
                         (request) =>
                             host.approvals.request(
                                 {
@@ -1285,6 +1287,7 @@ export default function createBrowser(host: PocketHost) {
                                     tool: "browser_relay",
                                     subject: request.subject,
                                     reason: request.reason,
+                                    ...(request.form === undefined ? {} : { form: request.form }),
                                     createdAt: Date.now(),
                                 },
                                 context as never,

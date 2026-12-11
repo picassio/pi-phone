@@ -942,5 +942,13 @@
     "Web account providers are off: turn on the setting webauth.providers first.": "Provider tài khoản web đang tắt: bật cài đặt webauth.providers trước.",
     "The daily limit is 1 to 10000 requests, or none for the default.": "Giới hạn mỗi ngày là 1 đến 10000 request, hoặc none để dùng mặc định.",
     "There is no session {1}: give the number of the session whose Browser panel shows the sign-in.": "Không có phiên {1}: cho số của phiên mà bảng Trình duyệt sẽ hiện trang đăng nhập.",
-    "Could not remove {1} on {2}: {3}": "Không xoá được {1} trên {2}: {3}"
+    "Could not remove {1} on {2}: {3}": "Không xoá được {1} trên {2}: {3}",
+    "The Chrome relay on {1} is {2}, from before Chrome profiles: update it to {3} or later (Settings › Machines › {4} › Install tools, or machine_tools update relay), then load its extension again in Chrome there (chrome://extensions, Reload).": "Chrome relay trên {1} là bản {2}, có trước khi hỗ trợ profile Chrome: cập nhật lên {3} trở lên (Cài đặt › Máy › {4} › Cài công cụ, hoặc machine_tools update relay), rồi tải lại extension trong Chrome ở đó (chrome://extensions, Reload).",
+    "No Chrome profile \"{1}\" is connected on {2}; connected: {3}. The person names a profile in the extension's popup (Profile name).": "Không có profile Chrome \"{1}\" nào đang nối trên {2}; đang nối: {3}. Tên profile đặt trong popup của extension (Profile name).",
+    "pi-phone's Chrome extension is not connected from Chrome on {1}.": "Extension Chrome của pi-phone chưa nối từ Chrome trên {1}.",
+    "The card's answer chose no Chrome profile that is connected.": "Câu trả lời trên thẻ không chọn profile Chrome nào đang nối.",
+    "The person pressed Stop in pi-phone's relay in the Chrome profile \"{1}\" on {2}: Resume is in its popup there.": "Người dùng đã bấm Stop trong relay của pi-phone ở profile Chrome \"{1}\" trên {2}: nút Resume nằm trong popup ở đó.",
+    "The Chrome profile \"{1}\" on {2} disconnected: {3}": "Profile Chrome \"{1}\" trên {2} đã ngắt kết nối: {3}",
+    "Choosing a profile of the owner's Chrome is the owner's.": "Chỉ chủ máy mới chọn được profile trong Chrome của chủ máy.",
+    "Choose one of the card's Chrome profiles.": "Hãy chọn một trong các profile Chrome trên thẻ."
 }

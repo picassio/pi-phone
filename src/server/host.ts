@@ -143,6 +143,12 @@ export interface ApprovalRequest {
          * Approve replaces the key and, when pi-env is there with its hash, connects again; only the owner approves.
          */
         | { type: "machine-rekey"; machine: string; name: string; address: string; old: string; hostKeys: string[]; expected: string }
+        /**
+         * browser_relay with several Chrome profiles connected on a machine and none named (PP-642): the owner chooses the
+         * profile Pi uses, each named (the popup's Profile name) with its Chrome and its tab in front; the answer's
+         * `values.profile` is the id chosen. The owner's to approve.
+         */
+        | RelayProfileForm
         | {
               type: "machine-tools";
               machine: string;
@@ -241,6 +247,16 @@ export interface LibraryHost {
     /** A pin's session title or board name, or `gone`. */
     pinView(pin: LibraryPin): PinView;
 }
+
+/** The Chrome relay's card for choosing a Chrome profile (PP-642). */
+export type RelayProfileForm = {
+    type: "relay-profile";
+    machine: string;
+    machineName: string;
+    /** `active`: the chosen profile's tab in front is given too; `none`: only the tabs Pi opens there. */
+    tab: "active" | "none";
+    profiles: { id: string; label: string; browser: string; stopped: boolean; legacy: boolean; front: { title: string; url: string } | null }[];
+};
 
 /** What an ask's card shows (`ApprovalRequest.form`). */
 export type AskForm = { type: "ask"; title: string; text?: string; fields: AskField[]; submit: string };
@@ -540,8 +556,12 @@ export interface PocketHost {
      * The Chrome relay (PP-636, browser_relay): attach a session's browser to the person's own Chrome on a machine, after
      * the owner's card (`ask`) naming the tab in front there; its state, words for Pi; and Disconnect.
      */
-    attachRelay(session: number, options: { machine: string; tab?: "active" | "none" }, ask: (request: { subject: string; reason: string }) => Promise<{ allow: boolean; by: string }>): Promise<string>;
-    relayReport(machine: string): string;
+    attachRelay(
+        session: number,
+        options: { machine: string; tab?: "active" | "none"; profile?: string },
+        ask: (request: { subject: string; reason: string; form?: RelayProfileForm }) => Promise<ApprovalAnswer>,
+    ): Promise<string>;
+    relayReport(machine: string): Promise<string>;
     relayCheck(machine: string): Promise<string>;
     relayOpenFolder(machine: string): Promise<string>;
     relayDisconnect(machine: string): string;

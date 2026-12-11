@@ -128,8 +128,8 @@ function evidence(name: string, bytes: Buffer): void {
 }
 
 /** Which of Chrome's pages a debugger is attached to now, as Chrome's own DevTools list says (the observer). */
-async function attachedPages(): Promise<{ url: string; attached: boolean }[]> {
-    const observer = await Cdp.connect({ url: JSON.parse(await (await fetch(`http://127.0.0.1:${devtools}/json/version`)).text()).webSocketDebuggerUrl as string });
+async function attachedPages(port = devtools): Promise<{ url: string; attached: boolean }[]> {
+    const observer = await Cdp.connect({ url: JSON.parse(await (await fetch(`http://127.0.0.1:${port}/json/version`)).text()).webSocketDebuggerUrl as string });
 
     try {
         const { targetInfos } = await observer.send<{ targetInfos: { type: string; url: string; attached: boolean }[] }>("Target.getTargets");
@@ -159,7 +159,7 @@ before(async () => {
     const bin = join(home, ".pi/mobile/tools/bin");
 
     mkdirSync(bin, { recursive: true });
-    writeFileSync(join(bin, "pi-relay-host"), `#!/bin/sh\n# pi-phone-tool relay 1.0.0\nexec '${process.execPath}' '${join(REPO, "native/chrome-relay-host/relay-host.mjs")}' "$@"\n`);
+    writeFileSync(join(bin, "pi-relay-host"), `#!/bin/sh\n# pi-phone-tool relay 1.1.0\nexec '${process.execPath}' '${join(REPO, "native/chrome-relay-host/relay-host.mjs")}' "$@"\n`);
     chmodSync(join(bin, "pi-relay-host"), 0o755);
 
     // The person's Chrome: a profile of its own, pi-phone's extension loaded unpacked, the shop open in front.
@@ -192,17 +192,21 @@ before(async () => {
 
     app = await openApp(scriptedModel(route), join(root, "chrome-relay-chrome"), undefined, {
         browserMachines: {
-            list: () => [{ id: "m1", name: "devbox", connected: true, platform: "linux", relay: "1.0.0" }],
+            list: () => [{ id: "m1", name: "devbox", connected: true, platform: "linux", relay: "1.1.0" }],
             access: () => access,
         },
     });
     app.setBrowserRelay(owner(app), true);
 });
 
+/** A second Chrome profile (PP-642): a Chromium of its own profile folder, the extension loaded there too. */
+let second: ChildProcess | undefined;
+
 after(async () => {
     await app?.close();
     server?.close();
     browser?.kill();
+    second?.kill();
     cleanUp();
 });
 
@@ -230,7 +234,7 @@ test("in a real Chrome with the extension loaded: browser_relay after the card f
     calls["use my chrome"] = ["browser_relay", { machine: "devbox" }];
     const used = await turn(id, "use my chrome", (card) => app!.answerApproval(card.id, true, owner(app!)));
 
-    assert.match(used.card?.subject ?? "", new RegExp(`Let Pi's browser use your Chrome on devbox\\nMachine: devbox\\nBrowser: Chrome/[\\d.]+ \\(pi-phone's relay extension\\)\\nTab: Shop — ${pageBase.replace(/[.]/g, "\\.")}/shop, and those Pi opens there`));
+    assert.match(used.card?.subject ?? "", new RegExp(`Let Pi's browser use your Chrome on devbox\\nMachine: devbox\\nBrowser: Chrome/[\\d.]+ \\(pi-phone's relay extension\\)\\nProfile: Profile [0-9A-F]{4}\\nTab: Shop — ${pageBase.replace(/[.]/g, "\\.")}/shop, and those Pi opens there`));
     assert.match(used.said, /uses your Chrome on devbox through the relay/);
     assert.ok((await attachedPages()).every((each) => !each.attached), "the card attaches no debugger yet");
 
@@ -265,7 +269,7 @@ test("in a real Chrome with the extension loaded: browser_relay after the card f
     assert.match(status, /Its host runs \(port 47913 on 127\.0\.0\.1 there/);
     assert.match(status, /the extension is connected \(Chrome\/[\d.]+\)/);
     assert.match(status, new RegExp(`Session ${id} uses it`));
-    assert.match(status, new RegExp(`\\d\\d:\\d\\d:\\d\\d session ${id} [0-9A-F]{16} Page\\.captureScreenshot`), "the audit: when, who, which tab, which method");
+    assert.match(status, new RegExp(`\\d\\d:\\d\\d:\\d\\d session ${id} \\\\"Profile [0-9A-F]{4}\\\\" [0-9A-F]{16} Page\\.captureScreenshot`), "the audit: when, who, which profile, which tab, which method");
     evidence("relay-status.txt", Buffer.from(status));
 
     calls["let go"] = ["browser_detach", {}];
@@ -396,4 +400,140 @@ test("Stop in the extension's popup takes the tab back from Pi: the debugger goe
 
     calls["let go again"] = ["browser_detach", {}];
     await turn(id, "let go again");
+});
+
+/** The extension's popup in a Chrome, opened as a tab through that Chrome's observer: its text, and a script run there. */
+async function popupOf(port: number) {
+    const observer = await Cdp.connect({ url: JSON.parse(await (await fetch(`http://127.0.0.1:${port}/json/version`)).text()).webSocketDebuggerUrl as string });
+    const { targetId } = await observer.send<{ targetId: string }>("Target.createTarget", { url: `chrome-extension://${EXTENSION_ID}/popup.html` });
+    const popup = await observer.attach(targetId);
+    const run = async (expression: string) => {
+        const answer = await popup.send<{ result: { value: string }; exceptionDetails?: { exception?: { description?: string }; text: string } }>("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
+
+        if (answer.exceptionDetails !== undefined) {
+            throw new Error(`The popup's script failed: ${answer.exceptionDetails.exception?.description ?? answer.exceptionDetails.text}`);
+        }
+
+        return answer.result.value;
+    };
+
+    // The tab opens blank, then loads the popup: wait for its state line.
+    await until(async () => ((await run("document.getElementById('state')?.textContent ?? '…'").catch(() => "…")) as string) !== "…", "the popup's state", 10_000);
+
+    return {
+        text: () => run("document.body.innerText"),
+        run,
+        close: async () => {
+            await observer.send("Target.closeTarget", { targetId });
+            observer.close();
+        },
+    };
+}
+
+test("two Chrome profiles with the extension, both connected at once (no 409): named in their popups, the card asks which, and Pi gets the chosen profile's tab, not the other's (PP-642)", { skip, timeout: 180_000 }, async () => {
+    // The second profile: a profile folder of its own (as Chrome's profiles are: their own storage), Pi's page in front.
+    const devtools2 = await new Promise<number>((resolve) => {
+        const probe = netServer();
+
+        probe.listen(0, "127.0.0.1", () => {
+            const { port } = probe.address() as { port: number };
+
+            probe.close(() => resolve(port));
+        });
+    });
+    const profile2 = join(home, "person-chrome-2");
+
+    mkdirSync(profile2);
+    second = spawn(
+        chromium!,
+        [
+            "--headless=new",
+            "--no-sandbox",
+            "--no-first-run",
+            `--user-data-dir=${profile2}`,
+            `--load-extension=${join(REPO, "native/chrome-relay")}`,
+            `--disable-extensions-except=${join(REPO, "native/chrome-relay")}`,
+            `--remote-debugging-port=${devtools2}`,
+            `${pageBase}/page`,
+        ],
+        { stdio: "ignore" },
+    );
+    await until(async () => (await fetch(`http://127.0.0.1:${devtools2}/json/version`).then((answer) => answer.ok).catch(() => false)), "the second Chrome's DevTools port", 20_000);
+
+    // The person names each profile in its popup (Profile name, Save): kept in that profile.
+    for (const [port, name] of [
+        [devtools, "Shopping"],
+        [devtools2, "Pi work"],
+    ] as const) {
+        const popup = await popupOf(port);
+
+        const typed = await popup.run(
+            `(() => { const field = document.getElementById('name'); field.value = ${JSON.stringify(name)}; field.dispatchEvent(new Event('input')); document.getElementById('save').click(); return field.value; })()`,
+        );
+
+        assert.equal(typed, name);
+        let saved = "";
+
+        await until(
+            async () => (saved = String(await popup.run("chrome.runtime.sendMessage({ type: 'status' }).then((status) => status.label ?? JSON.stringify(status))").catch((error: unknown) => String(error)))) === name,
+            `the name saved (${name})`,
+            10_000,
+        ).catch((error: Error) => {
+            throw new Error(`${error.message}: the popup says ${saved}`);
+        });
+        await popup.close();
+    }
+
+    const id = await newSession(app!);
+
+    calls["use a profile"] = ["browser_relay", { machine: "devbox" }];
+
+    const used = await turn(id, "use a profile", async (card) => {
+        const form = card.form as { type: string; profiles: { id: string; label: string; front: { title: string; url: string } | null }[] } | undefined;
+
+        assert.equal(form?.type, "relay-profile", `the card: ${card.subject}`);
+        assert.deepEqual(form!.profiles.map((each) => [each.label, each.front?.title, each.front?.url]).sort(), [
+            ["Pi work", "Pi's page", `${pageBase}/page`],
+            ["Shopping", "Shop", `${pageBase}/shop`],
+        ]);
+        assert.equal(app!.relayStatus("devbox").extension?.profiles?.length, 2, "both profiles connected at once: none was refused");
+        evidence("profiles-card.txt", Buffer.from(card.subject));
+        await app!.answerApproval(card.id, true, owner(app!), false, { profile: form!.profiles.find((each) => each.label === "Pi work")!.id });
+    });
+
+    assert.match(used.said, /uses your Chrome on devbox through the relay, in the profile \\"Pi work\\"/);
+
+    // Pi reads the chosen profile's tab, and only that Chrome's debugger is on.
+    calls["read the page"] = ["browser_snapshot", {}];
+    assert.match((await turn(id, "read the page")).said, /Opened by Pi[\s\S]*Rendered over the relay/);
+    assert.deepEqual(
+        (await attachedPages(devtools2)).filter((each) => each.attached).map((each) => each.url),
+        [`${pageBase}/page`],
+    );
+    assert.ok((await attachedPages()).every((each) => !each.attached), "the other profile's tabs are untouched");
+
+    // Each popup says where it stands.
+    const chosenPopup = await popupOf(devtools2);
+    const otherPopup = await popupOf(devtools);
+
+    await until(async () => /Pi uses this profile, Pi work/.test(await chosenPopup.text()), "the chosen profile's popup", 10_000);
+    await until(async () => /Pi uses another profile, Pi work \(session \d+\), not this one/.test(await otherPopup.text()), "the other profile's popup", 10_000);
+    assert.match(await chosenPopup.text(), new RegExp(`Connected to pi-phone \\(session ${id}\\)`));
+    evidence("popup-chosen.txt", Buffer.from(await chosenPopup.text()));
+    evidence("popup-other.txt", Buffer.from(await otherPopup.text()));
+    await chosenPopup.close();
+    await otherPopup.close();
+
+    calls["profiles status"] = ["browser_relay", { machine: "devbox", op: "status" }];
+
+    const status = (await turn(id, "profiles status")).said;
+
+    assert.match(status, /Chrome profiles connected \(2\):/);
+    assert.match(status, new RegExp(`Session ${id} uses it, in the profile \\\\"Pi work\\\\"`));
+    assert.match(status, new RegExp(`session ${id} \\\\"Pi work\\\\" [0-9A-F]{16} \\w+\\.\\w+`), "the audit names the profile");
+    evidence("profiles-status.txt", Buffer.from(status));
+
+    calls["let go of it"] = ["browser_detach", {}];
+    assert.match((await turn(id, "let go of it")).said, /the relay stopped/);
+    await until(async () => (await attachedPages(devtools2)).every((each) => !each.attached), "no debugger left", 10_000);
 });

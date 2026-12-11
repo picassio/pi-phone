@@ -16,11 +16,24 @@
             li { padding: 4px 0; border-top: 1px solid #e7e5e4; overflow-wrap: anywhere; }
             .muted { color: #78716c; }
             .mono { font-family: ui-monospace, monospace; font-size: 12px; }
+            form { margin: 0 0 12px; }
+            label { display: block; font-size: 12px; font-weight: 600; color: #57534e; margin: 0 0 4px; }
+            .row { display: flex; gap: 8px; }
+            input { font: inherit; flex: 1; min-width: 0; padding: 8px; border-radius: 8px; border: 1px solid #d6d3d1; }
+            .hint { margin: 4px 0 0; font-size: 12px; }
         </style>
     </head>
     <body>
         <h1>pi-phone relay</h1>
         <p class="state" id="state">…</p>
+        <form id="name-form">
+            <label for="name">Profile name</label>
+            <div class="row">
+                <input id="name" maxlength="60" autocomplete="off" />
+                <button type="submit" id="save">Save</button>
+            </div>
+            <p class="hint muted">pi-phone shows this name when you choose which Chrome profile Pi uses.</p>
+        </form>
         <button class="stop" id="stop" hidden>Stop: take every tab back from Pi</button>
         <button class="resume" id="resume" hidden>Resume</button>
         <h2>Pi's tabs</h2>

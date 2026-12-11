@@ -11,6 +11,12 @@
  * - Commands that delete a profile's stored data, or read its cookies or storage, are refused here too (PP-637).
  * - Cancel on Chrome's bar takes that tab back from Pi; Stop (the popup) takes every tab back and disconnects.
  * - Every command is noted (who, which tab, which method, when): the popup shows the newest.
+ * - Each Chrome profile it is loaded in is a profile of its own to the host (PP-642): a random id kept in this profile's
+ *   `chrome.storage.local` (`instance`) and the name the person gives it in the popup (`label`; Chrome tells an extension
+ *   no profile's name, and an email would need `identity.email`, which it does not ask for). The host keeps every
+ *   profile connected and tells each whether pi-phone uses it (`Relay.state`).
+ * - A connection the host refuses is tried again later and later (`BACKOFF_MS`, doubled up to `BACKOFF_MAX_MS`):
+ *   Chrome logs each refused WebSocket in chrome://extensions, so it does not try every 2 seconds.
  */
 
 /** Where the relay host listens on this machine: pi-phone's relay machine tool starts it there (`relay-engine.ts`). */
@@ -19,7 +25,12 @@ export const RELAY_PORT = 47913;
 export const IDLE_MS = 120_000;
 /** The notes kept for the popup. */
 export const AUDIT_MAX = 200;
-const VERSION = "1";
+/** After a connection the host refused (or that closed before it opened): wait this long, doubled each time, before the next. */
+export const BACKOFF_MS = 4000;
+export const BACKOFF_MAX_MS = 300_000;
+/** The profile's name, at most. */
+export const LABEL_MAX = 60;
+const VERSION = "2";
 const CONTEXT = "pi-relay";
 
 /** What a page's DevTools may never be asked through the relay: deleting stored data (PP-637) or reading it. */
@@ -75,7 +86,7 @@ const hex = (bytes) => [...bytes].map((byte) => byte.toString(16).padStart(2, "0
  * `userAgent`: the browser's. Returns its controls (`start`, `stop`, `resume`, `status`) and its handlers, which
  * `background.js` gives Chrome's events.
  */
-export function createRelay({ chrome, WebSocket, fetch, userAgent = "", random = () => crypto.getRandomValues(new Uint8Array(8)), port = RELAY_PORT, idleMs = IDLE_MS, log = () => {} }) {
+export function createRelay({ chrome, WebSocket, fetch, userAgent = "", random = () => crypto.getRandomValues(new Uint8Array(8)), port = RELAY_PORT, idleMs = IDLE_MS, backoffMs = BACKOFF_MS, now = () => Date.now(), log = () => {} }) {
     /** tabId → { targetId, attached, attaching, sessions: Set, idle } */
     const tabs = new Map();
     /** A page session pi-phone attached (`Target.attachToTarget`) → its tab. */
@@ -90,6 +101,13 @@ export function createRelay({ chrome, WebSocket, fetch, userAgent = "", random =
     let who = "pi-phone";
     let nextSession = 1;
     let instance = "";
+    /** The name the person gave this profile in the popup, or "" (its default then: "Profile " and 4 of its id). */
+    let label = "";
+    /** What the host said of pi-phone's use (`Relay.state`): whether this profile is the one, who uses it, which one is. */
+    let use = { selected: false, who: null, using: null };
+    /** Connections refused in a row, and when the next may be tried. */
+    let failures = 0;
+    let notBefore = 0;
     let ready;
 
     const newId = () => hex(random()).toUpperCase().padEnd(16, "0");
@@ -97,10 +115,11 @@ export function createRelay({ chrome, WebSocket, fetch, userAgent = "", random =
     /** The tab ids that stay a tab's for its life, kept across the worker's restarts (`storage.session`). */
     async function load() {
         const kept = await chrome.storage.session.get(["targets", "pi"]);
-        const local = await chrome.storage.local.get(["stopped", "instance"]);
+        const local = await chrome.storage.local.get(["stopped", "instance", "label"]);
 
         stopped = local.stopped === true;
         instance = typeof local.instance === "string" ? local.instance : newId();
+        label = typeof local.label === "string" ? cleanLabel(local.label) : "";
 
         if (local.instance !== instance) {
             await chrome.storage.local.set({ instance });
@@ -148,6 +167,9 @@ export function createRelay({ chrome, WebSocket, fetch, userAgent = "", random =
     }
 
     const tabOfTarget = (targetId) => [...tabs].find(([, tab]) => tab.targetId === targetId)?.[0];
+    const cleanLabel = (text) => String(text).replace(/[\u0000-\u001f\u007f\s]+/g, " ").trim().slice(0, LABEL_MAX);
+    /** This profile's name as pi-phone shows it. */
+    const shownLabel = () => (label === "" ? `Profile ${instance.slice(0, 4)}` : label);
 
     function send(message) {
         if (socket !== undefined && socket.readyState === 1) {
@@ -471,46 +493,83 @@ export function createRelay({ chrome, WebSocket, fetch, userAgent = "", random =
             return;
         }
 
+        // The host says whether pi-phone uses this profile, and by whom (its popup shows it).
+        if (message.method === "Relay.state") {
+            const params = message.params ?? {};
+
+            use = { selected: params.selected === true, who: typeof params.who === "string" ? params.who : null, using: typeof params.using === "string" ? params.using : null };
+
+            if (use.selected && use.who !== null) {
+                who = use.who;
+            }
+
+            return;
+        }
+
         if (typeof message.id === "number" && typeof message.method === "string") {
             void command(message);
         }
     }
 
     /** Connect to the relay host, unless stopped or connected: only when it answers on 127.0.0.1. */
+    let connecting = false;
+
     async function connect() {
         await ready;
 
-        if (stopped || (socket !== undefined && socket.readyState <= 1)) {
+        // One attempt at a time: the alarm's watch, a socket's close and Resume may all ask at once.
+        if (stopped || connecting || (socket !== undefined && socket.readyState <= 1) || now() < notBefore) {
             return;
         }
+
+        connecting = true;
 
         try {
             const answer = await fetch(`http://127.0.0.1:${port}/relay`, { signal: AbortSignal.timeout(2000) });
             const said = await answer.json();
 
-            if (said.relay !== "pi-phone") {
+            if (said.relay !== "pi-phone" || stopped || (socket !== undefined && socket.readyState <= 1)) {
                 return;
             }
         } catch {
             return;
+        } finally {
+            connecting = false;
         }
 
         const ws = new WebSocket(`ws://127.0.0.1:${port}/extension`);
+        let opened = false;
 
         socket = ws;
         ws.onmessage = (event) => heard(event.data);
         ws.onopen = () => {
             const version = /Chrome\/([\d.]+)/.exec(userAgent)?.[1] ?? "";
 
-            send({ method: "Relay.hello", params: { version: VERSION, browser: `Chrome/${version}`, userAgent, instance, tabs: tabs.size } });
-            log("connected to the relay host");
+            opened = true;
+            failures = 0;
+            notBefore = 0;
+            send({ method: "Relay.hello", params: { version: VERSION, browser: `Chrome/${version}`, userAgent, instance, profile: instance, label: shownLabel(), tabs: tabs.size } });
+            log(`connected to the relay host as ${shownLabel()}`);
         };
         ws.onclose = () => {
-            if (socket === ws) {
-                socket = undefined;
-                // pi-phone is gone: every tab goes back to the person; it may start the host again soon.
-                void release("relay closed").then(() => watch());
+            if (socket !== ws) {
+                return;
             }
+
+            socket = undefined;
+            use = { selected: false, who: null, using: null };
+
+            if (!opened) {
+                // Refused (an older host that takes one profile, or another program on the port): later, and later.
+                failures++;
+                notBefore = now() + Math.min(backoffMs * 2 ** (failures - 1), BACKOFF_MAX_MS);
+                log(`the relay host refused the connection: next try in ${Math.round((notBefore - now()) / 1000)} s`);
+
+                return;
+            }
+
+            // pi-phone is gone: every tab goes back to the person; it may start the host again soon.
+            void release("relay closed").then(() => watch());
         };
         ws.onerror = () => {};
     }
@@ -532,7 +591,7 @@ export function createRelay({ chrome, WebSocket, fetch, userAgent = "", random =
             for (let i = 0; i < tries && !stopped; i++) {
                 await connect();
 
-                if (socket !== undefined) {
+                if (socket !== undefined || now() < notBefore) {
                     return;
                 }
 
@@ -574,8 +633,17 @@ export function createRelay({ chrome, WebSocket, fetch, userAgent = "", random =
         async resume() {
             await ready;
             stopped = false;
+            failures = 0;
+            notBefore = 0;
             await chrome.storage.local.set({ stopped: false });
             await connect();
+        },
+        /** The popup's Profile name: kept in this profile, and told to the host while connected. Empty: the default. */
+        async setLabel(text) {
+            await ready;
+            label = cleanLabel(text ?? "");
+            await chrome.storage.local.set({ label });
+            send({ method: "Relay.profile", params: { label: shownLabel() } });
         },
         async status() {
             await ready;
@@ -590,7 +658,21 @@ export function createRelay({ chrome, WebSocket, fetch, userAgent = "", random =
                 }
             }
 
-            return { connected: socket?.readyState === 1, stopped, port, who, tabs: mine, audit: audit.slice(-30).reverse() };
+            const connected = socket?.readyState === 1;
+
+            return {
+                connected,
+                stopped,
+                port,
+                who,
+                profile: instance,
+                label: shownLabel(),
+                named: label !== "",
+                use: connected ? use : { selected: false, who: null, using: null },
+                retryAt: notBefore > now() ? notBefore : null,
+                tabs: mine,
+                audit: audit.slice(-30).reverse(),
+            };
         },
         /** Chrome's events. */
         onEvent(source, method, params) {
