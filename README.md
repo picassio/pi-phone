@@ -878,9 +878,11 @@ No Termux, no laptop, no cloud VM.
     names the tab in front there; only that tab and the tabs Pi opens are Pi's, your others stay yours. Chrome shows its
     debugging bar on a tab only while Pi uses it (it detaches after two idle minutes); Cancel on the bar, or **Stop** in
     the extension's popup, takes the tabs back. Cookies and storage are never read through it, every command is noted
-    (who, which tab, which method, when: the popup, the row and `browser_relay status`), and the relay runs only while
-    Pi uses it (`browser_detach` or **Disconnect** stops it). Chrome on Android has no extensions: the phone keeps its
-    WebView.
+    (who, which profile, which tab, which method, when: the popup, the row and `browser_relay status`), and the relay
+    runs only while Pi uses it (`browser_detach` or **Disconnect** stops it). With the extension in several Chrome
+    profiles, name each in its popup (**Profile name**): all stay connected, the card asks which one Pi may use (each
+    with its tab in front), or Pi names one (`browser_relay` `profile`); the popup says whether Pi uses that profile.
+    Chrome on Android has no extensions: the phone keeps its WebView.
 - **From any session.** `machine_run` and `machine_copy` run a command or copy a file on a machine (with **Pi asks
   before each command** ticked for a machine in Settings › Machines, each `machine_run` there waits for you to allow it
   on a card that shows the command; off by default, as bash on the phone), and `pi-ssh`

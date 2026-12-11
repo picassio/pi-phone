@@ -3793,8 +3793,9 @@ so Pi changes them through the settings tools; "the last session" is the one the
       HTTP and WebSocket server written on Node alone (RFC 6455), on 127.0.0.1:47913, where the extension looks. A
       token of 32 random bytes at each start, printed once with the port as its first line; pi-phone reads it over the
       machine's pi-env exec (`MachineAccess.launch`, streamed output), forwards the port (`forwards.ts`) and connects
-      at `/pi?token=`. One pi-phone and one extension at a time. It answers `Relay.status` itself and every command
-      while no extension is connected with what to do, and passes the rest through. It lives only while pi-phone holds
+      at `/pi?token=`. One pi-phone at a time; every Chrome profile's extension at once (PP-642, below). It answers
+      `Relay.status` itself and every command while no extension is connected with what to do, and passes the rest
+      through. It lives only while pi-phone holds
       it: it ends when pi-phone's connection closes or none came within a minute (the server stopped: its ssh, its
       forward and pi-env's daemon end), and with it the token and the port.
     - **Safety.** `browser_relay` (default `use`) starts the host, waits up to 45 s for the extension, then asks the
@@ -3806,6 +3807,21 @@ so Pi changes them through the settings tools; "the last session" is the one the
       Settings › Machines › Chrome relay (shown while the setting is on): its state, the steps to load the extension,
       its folder with Copy and Open folder (the machine's file manager in its desktop: a one-shot scheduled task on
       Windows, xdg-open after the desktop line on Linux), Check connection, Disconnect and the newest commands.
+    - **Chrome profiles** (PP-642, relay 1.1.0). The extension loaded in several profiles of one Chrome (found on the
+      owner's laptop: the host of 1.0.0 took the first and answered the others 409, which Chrome logged over and over,
+      and Pi got whichever profile connected first). Each profile's extension is a profile to the host: its id is the
+      random `instance` kept in that profile's `chrome.storage.local`, its name the popup's Profile name ("Profile" and
+      4 of the id by default; Chrome tells an extension no profile's name, and an email would need `identity.email`,
+      which it does not ask for). The host keeps every profile connected; pi-phone chooses one (`Relay.select`) and its
+      commands go there, events come only from there; with one connected and none chosen, that one, so 1.0.0's flow is
+      unchanged. `Relay.profiles` lists them with each one's tab in front; every profile hears who uses which
+      (`Relay.state`), and its popup says so. `browser_relay use` takes `profile` (a name or id); with several
+      connected and none named the card (form `relay-profile`) asks the owner to choose, each named with its tab in
+      front (the owner's alone); the card for one profile names it too (`Profile:`). Since each profile finds the host
+      on its own time (2 s while its worker is awake, the 30-second alarm otherwise), pi-phone waits for the profiles it
+      saw on that machine before (up to 32 s; one that did not come is forgotten) and 3 s more for one not seen. The audit notes the profile. An extension of 1.0.0 is a
+      profile by its `instance`; a host of 1.0.0 is refused with what to update. A connection the host refuses makes
+      the extension wait 4 s, doubled up to 5 minutes, so Chrome's log is not flooded.
 - **Onboarding** (PP-232; plan `projects/pi-phone-onboarding`): the first-run welcome's state is per person in
   config.json (`User.welcome`: absent shows it, `done`, `skipped`). A config from before it (no `onboarding: 1`)
   marks everyone done once, so only new pi-phones (a team member's own included) welcome their owner; guests never get

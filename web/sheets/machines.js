@@ -482,6 +482,18 @@ function relayWord(relay) {
     return relay.session === null ? t("connected") : t("connected · used by session {n}", { n: relay.session });
 }
 
+/** One Chrome profile connected to the relay (PP-642): its name, its Chrome, and whether Pi uses it. */
+function relayProfileWord(relay, each) {
+    const used = relay.session !== null && relay.extension?.selected === each.profile;
+
+    return [
+        each.browser ?? "Chrome",
+        ...(used ? [t("used by session {n}", { n: relay.session })] : []),
+        ...(each.stopped ? [t("stopped in Chrome")] : []),
+        ...(each.legacy ? [t("an older extension: reload it in Chrome")] : []),
+    ].join(" · ");
+}
+
 /**
  * The Chrome relay on a machine (PP-636, the setting browser.relay): Pi's browser in the person's own Chrome there,
  * through pi-phone's extension (loaded unpacked once) and the relay machine tool. Where the extension's folder is, the
@@ -525,8 +537,18 @@ function RelayRow({ machine }) {
     return html`<div class="machine-relay" data-part="machine-relay">
         <div class="small">
             <strong>${t("Chrome relay")}</strong>
-            <span class="muted"> · ${relayWord(relay)}${relay.extension?.browser ? ` · ${relay.extension.browser}` : ""}</span>
+            <span class="muted"> · ${relayWord(relay)}${relay.extension?.browser && (relay.extension.profiles?.length ?? 0) <= 1 ? ` · ${relay.extension.browser}` : ""}</span>
         </div>
+        ${
+            relay.running &&
+            (relay.extension?.profiles?.length ?? 0) > 1 &&
+            html`<div class="small" data-part="machine-relay-profiles">
+                <div class="muted">${tn(relay.extension.profiles.length, "{n} Chrome profile connected", "{n} Chrome profiles connected")}</div>
+                <ul class="machine-relay-profiles">
+                    ${relay.extension.profiles.map((each) => html`<li key=${each.profile}><strong>${each.label}</strong> <span class="muted">· ${relayProfileWord(relay, each)}</span></li>`)}
+                </ul>
+            </div>`
+        }
         ${
             relay.installed === null
                 ? html`<div class="muted small">${t("Pi's browser in your own Chrome there, without its remote debugging flag: tick Chrome relay under Install tools.")}</div>`
@@ -555,7 +577,7 @@ function RelayRow({ machine }) {
                     ${relay.audit
                         .slice(-8)
                         .reverse()
-                        .map((each) => html`<li>${new Date(each.at).toLocaleTimeString()} ${each.who} ${each.method}${each.refused ? ` (${t("refused")})` : ""}</li>`)}
+                        .map((each) => html`<li>${new Date(each.at).toLocaleTimeString()} ${each.who}${each.profile ? ` · ${each.profile}` : ""} ${each.method}${each.refused ? ` (${t("refused")})` : ""}</li>`)}
                 </ul>
             </details>`
         }

@@ -2,16 +2,24 @@
 // and a fake WebSocket; the relay host (`native/chrome-relay-host/relay-host.mjs`) on this computer's loopback; and the
 // whole chain as pi-phone uses it: `RelayHost` (its launch standing in for ssh), the real `Cdp`, the host, and the
 // extension with a fake Chrome behind it. Nothing reaches a network or a real Chrome.
-import { cleanUp } from "./helpers.ts";
+//
+// Chrome profiles (PP-642): several profiles' extensions on one host at once (no 409), the one pi-phone chooses, an
+// extension of before profiles (1.0.0), the popup's Profile name, the backoff after a refused connection, and
+// browser_relay's card that asks the owner to choose a profile, through the app.
+import { type App, cleanUp, context, lastText, modelTexts, newSession, openApp, owner, root, scriptedModel, until as waitUntil } from "./helpers.ts";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { createServer as netServer } from "node:net";
+import { join } from "node:path";
 import { after, test } from "node:test";
+import type { FauxResponseStep } from "@earendil-works/pi-ai";
+import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import WebSocket from "ws";
-import { AUDIT_MAX as EXTENSION_AUDIT_MAX, createRelay, refusalOf, usable } from "../native/chrome-relay/relay.js";
-import { EXTENSION_ID, frame, reader, startHost } from "../native/chrome-relay-host/relay-host.mjs";
+import { AUDIT_MAX as EXTENSION_AUDIT_MAX, BACKOFF_MAX_MS, createRelay, refusalOf, usable } from "../native/chrome-relay/relay.js";
+import { EXTENSION_ID, frame, profileLabel, reader, startHost, VERSION as HOST_VERSION } from "../native/chrome-relay-host/relay-host.mjs";
 import { CdpError, WipeRefused } from "../src/server/browser/cdp.ts";
-import { hostSaid, launchCommand, openFolderScript, RelayEngine, RelayHost, relayPlace, relayReport } from "../src/server/browser/relay-engine.ts";
+import { findProfile, hostSaid, launchCommand, openFolderScript, PROFILES_SINCE, RelayEngine, RelayHost, relayPlace, relayReport, versionAtLeast } from "../src/server/browser/relay-engine.ts";
 import { installScript, RELAY_TOOL, TOOLS, toolsOffered } from "../src/server/machine-tools.ts";
 import { BROWSING, RELAY_PROMPT } from "../src/server/extensions/browser.ts";
 
@@ -626,13 +634,21 @@ test("the relay machine tool: Node of its own on every system with the host and 
     const linux = installScript(RELAY_TOOL, RELAY_TOOL.assets["linux-x64"]!, "/home/me");
 
     assert.match(linux, /node-v24\.22\.2-linux-x64\.tar\.gz/);
-    assert.match(linux, /exec '\/home\/me\/\.pi\/mobile\/tools\/relay\/1\.0\.0\/files\/node-v24\.22\.2-linux-x64\/bin\/node' '\/home\/me\/\.pi\/mobile\/tools\/relay\/1\.0\.0\/app\/relay-host\.mjs' "\$@"/);
+    assert.match(linux, /exec '\/home\/me\/\.pi\/mobile\/tools\/relay\/1\.1\.0\/files\/node-v24\.22\.2-linux-x64\/bin\/node' '\/home\/me\/\.pi\/mobile\/tools\/relay\/1\.1\.0\/app\/relay-host\.mjs' "\$@"/);
     assert.match(linux, /relay-host\.mjs is not in/);
 
     const windows = installScript(RELAY_TOOL, RELAY_TOOL.assets["windows-x64"]!, "C:/Users/me", true);
 
     assert.match(windows, /node-v24\.22\.2-win-x64\.zip/);
-    assert.match(windows, /files\/node-v24\.22\.2-win-x64\/node\.exe' 'C:\/Users\/me\/\.pi\/mobile\/tools\/relay\/1\.0\.0\/app\/relay-host\.mjs'/);
+    assert.match(windows, /files\/node-v24\.22\.2-win-x64\/node\.exe' 'C:\/Users\/me\/\.pi\/mobile\/tools\/relay\/1\.1\.0\/app\/relay-host\.mjs'/);
+    // The tool, the host and the extension move together (Settings › Machines offers the update).
+    const manifest = JSON.parse(readFileSync(new URL("../native/chrome-relay/manifest.json", import.meta.url), "utf8")) as { version: string };
+    const hostPackage = JSON.parse(readFileSync(new URL("../native/chrome-relay-host/package.json", import.meta.url), "utf8")) as { version: string };
+
+    assert.equal(RELAY_TOOL.version, "1.1.0");
+    assert.equal(HOST_VERSION, RELAY_TOOL.version);
+    assert.equal(hostPackage.version, RELAY_TOOL.version);
+    assert.equal(manifest.version, RELAY_TOOL.version);
     assert.deepEqual(RELAY_TOOL.script, { dir: "native/chrome-relay-host", main: "relay-host.mjs", with: { dir: "native/chrome-relay", name: "extension" } });
 });
 
@@ -650,4 +666,414 @@ test("Open folder: Windows in the signed-in desktop through a one-shot task, Lin
 test("with browser.relay off the prompt is as before; on, it names browser_relay (PP-636)", () => {
     assert.ok(!BROWSING.includes("browser_relay"));
     assert.match(RELAY_PROMPT, /browser_relay/);
+});
+
+/** pi-phone's side of a host, as a test drives it: its messages heard, and a command answered. */
+async function controller(port: number, token: string) {
+    const pi = new WebSocket(`ws://127.0.0.1:${port}/pi?token=${token}`);
+    const heard: Record<string, unknown>[] = [];
+    let next = 1;
+
+    pi.on("message", (raw) => heard.push(JSON.parse(String(raw)) as Record<string, unknown>));
+    await new Promise((resolve) => pi.once("open", resolve));
+
+    return {
+        pi,
+        heard,
+        async send(method: string, params: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
+            const id = next++;
+
+            pi.send(JSON.stringify({ id, method, params }));
+            await until(() => heard.some((each) => each.id === id));
+
+            return heard.find((each) => each.id === id)!;
+        },
+        profiles: () => {
+            const last = heard.filter((each) => each.method === "Relay.extension").at(-1);
+
+            return ((last?.params as { profiles?: { profile: string; label: string }[] } | undefined)?.profiles ?? []).map((each) => each.label);
+        },
+    };
+}
+
+const WORK_TABS = (): Tab[] => [{ id: 1, url: "https://mail.example/inbox", title: "Inbox", active: true, windowId: 1 }];
+const HOME_TABS = (): Tab[] => [{ id: 7, url: "https://shop.example/cart", title: "Cart", active: true, windowId: 1 }];
+
+test("the host keeps every Chrome profile's extension connected (no 409), sends pi-phone's commands to the profile it chose, and tells each profile whether it is used (PP-642)", async () => {
+    const lines: string[] = [];
+    const host = await startHost({ port: 0, log: (line: string) => lines.push(line) });
+    const pi = await controller(host.port, host.token);
+    const ws = extensionSocket(`chrome-extension://${EXTENSION_ID}`);
+    const make = (tabs: Tab[]) => {
+        const fake = fakeChrome(tabs);
+        const relay = createRelay({ chrome: fake.chrome, WebSocket: ws, fetch: (url: string, init: RequestInit) => fetch(url, init), userAgent: "Chrome/158.0.0.0", port: host.port });
+
+        relays.push(relay);
+
+        return { fake, relay };
+    };
+    const work = make(WORK_TABS());
+    const home = make(HOME_TABS());
+
+    // The person named one profile in its popup; the other keeps its default name.
+    await work.relay.setLabel("Work");
+    await work.relay.connect();
+    await home.relay.connect();
+    await until(() => pi.profiles().length === 2);
+
+    const homeId = (await home.relay.status()).profile;
+    const homeLabel = `Profile ${homeId.slice(0, 4)}`;
+
+    assert.deepEqual(pi.profiles().sort(), [homeLabel, "Work"].sort());
+    assert.equal((await work.relay.status()).connected, true);
+    assert.equal((await home.relay.status()).connected, true, "the second profile is let in too");
+    assert.ok(!lines.some((line) => /409|refused/.test(line)));
+
+    const status = (await pi.send("Relay.status")).result as { version: string; extension: { connected: boolean; profile?: string; profiles: { label: string }[] } };
+
+    assert.equal(status.version, HOST_VERSION);
+    assert.equal(status.extension.connected, true);
+    assert.equal(status.extension.profile, undefined, "none chosen with two connected");
+    assert.equal(status.extension.profiles.length, 2);
+
+    // Two profiles and none chosen: a command says to choose, and reaches neither.
+    assert.match(String(((await pi.send("Relay.activeTab")).error as { message: string }).message), /Several Chrome profiles are connected \(.*Work.*\): pi-phone chooses one first/);
+
+    // Each profile with its tab in front, for the card.
+    const listed = ((await pi.send("Relay.profiles")).result as { profiles: { profile: string; label: string; front: { title: string; url: string } | null }[] }).profiles;
+
+    assert.deepEqual(listed.map((each) => [each.label, each.front?.title]).sort(), [[homeLabel, "Cart"], ["Work", "Inbox"]].sort());
+
+    // pi-phone chooses Home: its commands go there, and only there.
+    assert.deepEqual((await pi.send("Relay.select", { profile: homeId })).result, { profile: homeId, label: homeLabel });
+    assert.equal(((await pi.send("Relay.activeTab")).result as { title: string }).title, "Cart");
+    await pi.send("Relay.who", { who: "session 3" });
+    await until(() => pi.heard.some((each) => each.method === "Relay.extension" && (each.params as { selected?: string }).selected === homeId));
+    await waitUntil(async () => (await work.relay.status()).use.who === "session 3" && (await home.relay.status()).use.who === "session 3", "each profile told", 3000);
+
+    const homeState = await home.relay.status();
+    const workState = await work.relay.status();
+
+    assert.deepEqual(homeState.use, { selected: true, who: "session 3", using: homeLabel });
+    assert.equal(homeState.who, "session 3");
+    assert.deepEqual(workState.use, { selected: false, who: "session 3", using: homeLabel }, "the other profile's popup says which one Pi uses");
+    assert.equal(workState.who, "pi-phone");
+    assert.equal((await pi.send("Relay.select", { profile: "nope" })).error !== undefined, true);
+
+    // Named again in its popup: pi-phone hears the new name.
+    await work.relay.setLabel("Work laptop");
+    await until(() => pi.profiles().includes("Work laptop"));
+
+    // The profile not used goes (Stop, or its Chrome closes): the one used goes on.
+    await work.relay.stop();
+    await until(() => pi.profiles().length === 1);
+    assert.equal(((await pi.send("Relay.activeTab")).result as { title: string }).title, "Cart");
+
+    // The one used is stopped by the person: pi-phone's commands are told why, not sent elsewhere.
+    await home.relay.stop();
+    await until(() => pi.profiles().length === 0);
+    assert.match(String(((await pi.send("Relay.activeTab")).error as { message: string }).message), /The person stopped Pi in their Chrome/);
+    assert.equal(((await pi.send("Relay.status")).result as { extension: { stopped: boolean; connected: boolean } }).extension.stopped, true);
+    await work.relay.resume();
+    await home.relay.resume();
+    pi.pi.close();
+    await host.closed;
+});
+
+test("an extension of before profiles (1.0.0: no profile in its hello) is a profile too, by its instance id; events reach pi-phone only from the profile chosen (PP-642)", async () => {
+    const host = await startHost({ port: 0, log: () => {} });
+    const pi = await controller(host.port, host.token);
+    // The 1.0.0 extension's messages, as it sent them: its hello, and its answers.
+    const old = new WebSocket(`ws://127.0.0.1:${host.port}/extension`, { origin: `chrome-extension://${EXTENSION_ID}` });
+    const oldHeard: Record<string, unknown>[] = [];
+
+    old.on("message", (raw) => {
+        const message = JSON.parse(String(raw)) as { id?: number; method: string };
+
+        oldHeard.push(message);
+
+        if (typeof message.id === "number") {
+            old.send(JSON.stringify({ id: message.id, result: message.method === "Relay.activeTab" ? { targetId: "OLD1", title: "Old tab", url: "https://old.example/" } : {} }));
+        }
+    });
+    await new Promise((resolve) => old.once("open", resolve));
+    old.send(JSON.stringify({ method: "Relay.hello", params: { version: "1", browser: "Chrome/150.0.0.0", userAgent: "", instance: "ABCDEF0123456789", tabs: 1 } }));
+
+    const fake = fakeChrome(HOME_TABS());
+    const relay = createRelay({ chrome: fake.chrome, WebSocket: extensionSocket(`chrome-extension://${EXTENSION_ID}`), fetch: (url: string, init: RequestInit) => fetch(url, init), userAgent: "Chrome/158.0.0.0", port: host.port });
+
+    relays.push(relay);
+    await relay.connect();
+    await until(() => pi.profiles().length === 2);
+
+    const listed = ((await pi.send("Relay.profiles")).result as { profiles: { profile: string; label: string; legacy?: boolean; front: { title: string } | null }[] }).profiles;
+    const legacy = listed.find((each) => each.legacy === true)!;
+
+    assert.equal(legacy.profile, "ABCDEF0123456789");
+    assert.equal(legacy.label, "Profile ABCD");
+    assert.equal(legacy.front?.title, "Old tab");
+
+    // Before a choice, its events go nowhere; chosen, they reach pi-phone, and its commands go to it.
+    old.send(JSON.stringify({ method: "Page.loadEventFired", params: { timestamp: 1 }, sessionId: "relay-1" }));
+    await sleep(100);
+    assert.ok(!pi.heard.some((each) => each.method === "Page.loadEventFired"));
+    await pi.send("Relay.select", { profile: legacy.profile });
+    old.send(JSON.stringify({ method: "Page.loadEventFired", params: { timestamp: 2 }, sessionId: "relay-1" }));
+    await until(() => pi.heard.some((each) => each.method === "Page.loadEventFired"));
+    assert.equal(((await pi.send("Relay.activeTab")).result as { title: string }).title, "Old tab");
+    await pi.send("Relay.who", { who: "session 4" });
+    assert.ok(oldHeard.some((each) => each.method === "Relay.who"), "an old extension still hears Relay.who, as before");
+    assert.ok(!oldHeard.some((each) => each.method === "Relay.state"), "and nothing it does not know");
+    assert.equal(profileLabel("  Work\n laptop ", "x"), "Work laptop");
+    assert.equal(profileLabel("", "1234abcd"), "Profile 1234");
+    old.close();
+    pi.pi.close();
+    await host.closed;
+});
+
+test("the extension names its profile (popup's Profile name, kept in this profile) and, refused by a host, tries again later and later (PP-642)", async () => {
+    let clock = 1_000_000;
+    let tries = 0;
+
+    /** A host that refuses (as 1.0.0 refused a second profile with 409): the socket closes before it opens. */
+    class Refused {
+        readyState = 0;
+        onopen: (() => void) | undefined;
+        onmessage: (() => void) | undefined;
+        onclose: (() => void) | undefined;
+        onerror: (() => void) | undefined;
+        constructor() {
+            tries++;
+            queueMicrotask(() => {
+                this.readyState = 3;
+                this.onerror?.();
+                this.onclose?.();
+            });
+        }
+        send() {}
+        close() {}
+    }
+
+    const fake = fakeChrome(TABS());
+    const relay = createRelay({ chrome: fake.chrome, WebSocket: Refused, fetch: relayFetch, backoffMs: 1000, now: () => clock });
+
+    relays.push(relay);
+    await relay.connect();
+    await sleep(0);
+    assert.equal(tries, 1);
+    assert.equal((await relay.status()).retryAt, clock + 1000);
+
+    // Not before its time: neither connect nor the 30-second alarm's watch tries.
+    await relay.connect();
+    await relay.watch(1, 5);
+    assert.equal(tries, 1);
+
+    clock += 1000;
+    await relay.connect();
+    await sleep(0);
+    assert.equal(tries, 2);
+    assert.equal((await relay.status()).retryAt, clock + 2000, "twice as long");
+    clock += 1999;
+    await relay.connect();
+    assert.equal(tries, 2);
+    clock += 1;
+    await relay.connect();
+    await sleep(0);
+    assert.equal((await relay.status()).retryAt, clock + 4000);
+
+    for (let i = 0; i < 20; i++) {
+        clock = (await relay.status()).retryAt ?? clock;
+        await relay.connect();
+        await sleep(0);
+    }
+
+    assert.equal((await relay.status()).retryAt, clock + BACKOFF_MAX_MS, "at most 5 minutes apart");
+
+    // Resume (the person) tries at once.
+    await relay.resume();
+    await sleep(0);
+    assert.equal((await relay.status()).retryAt, clock + 1000);
+
+    // With a host that lets it in: its profile id (kept in this profile) and its name in its hello.
+    const named = await connected(TABS());
+    const hello = named.socket.sent.find((each) => each.method === "Relay.hello")!.params as { profile: string; instance: string; label: string };
+
+    assert.match(hello.profile, /^[0-9A-F]{16}$/);
+    assert.equal(hello.profile, hello.instance);
+    assert.equal(named.local.instance, hello.profile);
+    assert.equal(hello.label, `Profile ${hello.profile.slice(0, 4)}`);
+    await named.relay.setLabel("  Home\n PC ");
+    assert.equal(named.local.label, "Home PC");
+    assert.deepEqual(named.socket.sent.at(-1), { method: "Relay.profile", params: { label: "Home PC" } });
+    assert.equal((await named.relay.status()).named, true);
+    await named.relay.setLabel("");
+    assert.equal((await named.relay.status()).label, `Profile ${hello.profile.slice(0, 4)}`);
+    assert.equal((await named.relay.status()).named, false);
+    assert.equal((await named.relay.status()).retryAt, null);
+});
+
+test("the relay's helpers: host versions compared, a profile found by its name or id (PP-642)", () => {
+    assert.ok(versionAtLeast("1.1.0", PROFILES_SINCE));
+    assert.ok(versionAtLeast("1.10.0", "1.9.9"));
+    assert.ok(!versionAtLeast("1.0.0", PROFILES_SINCE));
+    assert.ok(!versionAtLeast(undefined, PROFILES_SINCE));
+
+    const profiles = [
+        { profile: "AAAA111122223333", label: "Work", stopped: false },
+        { profile: "BBBB111122223333", label: "Home", stopped: false },
+    ];
+
+    assert.equal(findProfile(profiles, " home ")?.profile, "BBBB111122223333");
+    assert.equal(findProfile(profiles, "AAAA111122223333")?.label, "Work");
+    assert.equal(findProfile(profiles, "Personal"), undefined);
+});
+
+/** browser_relay through the app with two Chrome profiles of fake Chrome behind real hosts on loopback. */
+test("browser_relay with two Chrome profiles: the card asks the owner to choose, naming each with its tab in front; Pi gets that profile's tab, the audit names it; a profile named needs no choice (PP-642)", { timeout: 120_000 }, async () => {
+    const port = await new Promise<number>((resolve) => {
+        const probe = netServer();
+
+        probe.listen(0, "127.0.0.1", () => {
+            const { port: free } = probe.address() as { port: number };
+
+            probe.close(() => resolve(free));
+        });
+    });
+    const ws = extensionSocket(`chrome-extension://${EXTENSION_ID}`);
+    const make = (tabs: Tab[], label: string) => {
+        const fake = fakeChrome(tabs);
+        const relay = createRelay({ chrome: fake.chrome, WebSocket: ws, fetch: (url: string, init: RequestInit) => fetch(url, init), userAgent: "Chrome/158.0.0.0", port });
+
+        relays.push(relay);
+        void relay.setLabel(label);
+
+        return { fake, relay };
+    };
+    const work = make(WORK_TABS(), "Work");
+    const home = make(HOME_TABS(), "Home");
+    let host: Awaited<ReturnType<typeof startHost>> | undefined;
+    const access = {
+        name: "laptop",
+        home: "/home/me",
+        run: async () => ({ code: 0, out: "" }),
+        writeFile: async () => {},
+        forward: async (remote: number) => ({ port: remote, close: () => {} }),
+        // ssh's stand-in: the host starts here on the extension's port; each profile finds it on its own (Work first).
+        launch: (_command: string, onOutput: (text: string) => void) => {
+            let end: (value: { code: number; out: string }) => void = () => {};
+            const ended = new Promise<{ code: number; out: string }>((resolve) => (end = resolve));
+
+            void startHost({ port, log: () => {} }).then((started) => {
+                host = started;
+                onOutput(`${JSON.stringify({ port: started.port, token: started.token })}\n`);
+                void started.closed.then(() => end({ code: 0, out: "" }));
+                void work.relay.connect().then(() => sleep(300)).then(() => home.relay.connect());
+            });
+
+            return { ended, stop: () => host?.stop() };
+        },
+    };
+    const calls: Record<string, [string, Record<string, unknown>]> = {};
+    const route: FauxResponseStep = (request) => {
+        const { role, text } = lastText(request as never);
+
+        for (const [said, [tool, args]] of Object.entries(calls)) {
+            if (role === "user" && text.endsWith(said)) {
+                return fauxAssistantMessage([fauxToolCall(tool, args as never)], { stopReason: "toolUse" });
+            }
+        }
+
+        return fauxAssistantMessage([fauxText(role === "toolResult" ? `told: ${text}` : "ok")]);
+    };
+    const app: App = await openApp(scriptedModel(route), join(root, "chrome-relay-profiles"), undefined, {
+        browserMachines: {
+            list: () => [{ id: "m1", name: "laptop", connected: true, platform: "linux", relay: "1.1.0" }],
+            access: () => access as never,
+        },
+    });
+
+    try {
+        app.setBrowserRelay(owner(app), true);
+
+        const id = await newSession(app);
+        const turn = async (text: string, answer?: (card: ReturnType<App["approvals"]["all"]>[number]) => Promise<unknown>) => {
+            const { submissionId } = await app.commands.submit(id as never, owner(app), { text, requestId: crypto.randomUUID() });
+            let card: ReturnType<App["approvals"]["all"]>[number] | undefined;
+
+            if (answer !== undefined) {
+                await waitUntil(() => app.approvals.forConversation(id as never).length > 0, "the card", 60_000);
+                card = app.approvals.forConversation(id as never)[0]!;
+                await answer(card);
+            }
+
+            await (await app.harness.submission(submissionId, context))!.wait(context);
+
+            // What the model was told, its JSON escapes undone (quotes and new lines as Pi reads them).
+            return { said: (await modelTexts(app, id as never)).at(-1)!.replace(/\\"/g, '"').replace(/\\n/g, "\n"), card };
+        };
+
+        // Two profiles, none named: the card asks which, each with its tab in front.
+        calls["use my chrome"] = ["browser_relay", { machine: "laptop" }];
+
+        const chose = await turn("use my chrome", async (card) => {
+            const form = card.form as { type: string; profiles: { id: string; label: string; browser: string; front: { title: string; url: string } | null }[] };
+
+            assert.equal(form?.type, "relay-profile", `the card: ${card.tool} ${card.subject}`);
+            assert.deepEqual(form.profiles.map((each) => [each.label, each.browser, each.front?.title, each.front?.url]).sort(), [
+                ["Home", "Chrome/158.0.0.0", "Cart", "https://shop.example/cart"],
+                ["Work", "Chrome/158.0.0.0", "Inbox", "https://mail.example/inbox"],
+            ]);
+            assert.match(card.subject, /choose the profile\nMachine: laptop\nChrome profiles connected \(2\):\n1\. "(Work|Home)" \(Chrome\/158\.0\.0\.0\); tab in front: (Inbox|Cart)/);
+
+            // Approve needs one of the card's profiles, and is the owner's.
+            await assert.rejects(app.answerApproval(card.id, true, owner(app)), /Choose one of the card's Chrome profiles/);
+            await assert.rejects(app.answerApproval(card.id, true, owner(app), false, { profile: "nope" }), /Choose one of the card's Chrome profiles/);
+            await app.answerApproval(card.id, true, owner(app), false, { profile: form.profiles.find((each) => each.label === "Home")!.id });
+        });
+
+        assert.match(chose.said, /uses your Chrome on laptop through the relay, in the profile "Home"/);
+        assert.deepEqual((await home.relay.status()).tabs.map((each) => each.title), ["Cart"], "Home's tab in front is Pi's");
+        assert.deepEqual((await work.relay.status()).tabs, [], "Work's tabs stay the person's");
+        assert.deepEqual((await work.relay.status()).use, { selected: false, who: `session ${id}`, using: "Home" });
+        assert.equal((await home.relay.status()).use.selected, true);
+
+        const status = app.relayStatus("laptop");
+
+        assert.equal(status.profile, "Home");
+        assert.ok(status.audit!.some((each) => each.method === "Relay.who" && each.profile === "Home"), "the audit names the profile");
+
+        calls["relay status"] = ["browser_relay", { machine: "laptop", op: "status" }];
+
+        const report = (await turn("relay status")).said;
+
+        assert.match(report, /Chrome profiles connected \(2\):/);
+        assert.match(report, /- "Work" \(Chrome\/158\.0\.0\.0\); tab in front: Inbox — https:\/\/mail\.example\/inbox/);
+        assert.match(report, new RegExp(`Session ${id} uses it, in the profile "Home"`));
+        assert.match(report, new RegExp(`session ${id} "Home" browser Relay\\.who`));
+
+        calls["let go"] = ["browser_detach", {}];
+        assert.match((await turn("let go")).said, /the relay stopped/);
+        await waitUntil(async () => (await home.relay.status()).tabs.length === 0, "Home's tab given back", 10_000);
+
+        // A profile named (any case): no choice on the card, which names it; its tab in front is Pi's.
+        calls["use work"] = ["browser_relay", { machine: "laptop", profile: "work" }];
+
+        const named = await turn("use work", async (card) => {
+            assert.equal(card.form, undefined);
+            assert.match(card.subject, /Browser: Chrome\/158\.0\.0\.0 \(pi-phone's relay extension\)\nProfile: Work( \(of 2 connected\))?\nTab: Inbox — https:\/\/mail\.example\/inbox, and those Pi opens there/);
+            await app.answerApproval(card.id, true, owner(app));
+        });
+
+        assert.match(named.said, /in the profile "Work"/);
+        assert.deepEqual((await work.relay.status()).tabs.map((each) => each.title), ["Inbox"]);
+        assert.deepEqual((await home.relay.status()).tabs, []);
+        assert.match((await turn("let go")).said, /the relay stopped/);
+
+        // A profile that is not connected: what is, by name.
+        calls["use personal"] = ["browser_relay", { machine: "laptop", profile: "Personal" }];
+        assert.match((await turn("use personal")).said, /No Chrome profile "Personal" is connected on laptop; connected: "(Work|Home)", "(Work|Home)"/);
+    } finally {
+        await app.close();
+        host?.stop();
+    }
 });

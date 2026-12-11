@@ -15,9 +15,10 @@ chrome.tabs.onCreated.addListener((tab) => void relay.ready.then(() => relay.onC
 chrome.tabs.onRemoved.addListener((tabId) => void relay.ready.then(() => relay.onRemoved(tabId)));
 chrome.tabs.onReplaced.addListener((added, removed) => void relay.ready.then(() => relay.onReplaced(added, removed)));
 
-// The popup's Stop, Resume and status.
+// The popup's Stop, Resume, Profile name and status.
 chrome.runtime.onMessage.addListener((message, _sender, answer) => {
-    const run = message?.type === "stop" ? relay.stop() : message?.type === "resume" ? relay.resume() : Promise.resolve();
+    const run =
+        message?.type === "stop" ? relay.stop() : message?.type === "resume" ? relay.resume() : message?.type === "label" ? relay.setLabel(String(message.label ?? "")) : Promise.resolve();
 
     run.then(() => relay.status()).then(answer, (error) => answer({ error: String(error) }));
 

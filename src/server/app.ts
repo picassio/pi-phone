@@ -169,7 +169,22 @@ import { CAPTURE_EXTENSION, ParaCapture } from "./para-capture.ts";
 import { PiSessions } from "./pi-sessions.ts";
 import { type Machine, Machines } from "./machines.ts";
 import { exportsOf, MachineTools, machineSkillsDir, RELAY_TOOL, sessionEnvOf, TOOLS_BIN, toolsOffered } from "./machine-tools.ts";
-import { type ExtensionState, extensionFolder, openFolderScript, type RelayAccess, RelayEngine, RelayHost, relayPlace, relayReport, type RelayStatus } from "./browser/relay-engine.ts";
+import {
+    EXTENSION_WAIT_MS,
+    type ExtensionState,
+    extensionFolder,
+    findProfile,
+    openFolderScript,
+    PROFILES_SINCE,
+    type ProfileChoice,
+    profileLine,
+    type RelayAccess,
+    RelayEngine,
+    RelayHost,
+    relayPlace,
+    relayReport,
+    type RelayStatus,
+} from "./browser/relay-engine.ts";
 import { MachineSkills, machineSkillsText, type SkillBundle, skillBundle } from "./machine-skills.ts";
 import { FORMAL_MODULE, FORMAL_SKILLS } from "./formal-checks.ts";
 import { BUILDER_MODULE, BUILDER_SKILLS } from "./extension-builder.ts";
@@ -222,7 +237,7 @@ import { InterviewHelpers } from "./interview-helpers.ts";
 import { checkDraft, type Interview, InterviewsDoc } from "./interviews.ts";
 import type { JsonValue } from "@earendil-works/chord/json";
 import { ANSWER_KEY, MAX_ANSWER_STATE_BYTES, MAX_ANSWER_STATES, OpenUiStateDoc } from "./openui.ts";
-import { type ApprovalRequest, Approvals, type PocketHost, type WebAccess } from "./host.ts";
+import { type ApprovalAnswer, type ApprovalRequest, Approvals, type PocketHost, type RelayProfileForm, type WebAccess } from "./host.ts";
 import { pendingApprovalsFor } from "./pending-approvals.ts";
 import { TurnNotes } from "./turn-notes.ts";
 import { Inbox, type InboxDelivery } from "./inbox.ts";
@@ -656,6 +671,8 @@ export class PocketApp {
     /** The Chrome relay's hosts (PP-636), by machine id: one each, while pi-phone holds it; and those starting. */
     readonly #relays = new Map<string, RelayHost>();
     readonly #relayStarts = new Map<string, Promise<RelayHost>>();
+    /** The Chrome profiles seen on each machine's relay in this server's life (PP-642): waited for at the next use. */
+    readonly #relaySeen = new Map<string, Set<string>>();
     /**
      * Web account providers (PP-632), while the setting `webauth.providers` is on; and the sign-ins' browsers the
      * Browser panel shows (`webauth:<site>#<session>`), none of them in `#browsers` or `TabOwners`.
@@ -1787,7 +1804,7 @@ export class PocketApp {
             detachBrowser: (session) => this.detachBrowser(session),
             browserRelay: () => this.config.browserRelay,
             attachRelay: (session, options, ask) => this.attachRelay(session, options, ask),
-            relayReport: (machine) => relayReport(this.relayStatus(machine, 30)),
+            relayReport: (machine) => this.relayReport(machine),
             relayCheck: async (machine) => relayReport(await this.relayConnect(machine)),
             relayOpenFolder: (machine) => this.relayOpenFolder(machine),
             relayDisconnect: (machine) => relayReport(this.relayDisconnect(machine)),
@@ -5637,7 +5654,21 @@ export class PocketApp {
 
                     this.#relayChanged(id);
                 };
-                host.cdp.on("Relay.extension", () => this.#relayChanged(id));
+                const seen = () => {
+                    const set = this.#relaySeen.get(id) ?? new Set<string>();
+
+                    for (const each of host.extension.profiles ?? []) {
+                        set.add(each.profile);
+                    }
+
+                    this.#relaySeen.set(id, set);
+                };
+
+                seen();
+                host.cdp.on("Relay.extension", () => {
+                    seen();
+                    this.#relayChanged(id);
+                });
                 this.#relayChanged(id);
 
                 return host;
@@ -5678,7 +5709,17 @@ export class PocketApp {
             // The last host's audit stays after it ended (until the next starts).
             ...(host === undefined ? {} : host.ended ? { audit: host.audit(auditLimit) } : { port: host.port, startedAt: host.startedAt, extension: host.extension, audit: host.audit(auditLimit) }),
             session: driver?.[0] ?? null,
+            ...(driver !== undefined && host?.profile !== undefined ? { profile: host.profile.label } : {}),
         };
+    }
+
+    /** browser_relay status: the relay's state, with each Chrome profile's tab in front while its host runs (PP-642). */
+    async relayReport(wanted: string): Promise<string> {
+        const status = this.relayStatus(wanted, 30);
+        const host = this.#relays.get(this.#relayMachine(wanted).id);
+        const fronts = host !== undefined && !host.ended && host.profilesKnown && (host.extension.profiles?.length ?? 0) > 0 ? await host.profiles() : undefined;
+
+        return relayReport(status, fronts);
     }
 
     /** Start the relay's host on a machine and wait for the extension (Settings' Check connection, browser_relay connect). */
@@ -5732,11 +5773,15 @@ export class PocketApp {
      * its host started there, pi-phone's extension connected from that Chrome, then the owner's card naming the tab in
      * front there (`tab: "active"`, the default) or none (`"none"`: only the tabs Pi opens there). Allowed, that tab and
      * the tabs Pi opens are this session's; the person's other tabs stay theirs. browser_detach lets go (and stops it).
+     *
+     * Chrome profiles (PP-642): each profile the extension is loaded in connects on its own. `profile` names one (its
+     * name from the popup, or its id); with one connected, that one, as before; with several and none named, the card
+     * asks the owner to choose, naming each with its tab in front. Profiles seen here before are waited for first.
      */
     async attachRelay(
         session: number,
-        options: { machine: string; tab?: "active" | "none" },
-        ask: (request: { subject: string; reason: string }) => Promise<{ allow: boolean; by: string }>,
+        options: { machine: string; tab?: "active" | "none"; profile?: string },
+        ask: (request: { subject: string; reason: string; form?: RelayProfileForm }) => Promise<ApprovalAnswer>,
     ): Promise<string> {
         const machine = this.#relayMachine(options.machine);
         const place = relayPlace(machine.id);
@@ -5751,6 +5796,8 @@ export class PocketApp {
             throw new HttpError(409, `Session ${holder[0]} uses the Chrome relay on ${machine.name}: only one session drives it at a time.`);
         }
 
+        // The Chrome profiles seen on this machine before this use (PP-642), read before its host adds those connecting now.
+        const seen = [...(this.#relaySeen.get(machine.id) ?? [])];
         const host = await this.#relayHost(machine.id).catch((error: unknown) => {
             throw new HttpError(502, describe(error));
         });
@@ -5764,20 +5811,106 @@ export class PocketApp {
             throw new HttpError(409, describe(error));
         }
 
-        const front = options.tab === "none" ? {} : await host.cdp.send<{ targetId?: string; title?: string; url?: string }>("Relay.activeTab");
-        const answer = await ask({
-            subject: [
-                `Let Pi's browser use your Chrome on ${machine.name}`,
-                `Machine: ${machine.name}`,
-                `Browser: ${extension.browser ?? "Chrome"} (pi-phone's relay extension)`,
-                front.targetId === undefined
-                    ? options.tab === "none"
-                        ? "Tabs: only those Pi opens there; yours stay yours"
-                        : "Tabs: only those Pi opens there (the tab in front is no web page); yours stay yours"
-                    : `Tab: ${(front.title ?? "").slice(0, 120) || "(untitled)"} — ${(front.url ?? "").slice(0, 200)}, and those Pi opens there`,
-            ].join("\n"),
-            reason: "This is your own Chrome with your sign-ins: Pi acts as you on the tab it gets. Chrome shows its debugging bar on a tab while Pi uses it; Cancel there, or Stop in the extension, takes it back.",
-        });
+        if (!host.profilesKnown) {
+            host.stop("its host predates Chrome profiles");
+
+            throw new HttpError(
+                409,
+                `The Chrome relay on ${machine.name} is ${host.version || "older"}, from before Chrome profiles: update it to ${PROFILES_SINCE} or later (Settings › Machines › ${machine.name} › Install tools, or machine_tools update relay), then load its extension again in Chrome there (chrome://extensions, Reload).`,
+            );
+        }
+
+        // The profiles seen here before connect too (each on its own time), then the one named, or the card's choice.
+        if (options.profile !== undefined) {
+            const named = options.profile;
+            const found = () => findProfile(host.extension.profiles ?? [], named) !== undefined;
+            const connected = () => new Set((host.extension.profiles ?? []).map((each) => each.profile));
+
+            // The one named, or every profile seen before (then a moment for one not seen yet): a name that is none of
+            // them does not wait the whole time.
+            await host.waitFor(() => found() || (seen.length > 0 && seen.every((each) => connected().has(each))), EXTENSION_WAIT_MS);
+
+            if (!found()) {
+                await host.waitFor(found, 3000);
+            }
+        } else {
+            // Each use waits a moment for a profile not seen yet: a choice the card does not offer is the wrong one.
+            await host.profilesReady(seen, 32_000, 3000);
+        }
+
+        // Those that did not come are forgotten: the next use does not wait for them.
+        this.#relaySeen.set(machine.id, new Set((host.extension.profiles ?? []).map((each) => each.profile)));
+
+        const choices: ProfileChoice[] = await host.profiles();
+        let chosen: ProfileChoice | undefined;
+
+        if (options.profile !== undefined) {
+            chosen = findProfile(choices, options.profile);
+
+            if (chosen === undefined) {
+                host.stop("the profile named is not connected");
+
+                throw new HttpError(
+                    409,
+                    `No Chrome profile "${options.profile}" is connected on ${machine.name}; connected: ${choices.map((each) => `"${each.label}"`).join(", ") || "none"}. The person names a profile in the extension's popup (Profile name).`,
+                );
+            }
+        } else if (choices.length === 1) {
+            chosen = choices[0];
+        }
+
+        if (chosen === undefined && choices.length === 0) {
+            host.stop("no profile connected");
+
+            throw new HttpError(409, `pi-phone's Chrome extension is not connected from Chrome on ${machine.name}.`);
+        }
+
+        // Several connected, or one named: the card, the panel and the answer name the profile.
+        const several = choices.length > 1 || options.profile !== undefined;
+        const tabLine = (front: ProfileChoice["front"]) =>
+            front === null
+                ? options.tab === "none"
+                    ? "Tabs: only those Pi opens there; yours stay yours"
+                    : "Tabs: only those Pi opens there (the tab in front is no web page); yours stay yours"
+                : `Tab: ${front.title.slice(0, 120) || "(untitled)"} — ${front.url.slice(0, 200)}, and those Pi opens there`;
+        const reason = "This is your own Chrome with your sign-ins: Pi acts as you on the tab it gets. Chrome shows its debugging bar on a tab while Pi uses it; Cancel there, or Stop in the extension, takes it back.";
+        const answer =
+            chosen !== undefined
+                ? await ask({
+                      subject: [
+                          `Let Pi's browser use your Chrome on ${machine.name}`,
+                          `Machine: ${machine.name}`,
+                          `Browser: ${chosen.browser ?? "Chrome"} (pi-phone's relay extension)`,
+                          // The profile, so the owner sees which (one that connected late is not listed: Deny, and ask again).
+                          ...(several || chosen.legacy !== true ? [`Profile: ${chosen.label}${choices.length > 1 ? ` (of ${choices.length} connected)` : ""}`] : []),
+                          tabLine(options.tab === "none" ? null : chosen.front),
+                      ].join("\n"),
+                      reason,
+                  })
+                : await ask({
+                      subject: [
+                          `Let Pi's browser use your Chrome on ${machine.name}: choose the profile`,
+                          `Machine: ${machine.name}`,
+                          `Chrome profiles connected (${choices.length}):`,
+                          ...choices.map((each, i) => `${i + 1}. ${profileLine(options.tab === "none" ? { ...each, front: undefined } : each)}`),
+                          options.tab === "none" ? "Tabs: only those Pi opens there; yours stay yours" : "Tab: the chosen profile's tab in front, and those Pi opens there",
+                      ].join("\n"),
+                      reason,
+                      form: {
+                          type: "relay-profile",
+                          machine: machine.id,
+                          machineName: machine.name,
+                          tab: options.tab ?? "active",
+                          profiles: choices.map((each) => ({
+                              id: each.profile,
+                              label: each.label,
+                              browser: each.browser ?? "Chrome",
+                              stopped: each.stopped,
+                              legacy: each.legacy === true,
+                              front: options.tab === "none" || each.front === null ? null : { title: each.front.title.slice(0, 120), url: each.front.url.slice(0, 200) },
+                          })),
+                      },
+                  });
 
         if (!answer.allow) {
             host.stop("the owner said no");
@@ -5785,10 +5918,33 @@ export class PocketApp {
             return `${answer.by === "superseded" ? "The request was replaced" : `${answer.by} said no`}: Pi's browser does not use that Chrome.`;
         }
 
+        chosen ??= choices.find((each) => each.profile === answer.values?.profile);
+
+        if (chosen === undefined) {
+            host.stop("no profile chosen");
+
+            throw new HttpError(409, "The card's answer chose no Chrome profile that is connected.");
+        }
+
+        if (chosen.stopped) {
+            host.stop("the profile chosen is stopped");
+
+            throw new HttpError(409, `The person pressed Stop in pi-phone's relay in the Chrome profile "${chosen.label}" on ${machine.name}: Resume is in its popup there.`);
+        }
+
+        try {
+            await host.select(chosen);
+        } catch (error) {
+            host.stop("the profile chosen went");
+
+            throw new HttpError(409, `The Chrome profile "${chosen.label}" on ${machine.name} disconnected: ${describe(error)}`);
+        }
+
         host.who = `session ${session}`;
         await host.cdp.send("Relay.who", { who: host.who });
 
-        const ownerKey = `relay:${machine.id}:${extension.instance ?? "chrome"}`;
+        const front: { targetId?: string } = options.tab === "none" || chosen.front === null ? {} : { targetId: chosen.front.targetId };
+        const ownerKey = `relay:${machine.id}:${chosen.profile}`;
         const access = this.#machineAccess(machine.id);
 
         if (front.targetId !== undefined) {
@@ -5796,7 +5952,7 @@ export class PocketApp {
             this.#tabOwners.set(ownerKey, front.targetId, session);
         }
 
-        const label = `Your Chrome (relay)`;
+        const label = several ? `Your Chrome (relay: ${chosen.label})` : `Your Chrome (relay)`;
         const engine = new RelayEngine(
             {
                 own: false,
@@ -5807,7 +5963,7 @@ export class PocketApp {
                 writeFile: access.writeFile,
                 // The host keeps its forward: it ends with it.
                 forward: { port: host.port, close: () => {} },
-                endpoint: { cdp: host.cdp, id: extension.instance ?? "chrome", browser: extension.browser ?? "Chrome", userAgent: extension.userAgent ?? "", headless: false },
+                endpoint: { cdp: host.cdp, id: chosen.profile, browser: chosen.browser ?? extension.browser ?? "Chrome", userAgent: chosen.userAgent ?? extension.userAgent ?? "", headless: false },
                 remotePort: host.port,
                 label,
                 session,
@@ -5822,9 +5978,9 @@ export class PocketApp {
         this.#browsers.set(`${place}#${session}`, browser);
         this.#browserPlacesChanged();
         this.#relayChanged(machine.id);
-        this.#log(`browser: session ${session} uses the Chrome relay on ${machine.name}${front.targetId === undefined ? "" : " (the tab in front, given)"}`);
+        this.#log(`browser: session ${session} uses the Chrome relay on ${machine.name}, profile ${chosen.label}${front.targetId === undefined ? "" : " (the tab in front, given)"}`);
 
-        return `Pi's browser uses your Chrome on ${machine.name} through the relay. ${
+        return `Pi's browser uses your Chrome on ${machine.name} through the relay${several ? `, in the profile "${chosen.label}"` : ""}. ${
             front.targetId === undefined ? "This session has only the tabs it opens there (browser_new_tab or browser_open)." : "This session has the tab that was in front there, and those it opens; the person's other tabs stay theirs."
         } Every browser_* tool works there now; browser_detach lets go and stops the relay.`;
     }
@@ -7121,6 +7277,19 @@ export class PocketApp {
             throw new HttpError(403, "Sending a real site's pages to another run model is the owner's to approve.");
         }
 
+        // The Chrome relay's profile card (PP-642): the owner's own Chrome, and one of the profiles the card names.
+        if (allow && request.form?.type === "relay-profile") {
+            if (user.role !== "owner") {
+                throw new HttpError(403, "Choosing a profile of the owner's Chrome is the owner's.");
+            }
+
+            const chosen = values?.profile;
+
+            if (chosen === undefined || !request.form.profiles.some((each) => each.id === chosen)) {
+                throw new HttpError(400, "Choose one of the card's Chrome profiles.");
+            }
+        }
+
         if (
             allow &&
             request.form !== undefined &&
@@ -7130,6 +7299,7 @@ export class PocketApp {
             request.form.type !== "mcp-server" &&
             request.form.type !== "system-prompt" &&
             request.form.type !== "run-model" &&
+            request.form.type !== "relay-profile" &&
             request.form.type !== "phone" &&
             request.form.type !== "computer" &&
             request.form.type !== "extension" &&

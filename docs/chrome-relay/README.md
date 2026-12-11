@@ -64,6 +64,51 @@ small text, emoji or tap target (a 28 px Copy link was found and made a button).
 ![At 1920 px](machines-relay-on-1920.jpg)
 ![Settings › Pi's browser › Chrome relay](browser-relay-setting-390.jpg)
 
+## Several Chrome profiles (PP-642, relay 1.1.0)
+
+Found on the owner's Windows laptop (Chrome 158): with the extension in more than one profile, the 1.0.0 host took
+the first and answered every other `409 Conflict`; chrome://extensions › Errors filled with "WebSocket connection to
+'ws://127.0.0.1:47913/extension' failed: … Unexpected response code: 409", and Pi got whichever profile connected first.
+
+Measured on devbox-01 with Playwright's Chromium 159, two profiles (each its own profile folder, the extension loaded
+in both), a host running and pi-phone connected, 15 s (`/extension` upgrades counted at the host):
+
+| Host and extension | Connections to `/extension` | Answered |
+|---|---|---|
+| 1.0.0 and 1.0.0 (master) | 21 | 1 × 101, 20 × 409 |
+| 1.1.0 and 1.1.0 | 2 | 2 × 101 |
+| 1.0.0 host, 1.1.0 extension (not updated host) | 2 | 1 × 101, 1 × 409, then it waits (4 s, doubled up to 5 min) |
+
+`test/chrome-relay-chrome.test.ts` "two Chrome profiles …": each profile named in its popup (Profile name, Save), both
+connected at once, `browser_relay` without a profile gets the card that asks which (each named, with its tab in
+front), the owner chooses one, `browser_snapshot` reads that profile's tab and the other profile's Chrome has no
+debugger on any tab; each popup says which profile Pi uses; `browser_relay status` lists both and the audit names
+the profile. The card's text:
+
+```
+Let Pi's browser use your Chrome on devbox: choose the profile
+Machine: devbox
+Chrome profiles connected (2):
+1. "Pi work" (Chrome/159.0.0.0); tab in front: Pi's page — http://127.0.0.1:…/page
+2. "Shopping" (Chrome/159.0.0.0); tab in front: Shop — http://127.0.0.1:…/shop
+Tab: the chosen profile's tab in front, and those Pi opens there
+```
+
+With fakes (`test/chrome-relay.test.ts`, 5 tests more): the host with two profiles (none refused, commands only to
+the one chosen, each told who uses which, a rename heard, Stop of either), an extension of 1.0.0 beside a new one
+(a profile by its `instance`, its events only once chosen, nothing sent it that it does not know), the popup's name
+and the backoff, and `browser_relay` through the app (the card, a wrong or missing choice refused, the profile
+named, one not connected). `test/relay-profiles-ui.test.ts`: the card and Settings › Machines › Chrome relay with
+two profiles at 390, 1280 and 1920 px, nothing to fix in them (layout check inside the card: 0 at each width; the
+relay row: 0 after giving its Recent commands a 44 px summary and no boxes while closed, which the check counted as 3
+covered lines and a 42 px tap target once a host had an audit).
+
+![The card at 390 px](relay-profile-card-390.jpg)
+![The card at 1280 px](relay-profile-card-1280.jpg)
+![Settings › Machines › Chrome relay with two profiles, 390 px](machines-relay-profiles-390.jpg)
+
+The popup now has its Profile name (the pictures above, `popup-connected.png`, are of 1.1.0).
+
 ## Not measured yet
 
 - **The owner's Windows laptop**: the extension is loaded by the owner, in his own Chrome (Load unpacked), never by

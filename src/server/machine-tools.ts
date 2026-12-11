@@ -357,13 +357,13 @@ export const TLC_TOOL: ToolSpec = {
  * its own (nodejs.org's release, sums from its SHASUMS256.txt, as HyperFrames'), and pi-phone's Chrome extension
  * (`native/chrome-relay/`) beside it in `extension/`, the folder the person loads unpacked in their Chrome. pi-phone
  * starts the host only while Pi's browser uses it (`browser/relay-engine.ts`). Bumping Node, the host or the extension
- * bumps `version`.
+ * bumps `version` (1.1.0: several Chrome profiles at once, PP-642).
  */
 export const RELAY_TOOL: ToolSpec = {
     id: "relay",
     name: "Chrome relay",
     command: "pi-relay-host",
-    version: "1.0.0",
+    version: "1.1.0",
     description: "Pi uses tabs of your own Chrome here that you give it, through pi-phone's Chrome extension: no remote debugging flag. The host runs only while Pi uses it.",
     size: "about 110 MB (Node of its own)",
     optIn: true,

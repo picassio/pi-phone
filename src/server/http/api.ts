@@ -1898,13 +1898,18 @@ export function createApi(options: HttpOptions, auth: Auth) {
         }
 
         if (first === "approvals" && second !== undefined && method === "POST") {
-            const body = await readJson<{ allow?: boolean; tools?: unknown }>(request);
-            // The machine_add card's ticked tools (PP-177): installed once the machine is connected.
-            const tools = Array.isArray(body.tools) ? { tools: body.tools.map(String).join(",") } : undefined;
+            const body = await readJson<{ allow?: boolean; tools?: unknown; profile?: unknown }>(request);
+            // The machine_add card's ticked tools (PP-177): installed once the machine is connected. The Chrome relay's
+            // profile card's choice (PP-642).
+            const values: Record<string, string> | undefined = Array.isArray(body.tools)
+                ? { tools: body.tools.map(String).join(",") }
+                : typeof body.profile === "string"
+                  ? { profile: body.profile }
+                  : undefined;
 
             // An id may hold a slash, which the path decoded into a part of its own: a codemode script's calls are
             // named `<call>/<n>`.
-            if (!(await app.answerApproval(parts.slice(1).join("/"), body.allow === true, user, false, tools))) {
+            if (!(await app.answerApproval(parts.slice(1).join("/"), body.allow === true, user, false, values))) {
                 throw new HttpError(404, "That approval is no longer pending");
             }
 

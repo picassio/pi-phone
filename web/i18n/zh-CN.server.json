@@ -943,5 +943,13 @@
     "Web account providers are off: turn on the setting webauth.providers first.": "网页账户提供方已关闭：请先开启设置 webauth.providers。",
     "The daily limit is 1 to 10000 requests, or none for the default.": "每日上限为 1 到 10000 次请求，或 none 使用默认值。",
     "There is no session {1}: give the number of the session whose Browser panel shows the sign-in.": "没有会话 {1}：请给出将在其浏览器面板显示登录页的会话编号。",
-    "Could not remove {1} on {2}: {3}": "无法删除 {2} 上的 {1}：{3}"
+    "Could not remove {1} on {2}: {3}": "无法删除 {2} 上的 {1}：{3}",
+    "The Chrome relay on {1} is {2}, from before Chrome profiles: update it to {3} or later (Settings › Machines › {4} › Install tools, or machine_tools update relay), then load its extension again in Chrome there (chrome://extensions, Reload).": "{1} 上的 Chrome relay 是 {2}，早于支持 Chrome 个人资料：请更新到 {3} 或更高（设置 › 机器 › {4} › 安装工具，或 machine_tools update relay），然后在那里的 Chrome 中重新加载扩展（chrome://extensions，Reload）。",
+    "No Chrome profile \"{1}\" is connected on {2}; connected: {3}. The person names a profile in the extension's popup (Profile name).": "{2} 上没有连接名为“{1}”的 Chrome 个人资料；已连接：{3}。个人资料名称在扩展弹窗（Profile name）中设置。",
+    "pi-phone's Chrome extension is not connected from Chrome on {1}.": "pi-phone 的 Chrome 扩展尚未从 {1} 上的 Chrome 连接。",
+    "The card's answer chose no Chrome profile that is connected.": "卡片的回答没有选择已连接的 Chrome 个人资料。",
+    "The person pressed Stop in pi-phone's relay in the Chrome profile \"{1}\" on {2}: Resume is in its popup there.": "用户在 {2} 上的 Chrome 个人资料“{1}”中按了 pi-phone relay 的 Stop：恢复按钮在那里的弹窗中。",
+    "The Chrome profile \"{1}\" on {2} disconnected: {3}": "{2} 上的 Chrome 个人资料“{1}”已断开：{3}",
+    "Choosing a profile of the owner's Chrome is the owner's.": "只有主人能选择其 Chrome 的个人资料。",
+    "Choose one of the card's Chrome profiles.": "请选择卡片上的一个 Chrome 个人资料。"
 }

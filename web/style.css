@@ -22008,6 +22008,55 @@ button.rail-needs:focus-visible {
     margin-top: 8px;
 }
 
+/* Its summary takes a phone's tap (44 px); closed, its list has no boxes (a closed details' content keeps them). */
+.machine-relay-audit > summary {
+    padding: 12px 0;
+    line-height: 20px;
+    cursor: pointer;
+}
+
+.machine-relay-audit:not([open]) > ul {
+    display: none;
+}
+
+/* The Chrome profiles connected to a machine's relay (PP-642): in its row, and on browser_relay's card to choose one. */
+.machine-relay-profiles {
+    margin: 4px 0 0;
+    padding-left: 0;
+    list-style: none;
+    overflow-wrap: anywhere;
+}
+
+.machine-relay-profiles li + li {
+    margin-top: 4px;
+}
+
+.relay-profiles {
+    margin: 8px 0;
+}
+
+.relay-profile {
+    display: flex;
+    gap: 8px;
+    align-items: flex-start;
+    min-height: 44px;
+    padding: 4px 0;
+    min-width: 0;
+}
+
+.relay-profile > span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.relay-profile input[type="radio"] {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    margin: 2px 0 0;
+    accent-color: var(--accent);
+}
+
 .machine-relay-audit ul {
     margin: 4px 0 0;
     padding-left: 0;
