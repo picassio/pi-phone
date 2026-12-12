@@ -28,7 +28,8 @@ const WIDE = { width: 1920, height: 1080, scale: 1, mobile: false };
 const etc = join(root, "rekey-ui-etc");
 // The machine's home is the test's: what pi-phone puts there never reaches the real one.
 const remoteHome = join(root, "rekey-ui-remote");
-const tools = join(remoteHome, ".pi", "mobile", "tools");
+// Where pi-env deploys its daemon on Linux since 1.10 (`remoteToolsDir`), no longer ~/.pi/mobile/tools (PP-645).
+const tools = join(remoteHome, ".local", "share", "pi", "tools");
 let app: App;
 let server: Server;
 let browsers: Browsers;

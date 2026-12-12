@@ -248,7 +248,7 @@ export default function createMachines(host: PocketHost) {
     const add = defineTool({
         name: "machine_add",
         description:
-            "Add a computer to pi-phone's machines, after the owner approves one card: it scans the machine's host key, shows it with the address and the SSH key, and on Approve trusts that key, installs pi-env (~2 MB, in ~/.pi/mobile/tools there) and connects. Give expectedFingerprint when you read the host key on the machine itself (ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub, from its console or guest agent): a different key is refused. The machine must have the key's public half in ~/.ssh/authorized_keys; with key \"new\", a new key is made on Approve and, if the machine refuses it, its public half comes back for you to install, then call again with that key. Owner only.",
+            "Add a computer to pi-phone's machines, after the owner approves one card: it scans the machine's host key, shows it with the address and the SSH key, and on Approve trusts that key, installs pi-env (~2 MB, in Pi's tools folder there) and connects. Give expectedFingerprint when you read the host key on the machine itself (ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub, from its console or guest agent): a different key is refused. The machine must have the key's public half in ~/.ssh/authorized_keys; with key \"new\", a new key is made on Approve and, if the machine refuses it, its public half comes back for you to install, then call again with that key. Owner only.",
         parameters: obj({
             name: str({ description: "The machine's name in pi-phone, like build-box" }),
             address: str({ description: "user@host or user@host:port" }),

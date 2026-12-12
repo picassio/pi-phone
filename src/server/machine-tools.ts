@@ -4,7 +4,7 @@
  * the machine: so OfficeCLI, ripgrep, and fd go there, not on the phone.
  *
  * Each tool is the machine's own build at a pinned version, downloaded by the machine itself (curl or wget) and checked
- * against its sha256 before anything is kept, into `~/.pi/mobile/tools/<tool>/<version>/` (beside pi-env's daemon). A
+ * against its sha256 before anything is kept, into `~/.pi/mobile/tools/<tool>/<version>/` (pi-env's daemon, there until pi-env 1.10, is in Pi's own tools folder now). A
  * small script in `~/.pi/mobile/tools/bin/` runs it, marked `# pi-phone-tool <id> <version>`, with what it needs
  * (OfficeCLI: never update or install itself); that folder is first on the PATH of bash in sessions on the machine
  * (`app.ts`). OfficeCLI's skills go with it, so Pi there reads them where they are. rg and fd are offered only when the

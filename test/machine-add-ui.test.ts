@@ -152,7 +152,7 @@ test("the machine_add card shows the machine, fits a phone, and Approve adds it 
     assert.match(card, /sandbox-key\s+SHA256:/);
     assert.match(card, /SHA256:\S+ \(ED25519\)/);
     assert.match(card, /the one Pi read on the machine itself/);
-    assert.match(card, /installs pi-env there \(about 2 MB, in ~\/\.pi\/mobile\/tools\) and connects\. Deny saves nothing\./);
+    assert.match(card, /installs pi-env there \(about 2 MB, in Pi's tools folder\) and connects\. Deny saves nothing\./);
     // The machine tools, ticked (PP-177): Computer use among them, needing a desktop session on Linux.
     assert.match(card, /Also install there/);
     // The version is the one machine-tools.ts pins (test/machine-tools-ocu.test.ts checks the pin itself).

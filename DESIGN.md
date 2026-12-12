@@ -687,7 +687,8 @@ so Pi changes them through the settings tools; "the last session" is the one the
   **A changed host key** (PP-509: a VM moved between Proxmox hosts, and cloud-init made new keys): accept refuses a
   key that differs from the one trusted, and Forget took the machine back to new (scan, accept, Install and connect).
   Now `Machines.replaceKey` swaps the alias's known-hosts lines for the scanned ones and, for a connected machine,
-  checks over ssh that pi-env is in `~/.pi/mobile/tools` with this app's hash (`deployDaemon`'s name and place, nothing
+  checks over ssh that pi-env is in the machine's Tools folder (`remoteToolsDir`: `~/.local/share/pi/tools` on Linux since
+  pi-env 1.10, PP-645; `~/.pi/mobile/tools` before) with this app's hash (`deployDaemon`'s name and place, nothing
   uploaded; no hash tool counts as not there): then it connects again at once (`kept`); otherwise the machine waits for
   Install and connect. The row shows it when the health check says the key changed (`MachineHealth.hostKey`,
   `hostKeyChanged()`, which also reads pi-env's "The host key of <host> changed"): **Check the new key** scans, shows

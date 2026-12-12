@@ -21,7 +21,8 @@ const root = mkdtempSync(join(tmpdir(), "pi-phone-machine-rekey-"));
 const etc = join(root, "etc");
 // The machine's home is the test's: what pi-phone puts there never reaches the real one.
 const remoteHome = join(root, "remote-home");
-const tools = join(remoteHome, ".pi", "mobile", "tools");
+// Where pi-env deploys its daemon on Linux since 1.10 (`remoteToolsDir`), no longer ~/.pi/mobile/tools (PP-645).
+const tools = join(remoteHome, ".local", "share", "pi", "tools");
 let sshd: ChildProcess | undefined;
 let machineId = "";
 /** What Pi calls, by the message's end. */

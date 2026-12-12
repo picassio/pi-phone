@@ -34,6 +34,7 @@ import {
     packagedDaemon,
     RemoteExecutionEnv,
     type RemotePlatform,
+    remoteToolsDir,
     scanHostKey,
     sshArguments,
     SshError,
@@ -810,21 +811,24 @@ export function parseAddress(address: unknown): { user: string; host: string; po
 
 /**
  * Whether pi-env, as this app ships it for the machine's system, is on the machine with its hash (`deployDaemon`'s place
- * and name: `~/.pi/mobile/tools/pi-env-<first 32 of its SHA-256>`), checked over ssh without uploading anything. A
- * machine with no hash tool counts as without it: "Install and connect" then says why.
+ * and name: `<Tools folder>/pi-env-<first 32 of its SHA-256>`), checked over ssh without uploading anything. A machine
+ * with no hash tool counts as without it: "Install and connect" then says why. Since pi-env 1.10 the Tools folder is the
+ * platform's (`remoteToolsDir`: `~/.local/share/pi/tools` on Linux and Android, `%LOCALAPPDATA%\Pi\Tools` on Windows,
+ * `~/Library/Application Support/Pi/Tools` on macOS), no longer `~/.pi/mobile/tools` (PP-645).
  */
 async function daemonThere(target: SshTarget, remote: RemotePlatform): Promise<boolean> {
     const sha256 = createHash("sha256").update(readFileSync(packagedDaemon(remote))).digest("hex");
     const name = `pi-env-${sha256.slice(0, 32)}`;
+    const dir = remoteToolsDir(remote);
     let command: string;
 
     if (remote.platform === "windows") {
-        const file = `${remote.home}\\.pi\\mobile\\tools\\${name}.exe`.replaceAll("'", "''");
+        const file = `${dir}\\${name}.exe`.replaceAll("'", "''");
         const script = `$f = '${file}'; if ((Test-Path -LiteralPath $f) -and ((Get-FileHash -Algorithm SHA256 -LiteralPath $f).Hash.ToLower() -eq '${sha256}')) { 'present' } else { 'missing' }`;
 
         command = `powershell -NoProfile -NonInteractive -EncodedCommand ${Buffer.from(script, "utf16le").toString("base64")}`;
     } else {
-        const file = `${remote.home}/.pi/mobile/tools/${name}`.replaceAll("'", `'\\''`);
+        const file = `${dir}/${name}`.replaceAll("'", `'\\''`);
         const check = `f='${file}'; if command -v sha256sum >/dev/null 2>&1; then h=$(sha256sum "$f" 2>/dev/null | cut -d' ' -f1); elif command -v shasum >/dev/null 2>&1; then h=$(shasum -a 256 "$f" 2>/dev/null | cut -d' ' -f1); else h=none; fi; if [ "$h" = ${sha256} ]; then echo present; else echo missing; fi`;
 
         command = `sh -c '${check.replaceAll("'", `'\\''`)}'`;
