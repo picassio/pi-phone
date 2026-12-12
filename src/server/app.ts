@@ -85,6 +85,7 @@ import { inBatchOrder } from "./batch-order.ts";
 import { Collab, REACTIONS } from "./collab.ts";
 import { Commands } from "./commands.ts";
 import { compactionReader, type ReserveModel } from "./compaction.ts";
+import { CompactionTail } from "./compaction-tail.ts";
 import { QUIET_CHOICES, withQuietLimit } from "./deadline.ts";
 import { readAvatar, removeAvatar, saveAvatar } from "./avatars.ts";
 import { APP_ROOT, APPEARANCE_DEFAULTS, type AppearanceOptions, ConfigStore, type ModelChoice, type User, type WelcomeState } from "./config.ts";
@@ -738,6 +739,8 @@ export class PocketApp {
     readonly better = new BetterRuns(this);
     /** compact_self, the compact reminder, and compacting before the cache expires (PP-473, `self-compact.ts`). */
     readonly selfCompact = new SelfCompact(this);
+    /** A compaction's summary reads the end of long tool results, where the failure is (PP-650, `compaction-tail.ts`). */
+    readonly compactionTail = new CompactionTail({ harness: () => this.harness, conversation: (id) => this.conversation(id) });
     /**
      * Keeps a session's 5-minute prompt cache warm while its run waits on a tool call (PP-209, `cache-keeper.ts`): each
      * warm's cost goes to the session and to who pays for the run, captured when the tool call's warms start.
@@ -1593,6 +1596,8 @@ export class PocketApp {
 
             return id === undefined ? undefined : this.cacheRetentionOf(id as ConversationId);
         });
+        // Pi Durable's summary request, as it calls the model: its tool results keep their ends (PP-650).
+        this.compactionTail.install(this.models);
 
         registry.install(
             defineExtension({
@@ -2168,6 +2173,8 @@ export class PocketApp {
                 registry,
                 settings: this.#harnessSettings(),
                 now: this.now,
+                // Marks a compaction's summarize phase for `compactionTail` (PP-650); every other span is a no-op.
+                telemetry: this.compactionTail.telemetry,
                 // Commands' output with secrets' and hidden values replaced as it streams, and what extensions add to
                 // each command's environment (`secrets.ts`, `hidden.ts`).
                 env: ({ conversationId, cwd }) => this.#wrapped(conversationId, cwd ?? this.defaultCwd),

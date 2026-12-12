@@ -2153,6 +2153,14 @@ so Pi changes them through the settings tools; "the last session" is the one the
     and the app keeps the model list 5 seconds, read again when the providers or their models change
     (`#knownModels`, `knownModelsChanged`; PP-596, pi-pocket c09e0d31): with 1,669 models a tool round took about
     half the CPU after.
+  - **A summary reads the end of long tool results** (PP-650, from pi-pocket 0.33.1 #524; `compaction-tail.ts`). Pi
+    Durable's summarizer kept the first 2,000 characters of each tool result, so a build log or test run lost its end,
+    where the failure is. The app gives `Harness.open` a telemetry context that marks only a compaction's `summarize`
+    phase; its `models.completeSimple` call is found by that span, the range read again at the checkpoint's `tail`, and
+    the request's `<conversation>` block rebuilt from it: the same as Pi Durable's, but a long result keeps its start and
+    end (2,400 characters; an error 3,000, two thirds for the end). The block must equal Pi Durable's serialization of
+    those messages first; a request that differs fails with an error naming `compaction-tail.ts`, not sent half changed.
+    `test/compaction-tail.test.ts`.
   - **Self-compaction** (PP-473, story PP-472; the owner's ask of 2026-11-09: an orchestrator session that waits long
     should not pay for a cold cache when its agents report back; `self-compact.ts`, `extensions/self-compact.ts`, module
     "Compact while waiting"). Anthropic's prompt cache lasts 5 minutes: a wake-up after it writes the whole context

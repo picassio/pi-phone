@@ -224,6 +224,13 @@ is skipped on purpose.
   back up; pi-phone makes its safety copy `pocket.sqlite.before-pi-1.10` when every `pi.live` is older
   (`storage-upgrade.ts`). Pi 1.9's codemode budget of 0 would list no tool in Only mode's section: pi-phone keeps its
   own 3,000 tokens (`extensions/codemode.ts`). Not taken: the CE-01 test (pi-phone has no `context-integrity` test).
+- Compaction keeps the end of long tool results (PP-650, from pi-pocket 0.33.1's #524 by Tanner Middleton, its
+  `session-compact.ts`): the summarize call found by its telemetry span (`pi.durable.phase`, `pi.compaction`,
+  `summarize`) and the range read again at the checkpoint's `tail`, as upstream; a long result keeps its start and end
+  (2,400 characters, an error 3,000 with two thirds for the end), upstream's first pass. Differs: Pi Durable's prompt,
+  lifecycle and serializer stay, only the `<conversation>` block's long tool results change (`compaction-tail.ts`),
+  checked against Pi Durable's own serialization first. Not taken: upstream's serializer and prompt (budget passes,
+  bounded fences and arguments, tool names and status), citations and Total Recall.
 - The app's own secrets (PP-563, from pi-pocket 0.29): #308 e79a61f4 by @0xSamman (the owner token, the push private
   key and the keys in Pi's `auth.json` hidden in every session; Pi's tools kept from their files), ecc77ef8 by
   @0xSamman and 944f5e2c by Tanner Middleton (a stream holds back only what could start a value, found by its first
