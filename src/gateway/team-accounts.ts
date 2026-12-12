@@ -12,7 +12,8 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Api, AssistantMessageEventStream, AuthPrompt, Context, Model, Provider, SimpleStreamOptions } from "@earendil-works/pi-ai";
-import { ModelRuntime } from "@earendil-works/pi-coding-agent";
+import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
+import { createModelRuntime } from "../server/pi-only-providers.ts";
 import { ACCOUNT_PROVIDERS, accountProvider, baseProvider, isTeamAccount, TEAM_SEPARATOR } from "../server/accounts.ts";
 import { AGY_NAME, AGY_PROVIDER, type AgyOptions, type AgyRuntime, antigravity } from "../server/antigravity.ts";
 import { patchClaudeCodePayload } from "../server/cc-patch.ts";
@@ -129,7 +130,8 @@ export class TeamAccounts {
         mkdirSync(this.#dir, { recursive: true, mode: 0o700 });
         this.#runtime =
             runtime ??
-            (await ModelRuntime.create({
+            // Without the sign-ins Pi's own clients hold for Pi alone (`pi-only-providers.ts`, PP-645).
+            (await createModelRuntime({
                 authPath: join(this.#dir, "auth.json"),
                 modelsPath: null,
                 modelsStorePath: join(this.#dir, "models-store.json"),

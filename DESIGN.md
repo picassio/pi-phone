@@ -8,8 +8,16 @@ Built from two upstreams, cut down to what this app needs:
 - https://github.com/badlogic/pi-termux-mobile: the Android shell (plain Gradle, Java, no NDK), the embedded
   Termux runtime, and the APK workflow.
 - https://github.com/TannerMidd/pi-pocket (MIT): the server and the web UI, written against pi-durable 1.1.0; we run
-  it on the pi packages 1.8.0 (pi-durable, pi-ai, pi-coding-agent, pi-codemode, chord, pi-schema, pi-mcp), which
-  `@earendil-works/pi-env` needs for remote machines. 1.8.0 (PP-562, the owner's decision of 2026-12-04, past
+  it on the pi packages 1.10.0 (pi-durable, pi-ai, pi-coding-agent, pi-codemode, chord, pi-schema, pi-mcp), which
+  `@earendil-works/pi-env` needs for remote machines. 1.10.0 (PP-645, as pi-pocket 0.34.0's #589): the schema stays 3,
+  but Pi Durable stores each conversation's `pi.live` at version 4 (a retry's `from`) the next time it writes it, and
+  `pi.tool` at 5; Pi 1.8 refuses a version 4 document ("has newer version 4 than 3"), so the safety copy
+  `pocket.sqlite.before-pi-1.10` comes first when every `pi.live` is older (`storage-upgrade.ts`, `newestLiveVersion`);
+  there is no schema step. Pi sends only the prompt sections and tools that changed mid-conversation (a new one after
+  the others until the next compaction). Pi's runtime adds the Google AI Ultra plan with Pi's own Google client,
+  approved for Pi only: pi-phone takes it out of its runtimes (`pi-only-providers.ts`), refuses its sign-in, and the
+  Providers sheet says why. Codemode's default inline budget became 0 (scripts look tools up with `api()`): Only mode
+  keeps its own 3,000 tokens. 1.8.0 (PP-562, the owner's decision of 2026-12-04, past
   pi-pocket's 1.7.0 of fbad1090 and 9f6c413e): hook answers, wraps and tool parks are tagged (`{ kind: "continue" }`,
   `{ kind: "decline" }` / `{ kind: "summary" }`, `{ kind: "tool" }` / `{ kind: "section" }`, `{ kind: "sleep" }`; an
   untagged `beforeCompact` answer is not read, so self-compaction would ask a model), a tool's `execute` may park (a
@@ -19,7 +27,7 @@ Built from two upstreams, cut down to what this app needs:
   no older Pi Durable opens; so the safety copy `pocket.sqlite.before-pi-1.8` comes first (`storage-upgrade.ts`; the
   copy's check and the upgrade in a worker, `storage-upgrade-worker.ts`, as on the server's thread they held it 126 s
   and 7 s with the phone's 9.6 GB database on the devbox, and it could not answer), with each step in the server's 503 answer (`startup-step.ts`, header `x-pi-phone-starting`) for the app's starting
-  screen (`MainActivity.showStep`). Going back means putting that copy back. 1.5.2 (PP-510, as pi-pocket 85ed5da3 did): pi-ai reports Claude
+  screen (`MainActivity.showStep`). Going back means putting that copy back (now `before-pi-1.10`). 1.5.2 (PP-510, as pi-pocket 85ed5da3 did): pi-ai reports Claude
   Code 2.1.322, as Anthropic refuses newer models below 2.1.290; chord's `Context` and `JsonValue` come from
   `@earendil-works/chord/context` and `/json`; pi-ai continues an Anthropic conversation as a message thread, so a call
   the billing patch changes is sent whole (`disableContinuation`, as pi-pocket e8d2b314). 1.5.0 (PP-378, as pi-pocket 0.28.0 did): pi-ai no longer exports
@@ -4080,8 +4088,8 @@ so Pi changes them through the settings tools; "the last session" is the one the
     `pocket.sqlite.before-restore` (with its log; 14 days).
   - **Removing a copy sooner** (PP-592, the owner's request of 2026-12-06: a 9.06 GB copy otherwise waits 14 days):
     `POST /api/storage/remove-copy` (`StorageCleanup.removeCopy`, the owner's; `app_action storage.removeCopy` on a card)
-    removes `pocket.sqlite.before-cleanup` or a copy from before a Pi upgrade (`pocket.sqlite.before-pi-1.8`, the
-    earlier `before-pi-1.4`), only those names, with its `-wal`, `-shm` and `-journal`, and answers the status with the
+    removes `pocket.sqlite.before-cleanup` or a copy from before a Pi upgrade (`pocket.sqlite.before-pi-1.10`, the
+    earlier `before-pi-1.8` and `before-pi-1.4`), only those names, with its `-wal`, `-shm` and `-journal`, and answers the status with the
     bytes freed. Refused (409) for the cleanup's copy while `restore-cleanup-copy.json` asks for it, and for any copy
     while `last-maintenance.json` says `running`. Storage's status lists the upgrade copies (`upgradeCopies`) so the
     sheet can offer the same button; `pocket.sqlite.before-restore` stays out: it is the database a going back set

@@ -1059,9 +1059,11 @@ No Termux, no laptop, no cloud VM.
   restore** of everything. A restore takes a backup as large as your data (gigabytes): it is sent as it is read, with
   its progress on the button, and refused with the sizes when the phone has no room for it or for what it unpacks to. Scheduled messages and CI watches sleep durably: they hold nothing while they wait, and a
   restart keeps their time.
-- **A safety copy before a one-way upgrade.** Pi 1.8 moves the database to a new format (schema 3) that older builds
-  cannot open, as Pi 1.4 did (schema 2). On the first start of a build with it, pi-phone first copies the database
-  whole to `pocket.sqlite.before-pi-1.8` in its data folder and checks the copy, then lets Pi upgrade it; with a large
+- **A safety copy before a one-way upgrade.** Pi 1.8 moved the database to a new format (schema 3) that older builds
+  cannot open, as Pi 1.4 did (schema 2); Pi 1.10 keeps the format but stores each session's state in a newer form
+  (`pi.live` 4) the next time it writes it, which a build on Pi 1.8 cannot read. On the first start of a build with a
+  new Pi, pi-phone first copies the database whole to `pocket.sqlite.before-pi-1.10` in its data folder and checks the
+  copy, then lets Pi upgrade it; with a large
   database this takes minutes, and the app's starting screen shows each step (the copy with a bar, then the check and
   the upgrade with the time so far), so it never looks hung. Without a good copy (not enough space: the copy and as
   much again; a write that fails), it does not start and says why, with your data unchanged. The copy is removed after

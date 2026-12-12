@@ -4296,5 +4296,8 @@
     "Disconnect": "Ngắt kết nối",
     "Check connection": "Kiểm tra kết nối",
     "Recent commands": "Lệnh gần đây",
-    "refused": "bị từ chối"
+    "refused": "bị từ chối",
+    "Pi's sign-in is stored · pi-phone does not use it": "Pi đã lưu đăng nhập · pi-phone không dùng nó",
+    "not offered in pi-phone": "pi-phone không hỗ trợ",
+    "pi-phone cannot use Pi's Google sign-in. Google approved it for Pi only.": "pi-phone không dùng được đăng nhập Google của Pi. Google chỉ duyệt nó cho Pi."
 }

@@ -1,8 +1,10 @@
-// The safety copy before Pi Durable's one-way storage upgrades (PP-134 for Pi 1.4, PP-562 for Pi 1.8): made and checked
-// before the storage opens, never made over a database that is already upgraded or has no Pi Durable tables, removed
-// after 14 days (an earlier upgrade's copy too), and a start that cannot make a good one leaves the database as it was.
-// A long copy tells each step (the server's "starting" answer shows it), and the app logs the upgrade and its time.
-import { cleanUp, openApp, root, scriptedModel } from "./helpers.ts";
+// The safety copy before Pi Durable's one-way storage upgrades (PP-134 for Pi 1.4, PP-562 for Pi 1.8, PP-645 for Pi
+// 1.10): made and checked before the storage opens, never made over a database that is already upgraded or has no Pi
+// Durable tables, removed after 14 days (an earlier upgrade's copy too), and a start that cannot make a good one leaves
+// the database as it was. A long copy tells each step (the server's "starting" answer shows it), and the app logs the
+// upgrade and its time. Pi 1.10 keeps schema 3 and moves each `pi.live` to version 4 as it writes it: a database whose
+// `pi.live` documents are all older gets the copy too.
+import { cleanUp, newSession, openApp, root, say, scriptedModel } from "./helpers.ts";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -15,6 +17,9 @@ import { openNodeSqliteDatabase, openNodeSqliteStorage } from "@earendil-works/p
 import {
     DATABASE,
     EARLIER_COPIES,
+    LIVE_VERSION,
+    newestLiveVersion,
+    pendingUpgrade,
     SAFETY_COPY,
     type SafetyCopyStep,
     safetyCopyBeforeUpgrade,
@@ -79,13 +84,135 @@ function kindOf(file: string): string {
     }
 }
 
-test("Pi 1.8's schema is 3: the copy is named for it", () => {
+test("Pi 1.10 keeps schema 3 and stores pi.live at version 4: the copy is named for it, and 1.8's copy is an earlier one", () => {
     assert.equal(UPGRADED_SCHEMA, 3);
-    assert.equal(UPGRADE_PI, "1.8");
-    assert.equal(SAFETY_COPY, "pocket.sqlite.before-pi-1.8");
+    assert.equal(LIVE_VERSION, 4);
+    assert.equal(UPGRADE_PI, "1.10");
+    assert.equal(SAFETY_COPY, "pocket.sqlite.before-pi-1.10");
+    assert.deepEqual(EARLIER_COPIES, ["pocket.sqlite.before-pi-1.8", "pocket.sqlite.before-pi-1.4"]);
 });
 
-test("a schema 2 database is copied and checked before Pi 1.8 upgrades it, each step told, and the copy stays as it was", async (t) => {
+/** Every `pi.live` revision of the database at `version`, as an older Pi Durable left them (or a newer one). */
+function setLiveVersion(file: string, version: number): number {
+    const raw = new DatabaseSync(file);
+
+    try {
+        return Number(
+            raw.prepare("UPDATE document_revisions SET version = ? WHERE document_id IN (SELECT id FROM documents WHERE kind = 'pi.live')").run(version)
+                .changes,
+        );
+    } finally {
+        raw.close();
+    }
+}
+
+/** A schema 3 database (as Pi 1.8 leaves it) with one `pi.live` document at `version`. */
+async function schemaThree(dir: string, version: number): Promise<string> {
+    const file = await schemaTwo(dir);
+
+    await openNodeSqliteStorage(file).then((storage) => storage.close(BACKGROUND_CONTEXT));
+    const raw = new DatabaseSync(file);
+
+    raw.exec(`INSERT INTO documents (id, kind, family, key_value, scope_kind, owner_id, created_at, record)
+        VALUES (77, 'pi.live', 0, '', 'conversation', 1, 0, '{}')`);
+    raw.prepare("INSERT INTO document_revisions (document_id, seq, kind, version, content) VALUES (77, 1, 'base', ?, '{}')").run(version);
+    raw.close();
+
+    return file;
+}
+
+test("a schema 3 database whose pi.live documents are all at version 3 gets the copy before Pi 1.10 writes them; one at 4 does not", async (t) => {
+    const dir = folder(t);
+    const file = await schemaThree(dir, 3);
+
+    assert.equal(versionOf(file), 3);
+    assert.equal(newestLiveVersion(file), 3);
+    assert.deepEqual(pendingUpgrade(dir), { schema: false, live: true });
+    // Not the schema's: the storage has nothing to do as it opens.
+    assert.equal(upgradePending(dir), false);
+    const made = await safetyCopyBeforeUpgrade(dir);
+
+    assert.equal(made.made, true);
+    assert.equal(versionOf(join(dir, SAFETY_COPY)), 3);
+    assert.equal(newestLiveVersion(join(dir, SAFETY_COPY)), 3);
+
+    // A newer Pi wrote one of them: the data is on its way up, and a copy now would not be from before it.
+    const raw = new DatabaseSync(file);
+
+    raw.exec("INSERT INTO document_revisions (document_id, seq, kind, version, content) VALUES (77, 2, 'base', 4, '{}')");
+    raw.close();
+    assert.equal(pendingUpgrade(dir), undefined);
+    assert.deepEqual(await safetyCopyBeforeUpgrade(dir), { made: false });
+});
+
+test("a schema 3 database with no pi.live document, or with them at version 4 already, gets no copy", async (t) => {
+    const none = folder(t);
+    const file = await schemaTwo(none);
+
+    await openNodeSqliteStorage(file).then((storage) => storage.close(BACKGROUND_CONTEXT));
+    assert.equal(newestLiveVersion(file), undefined);
+    assert.equal(pendingUpgrade(none), undefined);
+    assert.deepEqual(await safetyCopyBeforeUpgrade(none), { made: false });
+
+    const upgraded = folder(t);
+
+    await schemaThree(upgraded, 4);
+    assert.equal(pendingUpgrade(upgraded), undefined);
+    assert.deepEqual(await safetyCopyBeforeUpgrade(upgraded), { made: false });
+    assert.equal(existsSync(join(upgraded, SAFETY_COPY)), false);
+});
+
+test("the copy from before Pi 1.8's upgrade goes after 14 days, and not before", async (t) => {
+    const dir = folder(t);
+    const earlier = join(dir, "pocket.sqlite.before-pi-1.8");
+
+    await schemaThree(dir, 4);
+    writeFileSync(earlier, "Pi 1.8's copy");
+    assert.deepEqual(await safetyCopyBeforeUpgrade(dir), { made: false });
+    assert.equal(existsSync(earlier), true);
+    const old = new Date(Date.now() - 15 * 24 * 60 * 60 * 1000);
+
+    utimesSync(earlier, old, old);
+    assert.deepEqual(await safetyCopyBeforeUpgrade(dir), { made: false, removed: earlier });
+    assert.equal(existsSync(earlier), false);
+});
+
+test("the app copies a database its sessions ran in on Pi 1.8 before Pi 1.10 writes them, logs it, and a session's next turn stores pi.live at 4", async () => {
+    const data = join(root, "upgrade-live");
+
+    mkdirSync(data, { recursive: true });
+    // A session that ran: its pi.live as Pi 1.8 stored it (version 3; a value without a pending retry reads the same).
+    const first = await openApp(scriptedModel(), data);
+    let id: Awaited<ReturnType<typeof newSession>>;
+
+    try {
+        id = await newSession(first);
+        await say(first, id, "hello");
+    } finally {
+        await first.close();
+    }
+
+    assert.ok(setLiveVersion(join(data, DATABASE), 3) > 0);
+    assert.equal(newestLiveVersion(join(data, DATABASE)), 3);
+    const lines: string[] = [];
+    const app = await openApp(scriptedModel(), data, undefined, { log: (line: string) => void lines.push(line) });
+
+    try {
+        assert.equal(newestLiveVersion(join(data, SAFETY_COPY)), 3);
+        assert.ok(lines.some((line) => /^Kept a copy of the database before Pi 1\.10's upgrade: .*pocket\.sqlite\.before-pi-1\.10 \(\d+ bytes, \d+ s, removed after 14 days\)\.$/.test(line)), lines.join("\n"));
+        assert.ok(lines.includes("Pi 1.10 stores each session's state at version 4 as it next writes it: an older pi-phone cannot read it after."), lines.join("\n"));
+        // No schema upgrade: schema 3 stays.
+        assert.ok(!lines.some((line) => line.startsWith("Upgrading the database")), lines.join("\n"));
+        await say(app, id, "again");
+        assert.equal(newestLiveVersion(join(data, DATABASE)), 4);
+        // The copy keeps what was there before.
+        assert.equal(newestLiveVersion(join(data, SAFETY_COPY)), 3);
+    } finally {
+        await app.close();
+    }
+});
+
+test("a schema 2 database is copied and checked before Pi upgrades it, each step told, and the copy stays as it was", async (t) => {
     const dir = folder(t);
     const file = await schemaTwo(dir);
     const steps: SafetyCopyStep[] = [];
@@ -109,7 +236,7 @@ test("a schema 2 database is copied and checked before Pi 1.8 upgrades it, each 
     );
     assert.equal(versionOf(join(dir, SAFETY_COPY)), 2);
 
-    // Pi Durable 1.8 opens and upgrades it: indexed strings become plain text. The copy keeps schema 2 as it was.
+    // Pi Durable opens and upgrades it: indexed strings become plain text. The copy keeps schema 2 as it was.
     const storage = await openNodeSqliteStorage(file);
 
     await storage.close(BACKGROUND_CONTEXT);
@@ -136,7 +263,7 @@ test("a schema 2 database is copied and checked before Pi 1.8 upgrades it, each 
 test("the copy from before Pi 1.4's upgrade goes after 14 days too, and not before", async (t) => {
     const dir = folder(t);
     const file = await schemaTwo(dir);
-    const earlier = join(dir, EARLIER_COPIES[0]!);
+    const earlier = join(dir, EARLIER_COPIES.at(-1)!);
 
     await openNodeSqliteStorage(file).then((storage) => storage.close(BACKGROUND_CONTEXT));
     writeFileSync(earlier, "an old copy");
@@ -169,7 +296,7 @@ test("without room for the copy, or when it cannot be written, nothing is upgrad
 
     await assert.rejects(
         safetyCopyBeforeUpgrade(dir, { freeBytes: () => 1000 }),
-        /did not upgrade its database for Pi 1\.8: its safety copy needs \d+ MB free, and the phone has 1 MB\. Your data is unchanged/,
+        /did not upgrade its database for Pi 1\.10: its safety copy needs \d+ MB free, and the phone has 1 MB\. Your data is unchanged/,
     );
     assert.equal(existsSync(join(dir, SAFETY_COPY)), false);
 
@@ -247,8 +374,8 @@ test("the app copies a schema 2 database, upgrades it to schema 3 at its start, 
     try {
         assert.equal(versionOf(join(data, DATABASE)), 3);
         assert.equal(versionOf(join(data, SAFETY_COPY)), 2);
-        assert.ok(lines.some((line) => /^Kept a copy of the database before Pi 1\.8's upgrade: .*pocket\.sqlite\.before-pi-1\.8 \(\d+ bytes, \d+ s, removed after 14 days\)\.$/.test(line)), lines.join("\n"));
-        assert.ok(lines.some((line) => /^Upgrading the database to schema 3 for Pi 1\.8: once, it can take minutes\.$/.test(line)));
+        assert.ok(lines.some((line) => /^Kept a copy of the database before Pi 1\.10's upgrade: .*pocket\.sqlite\.before-pi-1\.10 \(\d+ bytes, \d+ s, removed after 14 days\)\.$/.test(line)), lines.join("\n"));
+        assert.ok(lines.some((line) => /^Upgrading the database to schema 3 for Pi 1\.10: once, it can take minutes\.$/.test(line)));
         assert.ok(lines.some((line) => /^Upgraded the database to schema 3 in \d+ s\.$/.test(line)));
         // The start is over: the server's answers say nothing of it any more.
         assert.equal(startupNow(), undefined);

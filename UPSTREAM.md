@@ -216,6 +216,14 @@ is skipped on purpose.
   pi-phone's `UsageLimits` (`usage-limits.ts`: the plan figures each provider's endpoint gives), not pocket's
   header-based `UsageStore`; its `REFRESHABLE_SUBSCRIPTIONS` change has no counterpart here. Antigravity keeps
   pi-ai 1.5's finish-reason mapping as `stopReasonOf`.
+- Pi 1.10.0 (PP-645, from pi-pocket 0.34.0's #589 eca0978f, Tanner Middleton): packages to 1.10.0 (pi-env too), and
+  the Google AI Ultra plan out of Pi's model runtime (`pi-only-providers.ts`: its sign-in and log-out refused, an
+  OpenAI-compatible provider cannot take its id, the Providers sheet says why with no button). Differs: the runtime of
+  the team server's accounts (`team-accounts.ts`) leaves it out too, and the sheet's words are in `t()`. Pi 1.10 keeps
+  schema 3 but stores `pi.live` at version 4 as it writes it, which Pi 1.8 cannot read: upstream only tells people to
+  back up; pi-phone makes its safety copy `pocket.sqlite.before-pi-1.10` when every `pi.live` is older
+  (`storage-upgrade.ts`). Pi 1.9's codemode budget of 0 would list no tool in Only mode's section: pi-phone keeps its
+  own 3,000 tokens (`extensions/codemode.ts`). Not taken: the CE-01 test (pi-phone has no `context-integrity` test).
 - The app's own secrets (PP-563, from pi-pocket 0.29): #308 e79a61f4 by @0xSamman (the owner token, the push private
   key and the keys in Pi's `auth.json` hidden in every session; Pi's tools kept from their files), ecc77ef8 by
   @0xSamman and 944f5e2c by Tanner Middleton (a stream holds back only what could start a value, found by its first

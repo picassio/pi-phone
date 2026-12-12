@@ -1017,8 +1017,10 @@ dự án thật.</sub>
   nút, và bị từ chối kèm kích thước khi điện thoại không còn chỗ cho nó hay cho phần giải nén ra. Tin nhắn hẹn giờ và theo dõi CI ngủ một cách bền vững: chúng không giữ gì trong lúc chờ, và khởi động lại vẫn
   giữ đúng giờ.
 - **Một bản sao an toàn trước khi nâng cấp một chiều.** Pi 1.8 chuyển cơ sở dữ liệu sang định dạng mới (schema 3) mà
-  các bản dựng cũ không mở được, như Pi 1.4 đã làm (schema 2). Ở lần khởi động đầu tiên của bản dựng có thay đổi này,
-  pi-phone trước hết chép nguyên cơ sở dữ liệu sang `pocket.sqlite.before-pi-1.8` trong thư mục dữ liệu và kiểm tra bản
+  các bản dựng cũ không mở được, như Pi 1.4 đã làm (schema 2); Pi 1.10 giữ định dạng đó nhưng lưu trạng thái của mỗi
+  phiên ở dạng mới hơn (`pi.live` 4) vào lần ghi kế tiếp, mà bản dựng chạy Pi 1.8 không đọc được. Ở lần khởi động đầu
+  tiên của bản dựng có Pi mới,
+  pi-phone trước hết chép nguyên cơ sở dữ liệu sang `pocket.sqlite.before-pi-1.10` trong thư mục dữ liệu và kiểm tra bản
   sao, rồi mới để Pi nâng cấp; với cơ sở dữ liệu lớn việc này mất vài phút, và màn hình khởi động của ứng dụng hiện từng
   bước (chép có thanh tiến độ, rồi kiểm tra và nâng cấp kèm thời gian đã qua), nên không bao giờ trông như bị treo. Nếu
   không có bản sao tốt (thiếu dung lượng: cần bản sao và thêm chừng ấy nữa; ghi thất bại), nó không khởi động và nói lý

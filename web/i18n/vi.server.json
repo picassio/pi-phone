@@ -950,5 +950,7 @@
     "The person pressed Stop in pi-phone's relay in the Chrome profile \"{1}\" on {2}: Resume is in its popup there.": "Người dùng đã bấm Stop trong relay của pi-phone ở profile Chrome \"{1}\" trên {2}: nút Resume nằm trong popup ở đó.",
     "The Chrome profile \"{1}\" on {2} disconnected: {3}": "Profile Chrome \"{1}\" trên {2} đã ngắt kết nối: {3}",
     "Choosing a profile of the owner's Chrome is the owner's.": "Chỉ chủ máy mới chọn được profile trong Chrome của chủ máy.",
-    "Choose one of the card's Chrome profiles.": "Hãy chọn một trong các profile Chrome trên thẻ."
+    "Choose one of the card's Chrome profiles.": "Hãy chọn một trong các profile Chrome trên thẻ.",
+    "pi-phone cannot use Pi's Google sign-in. Google approved it for Pi only.": "pi-phone không dùng được đăng nhập Google của Pi. Google chỉ duyệt nó cho Pi.",
+    "pi-phone cannot use Pi's Google sign-in. Google approved it for Pi only. Sign out in Pi.": "pi-phone không dùng được đăng nhập Google của Pi. Google chỉ duyệt nó cho Pi. Hãy đăng xuất trong Pi."
 }
