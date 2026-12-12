@@ -247,6 +247,15 @@ is skipped on purpose.
   Telegram bots, signed JWTs, the stream's hold-back (`secretTail`), and a `!` command holding one run as typed but stored and shown hidden. Not
   taken: upstream's NFKC and zero-width pass (it finds a key; a match in the cleaned text has no place to hide in
   the original), nor a card to save a found key in Secrets (upstream has none). Test: `test/secret-scan.test.ts`.
+- Nothing vanishes around a Stop (PP-646, from pi-pocket 0.34.0 by Tanner Middleton: #556 2bb86a03, cf8387c7,
+  02660202; #564 bf9582a3; #569 225ecdd1): the gate idea (`StopUnderway`, `afterStops`, a check in each admission's
+  commit, a Stop's end when its run ended, the run's abort mark) and the tests' scenarios. Differs: pi-phone keeps the
+  held queue in place (PP-567), so the gate is `stop-gate.ts` used by `Commands` (not upstream's `RunQueue`), and an
+  Interrupt's own message goes through `#firstAhead`, not upstream's handoff task (`InterruptsDoc`). Not taken, as
+  pi-phone has no counterpart: #565 (PiP), #566 (Agent Teams' stall warning), #557, #558 (Agent Teams' linked
+  sessions), #578 (pi-phone's subagent courier already holds a report a spend limit's stop withdrew, PP-597), #563 and
+  #567 (pi-pocket's background jobs), #568 ("Suggest lessons"; pi-phone's turn notes ask no
+  annotator while a Stop holds a message back).
 - New files stay inside a worktree (PP-599, S2, from pi-pocket 0.33: #521 8b463e71 by Tanner Middleton). Taken: each
   folder on the way is looked at without following links and made one at a time, a symbolic link (one that dangles
   too), a file or anything already in the place refuses the file, `..`, absolute paths and `.git` never pass, and the
