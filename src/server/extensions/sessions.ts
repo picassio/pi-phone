@@ -8,6 +8,7 @@ import { literal } from "../tool-schema.ts";
 import { defineExtension, defineTool, section } from "@earendil-works/pi-durable";
 import type { PocketHost } from "../host.ts";
 import { READ_CLOSE, READ_OPEN } from "../session-control.ts";
+import { stopped } from "../stopped.ts";
 
 const reply = (text: string) => ({ output: [{ type: "text" as const, text }] });
 
@@ -136,7 +137,8 @@ export default function createSessions(host: PocketHost) {
             message: str({ description: "The task for Pi there, self-contained" }),
             title: opt(str({ description: "A short title; without one, the first message names it" })),
         }, { open: true }),
-        execute: async (args, api) => {
+        execute: async (args, api, context) => {
+            stopped(context);
             const started = await host.sessions.startLinked(api.conversationId, {
                 cwd: args.folder,
                 message: args.message,
@@ -155,7 +157,8 @@ export default function createSessions(host: PocketHost) {
             message: str({ description: "What Pi there should do or know, self-contained" }),
             now: opt(bool({ description: "Join the running work now instead of waiting" })),
         }, { open: true }),
-        execute: async (args, api) => {
+        execute: async (args, api, context) => {
+            stopped(context);
             const message = await host.sessions.send(api.conversationId, args.session, args.message, args.now === true, key(api));
 
             return reply(`Sent (message ${message}; while it waits in the queue, session_unsend takes it back to change it).\n${host.sessions.status(api.conversationId, args.session)}`);
@@ -169,7 +172,8 @@ export default function createSessions(host: PocketHost) {
             session,
             message: num({ description: "The message's number, from session_send's answer" }),
         }, { open: true }),
-        execute: async (args, api) => {
+        execute: async (args, api, context) => {
+            stopped(context);
             const back = await host.sessions.unsend(api.conversationId, args.session, args.message);
             const files = back.attachments.map((file) => `- ${file.path} (${file.name})`).join("\n");
 
@@ -199,7 +203,8 @@ export default function createSessions(host: PocketHost) {
         name: "session_stop",
         description: "Stop the run in a session, and withdraw what waits in its queue.",
         parameters: obj({ session }, { open: true }),
-        execute: async (args, api) => {
+        execute: async (args, api, context) => {
+            stopped(context);
             await host.sessions.stop(api.conversationId, args.session);
 
             return reply(`Stopped.\n${host.sessions.status(api.conversationId, args.session)}`);
@@ -210,7 +215,8 @@ export default function createSessions(host: PocketHost) {
         description:
             "Settle a session (out of the active list until something happens there, as the Settle action does), or un-settle it (back in the active list).",
         parameters: obj({ session, settled: bool({ description: "true settles it; false brings it back" }) }, { open: true }),
-        execute: async (args, api) => {
+        execute: async (args, api, context) => {
+            stopped(context);
             await host.sessions.update(api.conversationId, args.session, { settled: args.settled });
 
             return reply(`${args.settled ? "Settled" : "Un-settled"} #${args.session}.`);
@@ -220,7 +226,8 @@ export default function createSessions(host: PocketHost) {
         name: "session_archive",
         description: "Archive a session (out of the list, kept), or bring it back from the archive.",
         parameters: obj({ session, archived: bool({ description: "true archives it; false brings it back" }) }, { open: true }),
-        execute: async (args, api) => {
+        execute: async (args, api, context) => {
+            stopped(context);
             const { repeating } = await host.sessions.update(api.conversationId, args.session, { archived: args.archived });
             // Archiving cancels no schedule (PP-338): its repeating ones go on, and their reports land in an archived session.
             const still =
@@ -261,6 +268,7 @@ export default function createSessions(host: PocketHost) {
                 return reply(`${answer.by} said no: ${plans.map((plan) => `#${plan.id}`).join(", ")} stay archived.`);
             }
 
+            stopped(context);
             const outcomes = await host.sessions.remove(api.conversationId, args.sessions);
 
             return reply(
@@ -308,6 +316,7 @@ export default function createSessions(host: PocketHost) {
                 return reply(`${answer.by} said no: nothing was forked.`);
             }
 
+            stopped(context);
             const made = await host.sessions.fork(api.conversationId, args.session, args.message);
 
             return reply(`Forked #${args.session} as #${made.id}: [it](/s/${made.id}). It ends just before that message; send it what to do with session_send.`);
@@ -325,6 +334,7 @@ export default function createSessions(host: PocketHost) {
                 return reply(`${answer.by} said no: #${args.session} keeps its context.`);
             }
 
+            stopped(context);
             await host.sessions.newContext(api.conversationId, args.session);
 
             return reply(`Started a new context in #${args.session}.`);
@@ -346,6 +356,7 @@ export default function createSessions(host: PocketHost) {
                 return reply(`${answer.by} said no: #${args.session} was not compacted.`);
             }
 
+            stopped(context);
             await host.sessions.compact(api.conversationId, args.session, args.focus?.trim() || undefined);
 
             return reply(`Compacting #${args.session}: it runs there now (session_wait, then session_read, to see it).`);
@@ -414,7 +425,8 @@ export default function createSessions(host: PocketHost) {
         name: "session_group_create",
         description: "Make a folder group in your person's session list, and move sessions into it if you give them (a session is in one group at most).",
         parameters: obj({ name: str({ description: "1 to 60 characters" }), sessions: opt(arr(session)) }, { open: true }),
-        execute: async (args, api) => {
+        execute: async (args, api, context) => {
+            stopped(context);
             const made = await host.sessions.groups(api.conversationId, { action: "create", name: args.name, sessions: args.sessions ?? [] });
 
             return reply(`Made the group ${made.group!.name} (${made.group!.id})${(args.sessions ?? []).length === 0 ? "" : ` with ${(args.sessions ?? []).map((id) => `#${id}`).join(", ")}`}.`);
@@ -424,8 +436,10 @@ export default function createSessions(host: PocketHost) {
         name: "session_group_rename",
         description: "Rename one of your person's folder groups.",
         parameters: obj({ group: groupRef, name: str() }, { open: true }),
-        execute: async (args, api) => {
+        execute: async (args, api, context) => {
             const { group } = await findGroup(api.conversationId, args.group);
+
+            stopped(context);
             const done = await host.sessions.groups(api.conversationId, { action: "rename", id: group.id, name: args.name });
 
             return reply(`Renamed ${group.name} to ${done.group!.name}.`);
@@ -435,9 +449,10 @@ export default function createSessions(host: PocketHost) {
         name: "session_group_pin",
         description: "Pin one of your person's folder groups to the top of their session list (under the pinned chats, on every device), or unpin it.",
         parameters: obj({ group: groupRef, pinned: bool() }, { open: true }),
-        execute: async (args, api) => {
+        execute: async (args, api, context) => {
             const { group } = await findGroup(api.conversationId, args.group);
 
+            stopped(context);
             await host.sessions.groups(api.conversationId, { action: "pin", id: group.id, pinned: args.pinned });
 
             return reply(`${args.pinned ? "Pinned" : "Unpinned"} ${group.name}.`);
@@ -447,8 +462,9 @@ export default function createSessions(host: PocketHost) {
         name: "session_group_fold",
         description: "Fold one of your person's folder groups (only its name and count show) or unfold it, on every device; group \"all\" folds or unfolds every one.",
         parameters: obj({ group: str({ description: "A group's id or name, from session_groups, or all" }), folded: bool() }, { open: true }),
-        execute: async (args, api) => {
+        execute: async (args, api, context) => {
             if (args.group.trim().toLowerCase() === "all") {
+                stopped(context);
                 await host.sessions.groups(api.conversationId, { action: "fold-all", folded: args.folded });
 
                 return reply(`${args.folded ? "Folded" : "Unfolded"} every group.`);
@@ -456,6 +472,7 @@ export default function createSessions(host: PocketHost) {
 
             const { group } = await findGroup(api.conversationId, args.group);
 
+            stopped(context);
             await host.sessions.groups(api.conversationId, { action: "fold", id: group.id, folded: args.folded });
 
             return reply(`${args.folded ? "Folded" : "Unfolded"} ${group.name}.`);
@@ -465,7 +482,7 @@ export default function createSessions(host: PocketHost) {
         name: "session_group_order",
         description: "Put your person's folder groups in a new order: every group, by id or name, first to last.",
         parameters: obj({ groups: arr(groupRef) }, { open: true }),
-        execute: async (args, api) => {
+        execute: async (args, api, context) => {
             const now = await host.sessions.groups(api.conversationId, {});
             const order = args.groups.map((which) => {
                 const wanted = which.trim().toLowerCase();
@@ -477,6 +494,8 @@ export default function createSessions(host: PocketHost) {
 
                 return found[0]!.id;
             });
+
+            stopped(context);
             const done = await host.sessions.groups(api.conversationId, { action: "order", order });
 
             return reply(`The groups are now: ${done.groups.map((group) => group.name).join(", ")}.`);
@@ -486,9 +505,10 @@ export default function createSessions(host: PocketHost) {
         name: "session_group_move",
         description: "Move one or more sessions into one of your person's folder groups (out of any other: a session is in one group at most), or out of every group with group null (back to Active).",
         parameters: obj({ sessions: arr(session), group: union([groupRef, nul()]) }, { open: true }),
-        execute: async (args, api) => {
+        execute: async (args, api, context) => {
             const into = args.group === null ? null : (await findGroup(api.conversationId, args.group)).group;
 
+            stopped(context);
             await host.sessions.groups(api.conversationId, { action: "move", sessions: args.sessions, group: into === null ? null : into.id });
 
             return reply(`Moved ${args.sessions.map((id) => `#${id}`).join(", ")} ${into === null ? "out of every group" : `into ${into.name}`}.`);
@@ -519,6 +539,7 @@ export default function createSessions(host: PocketHost) {
                 return reply(`${answer.by} said no: the group ${group.name} stays.`);
             }
 
+            stopped(context);
             await host.sessions.groups(api.conversationId, { action: "delete", id: group.id });
 
             return reply(`Deleted the group ${group.name}; ${count === 0 ? "it was empty" : `its ${count} sessions are back in Active`}.`);

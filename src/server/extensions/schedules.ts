@@ -9,6 +9,7 @@ import { defineExtension, defineTool, section } from "@earendil-works/pi-durable
 import type { Schedule } from "../docs.ts";
 import type { PocketHost } from "../host.ts";
 import { SCHEDULED_PREFIX, SCHEDULES_EXTENSION } from "../schedules.ts";
+import { stopped } from "../stopped.ts";
 import { describeMoment, describeRepeat, WHEN_HELP } from "../when.ts";
 
 // Shorter since PP-574 (as pi-pocket 0.30's), to make room for the tool's pause, resume and compact_before.
@@ -100,11 +101,13 @@ export default function createSchedules(host: PocketHost) {
                         return reply(`${args.id} changed while the card waited, so nothing was done: ${now === undefined ? "it is gone" : line(now)}`);
                     }
 
+                    stopped(context);
                     const { schedule: item } = await host.schedules.pause(api.conversationId, args.id, false, { id: "pi" });
 
                     return reply(`Resumed, ${answer.by} allowed it: ${line(item)}`);
                 }
 
+                stopped(context);
                 const { schedule: item, changed } = await host.schedules.pause(api.conversationId, args.id, paused, { id: "pi" });
 
                 return reply(`${changed ? (paused ? "Paused" : "Resumed") : paused ? "Already paused:" : "Not paused:"} ${line(item)}`);
@@ -122,6 +125,8 @@ export default function createSchedules(host: PocketHost) {
                 if (args.id === undefined) {
                     throw new Error("cancel needs the schedule's id.");
                 }
+
+                stopped(context);
 
                 return reply(
                     (await host.schedules.cancel(api.conversationId, args.id))
@@ -143,6 +148,7 @@ export default function createSchedules(host: PocketHost) {
                 ...(requestedBy === undefined ? {} : { requestedBy }),
                 ...(args.compact_before === true ? { compactBefore: true } : {}),
             };
+            stopped(context);
             const added = await host.schedules.add(api.conversationId, request);
 
             return reply(`Scheduled ${line(added)}`);

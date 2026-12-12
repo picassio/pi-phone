@@ -1630,10 +1630,11 @@ export class Commands {
      */
     async stopFor(id: ConversationId, why: string): Promise<void> {
         const app = this.#app;
+        // The abort follows the queue's keep without waiting for it (PP-649, from pi-pocket 0.34.0 #580): commits go in
+        // the order they are asked for, so the messages still stay, and a call the run would start meanwhile does not.
+        const keeping = this.#keepQueue(id, true);
         const conversation = await app.conversation(id);
-        const held = await this.#keepQueue(id, true);
-
-        await conversation.abort(context);
+        const [held] = await Promise.all([keeping, conversation.abort(context)]);
 
         const owner = app.config.users.find((each) => each.role === "owner");
 
