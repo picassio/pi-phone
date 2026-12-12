@@ -89,16 +89,24 @@ export class TurnNotes {
         draft: InputSubmissionDraft & { requestId: string },
         turn: Omit<Turn, "signal" | "previousActivityAt" | "conversationId">,
         context: Context,
+        /** In the admission's commit, before it writes: throws to hold the message back (a Stop under way, PP-646). */
+        gate: (tx: Tx) => Promise<void> = async () => {},
     ): Promise<SubmissionId | undefined> {
         if (this.#annotators.length === 0) {
             return undefined;
         }
 
         const id = conversation.id;
-        const placed = await this.#app.commit(
-            async (tx) => (await tx.submissionByRequest(id, draft.requestId)) === undefined && (await idle(tx, id)),
-            context,
-        );
+        // A Stop under way holds the message back before any annotator is asked (pi-pocket #568: asked once).
+        const placed = await this.#app.commit(async (tx) => {
+            if ((await tx.submissionByRequest(id, draft.requestId)) !== undefined) {
+                return false;
+            }
+
+            await gate(tx);
+
+            return await idle(tx, id);
+        }, context);
 
         if (!placed) {
             return undefined;
@@ -117,6 +125,8 @@ export class TurnNotes {
             if (known !== undefined) {
                 return known.id;
             }
+
+            await gate(tx);
 
             // Read before the admission: it places the input now only when no run works and nothing waits.
             const now = await idle(tx, id);
