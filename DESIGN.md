@@ -4001,6 +4001,16 @@ so Pi changes them through the settings tools; "the last session" is the one the
   (`sayWhatWasSkipped`). The Schedules sheet, the Running now board and the schedule tool's list show the count. A
   one-time schedule never skips. A pause or resume hands the schedule to a new task that keeps the request id of the
   last message (`input.last`, 81ca1479). `test/schedules-queue.test.ts`, `test/schedules-ui.test.ts`.
+- **Sleeping work wakes after a suspend** (PP-647, from pi-pocket 0.34.0 #561). Node's timers count on the monotonic
+  clock, which stops while Linux or Android suspends (a phone in Doze without the battery exemption ignores the
+  service's wake lock; a laptop or server image that sleeps): Pi Durable's own timer for a sleep then fired that much
+  after its wall-clock time, so a scheduled message due during a night's suspend went out hours late. The app now arms
+  the wake itself (`Harness.open`'s `onWake`, `#armWake`: one timer at the earliest sleep's time, from the harness
+  clock, armed again in steps and when it fires early), only once startup's own `harness.resume()` ran, and
+  `#watchClock` looks every 30 seconds whether the clock moved more than a second further than the monotonic clock;
+  then it arms the wake again from the clock and resumes the harness, so work due meanwhile goes out at once and the
+  rest at its time. `test/schedules-clock.test.ts` (a clock that jumps 31 minutes, one that jumps to 2 s before the
+  time, a schedule due while the server starts).
 - **A spend limit skips a repeat** (PP-596, from pi-pocket 0.33's c7ed30fb). `#stopped` marks a spend limit
   (`spend: true`) apart from nobody left to steer. In the commit that would send, a repeat held back by a spend limit
   skips that time (`Schedule.spendSkipped`, `spendSkippedAt`, the next time; `runs` stays) and the chat says it in

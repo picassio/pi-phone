@@ -525,6 +525,8 @@ export interface OpenOptions {
     agyMedia?: Partial<Pick<AgyMediaOptions, "send" | "dictationUrl" | "idleMs">>;
     /** The clock durable work runs by, such as scheduled messages. Tests move it ahead. */
     now?: () => number;
+    /** How often to look whether the clock jumped ahead, in milliseconds (`#watchClock`, PP-647). Tests make it short. */
+    clockCheckMs?: number;
     /** The home folder, whose `.agents/skills/` every session has. Undefined is Pi's: `$HOME`. Tests use their own. */
     home?: string;
     /**
@@ -684,6 +686,14 @@ export class PocketApp {
     readonly #browserMachinesOption: OpenOptions["browserMachines"];
     /** The sweep that closes idle sessions' tabs, and those of sessions archived or deleted. */
     #browserSweep: NodeJS.Timeout | undefined;
+    /** The clock watch (PP-647): looks every `#clockCheckMs` whether the clock moved further than the timers did. */
+    #clockTimer: NodeJS.Timeout | undefined;
+    readonly #clockCheckMs: number;
+    /** The harness clock's time of the earliest sleep not yet due, and the timer that resumes the harness then. */
+    #wakeAt: number | undefined;
+    #wakeTimer: NodeJS.Timeout | undefined;
+    /** Whether startup resumed the harness: before, no wake resumes it (`#armWake`). */
+    #resumed = false;
     /** Approvals the phone was told of already. */
     readonly #toldApprovals = new Set<string>();
     readonly dataDir: string;
@@ -982,6 +992,7 @@ export class PocketApp {
         this.#tempFolders = options.tempFolders ?? phoneTempFolders(this.#home);
         this.#machineTempFolders = options.machineTempFolders;
         this.now = options.now ?? Date.now;
+        this.#clockCheckMs = options.clockCheckMs ?? 30_000;
         this.dataDir = options.dataDir;
         this.defaultCwd = options.defaultCwd;
         this.supervised = options.supervised;
@@ -2168,6 +2179,9 @@ export class PocketApp {
                 registry,
                 settings: this.#harnessSettings(),
                 now: this.now,
+                // The app arms the wake for sleeping tasks itself, so that a clock jump (a suspend) can arm it again
+                // (`#armWake`, PP-647).
+                onWake: (wake) => this.#armWake(wake.at),
                 // Commands' output with secrets' and hidden values replaced as it streams, and what extensions add to
                 // each command's environment (`secrets.ts`, `hidden.ts`).
                 env: ({ conversationId, cwd }) => this.#wrapped(conversationId, cwd ?? this.defaultCwd),
@@ -2265,6 +2279,10 @@ export class PocketApp {
         await this.upgradeModels().catch((error: unknown) => this.log(`models: old ids not moved: ${describe(error)}`));
         // Work a previous process left unfinished continues now.
         this.harness.resume();
+        // From now on the wake for sleeping work resumes the harness, and a clock that jumps ahead wakes it (PP-647).
+        this.#resumed = true;
+        this.#armWake(this.#wakeAt);
+        this.#watchClock();
         // The last cleanup's purge, said in `pocket.deleted`; removals a stop cut short, finished (PP-573).
         await this.storageCleanup.syncLast().catch((error: unknown) => this.log(`storage: the last cleanup not recorded: ${describe(error)}`));
         void this.sessionRemoval.resume().catch((error: unknown) => this.log(`storage: removals not finished: ${describe(error)}`));
@@ -9983,10 +10001,82 @@ export class PocketApp {
         return `${office}${media === undefined ? "" : `${dirname(media.ffmpeg)}:`}${join(this.machines.piSsh, "..")}:${process.env.PATH ?? ""}`;
     }
 
+    /**
+     * Resume the harness at `at`, its earliest sleep not yet due (PP-647, from pi-pocket 0.34.0 #561). The delay is
+     * counted on the monotonic clock, so a clock jump makes it wrong: `#watchClock` arms it again.
+     */
+    #armWake(at: number | undefined): void {
+        clearTimeout(this.#wakeTimer);
+        this.#wakeTimer = undefined;
+        this.#wakeAt = at;
+
+        // The harness calls `onWake` from its open on: startup's work comes before any sleep runs, and startup's own
+        // resume arms the wake.
+        if (at === undefined || this.#closing !== undefined || !this.#resumed) {
+            return;
+        }
+
+        // A delay longer than a timer holds is waited for in steps.
+        const delay = Math.min(Math.max(0, at - this.now()), 2_147_483_647);
+
+        this.#wakeTimer = setTimeout(() => {
+            this.#wakeTimer = undefined;
+
+            if (this.now() < at) {
+                this.#armWake(at);
+
+                return;
+            }
+
+            this.#resumeHarness();
+        }, delay);
+    }
+
+    #resumeHarness(): void {
+        if (this.#closing !== undefined || !this.#resumed) {
+            return;
+        }
+
+        try {
+            this.harness.resume();
+        } catch (error) {
+            this.#log(`Sleeping work could not be resumed: ${describe(error)}`);
+        }
+    }
+
+    /**
+     * Wake durable work whose time came while the device slept, and keep the wake for the rest on time (PP-647). Timers
+     * run on the monotonic clock, which stops during a suspend on Linux and Android (a phone in Doze without the
+     * battery exemption, a laptop's lid closed): a sleep's timer fires that much later than its wall-clock time, so a
+     * scheduled message due during or after a night's suspend would wait for hours. When the clock moved further than
+     * the timers did, the harness looks again for sleeps that are due, and the wake for the next one is armed again
+     * from the clock.
+     */
+    #watchClock(): void {
+        let wall = this.now();
+        let monotonic = performance.now();
+
+        this.#clockTimer = setInterval(() => {
+            const jumped = this.now() - wall - (performance.now() - monotonic) > 1_000;
+
+            wall = this.now();
+            monotonic = performance.now();
+
+            if (jumped) {
+                this.#log(`clock: the clock moved ahead of the timers (a suspend): due work wakes now`);
+                this.#armWake(this.#wakeAt);
+                this.#resumeHarness();
+            }
+        }, this.#clockCheckMs);
+        this.#clockTimer.unref();
+    }
+
     close(): Promise<void> {
         this.#closing ??= (async () => {
             clearTimeout(this.#sessionsTimer);
             clearInterval(this.#browserSweep);
+            clearInterval(this.#clockTimer);
+            clearTimeout(this.#wakeTimer);
             // Web accounts' server and providers stop; their Chromes run on, as Pi's browser's do (PP-632).
             await this.#webauth?.stop({ browsers: false }).catch(() => {});
             this.#antigravity.close();
