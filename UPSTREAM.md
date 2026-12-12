@@ -539,6 +539,13 @@ is skipped on purpose.
   Test: `test/prompt-prefix.test.ts`, after upstream's (each request starts with the one before, across days). The
   same commit's idea for pi-phone's own volatile line: the machine tools' updates (PP-325) stay as the session first
   had them (`frozenUpdates`), so an install elsewhere rewrites no open session's prompt.
+- Codemode limits (PP-648, from pi-pocket 0.34.0's #583 by Tanner Middleton: 25d5bb58, 919bfe92, c730b79a): 200 tool
+  calls and 20 approvals per script with upstream's messages, `Approvals.gate` as upstream's. Differs: pi-phone's
+  codemode is Pi Durable's tool, so the call cap is a `beforeTool` hook on the script's call number (`/c<n>` in the
+  nested call's id), and the gate is set in a wrap of the tool's `execute`. #579 (c7273b66: no call after its script
+  ended, hooks see nested call ids) checked by tests and not needed: Pi Durable's nested calls are owned tasks with ids
+  of their own (`call.id`; Pi Durable's hook api has no call id). Not checked: upstream's refusal of a hook that sleeps
+  a nested call.
 - Ideas from Agent Teams (PP-600, from pi-pocket 0.33.0's `extensions/agent-teams.ts`, `linked-sessions.ts` and
   `web/team-bar.js`, Tanner Middleton): ideas only, written anew for pi-phone's subagents, no code taken and Agent
   Teams not ported. `team step` (one line and the minutes left) became `subagent_step`, a tool only subagents get, its

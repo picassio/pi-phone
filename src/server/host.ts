@@ -313,6 +313,7 @@ export class Approvals {
     >();
     readonly #listeners = new Set<(conversationId: ConversationId) => void>();
     readonly #observers = new Set<(change: ApprovalTransition) => void>();
+    readonly #gates = new Set<(request: ApprovalRequest) => string | undefined>();
     readonly #requesterOf: (conversationId: ConversationId) => string | undefined;
 
     /** `requesterOf`: who Pi works for in a conversation right now. */
@@ -326,6 +327,16 @@ export class Approvals {
         const requestedBy = this.#requesterOf(asked.conversationId);
         const request: ApprovalRequest =
             requestedBy === undefined ? rest : { ...rest, requestedBy };
+
+        // A gate may refuse it before any card shows (a codemode script past its approvals, PP-648).
+        for (const gate of this.#gates) {
+            const refused = gate(request);
+
+            if (refused !== undefined) {
+                return Promise.reject(new Error(refused));
+            }
+        }
+
         const existing = this.#pending.get(request.id);
 
         if (existing !== undefined) {
@@ -378,6 +389,17 @@ export class Approvals {
         this.#listeners.add(listener);
 
         return () => this.#listeners.delete(listener);
+    }
+
+    /**
+     * `check` sees each request before its card is made (PP-648, from pi-pocket 0.34.0 #583): a text refuses the request
+     * with that error, and no card shows; undefined lets it ask. Gates run at once, so a gate counts requests made in
+     * parallel. Answers the function that takes the gate away.
+     */
+    gate(check: (request: ApprovalRequest) => string | undefined): () => void {
+        this.#gates.add(check);
+
+        return () => this.#gates.delete(check);
     }
 
     /** Each card as it comes and goes, with its whole request: for `pendingApprovals` (PP-579), which redacts it. */
