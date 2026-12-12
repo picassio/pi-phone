@@ -12,14 +12,39 @@
  *   to the model, callable by scripts), tool_search with them; the section lists them for scripts, smallest first within
  *   Pi's default inline budget, then the names of the rest. The names come at each resolve (`wraps` is a getter), so a
  *   module turned on later is covered too, and no session keeps any state of it.
+ *
+ * Limits per script (PP-648, from pi-pocket 0.34.0 #583): at most `MAX_SCRIPT_CALLS` tool calls, and at most
+ * `MAX_SCRIPT_APPROVALS` approvals asked by its calls. Past either, the next call is refused with why, and the script
+ * goes on (it gets the error, as any failed call). The calls are counted by their number in the script (Pi Durable names a
+ * script's nested call `<the codemode call's id>/c<n>`), so a script replayed after a restart counts the same; the
+ * approvals as each asks, while the script runs (`Approvals.gate`).
  */
 import { CodemodeSandbox } from "@earendil-works/pi-codemode";
-import { defineExtension, type PromptSection, section, type ToolRegistration, type Wrap } from "@earendil-works/pi-durable";
+import { defineExtension, hook, type PromptSection, section, type ToolRegistration, ToolTask, type Wrap } from "@earendil-works/pi-durable";
 import { CODEMODE_TOOL_NAME, createCodemodeTool } from "@earendil-works/pi-durable/codemode";
 import { TOOL_SEARCH_TOOL_NAME } from "@earendil-works/pi-durable/tool-search";
 import type { PocketHost } from "../host.ts";
 
 export const CODEMODE_TOOL = CODEMODE_TOOL_NAME;
+
+/** The most tool calls one script makes: one more is refused, and the script goes on. */
+export const MAX_SCRIPT_CALLS = 200;
+/** The most approvals (cards for a person) one script's calls ask for: after that, a call that asks is refused. */
+export const MAX_SCRIPT_APPROVALS = 20;
+
+export const TOO_MANY_CALLS = `This script made ${String(MAX_SCRIPT_CALLS)} tool calls, the most one script can make. Split the work into more scripts.`;
+export const TOO_MANY_APPROVALS = `This script's calls asked for ${String(MAX_SCRIPT_APPROVALS)} approvals, the most one script can ask for. Split the work into more scripts.`;
+
+/** A script's call number from its nested call's id (`<parent call id>/c<n>`), or undefined for any other call. */
+export function scriptCallNumber(callId: string, parentCallId: string | undefined): number | undefined {
+    if (parentCallId === undefined || !callId.startsWith(`${parentCallId}/c`)) {
+        return undefined;
+    }
+
+    const rest = callId.slice(parentCallId.length + 2);
+
+    return /^\d+$/.test(rest) ? Number(rest) : undefined;
+}
 
 /**
  * Declared to the model in Only mode too: codemode, and the tools whose card in the transcript reads their call's details
@@ -109,10 +134,48 @@ export default function createCodemode(host: PocketHost) {
         { kind: "section", section: TOOL_SEARCH_TOOL_NAME, wrap: (shown: PromptSection): PromptSection => ({ ...shown, render: () => undefined }) },
     ];
 
+    // No models.* for scripts: a script that generates images or classifies text spends the owner's money unasked.
+    const codemode = createCodemodeTool({ sandbox: new CodemodeSandbox(), models: false });
+    /** While a script runs, its calls' approvals are counted as each asks: past the cap, the request is refused. */
+    const counted: typeof codemode = {
+        ...codemode,
+        execute: async (args, api, context) => {
+            let asked = 0;
+            const stop = host.approvals.gate((request) => {
+                if (api.callId === undefined || request.conversationId !== api.conversationId || request.callId?.startsWith(`${api.callId}/`) !== true) {
+                    return undefined;
+                }
+
+                if (asked >= MAX_SCRIPT_APPROVALS) {
+                    return TOO_MANY_APPROVALS;
+                }
+
+                asked += 1;
+
+                return undefined;
+            });
+
+            try {
+                return await codemode.execute(args, api, context);
+            } finally {
+                stop();
+            }
+        },
+    };
+
     return defineExtension({
         name: "codemode",
-        // No models.* for scripts: a script that generates images or classifies text spends the owner's money unasked.
-        tools: [createCodemodeTool({ sandbox: new CodemodeSandbox(), models: false })],
+        tools: [counted],
+        hooks: [
+            hook(ToolTask, {
+                // A script's call past its cap is refused before it runs: the script gets the error and goes on.
+                beforeTool: async (call) => {
+                    const n = scriptCallNumber(call.id, call.parent?.callId);
+
+                    return n !== undefined && n > MAX_SCRIPT_CALLS ? { block: TOO_MANY_CALLS } : undefined;
+                },
+            }),
+        ],
         get wraps(): Wrap[] {
             return host.codemodeOnly() ? hide() : [];
         },

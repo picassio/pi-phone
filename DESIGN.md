@@ -917,6 +917,16 @@ so Pi changes them through the settings tools; "the last session" is the one the
   a tool's read-only hint from `agent.callable` too. `test/prompt-budget.test.ts` holds pi-phone's own part of a new
   session's first request (its sections and tool schemas, tools `load`; not Pi's four tools, AGENTS.md or skills) to
   85,000 characters: 95,269 before the codemode section shrank, 83,695 after.
+  **Codemode's limits** (PP-648, from pi-pocket 0.34.0 #583): a script makes at most 200 tool calls and its calls ask
+  for at most 20 approvals; past either the next call is refused with why ("This script made 200 tool calls…", "This
+  script's calls asked for 20 approvals…") and the script goes on. A script's call is a Pi Durable nested call named
+  `<codemode call id>/c<n>`: the codemode extension's `beforeTool` hook blocks `n > 200` (`scriptCallNumber`), so a
+  script replayed after a restart counts the same. Its codemode tool wraps Pi Durable's `execute` with an
+  `Approvals.gate` while the script runs, which counts each request whose `callId` starts with the script's call id as it
+  asks (parallel calls too) and refuses the 21st before its card shows. The prompt does not name the caps (as upstream,
+  919bfe92). Upstream's #579 (a call still in its hooks when its script ended still ran; hooks saw the script's id) is
+  not a bug here: nested calls are tasks the codemode call owns, and hooks see each call's own `call.id`
+  (`test/codemode-limits.test.ts` shows both).
   What Pi does with that prompt: `scripts/prompt-eval.ts` (PP-452, by hand on the devbox, never in CI: a real model,
   real cost). `prompt-eval-capture.ts` opens the app in a temporary home with a scripted model and keeps the real first
   request of a new session, on the phone and on a machine (a test sshd on 127.0.0.1); each scenario of
