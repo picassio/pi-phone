@@ -91,6 +91,13 @@ is skipped on purpose.
   with pi-phone's section. Not taken: adeb991 (a guard for a live reload before the host has `toolNames`: pi-phone's
   built-in modules do not reload live), 35ac7c8 and the texts of d623bff (pocket's own sections and tools; pi-phone's
   differ).
+- A stopped call does nothing (PP-649, from pi-pocket 0.34.0 by Tanner Middleton: #580 f73899f7, #584 9190d77a and
+  478b5afd): the lost-access Stop aborts at once (pi-phone: `#cancelRevoked` starts the run stops before its scan,
+  `stopFor` asks for the abort right after the queue's keep), and a check for a stop right before a tool writes outside
+  its call's commit, as upstream's `throwIfAborted()` (pi-phone: `stopped.ts` in `schedule` and the session and group
+  tools; upstream's tools there, memory, watch_pr, Antigravity, Gondolin, have no counterpart, and pi-phone's
+  `watch_ci` and `artifact` write through the call's own commit). Tests after upstream's `access-revoke-window` and
+  `tool-abort`.
 - Sessions an extension starts from 0.28.0 (PP-380): 4886743, 0abf34e, a4ef5cf, 51ca85a, 7e11259, 65030c7, 794133a,
   18f31e0, 7ce5424 and a962d17 as `extension-sessions.ts` (one key one session, keys apart, a repeat for the first
   call's person, a refused first message makes nothing, thinking lowered, records pruned, the race's message sent

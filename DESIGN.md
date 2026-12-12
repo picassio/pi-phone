@@ -1228,7 +1228,12 @@ so Pi changes them through the settings tools; "the last session" is the one the
   steer there (`canSteer`). **Access ends, work ends** (PP-577, pi-pocket 3c74dadb): `setAccess`, `removeUser` and a
   teammate's change run `#cancelRevoked`, which withdraws that person's queued messages (one scan of Pi Durable's
   `queued` submissions) where they can no longer steer, declines the approvals they asked for there, and stops Pi's
-  runs for them (`commands.stopFor`, holding others' queued messages as a Stop does). **A fork's uploads:** someone
+  runs for them (`commands.stopFor`, holding others' queued messages as a Stop does). The runs' stops start first, at
+  once, and `stopFor` asks for the abort right after the queue's keep without waiting for it (PP-649, pi-pocket #580): a
+  call whose hooks let it through while the scan ran would otherwise start for someone who may no longer steer
+  (`test/access-revoke-window.test.ts`). **A stopped call writes nothing** (PP-649, pi-pocket #584): pi-phone's own
+  tools whose writes go outside the call's commit (`schedule`, the session and folder group tools) call `stopped(context)`
+  (`stopped.ts`) right before they write, also after a card; `test/tool-abort.test.ts`. **A fork's uploads:** someone
   invited to one session loads its folder and its own uploads, and of the uploads folders it was forked from only the
   files at their top (named in the messages it inherited, with random bits), never their listing; in the uploads only
   these rules hold, so a session in a folder that holds them (home) gives no other session's (`conversationFile`,
