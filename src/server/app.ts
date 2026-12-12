@@ -7637,6 +7637,11 @@ export class PocketApp {
             return;
         }
 
+        // The runs first, at once (PP-649, from pi-pocket 0.34.0 #580): a call whose hooks let it through while this
+        // looked for queued messages would start for someone who may no longer steer.
+        const stops = this.busyConversations()
+            .filter((id) => this.attribution.requesterOf(id) === userId && !this.canSteer(userId, id))
+            .map((id) => this.commands.stopFor(id, `${name} can no longer steer here`));
         const queued: { id: SubmissionId; conversationId: ConversationId }[] = [];
         let cursor: Cursor | undefined;
 
@@ -7662,11 +7667,7 @@ export class PocketApp {
             }
         }
 
-        for (const id of this.busyConversations()) {
-            if (this.attribution.requesterOf(id) === userId && !this.canSteer(userId, id)) {
-                await this.commands.stopFor(id, `${name} can no longer steer here`);
-            }
-        }
+        await Promise.all(stops);
     }
 
     /** Take a tab out of a conversation it may no longer see; it keeps app-wide events. */
