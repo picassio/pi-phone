@@ -3967,6 +3967,16 @@ so Pi changes them through the settings tools; "the last session" is the one the
   `POST /api/c/<id>/send-held`: a `continue` submission, which places them), and each row keeps Edit and Withdraw.
   Stop still discards reports; `session_stop` (no `hold`) withdraws everything, as its words say, kept items too.
   Upstream takes the messages out (a handoff task, `HeldDoc`) and sends copies; pi-phone keeps them in place.
+- **Nothing vanishes around a Stop** (PP-646, from pi-pocket 0.34.0 #556, #564, #569; `stop-gate.ts`). A Stop is two
+  commits, the queue's keep and the abort: a message admitted between them was withdrawn by the abort, and one admitted
+  while the aborted run wound down waited behind a run that starts no next one. `Commands.stops` (`StopGate`) knows each
+  Stop of this process (`abort`, `stopFor`, an Interrupt) from its start until its run ended (`begin`), and every
+  admission checks it in its own commit before it writes (`check`): `Commands.#admit` (a message, a report through the
+  inbox), turn notes' commit (before any annotator is asked), a schedule's sending; the run's abort mark counts too (a
+  spend limit's stop, the stall watch's). Held back, it throws `StopUnderway`, and `afterStops` admits it again once the
+  Stop is over: it goes in after the Stop, as if sent a moment later (into an idle session, which also places what the
+  Stop held). An Interrupt waits for a Stop under way; its own message goes in past its own stop (`#firstAhead`), and
+  what comes meanwhile waits until it is in, then queues behind it. `test/stop-races.test.ts`.
 - **A command quiet too long is stopped** (PP-569, from pi-pocket #329; `deadline.ts`). `withQuietLimit` wraps the env
   of every session's commands (`PocketApp.#wrapped`: Pi's tools here and on machines, goal checks): a call with no
   `timeout` of its own that prints nothing for `ConfigStore.commandQuietMinutes` (default 15, 0 never; quiet time on

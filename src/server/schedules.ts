@@ -40,6 +40,7 @@ import { describe, HttpError } from "./errors.ts";
 import { FROM_PREFIX } from "./entry-format.ts";
 import { snippet } from "./projection.ts";
 import { ownRequest, requestFor } from "./requests.ts";
+import { afterStops } from "./stop-gate.ts";
 import { nextRepeat, outsideWindow, parseWhen } from "./when.ts";
 
 const context = BACKGROUND_CONTEXT;
@@ -246,8 +247,10 @@ export class Schedules {
         }
 
         // Sent in the commit that reads the schedule again, so a pause or cancel either comes first, and nothing goes out,
-        // or after, and the message went out as it was. The request id makes a run again after a crash send once.
-        await runtime.commit(async (tx) => {
+        // or after, and the message went out as it was. The request id makes a run again after a crash send once. A Stop
+        // under way would withdraw a message that goes in now, and a one-time schedule would be gone with it: it waits for
+        // the Stop, then reads the schedule again (PP-646, from pi-pocket 0.34.0 #564).
+        await afterStops(() => runtime.commit(async (tx) => {
             const doc = await tx.doc(ScheduleDoc, conversationId);
             const item = doc.items[id];
 
@@ -292,6 +295,7 @@ export class Schedules {
 
                 // Admitted once: a run again after a crash finds the request id taken, and the admission is a no-op then.
                 if ((await tx.submissionByRequest(conversationId, requestId)) === undefined) {
+                    await this.#app.commands.stops.check(tx, conversationId);
                     await conversation.admit(tx, { type: "input", content: item.content, whenBusy: "followUp", requestId });
                 }
             }
@@ -306,7 +310,7 @@ export class Schedules {
             item.next = nextRepeat(item.every, runtime.now(), item.zone);
 
             return { status: "running", checkpoint: { phase: "wait" } };
-        }, context);
+        }, context));
     }
 
     /**

@@ -23,6 +23,7 @@ import {
     defineTask,
     type EntryId,
     InboxDoc,
+    type InputSubmissionDraft,
     LiveDoc,
     type ModelRef,
     type SettledSubmissionRecord,
@@ -36,6 +37,7 @@ import { baseProvider } from "./accounts.ts";
 import type { PocketApp } from "./app.ts";
 import type { User } from "./config.ts";
 import { retireArtifacts } from "./artifact-delete.ts";
+import { afterStops, StopGate } from "./stop-gate.ts";
 import {
     ArtifactsDoc,
     AuthorsDoc,
@@ -353,6 +355,8 @@ async function followed(
 
 export class Commands {
     readonly #app: PocketApp;
+    /** Admissions wait for a Stop under way (PP-646, `stop-gate.ts`): every Stop and Interrupt here goes through it. */
+    readonly stops: StopGate;
     /**
      * Follows a person's message to a failed subagent to its end and settles the failure by it (`settle`): a task of the
      * parent's, beside its work, so a restart before the run ends still settles it, as the subagent's reports do Pi's
@@ -363,6 +367,7 @@ export class Commands {
 
     constructor(app: PocketApp) {
         this.#app = app;
+        this.stops = new StopGate(() => app.harness, context);
         this.followTask = defineTask<Followed, { phase: "wait" }, null>({
             name: "pocket.follow-failure",
             version: 1,
@@ -1067,16 +1072,29 @@ export class Commands {
         // stays (PP-567, from pi-pocket #299): everyone's messages, in their order, after this one, and subagents'
         // reports, which their courier sends again. Only a person's own message interrupts, never one sent for them
         // (`via`). A retried request finds its first submission: it must not stop the run that the first one started.
+        // An Interrupt waits for a Stop under way: after it, the run it would stop has ended (PP-646).
+        if (request.mode === "interrupt" && via === undefined) {
+            await this.stops.stopped(id);
+        }
+
         const interrupting =
             request.mode === "interrupt" &&
             via === undefined &&
             app.isBusy(id) &&
             (await app.harness.commit((tx) => tx.submissionByRequest(id, requestId), context)) === undefined;
 
+        // An Interrupt is a Stop whose own message goes first: what comes meanwhile waits until it is in (PP-646).
+        const interrupted = interrupting ? this.stops.begin(id) : undefined;
+
         if (interrupting) {
-            await this.#keepQueue(id, true);
-            await conversation.abort(context);
-            await app.collab.activity(id, user, "interrupted the run");
+            try {
+                await this.#keepQueue(id, true);
+                await conversation.abort(context);
+                await app.collab.activity(id, user, "interrupted the run");
+            } catch (error) {
+                interrupted?.();
+                throw error;
+            }
         }
 
         // The tools it is offered, as its `tools` says (PP-276): every tool, or the rarer ones when Pi loads them.
@@ -1092,26 +1110,29 @@ export class Commands {
         const draft = { type: "input" as const, content, whenBusy: request.mode === "steer" ? ("steer" as const) : ("followUp" as const), requestId };
         // Notes extensions add for Pi (`host.annotateTurns`, PP-579) go in the same commit, when the message is placed at
         // once; never on a PiP's conversation.
+        // Each commit that admits it checks for a Stop under way first, and goes again after it (PP-646, `stop-gate.ts`).
         const admit = async () => {
             const noted =
                 interrupting || app.turnNotes.size === 0 || app.sessionMeta(app.rootOf(id))?.pip !== undefined
                     ? undefined
-                    : await app.turnNotes.submit(conversation, draft, { by: user.id, ...(via === undefined ? {} : { via }), text, at: app.now() }, context);
+                    : await app.turnNotes.submit(conversation, draft, { by: user.id, ...(via === undefined ? {} : { via }), text, at: app.now() }, context, (tx) => this.stops.check(tx, id));
 
             return interrupting
                 ? (await app.harness.submission(await this.#firstAhead(id, { type: "input", content, requestId }), context))!
                 : noted !== undefined
                   ? (await app.harness.submission(noted, context))!
-                  : await conversation.submit(draft, context);
+                  : (await app.harness.submission(await this.#admit(id, draft), context))!;
         };
         // A message that did not go leaves no card.
-        const submission = await admit().catch((error: unknown) => {
-            if (pasted > 0) {
-                app.pastedKeys.drop(Number(id), requestId);
-            }
+        const submission = await afterStops(admit)
+            .catch((error: unknown) => {
+                if (pasted > 0) {
+                    app.pastedKeys.drop(Number(id), requestId);
+                }
 
-            throw error;
-        });
+                throw error;
+            })
+            .finally(() => interrupted?.());
 
         app.collab.setTyping(id, user, null);
         // A spoken request's title is its words, not its voice mark.
@@ -1604,15 +1625,26 @@ export class Commands {
 
         app.requireSee(user, id);
         app.requireSteer(user);
-        const conversation = await app.conversation(id);
-        const busy = app.isBusy(id);
-        // Without hold, what an earlier stop held goes too.
-        const held = await this.#keepQueue(id, hold);
+        // Until the run has ended, a message sent waits for it, and goes in after the Stop (PP-646).
+        const ended = this.stops.begin(id);
+        let held: number;
+        let busy: boolean;
 
-        await this.#discardReports(id);
-        void conversation
-            .abort(context)
-            .catch((error: unknown) => app.notice("error", `Abort failed: ${describe(error)}`, id));
+        try {
+            const conversation = await app.conversation(id);
+
+            busy = app.isBusy(id);
+            // Without hold, what an earlier stop held goes too.
+            held = await this.#keepQueue(id, hold);
+            await this.#discardReports(id);
+            void conversation
+                .abort(context)
+                .catch((error: unknown) => app.notice("error", `Abort failed: ${describe(error)}`, id))
+                .finally(ended);
+        } catch (error) {
+            ended();
+            throw error;
+        }
 
         if (busy) {
             await app.collab.activity(
@@ -1630,10 +1662,17 @@ export class Commands {
      */
     async stopFor(id: ConversationId, why: string): Promise<void> {
         const app = this.#app;
-        const conversation = await app.conversation(id);
-        const held = await this.#keepQueue(id, true);
+        const ended = this.stops.begin(id);
+        let held: number;
 
-        await conversation.abort(context);
+        try {
+            const conversation = await app.conversation(id);
+
+            held = await this.#keepQueue(id, true);
+            await conversation.abort(context);
+        } finally {
+            ended();
+        }
 
         const owner = app.config.users.find((each) => each.role === "owner");
 
@@ -1687,6 +1726,27 @@ export class Commands {
      * items leave the list while it is admitted and come back after it, without their keep, so a later stop treats
      * them as any other. Its submission.
      */
+    /**
+     * Admit a message in a commit that checks for a Stop under way first (PP-646): one sent while a Stop ends the run goes
+     * in after it, not into the stopped run's queue, where the abort would withdraw it or leave it waiting. A retry of the
+     * request finds its first submission.
+     */
+    async #admit(id: ConversationId, draft: InputSubmissionDraft & { requestId: string }): Promise<SubmissionId> {
+        const conversation = await this.#app.conversation(id);
+
+        return await this.#app.harness.commit(async (tx) => {
+            const known = await tx.submissionByRequest(id, draft.requestId);
+
+            if (known !== undefined) {
+                return known.id;
+            }
+
+            await this.stops.check(tx, id);
+
+            return await conversation.admit(tx, draft);
+        }, context);
+    }
+
     async #firstAhead(id: ConversationId, input: { type: "input"; content: UserInput; requestId: string }): Promise<SubmissionId> {
         const conversation = await this.#app.conversation(id);
 
