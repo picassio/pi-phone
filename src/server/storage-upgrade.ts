@@ -219,11 +219,23 @@ export async function safetyCopyBeforeUpgrade(
     }
 
     const version = schemaVersion(file);
+    const pending = version === undefined ? undefined : pendingUpgrade(dataDir);
 
-    if (version === undefined || pendingUpgrade(dataDir) === undefined) {
+    if (version === undefined || pending === undefined) {
         const removed = removeOld(dataDir, now);
 
         return removed === undefined ? { made: false } : { made: false, removed };
+    }
+
+    // Only `pi.live` is behind, and this upgrade's copy is here: no session has written since a start made it (none is at
+    // the new version yet), so it is still the way back, and the older Pi still reads the database itself. Without this,
+    // each start until a session runs would copy the whole database again (73 s for 9.6 GB on the devbox, PP-645).
+    if (!pending.schema) {
+        const removed = removeOld(dataDir, now);
+
+        if (existsSync(copy)) {
+            return removed === undefined ? { made: false } : { made: false, removed };
+        }
     }
 
     const bytes = databaseBytes(file);
