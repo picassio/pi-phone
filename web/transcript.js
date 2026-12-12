@@ -2172,7 +2172,7 @@ function MachineAddCard({ approval }) {
             </div>`
         }
         <div class="muted small">
-            ${t("Approve trusts this host key, installs pi-env there (about 2 MB, in ~/.pi/mobile/tools) and connects. Deny saves nothing.")}
+            ${t("Approve trusts this host key, installs pi-env there (about 2 MB, in Pi's tools folder) and connects. Deny saves nothing.")}
         </div>
         ${
             me?.role !== "owner"

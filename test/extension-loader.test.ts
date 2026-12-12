@@ -114,7 +114,8 @@ export default (_host, web) => {
         join(dropIn, "halves.ts"),
         module(2, `{ name: "t-halves-c", v: 2, sections: [{ key: "BAD" }] }`),
     );
-    await assert.rejects(loader.reload("halves.ts"), /Section key "BAD"/);
+    // Pi 1.9.1 names it a tagged section's key (an untagged one's may be any text).
+    await assert.rejects(loader.reload("halves.ts"), /Tagged section key "BAD"/);
     assert.deepEqual(installed(), ["t-halves-a@1", "t-halves-b@1"]);
     assert.deepEqual(answer(webs, "halves"), { v: 1 });
     // Version 2's own cleanup ran; version 1's did not.

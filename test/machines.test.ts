@@ -167,8 +167,9 @@ test(
         assert.ok(["android", "linux"].includes(connected.remote!.platform), JSON.stringify(connected.remote));
         assert.ok(connected.daemon, "the daemon reported its version");
         assert.equal(machines.ready(machine.id).id, machine.id);
-        // The daemon is on the "remote", in the home the machine reports, named by its hash, as pi-env deploys it.
-        const tools = join(connected.remote!.home, ".pi", "mobile", "tools");
+        // The daemon is on the "remote", in the home the machine reports, named by its hash, as pi-env deploys it: in the
+        // platform's Tools folder since pi-env 1.10 (~/.local/share/pi/tools on Linux and Android, PP-645).
+        const tools = join(connected.remote!.home, ".local", "share", "pi", "tools");
 
         assert.ok(existsSync(tools), `the daemon was deployed to ${tools}`);
         assert.ok(readdirSync(tools).some((name) => name.startsWith("pi-env")), readdirSync(tools).join(","));

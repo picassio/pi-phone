@@ -711,7 +711,7 @@ function MachineRow({ machine, keys, onChanged, health, onRecheck, relayOn }) {
             (team
                 ? t("Remove {name} for the whole team?\n\nEveryone's sessions there stop, and the team server deletes its key. The files on the machine stay, and the key's public half stays in its authorized_keys.", { name: machine.name })
                 : t(
-                      "Remove {name}?\n\nThe app forgets it and its host key. The pi-env helper stays in ~/.pi/mobile/tools on the machine until you delete it there, and the key stays in its authorized_keys.",
+                      "Remove {name}?\n\nThe app forgets it and its host key. The pi-env helper stays in Pi's tools folder on the machine (~/.local/share/pi/tools on Linux) until you delete it there, and the key stays in its authorized_keys.",
                       { name: machine.name },
                   )) +
                 (left === 0 ? "" : `\n\n${tn(left, "{n} session works there: it stays, marked machine removed, and can no longer run.", "{n} sessions work there: they stay, marked machine removed, and can no longer run.")}`),
