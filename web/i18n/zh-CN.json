@@ -4316,5 +4316,8 @@
     "Disconnect": "断开连接",
     "Check connection": "检查连接",
     "Recent commands": "最近的命令",
-    "refused": "已拒绝"
+    "refused": "已拒绝",
+    "Pi's sign-in is stored · pi-phone does not use it": "Pi 的登录已保存 · pi-phone 不使用它",
+    "not offered in pi-phone": "pi-phone 不提供",
+    "pi-phone cannot use Pi's Google sign-in. Google approved it for Pi only.": "pi-phone 不能使用 Pi 的 Google 登录。Google 只批准 Pi 使用它。"
 }

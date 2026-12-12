@@ -21,6 +21,7 @@ import { chmodSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync,
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { getBuiltinProviders } from "@earendil-works/pi-ai/providers/all";
+import { PI_ONLY_PROVIDERS } from "./pi-only-providers.ts";
 import { getAgentDir, ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { HttpError } from "./errors.ts";
 import { SECRET_NAME, type Secrets } from "./secrets.ts";
@@ -513,7 +514,13 @@ export class CustomProviders {
                     throw new HttpError(400, "A provider's id is lower-case letters, digits and -, at most 40 (lm-studio).");
                 }
 
-                if (providers[id] !== undefined || this.#known(id) || (getBuiltinProviders() as string[]).includes(id)) {
+                if (
+                    providers[id] !== undefined ||
+                    this.#known(id) ||
+                    (getBuiltinProviders() as string[]).includes(id) ||
+                    // Taken out of Pi's runtime here, and still Pi's: a key under its id would replace Pi's sign-in (PP-645).
+                    PI_ONLY_PROVIDERS[id] !== undefined
+                ) {
                     throw new HttpError(409, `There is a provider ${id} already: give this one another name or id.`);
                 }
             } else if (before === undefined) {

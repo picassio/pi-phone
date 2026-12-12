@@ -1,11 +1,13 @@
 /**
  * The safety copy before Pi Durable's one-way storage upgrades (PP-134 for Pi 1.4, owner's decision of 2026-10-24;
- * PP-562 for Pi 1.8, 2026-12-04). Pi Durable moves `pocket.sqlite` to its newest schema as the storage opens (1.4: schema
- * 1 to 2; 1.8: 2 to 3, indexed strings as plain text), and no older pi-phone can open it after. So before that, on the
- * first start of a pi-phone with the new Pi, the database is copied whole (SQLite's own backup, consistent while it is in
- * use) to `pocket.sqlite.before-pi-1.8`, checked, and only then opened. No good copy, no upgrade: the start stops with
- * the reason, and the data stays as it was. The copy is kept 14 days, then removed at a start; so is an earlier
- * upgrade's copy.
+ * PP-562 for Pi 1.8, 2026-12-04; PP-645 for Pi 1.10, 2026-12-12). Pi Durable moves `pocket.sqlite` to its newest schema
+ * as the storage opens (1.4: schema 1 to 2; 1.8: 2 to 3, indexed strings as plain text), and no older pi-phone can open
+ * it after. Pi 1.10 keeps schema 3 but stores each conversation's `pi.live` at version 4 (a retry's `from`) the next time
+ * it writes it, and Pi 1.8 refuses a version 4 document ("has newer version 4 than 3"). So before either, on the first
+ * start of a pi-phone with the new Pi, the database is copied whole (SQLite's own backup, consistent while it is in use)
+ * to `pocket.sqlite.before-pi-1.10`, checked, and only then opened. No good copy, no upgrade: the start stops with the
+ * reason, and the data stays as it was. The copy is kept 14 days, then removed at a start; so are earlier upgrades'
+ * copies.
  *
  * The copy of a large database takes minutes on a phone (9.66 GB in December 2026): each step is told to `progress`
  * (the server's "starting" answer carries it, and the app's screen shows it: `startup-step.ts`).
@@ -14,16 +16,22 @@ import { existsSync, renameSync, rmSync, statfsSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { backup, DatabaseSync } from "node:sqlite";
 import { Worker } from "node:worker_threads";
+import { LiveDoc } from "@earendil-works/pi-durable";
 import { CURRENT_SQLITE_SCHEMA_VERSION } from "@earendil-works/pi-durable/storage/sqlite";
 
 export const DATABASE = "pocket.sqlite";
 /** The Pi whose upgrade the copy comes before: in its name and in what the owner reads. */
-export const UPGRADE_PI = "1.8";
+export const UPGRADE_PI = "1.10";
 export const SAFETY_COPY = `${DATABASE}.before-pi-${UPGRADE_PI}`;
 /** Copies of earlier upgrades: removed as this one is, once 14 days old. */
-export const EARLIER_COPIES = [`${DATABASE}.before-pi-1.4`];
+export const EARLIER_COPIES = [`${DATABASE}.before-pi-1.8`, `${DATABASE}.before-pi-1.4`];
 /** The schema the Pi Durable of this pi-phone upgrades to; a database below it gets the copy first. */
 export const UPGRADED_SCHEMA = CURRENT_SQLITE_SCHEMA_VERSION;
+/**
+ * The `pi.live` version the Pi Durable of this pi-phone writes (4 since Pi 1.9). A database whose `pi.live` documents are
+ * all older gets the copy first: the first write of each moves it up, and an older Pi cannot read it after.
+ */
+export const LIVE_VERSION = LiveDoc.definition.version;
 export const SAFETY_COPY_DAYS = 14;
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Pages SQLite's backup copies a step: a step's progress is told, and other work runs between steps. */
@@ -52,17 +60,58 @@ function schemaVersion(file: string): number | undefined {
     }
 }
 
-/** Whether the storage upgrades its database as it opens: Pi Durable's tables at an older schema. */
-export function upgradePending(dataDir: string): boolean {
+/**
+ * The newest version of the `pi.live` documents the database holds: undefined when it holds none (a new database, or one
+ * no conversation has run in). Every revision is looked at, so one document a newer Pi wrote is enough.
+ */
+export function newestLiveVersion(file: string): number | undefined {
+    const database = new DatabaseSync(file, { readOnly: true, timeout: 5000 });
+
+    try {
+        const tables = database
+            .prepare("SELECT count(*) AS n FROM sqlite_master WHERE type = 'table' AND name IN ('documents', 'document_revisions')")
+            .get() as { n: number };
+
+        if (tables.n < 2) {
+            return undefined;
+        }
+
+        const row = database
+            .prepare("SELECT max(version) AS newest FROM document_revisions WHERE document_id IN (SELECT id FROM documents WHERE kind = 'pi.live')")
+            .get() as { newest: number | null };
+
+        return row.newest ?? undefined;
+    } finally {
+        database.close();
+    }
+}
+
+/** What a database's upgrade holds: its schema (in one transaction as the storage opens), and its `pi.live` documents. */
+export type PendingUpgrade = { schema: boolean; live: boolean };
+
+/** What the new Pi will upgrade in the data folder's database, or undefined when nothing (or no database). */
+export function pendingUpgrade(dataDir: string): PendingUpgrade | undefined {
     const file = join(dataDir, DATABASE);
 
     if (!existsSync(file)) {
-        return false;
+        return undefined;
     }
 
     const version = schemaVersion(file);
 
-    return version !== undefined && version < UPGRADED_SCHEMA;
+    if (version === undefined) {
+        return undefined;
+    }
+
+    const live = newestLiveVersion(file);
+    const pending = { schema: version < UPGRADED_SCHEMA, live: live !== undefined && live < LIVE_VERSION };
+
+    return pending.schema || pending.live ? pending : undefined;
+}
+
+/** Whether the storage upgrades its database's schema as it opens: Pi Durable's tables at an older schema. */
+export function upgradePending(dataDir: string): boolean {
+    return pendingUpgrade(dataDir)?.schema === true;
 }
 
 /** Bytes the database takes, with its write-ahead log. */
@@ -171,7 +220,7 @@ export async function safetyCopyBeforeUpgrade(
 
     const version = schemaVersion(file);
 
-    if (version === undefined || version >= UPGRADED_SCHEMA) {
+    if (version === undefined || pendingUpgrade(dataDir) === undefined) {
         const removed = removeOld(dataDir, now);
 
         return removed === undefined ? { made: false } : { made: false, removed };

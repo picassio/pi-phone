@@ -325,7 +325,11 @@ export function ProvidersSheet() {
                         </div>
                         <div class="muted small">
                             ${
-                                provider.needsSignIn
+                                provider.piOnly
+                                    ? provider.source === "stored"
+                                        ? t("Pi's sign-in is stored · pi-phone does not use it")
+                                        : t("not offered in pi-phone")
+                                    : provider.needsSignIn
                                     ? t("the sign-in expired and could not be renewed: sign in again. Until then, sessions on its models fail, and PiP and subagents on other models do not use them")
                                     : provider.configured
                                       ? provider.label || provider.source
@@ -337,6 +341,11 @@ export function ProvidersSheet() {
                         ${
                             provider.needsSignIn &&
                             html`<div class="muted small mono provider-why">${provider.needsSignIn}</div>`
+                        }
+                        ${
+                            // A sign-in Pi holds for Pi alone (PP-645): Google AI Ultra is the only one.
+                            provider.piOnly &&
+                            html`<div class="small warn provider-pi-only">${t("pi-phone cannot use Pi's Google sign-in. Google approved it for Pi only.")}</div>`
                         }
                         ${provider.configured && html`<${UsageBars} provider=${provider.id} />`}
                         ${isAgy(provider) && html`<${AgyRisk} />`}

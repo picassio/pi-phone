@@ -15,7 +15,7 @@
  */
 import { CodemodeSandbox } from "@earendil-works/pi-codemode";
 import { defineExtension, type PromptSection, section, type ToolRegistration, type Wrap } from "@earendil-works/pi-durable";
-import { CODEMODE_TOOL_NAME, createCodemodeTool, DEFAULT_CODEMODE_INLINE_BUDGET } from "@earendil-works/pi-durable/codemode";
+import { CODEMODE_TOOL_NAME, createCodemodeTool } from "@earendil-works/pi-durable/codemode";
 import { TOOL_SEARCH_TOOL_NAME } from "@earendil-works/pi-durable/tool-search";
 import type { PocketHost } from "../host.ts";
 
@@ -39,8 +39,13 @@ export const DECLARED: ReadonlySet<string> = new Set([
     "extension_create",
 ]);
 
-/** How much of the request the Only listing may take: Pi's default inline budget, at 4 characters a token. */
-const INLINE_CHARS = DEFAULT_CODEMODE_INLINE_BUDGET * 4;
+/**
+ * How much of the request the Only listing may take: 3,000 tokens at 4 characters a token, Pi's default inline budget up to
+ * 1.8. Pi 1.9 made its default 0 (scripts look tools up with `api()`), which would list no tool's parameters here; pi-phone
+ * keeps its own (PP-645).
+ */
+export const INLINE_TOKENS = 3000;
+const INLINE_CHARS = INLINE_TOKENS * 4;
 
 /**
  * What a script's `tools.bash` gives (PP-442): Pi Durable's declaration, an object, not text as most tools'; a script

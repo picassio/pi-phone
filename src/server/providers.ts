@@ -19,6 +19,7 @@ import type { PocketApp } from "./app.ts";
 import type { User } from "./config.ts";
 import { describe, HttpError } from "./errors.ts";
 import { ModelRefresh } from "./model-refresh.ts";
+import { PI_ONLY_PROVIDERS } from "./pi-only-providers.ts";
 
 /** How long asking a provider's sign-in afresh may take: a renewal's own limit is 15 seconds. */
 const CHECK_MS = 20_000;
@@ -32,6 +33,26 @@ const REFUSED =
 
 /** What a failed run says when its provider's sign-in could not be renewed (pi-ai's `ModelsError`), and whose. */
 const RENEWAL_FAILED = /OAuth (?:refresh|auth derivation) failed for ([\w.-]+)/;
+
+/**
+ * A row of the Providers sheet. `account`/`accounts`: an account and the providers that may have more (`accounts.ts`);
+ * `custom`: an OpenAI-compatible provider the owner added; `piOnly`: why pi-phone does not offer its sign-in (PP-645).
+ */
+export type ProviderRow = {
+    id: string;
+    name: string;
+    account?: { name: string; of: string };
+    accounts?: boolean;
+    custom?: boolean;
+    configured: boolean;
+    source: string | null;
+    label: string | null;
+    apiKey: boolean;
+    oauth: string | null;
+    piOnly?: string;
+    models: number;
+    needsSignIn?: string;
+};
 
 /** An error and its causes, as one line. */
 function chain(error: unknown): string {
@@ -246,12 +267,12 @@ export class Providers {
     }
 
     /** Every provider and its sign-in. What a provider said when it refused to renew one is for the `owner` only. */
-    list(owner = false) {
+    list(owner = false): ProviderRow[] {
         const models = this.#app.models;
         // The OpenAI-compatible providers the owner added (`custom-providers.ts`): listed in their own part of the sheet.
         const custom = this.#app.customProviders.ids();
 
-        return models.getProviders().map((provider) => {
+        const listed = models.getProviders().map((provider) => {
             const status = models.getProviderAuthStatus(provider.id);
             const expired = this.#expired.get(provider.id);
             const auth = (
@@ -261,6 +282,7 @@ export class Providers {
             ).auth;
 
             const account = this.#app.accounts.get(provider.id);
+            const piOnly = PI_ONLY_PROVIDERS[provider.id];
 
             return {
                 id: provider.id,
@@ -273,20 +295,50 @@ export class Providers {
                 source: status.source ?? null,
                 label: status.label ?? null,
                 apiKey: auth?.apiKey !== undefined,
+                // A module's provider under a Pi-only id keeps its key, never the sign-in that `startLogin` refuses.
                 oauth:
-                    auth?.oauth === undefined
+                    auth?.oauth === undefined || piOnly !== undefined
                         ? null
                         : (auth.oauth.loginLabel ?? auth.oauth.name ?? "Subscription"),
+                ...(piOnly === undefined ? {} : { piOnly: piOnly.reason }),
                 models: models.getModels(provider.id).length,
                 ...(expired === undefined
                     ? {}
                     : { needsSignIn: owner ? expired : "its provider would not renew it" }),
             };
         });
+        // The Pi-only providers taken out of Pi's runtime (`pi-only-providers.ts`): a row that says why, with no sign-in. One
+        // that Pi itself signed in to keeps its sign-in in auth.json, which pi-phone neither uses nor removes.
+        const piOnly = Object.entries(PI_ONLY_PROVIDERS)
+            .filter(([id]) => !listed.some((provider) => provider.id === id))
+            .map(([id, { name, reason }]) => {
+                const stored = models.getProviderAuthStatus(id).source === "stored";
+
+                return {
+                    id,
+                    name,
+                    configured: false,
+                    source: stored ? "stored" : null,
+                    label: null,
+                    apiKey: false,
+                    oauth: null,
+                    piOnly: reason,
+                    models: 0,
+                };
+            });
+
+        return [...listed, ...piOnly];
     }
 
     startLogin(user: User, providerId: string, type: "api_key" | "oauth"): string {
         const app = this.#app;
+        const piOnly = PI_ONLY_PROVIDERS[providerId];
+
+        // Pi's own client for it is Pi's alone, and a key under its id would take the place of Pi's sign-in in auth.json.
+        // Google AI Ultra is the only one (`PI_ONLY_PROVIDERS`): its words, as the tab translates them.
+        if (piOnly !== undefined && (type === "oauth" || app.models.getProvider(providerId) === undefined)) {
+            throw new HttpError(400, "pi-phone cannot use Pi's Google sign-in. Google approved it for Pi only.");
+        }
         const flow: AuthFlow = {
             id: randomUUID(),
             userId: user.id,
@@ -430,6 +482,11 @@ export class Providers {
     }
 
     async logout(providerId: string): Promise<void> {
+        // Pi's own sign-in, which pi-phone does not use: it is Pi's to remove.
+        if (PI_ONLY_PROVIDERS[providerId] !== undefined && this.#app.models.getProvider(providerId) === undefined) {
+            throw new HttpError(400, "pi-phone cannot use Pi's Google sign-in. Google approved it for Pi only. Sign out in Pi.");
+        }
+
         await this.#app.models.logout(providerId);
         await this.#app.models.getAvailable().catch(() => []);
         this.#signedInOrOut(providerId);

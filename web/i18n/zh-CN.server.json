@@ -951,5 +951,7 @@
     "The person pressed Stop in pi-phone's relay in the Chrome profile \"{1}\" on {2}: Resume is in its popup there.": "用户在 {2} 上的 Chrome 个人资料“{1}”中按了 pi-phone relay 的 Stop：恢复按钮在那里的弹窗中。",
     "The Chrome profile \"{1}\" on {2} disconnected: {3}": "{2} 上的 Chrome 个人资料“{1}”已断开：{3}",
     "Choosing a profile of the owner's Chrome is the owner's.": "只有主人能选择其 Chrome 的个人资料。",
-    "Choose one of the card's Chrome profiles.": "请选择卡片上的一个 Chrome 个人资料。"
+    "Choose one of the card's Chrome profiles.": "请选择卡片上的一个 Chrome 个人资料。",
+    "pi-phone cannot use Pi's Google sign-in. Google approved it for Pi only.": "pi-phone 不能使用 Pi 的 Google 登录。Google 只批准 Pi 使用它。",
+    "pi-phone cannot use Pi's Google sign-in. Google approved it for Pi only. Sign out in Pi.": "pi-phone 不能使用 Pi 的 Google 登录。Google 只批准 Pi 使用它。请在 Pi 中退出登录。"
 }

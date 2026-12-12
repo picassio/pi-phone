@@ -243,7 +243,8 @@ import { TurnNotes } from "./turn-notes.ts";
 import { Inbox, type InboxDelivery } from "./inbox.ts";
 import { teammateMayUseMachines } from "./extensions/sharing.ts";
 import { waitForLock } from "./lock.ts";
-import { SAFETY_COPY_DAYS, safetyCopyBeforeUpgrade, UPGRADE_PI, UPGRADED_SCHEMA, upgradeDatabase, upgradePending } from "./storage-upgrade.ts";
+import { LIVE_VERSION, pendingUpgrade, SAFETY_COPY_DAYS, safetyCopyBeforeUpgrade, UPGRADE_PI, UPGRADED_SCHEMA, upgradeDatabase } from "./storage-upgrade.ts";
+import { createModelRuntime } from "./pi-only-providers.ts";
 import { startupStep } from "./startup-step.ts";
 import { isThinkingLevel, modelList, resolveModel, THINKING_LEVELS } from "./models.ts";
 import { configureHttp } from "./net.ts";
@@ -1544,7 +1545,8 @@ export class PocketApp {
             this.#log(`HTTP setup failed, using Node defaults: ${describe(error)}`);
         }
 
-        this.models = await ModelRuntime.create();
+        // Pi's runtime without the sign-ins Pi's own clients hold for Pi alone (`pi-only-providers.ts`, PP-645).
+        this.models = await createModelRuntime();
         // Innermost, under every request shaper (the Claude billing patch, the image guard): the cache keeper compares the
         // JSON that goes out (PP-209).
         this.cacheKeeper.installPayloadObserver(this.models);
@@ -2099,9 +2101,11 @@ export class PocketApp {
         await this.#themeDefaultStillHere();
         await this.loader.loadAll();
 
-        // Pi Durable upgrades the database as it opens, one way (1.4: schema 2; 1.8: schema 3): a checked copy first, or no
-        // start (PP-134, PP-562). Minutes with a large database: each step is in the server's "starting" answer.
-        const upgrading = upgradePending(this.dataDir);
+        // Pi Durable upgrades the database as it opens, one way (1.4: schema 2; 1.8: schema 3), or each conversation's
+        // `pi.live` as it next writes it (1.10: version 4): a checked copy first, or no start (PP-134, PP-562, PP-645).
+        // Minutes with a large database: each step is in the server's "starting" answer.
+        const pending = pendingUpgrade(this.dataDir);
+        const upgrading = pending?.schema === true;
         const copyStarted = Date.now();
         let copied: Awaited<ReturnType<typeof safetyCopyBeforeUpgrade>>;
 
@@ -2117,6 +2121,10 @@ export class PocketApp {
             );
         } else if (copied.removed !== undefined) {
             this.#log(`Removed a copy of the database from before an upgrade (${SAFETY_COPY_DAYS} days old): ${copied.removed}.`);
+        }
+
+        if (pending?.live === true) {
+            this.#log(`Pi ${UPGRADE_PI} stores each session's state at version ${LIVE_VERSION} as it next writes it: an older pi-phone cannot read it after.`);
         }
 
         const upgradeStarted = Date.now();
