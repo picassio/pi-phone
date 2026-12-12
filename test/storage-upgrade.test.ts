@@ -6,7 +6,7 @@
 // `pi.live` documents are all older gets the copy too.
 import { cleanUp, newSession, openApp, root, say, scriptedModel } from "./helpers.ts";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -135,6 +135,19 @@ test("a schema 3 database whose pi.live documents are all at version 3 gets the 
     assert.equal(made.made, true);
     assert.equal(versionOf(join(dir, SAFETY_COPY)), 3);
     assert.equal(newestLiveVersion(join(dir, SAFETY_COPY)), 3);
+    // A start before any session wrote: the copy is still from before the upgrade, and is not made again (minutes on a
+    // phone at every start). The pi.live documents are still at 3.
+    const first = statSync(join(dir, SAFETY_COPY)).mtimeMs;
+
+    assert.deepEqual(pendingUpgrade(dir), { schema: false, live: true });
+    assert.deepEqual(await safetyCopyBeforeUpgrade(dir), { made: false });
+    assert.equal(statSync(join(dir, SAFETY_COPY)).mtimeMs, first);
+    // Once 14 days old it goes, and a start with pi.live still behind makes a new one.
+    const old = new Date(Date.now() - 15 * 24 * 60 * 60 * 1000);
+
+    utimesSync(join(dir, SAFETY_COPY), old, old);
+    assert.equal((await safetyCopyBeforeUpgrade(dir)).made, true);
+    assert.ok(statSync(join(dir, SAFETY_COPY)).mtimeMs > old.getTime());
 
     // A newer Pi wrote one of them: the data is on its way up, and a copy now would not be from before it.
     const raw = new DatabaseSync(file);
