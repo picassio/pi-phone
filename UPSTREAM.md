@@ -224,6 +224,10 @@ is skipped on purpose.
   back up; pi-phone makes its safety copy `pocket.sqlite.before-pi-1.10` when every `pi.live` is older
   (`storage-upgrade.ts`). Pi 1.9's codemode budget of 0 would list no tool in Only mode's section: pi-phone keeps its
   own 3,000 tokens (`extensions/codemode.ts`). Not taken: the CE-01 test (pi-phone has no `context-integrity` test).
+- Sleeping work wakes after a suspend (PP-647, from pi-pocket 0.34.0's #561 by Tanner Middleton: 55df9a52, 7c2bfabf,
+  5fd8fcaf): `onWake`, `#armWake`, `#resumeHarness`, `#watchClock` and `clockCheckMs` as upstream's, and its
+  `test/schedules-clock.test.ts`. Differs: the start-up test delays pi-phone's own start work (`upgradeModels`), as
+  pi-phone has no PiP to tune; a jump is logged.
 - The app's own secrets (PP-563, from pi-pocket 0.29): #308 e79a61f4 by @0xSamman (the owner token, the push private
   key and the keys in Pi's `auth.json` hidden in every session; Pi's tools kept from their files), ecc77ef8 by
   @0xSamman and 944f5e2c by Tanner Middleton (a stream holds back only what could start a value, found by its first
