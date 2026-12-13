@@ -128,6 +128,16 @@ const REFUSED = /\b400\b|\b404\b|invalid[ _-](?:request|argument)|not[ _-]found|
 const USAGE =
     /GoUsageLimitError|FreeUsageLimitError|Monthly usage limit reached|usage_limit_reached|subscription_sharing_usage_limit_exceeded|usage limit|available balance/i;
 
+/**
+ * xAI's refusal when the money for a request is gone: on a subscription sign-in, `403 {"code":"The caller does not have
+ * permission to execute the specified operation","error":"You have either run out of available resources or do not have
+ * an active Grok subscription. Manage subscriptions at https://grok.com/?_s=usage or subscribe at
+ * https://grok.com/supergrok"}` (as Hermes Agent records it, #26672); on an API team, `… has either used all available
+ * credits or reached its monthly spending limit …` (a 403 or a 429, as OpenClaw records it, #86614). The same words for a
+ * spent weekly pool and for no subscription at all: only the account's usage bars tell which (PP-660).
+ */
+const XAI_SPENT = /run out of available resources|used all available credits or reached its monthly spending limit/i;
+
 /** Words that say the provider is loaded or rate limiting, whatever else the text holds. */
 const LOAD = /overloaded|rate[ _.-]?limit|too many requests|resource[ _-]?exhausted/i;
 
@@ -469,6 +479,13 @@ export function classify(input: LimitInput): Classified {
 
     if (input.contextOverflow === true) {
         return { type: "other", why: "context overflow" };
+    }
+
+    // xAI with no money left for the request (PP-660), whatever its status (a 403, a 429, or an error event in a stream
+    // that began with 200): a plan's usage limit when the account's usage bars show the pool spent, with their reset;
+    // otherwise a refusal (no subscription, no credit) that waiting does not change, never a rate limit tried again.
+    if (XAI_SPENT.test(message)) {
+        return { type: "other", why: "xAI's usage limit: the plan's included usage is spent.", usage: true };
     }
 
     // A known status decides first, whatever the text says: a 400 that names a "rate_limit" parameter is a bad request.

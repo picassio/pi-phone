@@ -2205,7 +2205,7 @@ so Pi changes them through the settings tools; "the last session" is the one the
     disabled while it is off) leaves them out: `accountRefused(model.provider)`, asked at each warm, refuses a team account
     whose sign-in on the team server is OAuth (`TeamAccountsClient.subscription`, from its list's `oauth`, which
     `refresh` now compares too) and any other that `UsageLimits.limited` calls a subscription (an OAuth sign-in of
-    Claude, Codex, Copilot or Antigravity: the plan windows' own test); API-key accounts stay warmed. **A warm leaves out
+    Claude, Codex, Copilot, Antigravity or xAI: the plan windows' own test); API-key accounts stay warmed. **A warm leaves out
     the real request's `onPayload`** with its signal and telemetry: Pi Durable's runs the `beforeProviderRequest` hooks in
     the request task's invocation, which has ended while the tool runs, so a warm that called it failed with "Task N
     invocation has ended" before it was sent: no warm ever went out in the app until this (live check of build #559, fixed
@@ -3253,7 +3253,13 @@ so Pi changes them through the settings tools; "the last session" is the one the
   `models.streamSimple` between `timing.ts` (inside) and the image guard (outside) and waits inside the request, keyed
   by provider id for an account's limit (each account `anthropic~work` waits alone) or `provider/model`. The time is the
   provider's reset, else the account's usage bars (`usage-limits.ts`, a full window's reset), else growing gaps; the
-  owner's hours (default 6) are a ceiling only, and a weekly window, billing or a sign-in fails at once. pi-phone never
+  owner's hours (default 6) are a ceiling only, and a weekly window, billing or a sign-in fails at once. xAI's refusal
+  for money (PP-660: "You have either run out of available resources or do not have an active Grok subscription", or an
+  API team's "used all available credits or reached its monthly spending limit") is never a rate limit: with the xAI
+  sign-in's Weekly bar full it is that plan window's limit with its reset (not waited for, as a weekly window), else it
+  fails as it came. xAI's bars are its plan's weekly included usage, read as the Grok Build CLI reads it
+  (`cli-chat-proxy.grok.com` `/v1/user`, then `/v1/billing?format=credits` with the sign-in's token and
+  `x-xai-token-auth: xai-grok-cli`; undocumented, so another shape is "usage unavailable"). pi-phone never
   switches by itself; side requests (titles, interview helpers, image descriptions) pass `noWait`. **The account card**
   is not a Pi Durable approval (those belong to a tool call, and a request inside a generation phase has none): it is
   derived from the gate's in-memory wait and the other accounts' usage bars, shown in the waiting conversation's root

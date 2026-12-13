@@ -2,7 +2,8 @@
  * Plan limits of the subscription accounts (owner's decisions of 2026-10-19, wiki: provider-accounts-and-usage): how much
  * of each window an account has used, and when the window resets, as the providers' own apps show it. Claude and Codex
  * have a 5-hour and a weekly window; Copilot has its monthly premium requests; Google Antigravity a 5-hour and a weekly
- * window per group of models, read as agy reads them in the background (`agy-wire.ts`, PP-558). Each is asked with the account's own
+ * window per group of models, read as agy reads them in the background (`agy-wire.ts`, PP-558); xAI's sign-in (SuperGrok,
+ * The X Subscription) its plan's weekly included usage, as the Grok Build CLI reads it (PP-660). Each is asked with the account's own
  * sign-in (renewed by Pi's runtime when needed, so a renewed token is kept), through endpoints the providers' apps use and
  * do not document: an answer of another shape is "usage unavailable", with why, never a guess.
  *
@@ -51,7 +52,15 @@ export type AccountUsage =
     | { provider: string; at: number; error: string };
 
 /** The providers with plan limits: their accounts' too (`anthropic~work`). */
-const LIMITED = new Set(["anthropic", "openai-codex", "github-copilot", "google-antigravity"]);
+const LIMITED = new Set(["anthropic", "openai-codex", "github-copilot", "google-antigravity", "xai"]);
+
+/**
+ * The Grok Build CLI's proxy, where it reads the plan's usage for its `/usage` (`xai-org/grok-build`; not a docs.x.ai
+ * contract): `GET /v1/user` names the account, `GET /v1/billing?format=credits` gives its included usage, both with the
+ * xAI sign-in's own token and the CLI's token header. pi-phone's xAI sign-in is the same device-code OAuth with the
+ * `grok-cli:access` scope (pi-ai `auth/oauth/xai.js`).
+ */
+const XAI_PROXY = "https://cli-chat-proxy.grok.com/v1";
 const KEEP_MS = 60_000;
 const TIMEOUT_MS = 10_000;
 
@@ -182,6 +191,100 @@ export function parseCopilotUsage(json: unknown): { windows: UsageWindow[]; plan
     };
 }
 
+/** A money figure of xAI's billing answer (`{ val }` in cents, a proto3 int64: a number or a string), in dollars. */
+function xaiDollars(value: unknown): number | undefined {
+    const cents = object(value)?.val;
+    const number = typeof cents === "string" && /^-?\d+$/.test(cents) ? Number(cents) : cents;
+
+    return typeof number === "number" && Number.isFinite(number) ? number / 100 : undefined;
+}
+
+/** A moment of xAI's answer: an ISO date, or seconds (or milliseconds) since 1970. */
+const xaiTime = (value: unknown): number | undefined =>
+    typeof value === "number" && Number.isFinite(value) && value > 0 ? (value < 1e11 ? value * 1000 : value) : isoTime(value);
+
+/** A name of xAI's in words: `GrokBuild` is "Grok Build", `Api` "API", `XPremiumPlus` "X Premium Plus". */
+export function xaiName(raw: string): string {
+    if (/^api$/i.test(raw)) {
+        return "API";
+    }
+
+    return raw
+        .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+        .replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2")
+        .replace(/[\s_]+/g, " ")
+        .trim()
+        .slice(0, 80);
+}
+
+/**
+ * xAI's `GET /v1/billing?format=credits` (a proto3 `GetGrokCreditsConfig` as JSON, under `config`): the plan's included
+ * usage of its period, `creditUsagePercent` of `currentPeriod` (weekly on The X Subscription, monthly on legacy plans),
+ * with each product's share of it (`productUsage`), and money beyond it (on-demand, prepaid credit). Proto3 leaves a zero
+ * out: a period under way with no share is 0 used. Legacy plans give `used` of `monthlyLimit` instead. `now`: to tell a
+ * period under way.
+ */
+export function parseXaiUsage(json: unknown, now: number): { windows: UsageWindow[]; plan?: string } {
+    const body = object(json);
+    const config = object(body?.config) ?? body;
+
+    if (config === undefined) {
+        throw new UnexpectedAnswer("no billing in xAI's answer");
+    }
+
+    const period = object(config.currentPeriod);
+    const type = typeof period?.type === "string" ? period.type : "";
+    const start = xaiTime(period?.start) ?? xaiTime(config.billingPeriodStart);
+    const resetsAt = xaiTime(period?.end) ?? xaiTime(config.billingPeriodEnd);
+    const legacyUsed = xaiDollars(config.used);
+    const legacyLimit = xaiDollars(config.monthlyLimit);
+    let usedPercent: number;
+
+    if (config.creditUsagePercent !== undefined && config.creditUsagePercent !== null) {
+        usedPercent = percent(config.creditUsagePercent);
+    } else if (legacyUsed !== undefined && legacyLimit !== undefined && legacyLimit > 0) {
+        usedPercent = percent((legacyUsed / legacyLimit) * 100);
+    } else if (period !== undefined && resetsAt !== undefined && resetsAt > now && (start === undefined || start <= now)) {
+        usedPercent = 0;
+    } else {
+        throw new UnexpectedAnswer("no included usage in xAI's answer");
+    }
+
+    const days = start !== undefined && resetsAt !== undefined ? (resetsAt - start) / 86_400_000 : undefined;
+    const label = /WEEKLY$/i.test(type) || (days !== undefined && Math.abs(days - 7) < 0.1)
+        ? "Weekly"
+        : /MONTHLY$/i.test(type) || (type === "" && legacyLimit !== undefined) || (days !== undefined && days >= 28 && days <= 31.1)
+          ? "Monthly"
+          : "Window";
+    const details: string[] = [];
+    const products = Array.isArray(config.productUsage) ? config.productUsage.slice(0, 20) : [];
+
+    for (const each of products.map(object)) {
+        if (typeof each?.product === "string" && each.product !== "" && typeof each.usagePercent === "number" && Number.isFinite(each.usagePercent)) {
+            details.push(`${xaiName(each.product)} ${String(Math.round(percent(each.usagePercent)))}%`);
+        }
+    }
+
+    const onDemandCap = xaiDollars(config.onDemandCap);
+    const onDemandUsed = xaiDollars(config.onDemandUsed) ?? 0;
+    const prepaid = xaiDollars(config.prepaidBalance);
+
+    if (onDemandCap !== undefined && onDemandCap > 0) {
+        details.push(`$${onDemandUsed.toFixed(2)} of $${onDemandCap.toFixed(2)} on-demand`);
+    }
+
+    if (prepaid !== undefined && prepaid > 0) {
+        details.push(`$${prepaid.toFixed(2)} credit`);
+    }
+
+    const tier = typeof body?.subscriptionTier === "string" && body.subscriptionTier.trim() !== "" ? xaiName(body.subscriptionTier.trim()) : undefined;
+
+    return {
+        windows: [{ label, usedPercent, ...(resetsAt === undefined ? {} : { resetsAt }), ...(details.length === 0 ? {} : { detail: details.join(" · ") }) }],
+        ...(tier === undefined ? {} : { plan: tier }),
+    };
+}
+
 /** The account id a ChatGPT token is for (its claim `https://api.openai.com/auth`), as Codex's own requests send it. */
 function chatgptAccount(token: string): string | undefined {
     try {
@@ -250,6 +353,8 @@ export class UsageLimits {
     readonly #now: () => number;
     readonly #kept = new Map<string, AccountUsage>();
     readonly #asking = new Map<string, Promise<AccountUsage | undefined>>();
+    /** Each xAI account's id at Grok's proxy (`/v1/user`), asked once a run: its billing is asked with it. Never shown. */
+    readonly #xaiUsers = new Map<string, { id: string; tier?: string }>();
 
     constructor(options: UsageLimitsOptions) {
         this.#options = options;
@@ -260,6 +365,8 @@ export class UsageLimits {
 
     /** A sign-in or sign-out of `provider`: its figures were another account's. */
     forget(provider: string): void {
+        this.#xaiUsers.delete(provider);
+
         if (this.#kept.delete(provider)) {
             this.#save();
         }
@@ -339,8 +446,8 @@ export class UsageLimits {
     }
 
     /**
-     * Whether a provider's account has plan limits to show: a subscription (OAuth) sign-in of Claude, Codex, Copilot, or
-     * Google Antigravity.
+     * Whether a provider's account has plan limits to show: a subscription (OAuth) sign-in of Claude, Codex, Copilot,
+     * Google Antigravity, or xAI (an xAI API key is billed by the token, with no plan).
      * Asked of the sign-in itself (`checkAuth`), not the runtime's status, which a new account has only once its first
      * check is done.
      */
@@ -466,6 +573,10 @@ export class UsageLimits {
             throw new Error("not signed in");
         }
 
+        if (base === "xai") {
+            return await this.#xai(provider, token);
+        }
+
         if (base === "openai-codex") {
             const account = chatgptAccount(token);
 
@@ -486,5 +597,61 @@ export class UsageLimits {
                 }),
             ),
         };
+    }
+
+    /**
+     * An xAI account's included usage, as the Grok Build CLI asks it: its id at the proxy (`/v1/user`, once a run), then
+     * its billing with that id. A proxy that names no id is still asked for the billing without one; a refused sign-in is
+     * not.
+     */
+    async #xai(provider: string, token: string): Promise<{ windows: UsageWindow[]; plan?: string }> {
+        const headers = { accept: "application/json", authorization: `Bearer ${token}`, "x-xai-token-auth": "xai-grok-cli" };
+        const get = async (path: string, extra: Record<string, string> = {}) => {
+            const response = await this.#fetch(`${XAI_PROXY}${path}`, {
+                headers: { ...headers, ...extra },
+                redirect: "error",
+                signal: AbortSignal.timeout(TIMEOUT_MS),
+            });
+
+            if (!response.ok) {
+                throw Object.assign(new Error(`cli-chat-proxy.grok.com answered ${response.status}`), { status: response.status });
+            }
+
+            return (await response.json()) as unknown;
+        };
+        let user = this.#xaiUsers.get(provider);
+
+        if (user === undefined) {
+            try {
+                const answer = object(await get("/user?include=subscription"));
+                const tier = typeof answer?.subscriptionTier === "string" && answer.subscriptionTier.trim() !== "" ? xaiName(answer.subscriptionTier.trim()) : undefined;
+
+                if (typeof answer?.userId === "string" && /^[A-Za-z0-9._:-]{1,128}$/.test(answer.userId)) {
+                    user = { id: answer.userId, ...(tier === undefined ? {} : { tier }) };
+                    this.#xaiUsers.set(provider, user);
+                }
+            } catch (error) {
+                const status = (error as { status?: unknown }).status;
+
+                if (status === 401 || status === 403) {
+                    throw error;
+                }
+            }
+        }
+
+        let billing: unknown;
+
+        try {
+            billing = await get("/billing?format=credits", user === undefined ? {} : { "x-userid": user.id });
+        } catch (error) {
+            // The id may be what it refused: asked again next time.
+            this.#xaiUsers.delete(provider);
+
+            throw error;
+        }
+
+        const usage = parseXaiUsage(billing, this.#now());
+
+        return usage.plan === undefined && user?.tier !== undefined ? { ...usage, plan: user.tier } : usage;
     }
 }

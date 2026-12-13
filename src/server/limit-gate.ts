@@ -260,6 +260,7 @@ const NAMES: Record<string, string> = {
     "github-copilot": "Copilot",
     "opencode-go": "OpenCode Go",
     openrouter: "OpenRouter",
+    xai: "xAI",
 };
 
 /**
