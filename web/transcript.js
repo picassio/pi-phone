@@ -33,6 +33,7 @@ import {
 } from "./store.js";
 import { setBrowserOpen } from "./browser-panel.js";
 import { CrdConnectForm } from "./crd-connect.js";
+import { UnhiddenWarning } from "./secret-warning.js";
 import { BrowserRunCard } from "./browser-run-card.js";
 import { CreatorCard, MadeCard, onWaitingMade, waitingMade } from "./made-card.js";
 import { LibraryCard } from "./library-card.js";
@@ -1942,7 +1943,8 @@ function SecretRequestCard({ approval }) {
                   />
                   <div class="muted small">
                       ${tx("Saved in Settings › Secrets. Pi uses it as {name} without seeing it.", { name: html`<span class="mono">${approval.form.name}</span>` })}
-                  </div>`
+                  </div>
+                  ${value.length >= 8 && html`<${UnhiddenWarning} value=${value} />`}`
         }
         ${
             canSteer() &&

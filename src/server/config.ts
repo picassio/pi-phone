@@ -223,6 +223,11 @@ interface PocketConfig {
     limitWaitHours?: number;
     /** False: no phone notice when a run begins to wait 10 minutes or more for a limit. Absent: on. */
     limitNotice?: boolean;
+    /**
+     * False: the owner's secrets' values are not hidden in output (`secrets.ts`, PP-657). Absent: hidden. A session's own
+     * (`SessionMeta.redactSecrets`) comes first.
+     */
+    redactSecrets?: boolean;
     /** Minutes a command may print nothing before it is stopped (`deadline.ts`, PP-569); 0: never. Absent: 15. */
     commandQuietMinutes?: number;
     /**
@@ -786,6 +791,21 @@ export class ConfigStore {
             delete this.#config.limitNotice;
         } else {
             this.#config.limitNotice = false;
+        }
+
+        this.save();
+    }
+
+    /** Whether the secrets' values are hidden in output (on until the owner turns it off, PP-657). */
+    get redactSecrets(): boolean {
+        return this.#config.redactSecrets !== false;
+    }
+
+    set redactSecrets(on: boolean) {
+        if (on) {
+            delete this.#config.redactSecrets;
+        } else {
+            this.#config.redactSecrets = false;
         }
 
         this.save();

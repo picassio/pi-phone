@@ -11,6 +11,7 @@ import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { namesIn, Secrets } from "../src/server/secrets.ts";
 import { browserSecretNames, failedSaveStderr, redactToolResult } from "../src/server/extensions/secrets.ts";
+import { appSettings } from "../src/server/settings-registry.ts";
 
 const VALUE = "s3cr3t-value-0123456789";
 const notes = join(work, "secret-notes.txt");
@@ -22,6 +23,8 @@ const calls: Record<string, [string, Record<string, unknown>]> = {
     // Pi's browser typing a secret by name (PP-32): the same folder rule, before the browser is touched.
     "type the other one": ["browser_type", { index: 2, secret: "ELSEWHERE_TOKEN" }],
     "read the notes": ["read", { path: notes }],
+    // The secrets' own file: the key-store guard refuses it, whether or not values are hidden (PP-657).
+    "read the store": ["read", { path: join(root, "data", "secrets.json") }],
     "ask for a key": ["secret_request", { name: "NEW_KEY", description: "The test service's key" }],
     "save a key": ["secret_save", { name: "MADE_KEY", command: "printf 'generated-%s-%s' abcdefgh 123", description: "made by a command" }],
     "list them": ["secrets_list", {}],
@@ -159,14 +162,15 @@ test("the store keeps values to itself, in a file only the app reads, and checks
 test("output with a value, raw, base64, or URL-encoded, shows the name instead, even split across chunks", async () => {
     const secrets = new Secrets(mkdtempSync(join(root, "secrets-")));
 
-    secrets.set("API_KEY", { value: "hunter2-hunter2-hunter2" });
+    // A value with a random part: one of words alone is not hidden (PP-657).
+    secrets.set("API_KEY", { value: "hunter2-Xq7vT9w-hunter2" });
 
-    assert.equal(secrets.redact("a hunter2-hunter2-hunter2 b"), "a [secret API_KEY] b");
-    assert.equal(secrets.redact(Buffer.from("hunter2-hunter2-hunter2").toString("base64")), "[secret API_KEY]");
-    assert.equal(secrets.redact(encodeURIComponent("hunter2-hunter2-hunter2")), "[secret API_KEY]");
+    assert.equal(secrets.redact("a hunter2-Xq7vT9w-hunter2 b"), "a [secret API_KEY] b");
+    assert.equal(secrets.redact(Buffer.from("hunter2-Xq7vT9w-hunter2").toString("base64")), "[secret API_KEY]");
+    assert.equal(secrets.redact(encodeURIComponent("hunter2-Xq7vT9w-hunter2")), "[secret API_KEY]");
 
     // An environment whose command prints the value in three pieces.
-    const pieces = ["start hunt", "er2-hunter2-hun", "ter2 end\n"];
+    const pieces = ["start hunt", "er2-Xq7vT9w-hun", "ter2 end\n"];
     const env = {
         cwd: "/",
         exec: async (_command: unknown, options: { onOutput?: (text: string, context: unknown, info: { stream: "stdout" }) => void }) => {
@@ -395,6 +399,30 @@ test("secret_save's command finds the app's tools, as bash does: pi-ssh's folder
 
     assert.match(answer, /Saved SSH_MADE/);
     assert.deepEqual(app.secrets.environment(["SSH_MADE"], work), { SSH_MADE: "from-devbox-over-ssh" });
+});
+
+test("hiding values in output is the owner's to turn off, for all sessions and for one; the key-store guard stays (PP-657)", async () => {
+    const { settings } = appSettings(app);
+    const setting = (id: string) => settings.find((each) => each.id === id)!;
+    const off = await newSession(app);
+    const kept = await newSession(app);
+
+    try {
+        assert.equal(await setting("secrets.redact").read(undefined), "on");
+        await setting("secrets.redact").apply(owner(app), "off", undefined);
+        await setting("sessions.redactSecrets").apply(owner(app), "on", String(kept));
+        assert.equal(await setting("sessions.redactSecrets").read(String(kept)), "on");
+        assert.equal(await setting("sessions.redactSecrets").read(String(off)), "inherit (off)");
+
+        assert.match(await turn(off, "use the token"), new RegExp(`token is ${VALUE}`), "off: the value shows");
+        assert.match(await turn(kept, "use the token"), /token is \[secret TEST_TOKEN\]/, "the session's own: hidden");
+        assert.match(await turn(off, "read the store"), /keeps its keys/, "the store stays out of reach");
+    } finally {
+        await setting("secrets.redact").apply(owner(app), "on", undefined);
+        await setting("sessions.redactSecrets").apply(owner(app), "inherit", String(kept));
+    }
+
+    assert.match(await turn(off, "use the token"), /token is \[secret TEST_TOKEN\]/, "on again");
 });
 
 test("Pi's browser names the secrets it types, for the folder and ask-first rules (PP-32)", async () => {

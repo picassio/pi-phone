@@ -9624,6 +9624,20 @@ pre.diff .del {
     padding-top: 4px;
 }
 
+/* Settings › Secrets: hiding values in output, a card of its own above the list (PP-657). */
+.setting-row.secrets-redact {
+    margin-bottom: 12px;
+    border: 1px solid var(--hair);
+    border-radius: var(--r-card);
+}
+
+/* A secret whose value is not hidden in output, and why (PP-657). */
+.secret-unhidden {
+    margin: 4px 0 0;
+    line-height: 1.4;
+    color: var(--warn);
+}
+
 .invite {
     display: flex;
     flex-direction: column;

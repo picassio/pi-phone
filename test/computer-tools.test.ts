@@ -37,7 +37,9 @@ const calls: Record<string, [string, Record<string, unknown>]> = {
 };
 /** Every request the model was sent, whole. */
 const requests: string[] = [];
-const PASSWORD = "demo-pass-55555";
+// With a random part: a value of words and digits alone is not hidden in output, and one typed after a field's text
+// (`Tuan` + it) is hidden there for its 48 bits or more of randomness (PP-657).
+const PASSWORD = "demo-pass-Xq7vT9wK4mZ8rB";
 const ocuLog = join(mkdtempSync(join(root, "computer-ocu-")), "calls.jsonl");
 /** What ocu got, without the newest read's snapshot_id every action names (PP-270, computer-control.test.ts). */
 const ocuCalls = (): { tool: string; args: Record<string, unknown> }[] =>

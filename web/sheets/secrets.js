@@ -2,9 +2,10 @@
 // change, or remove one; say what it is for and where it may be used. Values go to the server and never come back.
 // Laid out as the SSH keys sheet.
 import { useEffect, useState } from "preact/hooks";
-import { api, attempt, closeSheet } from "../store.js";
-import { html, Icon, Loader, Sheet, timeAgo } from "../ui.js";
+import { api, attempt, closeSheet, store } from "../store.js";
+import { html, Icon, Loader, Sheet, Switch, timeAgo } from "../ui.js";
 import { t, tx } from "../i18n.js";
+import { UnhiddenWarning } from "../secret-warning.js";
 
 const NAME = /^[A-Z_][A-Z0-9_]{0,63}$/;
 const MIN_LENGTH = 8;
@@ -86,6 +87,7 @@ function SecretForm({ secret, onDone }) {
                 value.length < MIN_LENGTH &&
                 html`<p class="muted small">${t("At least {n} characters: shorter values would hide ordinary text in outputs.", { n: MIN_LENGTH })}</p>`
             }
+            ${value.length >= MIN_LENGTH && html`<${UnhiddenWarning} value=${value} />`}
         </div>
         <div class="field">
             <div class="label">${t("What it is for")}</div>
@@ -153,6 +155,7 @@ function SecretRow({ secret, onChanged }) {
             <div class="mono">$${secret.name}</div>
             ${secret.description !== "" && html`<div class="small">${secret.description}</div>`}
             <div class="muted small">${where(secret)}${secret.ask ? ` · ${t("asks first")}` : ""}</div>
+            ${secret.unhidden && html`<${UnhiddenWarning} reason=${secret.unhidden} />`}
             <div class="muted small">
                 ${
                     secret.usedAt === undefined
@@ -165,6 +168,34 @@ function SecretRow({ secret, onChanged }) {
             <button class="button small" onClick=${() => setEditing(true)}>${t("Change")}</button>
             <button class="button small ghost" onClick=${remove}>${t("Remove")}</button>
         </div>
+    </div>`;
+}
+
+/** Whether values are hidden in output, for every session without its own (PP-657). */
+function RedactSetting() {
+    const on = store.state.server?.redactSecrets;
+
+    // A server without the setting sends none.
+    if (typeof on !== "boolean") {
+        return null;
+    }
+
+    return html`<div class="setting-row secrets-redact" data-part="secrets-redact">
+        <div class="setting-text">
+            <span>${t("Hide secret values in output")}</span>
+            <span>
+                ${
+                    on
+                        ? t("On: a value shows as [secret NAME]. Values that look like ordinary text (an address, words, under 12 characters) are not hidden.")
+                        : t("Off: values show as they are in output. Keys found by their shape stay hidden; a session can choose for itself.")
+                }
+            </span>
+        </div>
+        <${Switch}
+            on=${on}
+            label=${t("Hide secret values in output")}
+            onChange=${() => attempt(() => api("settings", { redactSecrets: !on }))}
+        />
     </div>`;
 }
 
@@ -181,6 +212,7 @@ export function SecretsSheet() {
         <p class="muted small">
             ${tx("API keys and tokens Pi uses without seeing them: a command that names one ({example}) runs with its value, and any output that shows a value shows {masked} instead. Pi can ask you for one with a hidden field. Values stay on this phone, in the app's own storage, and go into backups.", { example: html`<span class="mono">$NPM_TOKEN</span>`, masked: html`<span class="mono">[secret NAME]</span>` })}
         </p>
+        <${RedactSetting} />
         ${secrets === null && html`<${Loader} label=${t("Loading secrets")} />`}
         ${secrets !== null && secrets.length === 0 && !adding && html`<p class="muted">${t("No secrets yet.")}</p>`}
         ${

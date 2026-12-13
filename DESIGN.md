@@ -1138,7 +1138,34 @@ so Pi changes them through the settings tools; "the last session" is the one the
   so what is around it shows: `"private_key_id": "[secret SA_KEY]"`. `Fragments` indexes each value's
   12-character parts by a rolling hash, built once per list of replacements (HiddenValues and Secrets keep the same list
   while nothing changes); about 30 to 50 ms for 1 MB of output on the phone. A stream holds back a part that reaches
-  the end of what came, until the next chunk or the end. Parts under 12 characters stay as they are. **Keys by their
+  the end of what came, until the next chunk or the end. Parts under 12 characters stay as they are. **Only what can
+  be told apart from ordinary text** (PP-657, `web/secret-strength.js`, shared with the cards): a secret holding a
+  Google address had replaced every Google URL in output, the pieces of their base64, and the gcloud sign-in link Pi had
+  to send. `plainReason` names a value that is not hidden, with its reason: `short` (under 12 characters,
+  `SAFE_LENGTH`; 8 to 11 are still kept and used, under 8 refused as before), `address` (a URL, host, domain or email
+  address whose path, query and userinfo hold fewer than 28 bits of randomness: the host never counts, so
+  `oauth2.googleapis.com` and `https://accounts.google.com/o/oauth2/auth` are not hidden, a Slack webhook's path or a
+  URL's password are), `words` (fewer than 28 bits, `MIN_RANDOM_BITS`, about a random 6-character token's).
+  `randomBits` splits a text into words (`[A-Z]?[a-z]+`, `[A-Z]+`) and digit runs: a digit counts log2(10), a word whose
+  letter pairs are among the 286 commonest in the app's English docs (99% of pairs there; at most one in five other)
+  counts nothing (2 letters: only lowercase and standing alone), any other letter log2(26); punctuation nothing. A
+  random 12-character base64 or hex token counts 40 bits or more (about 2% of them under 28), words and paths about 0
+  to 27. Such a secret is left out of `#patterns` (all its forms), listed in Settings › Secrets with its reason, and
+  `secret_request`'s card and the sheet's form warn as it is typed. **At token boundaries:** each form is a token
+  (`Replacement.form`): raw, base64url and URL-encoded of `[A-Za-z0-9_-]`, base64 of `[A-Za-z0-9+/]` (`=` only after
+  it). A whole value is replaced only when the character before and the one after are not of its alphabet (`bounded`;
+  before it, an escape `\n` or a `%XX` counts as a break), so `Bearer X`, `?key=X&`, `"X"`, `/X/` and `X` at a line's
+  ends are hidden and `xX`, `X_2`, base64 inside a longer base64 are not. A part (`Fragments`) is indexed only when
+  what it writes of the value (base64 groups and escapes decoded, `rawOf`) counts 28 bits, so `.google.com/` in a value
+  hides nothing, and is hidden only standing alone, or when it counts 48 bits or more (`SURE_BITS`, about 10 random characters: no text holds that
+  by chance; `echo $TOKEN | base64` writes most of the token's base64 inside a longer one). A stream holds a token
+  that reaches the end of what came until the next chunk says what follows it (`replaceWhole`'s `more`), and keeps the
+  last 3 characters each stream sent for the boundary before (`leads`). Values extensions hide (no `form`) are
+  replaced as before. **The switch:** Settings › Secrets › "Hide secret values in output" (`secrets.redact`, config
+  `redactSecrets`, on by default) and a session's own (`sessions.redactSecrets`, the session menu's "Hide secrets in
+  output", `SessionMeta.redactSecrets`, its subagents follow it) set `Secrets.redacting`: off, no saved value is
+  replaced in that session's output, tool results, stream or messages. Keys found by their shape, values extensions
+  hide, the key-store guard and every other guard stay. **Keys by their
   shape** (PP-578, `secret-scan.ts`, from pi-pocket's scanner): after the values, `Secrets.redact` and the stream hide
   any key no one saved whose shape is a provider's (`ghp_`, `github_pat_`, `sk-ant-api03-`/`oat01-`, `sk-proj-`,
   `sk-or-v1-`, `AKIA`, `AIza`, `ya29.`, `xoxb-`, Slack and Discord webhooks, npm, PyPI, GitLab, Hugging Face,

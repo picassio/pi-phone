@@ -74,7 +74,8 @@ before(async () => {
 after(() => cleanUpAll(() => server.closeAllConnections(), () => server.close(), () => app.close()));
 
 test("the owner's page posts one, and it is in the log; nobody signed in cannot", async () => {
-    const secret = "demo-pass-60606-secret";
+    // With a random part: a value of words and digits alone is not hidden in output (PP-657).
+    const secret = "demo-pass-Xq7vT9wK4m-secret";
 
     app.secrets.set("DEMO_PW", { value: secret, description: "the demo's password" });
     const body = JSON.stringify({ kind: "error", message: `boom ${secret}`, page: "/s/4" });

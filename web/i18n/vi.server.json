@@ -952,5 +952,7 @@
     "Choosing a profile of the owner's Chrome is the owner's.": "Chỉ chủ máy mới chọn được profile trong Chrome của chủ máy.",
     "Choose one of the card's Chrome profiles.": "Hãy chọn một trong các profile Chrome trên thẻ.",
     "pi-phone cannot use Pi's Google sign-in. Google approved it for Pi only.": "pi-phone không dùng được đăng nhập Google của Pi. Google chỉ duyệt nó cho Pi.",
-    "pi-phone cannot use Pi's Google sign-in. Google approved it for Pi only. Sign out in Pi.": "pi-phone không dùng được đăng nhập Google của Pi. Google chỉ duyệt nó cho Pi. Hãy đăng xuất trong Pi."
+    "pi-phone cannot use Pi's Google sign-in. Google approved it for Pi only. Sign out in Pi.": "pi-phone không dùng được đăng nhập Google của Pi. Google chỉ duyệt nó cho Pi. Hãy đăng xuất trong Pi.",
+    "redactSecrets is true or false": "redactSecrets là true hoặc false",
+    "Hiding secrets in a session is true, false, or inherit": "Ẩn bí mật trong một phiên là true, false hoặc inherit"
 }

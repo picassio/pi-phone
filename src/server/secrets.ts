@@ -15,6 +15,12 @@
  * Keys no one saved, found by their shape (`secret-scan.ts`, PP-578: `ghp_…`, `sk-ant-…`, a JWT, a private key), are
  * hidden by `redact` and `guard` too, as `[hidden <kind>]`, after the values.
  *
+ * Only values that can be told apart from ordinary text are hidden (PP-657, `web/secret-strength.js`): not one shorter
+ * than 12 characters, an address (a URL, host or domain such as `oauth2.googleapis.com`) or words, which would hide that
+ * text wherever it shows (`unhidden`). A value is hidden only where it stands alone as a token, and a part of it only
+ * where the part looks random (`hidden.ts`). The owner's setting (Settings › Secrets › "Hide secret values in output",
+ * and a session's own) turns hiding the values off; keys found by their shape and the values extensions hide stay hidden.
+ *
  * They live in one file in the app's data folder, readable by the app alone (mode 0600), and go into backups with it,
  * as Pi's `auth.json` does.
  */
@@ -22,16 +28,25 @@ import type { ConversationId } from "@earendil-works/pi-durable";
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { chmodSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { HiddenValues, longestFirst, redactStream, type Replacement, replaceAll } from "./hidden.ts";
+import { HiddenValues, longestFirst, redactStream, type Replacement, replaceAll, type TokenForm } from "./hidden.ts";
 import { findSecrets, hideSecrets } from "./secret-scan.ts";
+import { plainReason } from "../../web/secret-strength.js";
 
 /** What a secret is called: an environment variable's name, upper case. */
 export const SECRET_NAME = /^[A-Z_][A-Z0-9_]{0,63}$/;
-/** Shorter values would be replaced wherever they happen to appear in output, so they are refused. */
+/**
+ * Shorter values are refused. Values shorter than `SAFE_LENGTH` (12) are kept but not hidden in output: they would be
+ * replaced wherever they happen to appear (`unhidden`).
+ */
 export const MIN_SECRET_LENGTH = 8;
+
+/** Why a value is not hidden in output (`plainReason`): too short, an address, or words. */
+export type Unhidden = "short" | "address" | "words";
 export const MAX_SECRET_LENGTH = 16_384;
 const MAX_DESCRIPTION = 300;
 const FILE = "secrets.json";
+/** No secrets' values to hide: the setting is off (PP-657). */
+const NONE: readonly Replacement[] = [];
 
 /** A secret as the app shows it: everything but its value. */
 export type SecretInfo = {
@@ -103,6 +118,11 @@ export class Secrets {
     #merged = new WeakMap<readonly Replacement[], { patterns: readonly Replacement[]; list: Replacement[] }>();
     /** Values extensions hide (`host.hide`), redacted with the secrets in the session they are hidden in. */
     readonly hidden: HiddenValues;
+    /**
+     * Whether the secrets' values are hidden in a session's output, or in output of no session (the owner's setting and
+     * the session's own, PP-657). Set by the app; on until then.
+     */
+    redacting: (conversationId?: number) => boolean = () => true;
 
     /**
      * A secrets file that cannot be read (not JSON, no "secrets" object) is moved aside to
@@ -157,6 +177,16 @@ export class Secrets {
 
     has(name: string): boolean {
         return this.#secrets.has(name);
+    }
+
+    /**
+     * Why a secret's value is not hidden in output (PP-657): `short`, `address`, or `words`; undefined when it is (or there
+     * is no such secret).
+     */
+    unhidden(name: string): Unhidden | undefined {
+        const value = this.#secrets.get(name)?.value;
+
+        return value === undefined ? undefined : (plainReason(value) as Unhidden | undefined);
     }
 
     /**
@@ -304,15 +334,21 @@ export class Secrets {
      * What is replaced in a session's output, longest first: every secret's forms, and with `conversationId` the values
      * extensions hide there.
      */
-    #replacements(conversationId?: ConversationId | number): Replacement[] {
+    #replacements(conversationId?: ConversationId | number): readonly Replacement[] {
+        const patterns = this.redacting(conversationId === undefined ? undefined : Number(conversationId)) ? this.#patterns : NONE;
+
         if (conversationId === undefined) {
-            return this.#patterns;
+            return patterns;
         }
 
         const hidden = this.hidden.for(conversationId);
 
         if (hidden.length === 0) {
-            return this.#patterns;
+            return patterns;
+        }
+
+        if (patterns.length === 0) {
+            return hidden;
         }
 
         const known = this.#merged.get(hidden);
@@ -414,18 +450,30 @@ export class Secrets {
         const patterns: Replacement[] = [];
 
         for (const { name, value } of this.#secrets.values()) {
-            const bytes = Buffer.from(value, "utf8");
-            const forms = new Set([
-                value,
-                bytes.toString("base64"),
-                bytes.toString("base64").replace(/=+$/, ""),
-                bytes.toString("base64url"),
-                encodeURIComponent(value),
-            ]);
+            // A value ordinary text holds too (an address, words, a short one) would hide that text: not hidden (PP-657).
+            if (plainReason(value) !== undefined) {
+                continue;
+            }
 
-            for (const text of forms) {
+            const bytes = Buffer.from(value, "utf8");
+            // Each form, and how it writes the value: a token, replaced where it stands alone (PP-657).
+            const forms = new Map<string, TokenForm>();
+
+            for (const [text, form] of [
+                [value, "raw"],
+                [bytes.toString("base64"), "base64"],
+                [bytes.toString("base64").replace(/=+$/, ""), "base64"],
+                [bytes.toString("base64url"), "base64url"],
+                [encodeURIComponent(value), "uri"],
+            ] as const) {
+                if (!forms.has(text)) {
+                    forms.set(text, form);
+                }
+            }
+
+            for (const [text, form] of forms) {
                 if (text.length >= MIN_SECRET_LENGTH) {
-                    patterns.push({ text, replacement: `[secret ${name}]` });
+                    patterns.push({ text, replacement: `[secret ${name}]`, form });
                 }
             }
         }

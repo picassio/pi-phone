@@ -488,6 +488,28 @@ export function MenuSheet({ places = true }) {
                 )
             }
             ${
+                // Whether this session hides the secrets' values in its output (PP-657): a tap turns it the other way; back to
+                // the setting for all, it follows that again.
+                conversation?.kind === "session" &&
+                me?.role === "owner" &&
+                typeof server?.redactSecrets === "boolean" &&
+                item(
+                    "Hide secrets in output",
+                    () => {
+                        const next = !(conversation.redactSecrets ?? server.redactSecrets);
+
+                        attempt(() => api(`c/${conversation.id}/redact-secrets`, { on: next === server.redactSecrets ? "inherit" : next }));
+                    },
+                    conversation.redactSecrets === undefined
+                        ? server.redactSecrets
+                            ? "on, as in Settings › Secrets"
+                            : "off, as in Settings › Secrets"
+                        : conversation.redactSecrets
+                          ? "on in this session"
+                          : "off in this session",
+                )
+            }
+            ${
                 me?.role === "owner" &&
                 isRemotePlace(view.agent?.cwd ?? conversation?.cwd) &&
                 item(
