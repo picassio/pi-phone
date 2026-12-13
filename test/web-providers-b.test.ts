@@ -295,12 +295,24 @@ test("ollama: a refusal names Ollama, not the key", () => refuses(ollama, "Ollam
 /** The chat models Pi lists for the xAI sign-in, in no order, with a variant of the newest. */
 const GROK = ["grok-4.3", "grok-4.7-fast", "grok-4.7", "grok-4.5", "grok-4.6"];
 
-test("xai: Responses with web_search on the newest Grok listed; citations, then search sources, then the citation list", async () => {
-    const text = "Node has a built-in test runner [nodejs.org](https://nodejs.org/api/test.html) since v18.";
+test("xai: Responses with web_search on the newest Grok listed; cited links first, each with the real title and excerpt xAI gave for it", async () => {
+    const text = "Node has a built-in test runner.[[1]](https://nodejs.org/api/test.html) It came in v18.[[2]](https://example.com/news/node-18.html)";
     const sent = stub(() => ({
         id: "resp_1",
         output: [
-            { type: "web_search_call", status: "completed", action: { type: "search", query: "node test runner", sources: [{ url: "https://example.com/a", title: "A" }] } },
+            {
+                type: "web_search_call",
+                status: "completed",
+                action: {
+                    type: "search",
+                    query: "node test runner",
+                    sources: [
+                        // The page's own title and excerpt for a cited link: they replace the annotation's number.
+                        { url: "https://nodejs.org/api/test.html", title: "Test runner | Node.js v26 Documentation", snippet: "The node:test module facilitates the creation of JavaScript tests." },
+                        { url: "https://example.com/a", title: "A", description: "Page A's own description" },
+                    ],
+                },
+            },
             {
                 type: "message",
                 role: "assistant",
@@ -308,7 +320,11 @@ test("xai: Responses with web_search on the newest Grok listed; citations, then 
                     {
                         type: "output_text",
                         text,
-                        annotations: [{ type: "url_citation", url: "https://nodejs.org/api/test.html", title: "Test runner", start_index: 33, end_index: 77 }],
+                        // As xAI sends them: the title is the citation's number.
+                        annotations: [
+                            { type: "url_citation", url: "https://nodejs.org/api/test.html", title: "1", start_index: 32, end_index: 71 },
+                            { type: "url_citation", url: "https://example.com/news/node-18.html", title: "2", start_index: 86, end_index: 130 },
+                        ],
                     },
                 ],
             },
@@ -326,10 +342,42 @@ test("xai: Responses with web_search on the newest Grok listed; citations, then 
     assert.match(body.input, /^Search the web .* Prefer sources from the past 24 hours\. Prefer around 3 distinct sources\. Only use sources from: nodejs\.org\.\n\nnode test runner$/);
     assert.equal(answer.answer, text);
     assert.deepEqual(answer.results, [
-        { title: "Test runner", url: "https://nodejs.org/api/test.html", snippet: "Node has a built-in test runner nodejs.org since v18." },
-        { title: "A", url: "https://example.com/a", snippet: "" },
-        { title: "https://example.com/b", url: "https://example.com/b", snippet: "" },
+        { title: "Test runner | Node.js v26 Documentation", url: "https://nodejs.org/api/test.html", snippet: "The node:test module facilitates the creation of JavaScript tests." },
+        // Cited, with nothing more from xAI: named from its link, and no excerpt rather than the answer's words.
+        { title: "example.com › node-18", url: "https://example.com/news/node-18.html", snippet: "" },
+        { title: "A", url: "https://example.com/a", snippet: "Page A's own description" },
     ]);
+});
+
+test("xai: the answer the owner got (titles 1, 2, 3; snippets the answer's start) lists real names and no repeated answer", async () => {
+    // The shape of the live answer to "xAI Grok 4.7 announcement on X" (2026-12-13), cut short: annotations titled by
+    // number, the full citation list, and no source details.
+    const text = [
+        "**xAI announced and released Grok 4.7 on September 21, 2026.**[[1]](https://x.ai/news/grok-4-7)",
+        "On X, the @SpaceXAI account posted: \u201cGrok 4.7 is here.\u201d[[2]](https://x.com/SpaceXAI/status/2102069817893150777)",
+        "Elon Musk followed up on X.[[3]](https://decrypt.co/378824/xai-launches-grok-4-7)",
+    ].join("\n\n");
+    const marks = [...text.matchAll(/\[\[(\d)\]\]\(([^)]+)\)/g)].map((match) => ({ type: "url_citation", url: match[2], title: match[1], start_index: match.index, end_index: match.index + match[0].length }));
+
+    stub(() => ({
+        output: [
+            { type: "web_search_call", status: "completed", action: { type: "search", query: "xAI Grok 4.7" } },
+            { type: "message", role: "assistant", content: [{ type: "output_text", text, annotations: marks }] },
+        ],
+        citations: ["https://x.ai/news/grok-4-7", "https://x.com/SpaceXAI/status/2102069817893150777", "https://decrypt.co/378824/xai-launches-grok-4-7", "https://x.ai/"],
+    }));
+    const answer = await xai.search(ask({ numResults: 5 }), { key: KEY, models: GROK });
+
+    assert.deepEqual(
+        answer.results.map(({ title, snippet }) => [title, snippet]),
+        [
+            ["x.ai › grok-4-7", ""],
+            ["@SpaceXAI on X", ""],
+            ["decrypt.co › xai-launches-grok-4-7", ""],
+            ["x.ai", ""],
+        ],
+    );
+    assert.ok(answer.results.every((result) => !/^\d+$/.test(result.title)), "no title is a citation number");
 });
 
 test("xai: a refusal names xAI, not the key", () => refuses(xai, "xAI", ask(), { key: KEY, models: GROK }));

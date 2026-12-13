@@ -137,7 +137,7 @@ export default function createWeb(host: PocketHost) {
     const xSearch = defineTool({
         name: X_SEARCH_TOOL,
         description:
-            "Search X (posts, users, threads) through xAI's X Search on the person's xAI sign-in: Grok's answer from the posts it finds, with the x.com posts it cites (link, title, the text around the citation). For what people post on X; the web is web_search's.",
+            "Search X (posts, users, threads) through xAI's X Search on the person's xAI sign-in: Grok's answer from the posts it finds, with the x.com posts it cites (link, and title and excerpt when xAI gives them). For what people post on X; the web is web_search's.",
         parameters: obj({
             query: str({ description: "What to look for on X" }),
             handles: opt(arr(str(), { description: `Only posts from these X handles (at most ${MAX_HANDLES})` })),
