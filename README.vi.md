@@ -471,6 +471,10 @@ dự án thật.</sub>
   phép): Pi dùng cách khác của trang web, hoặc hỏi bạn.
 - **Truy cập web.** `web_search` qua nhà cung cấp bạn chọn (37 nhà cung cấp, có cả DeepSeek), và `fetch_content` cho
   trang web, PDF và tệp Office, kho GitHub, issue và pull request.
+- **Tìm trên X.** Khi đã đăng nhập xAI ở Settings › Providers, Pi có `x_search` trong mọi phiên, với mọi model: tìm
+  bài đăng, người dùng và thread trên X qua X Search của xAI, kèm câu trả lời của Grok và các bài x.com nó trích dẫn.
+  Có thể chỉ lấy hoặc bỏ qua một số handle, giới hạn khoảng ngày, và cho Grok xem ảnh, video trong bài. Chưa đăng nhập
+  thì Pi không có công cụ này. Tìm web qua xAI (Web access) chạy trên Grok mới nhất mà tài khoản của bạn có.
 - **Tài liệu.** `file_to_markdown` đọc PDF, Word, PowerPoint, Excel, EPUB, notebook và nhiều loại khác
   ([markit](https://github.com/picassio/markit)).
 - **Tệp Office.** [OfficeCLI](https://github.com/iOfficeAI/OfficeCLI) có sẵn: Pi tạo và sửa `.docx`, `.xlsx` và

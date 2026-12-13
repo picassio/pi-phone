@@ -305,6 +305,9 @@
   你点“完成”后 Pi 继续。那里无法使用通行密钥（Android 只允许白名单中的浏览器使用）：Pi 会改走网站的其他登录方式，或请你处理。
 - **网络访问。** `web_search` 使用你选择的搜索提供方（共 37 个，包括 DeepSeek），`fetch_content` 可读取网页、PDF 和 Office 文件、
   GitHub 仓库、issue 和 pull request。
+- **X 搜索。** 在 Settings › Providers 登录 xAI 后，Pi 在每个会话、任何模型下都有 `x_search`：通过 xAI 的 X Search
+  搜索 X 上的帖子、用户和讨论串，返回 Grok 的回答及其引用的 x.com 帖子。可以只看或排除某些账号、限定日期范围，并让
+  Grok 查看帖子里的图片和视频。未登录时 Pi 没有这个工具。xAI 网页搜索（Web access）使用你的登录所列出的最新 Grok。
 - **文档。** `file_to_markdown` 可读取 PDF、Word、PowerPoint、Excel、EPUB、notebook 等格式（[markit](https://github.com/picassio/markit)）。
 - **Office 文件。** 内置 [OfficeCLI](https://github.com/iOfficeAI/OfficeCLI)：Pi 可在 bash 中创建和编辑 `.docx`、`.xlsx` 和 `.pptx`，
   并配有制作演示文稿、仪表板、财务模型、论文和表单的技能；文件查看器可以预览它们。

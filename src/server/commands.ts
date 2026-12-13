@@ -1099,6 +1099,8 @@ export class Commands {
 
         // The tools it is offered, as its `tools` says (PP-276): every tool, or the rarer ones when Pi loads them.
         await app.syncTools(id);
+        // And x_search as xAI's sign-in is now, however its key came or went (PP-659).
+        await app.syncXSearch();
 
         // A key the owner pasted, found by its shape (PP-591): the message goes hidden, and the value waits in memory for
         // its card's Save or Dismiss. Held before the message is placed, so the placing finds it.

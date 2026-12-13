@@ -163,6 +163,7 @@ const DID = {
     approvals: { verb: "checked approvals" },
     interview: { verb: "asked", noun: "set of questions" },
     web_search: { verb: "searched the web" },
+    x_search: { verb: "searched X" },
     fetch_content: { verb: "read", noun: "page" },
     file_to_markdown: { verb: "read", noun: "document", by: "path" },
     board_mode: { verb: "asked to use the board" },

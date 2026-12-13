@@ -152,6 +152,35 @@ test("the picked provider searches with its key from its one place; what is miss
     assert.ok(!(await web.providers()).some((info) => JSON.stringify(info).includes("987654")), "no key in what the sheet gets");
 });
 
+test("a provider on a Pi sign-in gets the chat models it lists with its key (xAI's runs on the newest Grok, PP-659)", async () => {
+    const dir = mkdtempSync(join(root, "web-models-"));
+    const seen: { key?: string; models?: readonly string[] }[] = [];
+    const fake = (id: string, key: SearchProvider["key"]): SearchProvider => ({
+        id,
+        name: id,
+        site: "https://example.com",
+        key,
+        search: async (_request, credentials) => {
+            seen.push(credentials);
+
+            return { results: [] };
+        },
+    });
+    const web = new WebSearch(
+        new ConfigStore(dir),
+        new Secrets(dir),
+        async () => "pi-key-123456",
+        [fake("grok", { kind: "pi", provider: "xai" }), fake("plain", { kind: "none" })],
+        (provider) => (provider === "xai" ? ["grok-4.3", "grok-4.7"] : []),
+    );
+    const signal = new AbortController().signal;
+
+    await web.search("q", { numResults: 3, provider: "grok", signal });
+    assert.deepEqual(seen.at(-1), { key: "pi-key-123456", models: ["grok-4.3", "grok-4.7"] });
+    await web.search("q", { numResults: 3, provider: "plain", signal });
+    assert.deepEqual(seen.at(-1), {});
+});
+
 test("Pi searches the web: each query's results, from the picked provider", async () => {
     app.web.set({ provider: "searxng", endpoints: { searxng: "https://searx.test" } });
     const asked = stubFetch({

@@ -507,6 +507,10 @@ No Termux, no laptop, no cloud VM.
   (Android allows them only in allowlisted browsers): Pi takes the site's other way, or asks you.
 - **Web access.** `web_search` through the provider you pick (37 of them, DeepSeek included), and `fetch_content` for
   pages, PDFs and Office files, GitHub repositories, issues, and pull requests.
+- **X search.** Signed in to xAI in Settings › Providers, Pi has `x_search` in every session, on any model: posts,
+  people and threads on X through xAI's X Search, with Grok's answer and the x.com posts it cites. It keeps to handles
+  or leaves them out, takes a date range, and can look at the posts' images and videos. Not signed in, Pi does not
+  have it. xAI's web search (Web access) runs on the newest Grok your sign-in lists.
 - **Documents.** `file_to_markdown` reads PDF, Word, PowerPoint, Excel, EPUB, notebooks, and more
   ([markit](https://github.com/picassio/markit)).
 - **Office files.** [OfficeCLI](https://github.com/iOfficeAI/OfficeCLI) is built in: Pi creates and edits `.docx`,

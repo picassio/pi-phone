@@ -26,17 +26,21 @@ export class WebSearch {
     readonly #secrets: Secrets;
     readonly #piKey: (provider: string) => Promise<string | undefined>;
     readonly #providers: ReadonlyMap<string, SearchProvider>;
+    readonly #piModels: (provider: string) => readonly string[];
 
     constructor(
         config: ConfigStore,
         secrets: Secrets,
         piKey: (provider: string) => Promise<string | undefined>,
         providers: readonly SearchProvider[] = PROVIDERS,
+        /** The chat models a Pi sign-in lists (Pi's models of that provider): xAI's search runs on its newest Grok. */
+        piModels: (provider: string) => readonly string[] = () => [],
     ) {
         this.#config = config;
         this.#secrets = secrets;
         this.#piKey = piKey;
         this.#providers = new Map(providers.map((provider) => [provider.id, provider]));
+        this.#piModels = piModels;
     }
 
     /** The picked provider's id, or undefined while web search is off. */
@@ -128,8 +132,9 @@ export class WebSearch {
 
         const key = await this.#key(provider);
         const endpoint = this.#config.web.endpoints[provider.id] ?? provider.endpoint?.default;
+        const models = provider.key.kind === "pi" ? this.#piModels(provider.key.provider) : [];
 
-        return { ...(key === undefined ? {} : { key }), ...(endpoint === undefined ? {} : { endpoint }) };
+        return { ...(key === undefined ? {} : { key }), ...(endpoint === undefined ? {} : { endpoint }), ...(models.length === 0 ? {} : { models }) };
     }
 
     async #key(provider: SearchProvider): Promise<string | undefined> {

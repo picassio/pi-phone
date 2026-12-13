@@ -234,6 +234,7 @@ import { CoreSecrets } from "./core-secrets.ts";
 import { ask, askedAt, checkValues } from "./extension-points.ts";
 import type { Tailnet } from "./tailnet.ts";
 import { WebSearch } from "./web/access.ts";
+import { XAI_PROVIDER, XSearch } from "./web/x-search.ts";
 import { InterviewHelpers } from "./interview-helpers.ts";
 import { checkDraft, type Interview, InterviewsDoc } from "./interviews.ts";
 import type { JsonValue } from "@earendil-works/chord/json";
@@ -318,6 +319,7 @@ export const BROWSER_IDLE_MS = 30 * 60_000;
 const BROWSER_SWEEP_MS = 60_000;
 /** The extension module with the subagent tool, rebuilt when the models subagents may use change. */
 const SUBAGENTS_FILE = "subagents.ts";
+const WEB_FILE = "web.ts";
 /** pi-phone's own skills (getting-started, ui-verify), and Effective HTML's: in every session. */
 const APP_SKILLS = join(APP_ROOT, "src", "skills");
 const EFFECTIVE_HTML_SKILLS = join(APP_ROOT, "third_party", "effective-html", "skills");
@@ -850,6 +852,8 @@ export class PocketApp {
     });
     /** Web search's provider, its key from Pi's sign-ins or the secrets, and self-hosted addresses (`web/access.ts`). */
     readonly web: WebSearch;
+    /** X search on the owner's xAI sign-in (`web/x-search.ts`, PP-659): `x_search`, offered while xAI is signed in. */
+    readonly xSearch: XSearch;
     /** Other computers sessions can work on, over ssh (`machines.ts`). */
     readonly machines: Machines;
     /** More accounts of a subscription provider, each a provider of its own (`accounts.ts`). */
@@ -1029,7 +1033,15 @@ export class PocketApp {
             (id === undefined ? undefined : this.sessionMeta(this.rootOf(id as unknown as ConversationId))?.redactSecrets) ?? this.config.redactSecrets;
         this.sessionSearch = new SessionSearch(this);
         this.policy = new PolicyStore(options.dataDir);
-        this.web = new WebSearch(this.config, this.secrets, async (provider) => (await this.models.getAuth(provider))?.auth.apiKey);
+        // A Pi sign-in's chat models too: xAI's web search runs on the newest Grok it lists (PP-659).
+        this.web = new WebSearch(this.config, this.secrets, async (provider) => (await this.models.getAuth(provider))?.auth.apiKey, undefined, (provider) =>
+            this.models.getModels(provider).map((model) => model.id),
+        );
+        this.xSearch = new XSearch({
+            signedIn: () => this.models.hasConfiguredAuth(XAI_PROVIDER),
+            key: async () => (await this.models.getAuth(XAI_PROVIDER))?.auth.apiKey,
+            models: () => this.models.getModels(XAI_PROVIDER).map((model) => model.id),
+        });
         // Every tab's machines (the folder picker, Ports, Pi sessions on a machine) come with `hello`: a machine connected,
         // renamed, or removed reaches them at once, not at their next connection. A changed machine's connection and
         // environments go too: sessions there reconnect with its new address, key or host key (PP-87).
@@ -2083,6 +2095,7 @@ export class PocketApp {
                 return session === undefined ? undefined : Number(session);
             },
             web: this.web,
+            xSearch: this.xSearch,
             images: this.images,
             videos: this.videos,
             audio: this.audio,
@@ -2789,6 +2802,26 @@ export class PocketApp {
     /** A provider's models changed (a sign-in, a catalog reload): the next compaction read reads them again. */
     knownModelsChanged(): void {
         this.#modelCache = undefined;
+        // A sign-in came or went: x_search follows xAI's (PP-659).
+        void this.syncXSearch();
+    }
+
+    /**
+     * Offer `x_search` while xAI is signed in, and only then (PP-659): when the sign-in came or went since the web module
+     * was built, it is built again, for the next request of every session. Done at each sign-in or sign-out in Settings ›
+     * Providers, and before each message, which also sees a key set any other way.
+     */
+    async syncXSearch(): Promise<void> {
+        if (this.loader === undefined || !this.xSearch.changed || !this.loader.enabled(WEB_FILE)) {
+            return;
+        }
+
+        try {
+            await this.loader.reload(WEB_FILE);
+        } catch (error) {
+            // A module's error can name the server's folders: the owner's to read.
+            this.ownerNotice("error", `Web access failed to reload: ${describe(error)}`);
+        }
     }
 
     /** Where a conversation's commands run (its goals' checks): its folder, as its other commands run there. */

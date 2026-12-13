@@ -13,7 +13,7 @@ import mistral from "../src/server/web/providers/mistral.ts";
 import ollama from "../src/server/web/providers/ollama.ts";
 import xai from "../src/server/web/providers/xai.ts";
 import xcrawl from "../src/server/web/providers/xcrawl.ts";
-import type { SearchProvider, SearchRequest } from "../src/server/web/types.ts";
+import type { Credentials, SearchProvider, SearchRequest } from "../src/server/web/types.ts";
 
 const KEY = "sk-test-secret-1234";
 const realFetch = globalThis.fetch;
@@ -53,10 +53,10 @@ afterEach(() => {
 const ask = (overrides: Partial<SearchRequest> = {}): SearchRequest => ({ query: "node test runner", numResults: 3, signal: new AbortController().signal, ...overrides });
 
 /** A refusal is a ProviderError that names `name` and quotes the answer, without the key. */
-async function refuses(provider: SearchProvider, name: string, request: SearchRequest = ask()) {
+async function refuses(provider: SearchProvider, name: string, request: SearchRequest = ask(), credentials: Credentials = { key: KEY }) {
     stub(() => ({ error: { message: `invalid key ${KEY}` } }), 401);
 
-    await assert.rejects(provider.search(request, { key: KEY }), (error: unknown) => {
+    await assert.rejects(provider.search(request, credentials), (error: unknown) => {
         assert.ok(error instanceof ProviderError, String(error));
         assert.match(error.message, new RegExp(`^${name}: `));
         assert.match(error.message, /refused/);
@@ -292,7 +292,10 @@ test("ollama: POST ollama.com/api/web_search with { query, max_results } at most
 
 test("ollama: a refusal names Ollama, not the key", () => refuses(ollama, "Ollama"));
 
-test("xai: Responses with web_search on grok-4.5; citations, then search sources, then the citation list", async () => {
+/** The chat models Pi lists for the xAI sign-in, in no order, with a variant of the newest. */
+const GROK = ["grok-4.3", "grok-4.7-fast", "grok-4.7", "grok-4.5", "grok-4.6"];
+
+test("xai: Responses with web_search on the newest Grok listed; citations, then search sources, then the citation list", async () => {
     const text = "Node has a built-in test runner [nodejs.org](https://nodejs.org/api/test.html) since v18.";
     const sent = stub(() => ({
         id: "resp_1",
@@ -312,13 +315,13 @@ test("xai: Responses with web_search on grok-4.5; citations, then search sources
         ],
         citations: ["https://nodejs.org/api/test.html", "https://example.com/b", "https://example.com/c"],
     }));
-    const answer = await xai.search(ask({ recency: "day", domains: ["nodejs.org"] }), { key: KEY });
+    const answer = await xai.search(ask({ recency: "day", domains: ["nodejs.org"] }), { key: KEY, models: GROK });
 
     assert.equal(sent[0]!.url, "https://api.x.ai/v1/responses");
     assert.equal(sent[0]!.method, "POST");
     assert.equal(sent[0]!.headers.authorization, `Bearer ${KEY}`);
     const body = sent[0]!.body as { model: string; input: string; tools: unknown };
-    assert.equal(body.model, "grok-4.5");
+    assert.equal(body.model, "grok-4.7", "the newest plain Grok, not a fixed one, nor its variant");
     assert.deepEqual(body.tools, [{ type: "web_search" }]);
     assert.match(body.input, /^Search the web .* Prefer sources from the past 24 hours\. Prefer around 3 distinct sources\. Only use sources from: nodejs\.org\.\n\nnode test runner$/);
     assert.equal(answer.answer, text);
@@ -329,7 +332,22 @@ test("xai: Responses with web_search on grok-4.5; citations, then search sources
     ]);
 });
 
-test("xai: a refusal names xAI, not the key", () => refuses(xai, "xAI"));
+test("xai: a refusal names xAI, not the key", () => refuses(xai, "xAI", ask(), { key: KEY, models: GROK }));
+
+test("xai: no Grok listed for the sign-in fails naming Settings › Providers, and sends nothing", async () => {
+    const sent = stub(() => ({ output: [] }));
+
+    await assert.rejects(xai.search(ask(), { key: KEY }), /xAI: the xAI sign-in lists no Grok model: sign in to xAI again in Settings › Providers/);
+    await assert.rejects(xai.search(ask(), { key: KEY, models: ["grok-imagine-image-2.0x", "other"] }), /lists no Grok model/);
+    assert.equal(sent.length, 0);
+});
+
+test("xai: a response that failed or came back incomplete says so in xAI's words", async () => {
+    stub(() => ({ status: "incomplete", incomplete_details: { reason: "max_output_tokens" }, output: [] }));
+    await assert.rejects(xai.search(ask(), { key: KEY, models: GROK }), /xAI: the response is incomplete: max_output_tokens/);
+    stub(() => ({ status: "failed", error: { code: "server_error", message: "The model crashed" }, output: [] }));
+    await assert.rejects(xai.search(ask(), { key: KEY, models: GROK }), /xAI: the response failed: The model crashed/);
+});
 
 test("xcrawl: POST /v1/serp with google_search; relative links made absolute, domains and count applied here", async () => {
     const sent = stub(() => ({

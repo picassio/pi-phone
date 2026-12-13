@@ -151,6 +151,8 @@ export function doingText(line: PeekLine | undefined, t: Translate): string {
         case "web_search":
         case "fetch_content":
             return t("reading the web: {what}", { what: subject });
+        case "x_search":
+            return t("searching X: {what}", { what: subject });
         default:
             return subject === "" ? line.name : `${line.name} ${subject}`;
     }

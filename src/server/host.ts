@@ -36,6 +36,7 @@ import type { SshKeys } from "./ssh-keys.ts";
 import type { PhoneApp, PhoneControl } from "./phone-control.ts";
 import type { ComputerApp, ComputerControl } from "./computer-control.ts";
 import type { WebSearch } from "./web/access.ts";
+import type { XSearch } from "./web/x-search.ts";
 import type { ImageGen } from "./image-gen.ts";
 import type { Videos } from "./video-gen.ts";
 import type { Audio } from "./audio.ts";
@@ -850,6 +851,8 @@ export interface PocketHost {
     readonly audio: Audio;
     /** Web search's provider and keys (`web/access.ts`), as Settings › Web access has them. */
     readonly web: WebSearch;
+    /** X search on the owner's xAI sign-in (`web/x-search.ts`, PP-659): the `x_search` tool's, offered while it is there. */
+    readonly xSearch: XSearch;
     /**
      * The team server's gateway (PP-40): its internal address, and this pi-phone's token there, for the services
      * pi-phones share (the team's boards). Undefined on the phone and a single-owner server.

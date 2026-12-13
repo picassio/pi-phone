@@ -125,11 +125,14 @@ export const DEFERRED_TOOLS: readonly string[] = [
     "task_diff",
     "task_merge",
     "task_link_session",
+    // X search (PP-659): there only while xAI is signed in, and loaded when Pi needs it; its "not available" is
+    // explained by `extensions/web.ts`, which knows the sign-in.
+    "x_search",
 ];
 
 /** In the prompt with the extension: fixed, so it is sent once. */
 export const TOOL_SEARCH_NOTE =
-    "Some tools are not offered until you need them: the rarer ones (people's documents, the session list's upkeep, Pi's terminal sessions on machines, machine tools, the wiki's upkeep, devices, making, installing and inspecting extensions, image markup and comparison, a board's rarer work, some of Pi's browser) and the screen tools of phone and computer control, which come by themselves when a control session starts. When a tool you need, or one these instructions name, is not offered (a call to it says it is not available), load it with tool_search: words of what it does, or its name. It is offered from your next call on, for the rest of the session.";
+    "Some tools are not offered until you need them: the rarer ones (people's documents, the session list's upkeep, Pi's terminal sessions on machines, machine tools, the wiki's upkeep, devices, making, installing and inspecting extensions, image markup and comparison, a board's rarer work, some of Pi's browser, X search with an xAI sign-in) and the screen tools of phone and computer control, which come by themselves when a control session starts. When a tool you need, or one these instructions name, is not offered (a call to it says it is not available), load it with tool_search: words of what it does, or its name. It is offered from your next call on, for the rest of the session.";
 
 const deferred = (name: string): Wrap => ({ kind: "tool", tool: name, wrap: (tool: ToolRegistration): ToolRegistration => ({ ...tool, deferred: true as const }) });
 
@@ -148,7 +151,7 @@ export function explainNotLoaded(messages: readonly Message[]): readonly Message
     let changed = false;
     const explained = messages.map((message) => {
         // An MCP server's tools wait for tool_search too (PP-526).
-        if (message.role !== "toolResult" || !message.isError || !(DEFERRED.has(message.toolName) || message.toolName.startsWith("mcp__"))) {
+        if (message.role !== "toolResult" || !message.isError || message.toolName === "x_search" || !(DEFERRED.has(message.toolName) || message.toolName.startsWith("mcp__"))) {
             return message;
         }
 

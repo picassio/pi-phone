@@ -1434,8 +1434,24 @@ so Pi changes them through the settings tools; "the last session" is the one the
   has one place: a Pi sign-in for model providers (`{ kind: "pi" }`: openai, google, mistral, xai, kimi-coding, zai,
   deepseek, openrouter, read with `models.getAuth`), otherwise a secret named as pi-web-access's env var
   (`{ kind: "secret" }`, `Secrets.value()`), or none. There is no fallback between providers. A filter an API cannot
-  apply throws, with the hint to search without it. Left out: Gemini Web (cookies), OpenAI through a ChatGPT
-  subscription, and Bright Data (needs a SERP zone setting). `http.ts` has `request()` (30 s, key hidden in
+  apply throws, with the hint to search without it. A Pi sign-in's provider also gets the chat models it lists
+  (`Credentials.models`): xAI's runs on the newest Grok among them (`newestGrok` in `web/xai-responses.ts`, highest
+  version, the plain model before its variants; none listed fails naming Settings › Providers), not a fixed id. Left
+  out: Gemini Web (cookies), OpenAI through a ChatGPT subscription, and Bright Data (needs a SERP zone setting).
+  **`x_search`** (PP-659, `web/x-search.ts`) searches X with xAI's server-side `x_search` tool on the Responses
+  endpoint, with the xAI sign-in's key, from any session on any model; it is not a Grok request option. Its arguments
+  are xAI's filters (`allowed_x_handles` or `excluded_x_handles`, 20 at most, not both; `from_date`/`to_date` as
+  `YYYY-MM-DD`, which it checks, as xAI ignores another form silently; image and video understanding). Grok's answer
+  and its citations come back as `web_search`'s do (`xaiResponses`, shared with the xai provider: annotations with
+  the text around them, then the tool calls' sources, then `citations`; a citation titled only by its number reads as
+  `@handle on X`), fenced as data; xAI's errors as it said them, and a failed or incomplete response too. It is offered
+  only while xAI is signed in: `web.ts` asks `host.xSearch.offer()` as it builds its tools, and the app builds the
+  module again when the sign-in came or went (`PocketApp.syncXSearch`, at each sign-in and sign-out in Settings ›
+  Providers and before each message). It is one of the rarer tools (`deferred-tools.ts`), loaded with tool_search,
+  as the prompt was 84,484 of its 85,000 characters and the tool's schema is about 1,100: the first request is the same
+  signed in or out (`test/prompt-budget.test.ts`). A call while it is not offered gets Pi Durable's "not available"
+  with why (a `beforeRequest` hook of `pocket-web`): the setting signed out, tool_search signed in; deferred-tools'
+  own explanation leaves it alone. The tool itself refuses without the key. `http.ts` has `request()` (30 s, key hidden in
   errors), `mcpCall()` (for Exa, Parallel and Baizhi without keys), and the filter helpers. **`fetch_content`**
   (`web/fetch.ts`) runs where the session works (`host.envOf(cwd)`): an HTML page goes through Readability over
   linkedom, then turndown; documents (by content type or extension) through markit (`markit-engine`, our fork with
