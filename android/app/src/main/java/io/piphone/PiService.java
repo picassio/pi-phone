@@ -61,19 +61,32 @@ public final class PiService extends Service {
         }
     }
 
-    private static volatile State state = State.STOPPED;
-    private static volatile String failure = null;
+    /** The runner's state and failure, said only by the newest start (PP-656). */
+    private static final RunnerState runState = new RunnerState();
     private static volatile Update pending = null;
 
-    static State state() { return state; }
-    static String failure() { return failure; }
+    static State state() { return runState.state(); }
+    static String failure() { return runState.failure(); }
 
     /** Stop the server, swap in the update, and start the server again. */
     static void applyUpdate(Context context, Update update) {
         pending = update;
         // Before the old server stops: the activity waits for the new one, not for the old one to answer again.
-        state = State.UPDATING;
+        runState.force(State.UPDATING);
         context.startForegroundService(new Intent(context, PiService.class).setAction(ACTION_UPDATE));
+    }
+
+    /**
+     * The failure screen's Restart (PP-656): this service stops (its server asked to stop, and killed if it has not in
+     * time) and starts again, as a new start; what the runner before it says from now on is dropped. The state is
+     * STOPPED until the new runner starts, so the screen waits instead of showing the old failure again.
+     */
+    static void restart(Context context, String why) {
+        note(logFile(context.getFilesDir()), "restarting pi-phone: " + why);
+        runState.restart();
+        Intent intent = new Intent(context, PiService.class);
+        context.stopService(intent);
+        context.startForegroundService(intent);
     }
 
     private PowerManager.WakeLock wakeLock;
@@ -98,6 +111,8 @@ public final class PiService extends Service {
     public int onStartCommand(Intent intent, int flags, int startId) {
         startForeground(1, notification());
         if (runner == null) {
+            // When this service starts, beside the runner's lines: why the app shows what it shows (PP-656).
+            note(logFile(getFilesDir()), "the service starts" + (intent == null ? " again (Android restarted it)" : ""));
             acquireWakeLock();
             runner = new Thread(this::run, "pi-server");
             runner.start();
@@ -109,7 +124,7 @@ public final class PiService extends Service {
                 } catch (Exception e) {
                     throw new IllegalStateException("no owner token: " + e, e);
                 }
-            }, () -> state == State.RUNNING || state == State.STARTING);
+            }, PiService::serverUp);
             renderer = new Thread(render::loop, "pi-render");
             renderer.start();
             PiBrowser pages = new PiBrowser(this, () -> {
@@ -118,7 +133,7 @@ public final class PiService extends Service {
                 } catch (Exception e) {
                     throw new IllegalStateException("no owner token: " + e, e);
                 }
-            }, () -> state == State.RUNNING || state == State.STARTING);
+            }, PiService::serverUp);
             browser = new Thread(pages::loop, "pi-browser");
             browser.start();
             phoneControl = new PhoneControl(this, () -> {
@@ -127,7 +142,7 @@ public final class PiService extends Service {
                 } catch (Exception e) {
                     throw new IllegalStateException("no owner token: " + e, e);
                 }
-            }, () -> state == State.RUNNING || state == State.STARTING);
+            }, PiService::serverUp);
             control = new Thread(phoneControl::loop, "pi-phone-control");
             control.start();
             progress = new Progress(this, () -> {
@@ -136,7 +151,7 @@ public final class PiService extends Service {
                 } catch (Exception e) {
                     throw new IllegalStateException("no owner token: " + e, e);
                 }
-            }, () -> state == State.RUNNING || state == State.STARTING, this::notification);
+            }, PiService::serverUp, this::notification);
             progressThread = new Thread(progress::loop, "pi-progress");
             progressThread.start();
         } else if (intent != null && Progress.ACTION_APPROVE.equals(intent.getAction())) {
@@ -157,18 +172,21 @@ public final class PiService extends Service {
     private void run() {
         File files = getFilesDir();
         File log = logFile(files);
+        int mine = runState.begin();
         try {
             if (!log.getParentFile().isDirectory() && !log.getParentFile().mkdirs()) {
                 throw new IOException("cannot create " + log.getParentFile());
             }
             if (RuntimeInstaller.needsBundled(this)) {
-                state = State.INSTALLING;
+                runState.set(mine, State.INSTALLING);
                 RuntimeInstaller.installBundled(this, log);
             }
             while (true) {
-                swapInPending(log);
-                state = State.STARTING;
+                swapInPending(log, mine);
+                runState.set(mine, State.STARTING);
                 stopEarlierServer(files, log);
+                // The start marker: the failure screen's last error is looked for after the newest one (status.html).
+                note(log, START_MARK + " (start " + mine + ")");
                 server = start(files, log);
                 int code = server.waitFor();
                 server = null;
@@ -177,18 +195,28 @@ public final class PiService extends Service {
                 }
             }
         } catch (InterruptedException e) {
-            state = State.STOPPED;
+            if (!runState.set(mine, State.STOPPED)) note(log, "a runner replaced by a newer start stopped (start " + mine + ")");
         } catch (Exception e) {
             Log.e(TAG, "runtime failed", e);
-            failure = e.toString();
-            state = State.FAILED;
+            boolean current = runState.fail(mine, e.toString());
+            // Why, with the time, in server.log: the screen's note is gone once the app closes (PP-656).
+            note(log, RunnerState.failureLine(mine, e.toString(), current));
         }
     }
 
-    private void swapInPending(File log) throws Exception {
+    /** The line before each server start in server.log (status.html's `START` matches it). */
+    static final String START_MARK = "starting the server";
+
+    /** Whether a server is starting or running: the loops that talk to it poll only then. */
+    private static boolean serverUp() {
+        State now = runState.state();
+        return now == State.RUNNING || now == State.STARTING;
+    }
+
+    private void swapInPending(File log, int mine) throws Exception {
         Update update = pending;
         if (update == null) return;
-        state = State.UPDATING;
+        runState.set(mine, State.UPDATING);
         if (update.rootfs != null) swap(RuntimeInstaller.Part.ROOTFS, update.rootfs, update.rootfsVersion, log);
         if (update.runtime != null) swap(RuntimeInstaller.Part.RUNTIME, update.runtime, update.runtimeVersion, log);
         pending = null;
@@ -255,7 +283,7 @@ public final class PiService extends Service {
         long after = -1;
         while (!Thread.currentThread().isInterrupted()) {
             try {
-                if (state != State.RUNNING && state != State.STARTING) {
+                if (!serverUp()) {
                     after = -1;
                     Thread.sleep(2000);
                     continue;
@@ -325,7 +353,7 @@ public final class PiService extends Service {
 
     /** Marks the server running once the activity has seen it answer. */
     static void markRunning() {
-        if (state == State.STARTING) state = State.RUNNING;
+        runState.markRunning();
     }
 
     private Notification notification() {
@@ -466,8 +494,16 @@ public final class PiService extends Service {
         }
     }
 
+    /** Swiped from Recents: the service goes on; the line says when (PP-656: a swipe came just before a failure screen). */
+    @Override
+    public void onTaskRemoved(Intent rootIntent) {
+        note(logFile(getFilesDir()), "the app was removed from Recents; the service goes on (" + state() + ")");
+        super.onTaskRemoved(rootIntent);
+    }
+
     @Override
     public void onDestroy() {
+        note(logFile(getFilesDir()), "the service stops (" + state() + (server != null ? ", its server asked to stop" : "") + ")");
         Process running = server;
         // Asked to stop, and killed if it has not in time: never left running without its service.
         if (running != null) end(running);

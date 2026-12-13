@@ -38,6 +38,8 @@
     <string name="log_end">End of the log</string>
     <string name="copy_log">Copy log</string>
     <string name="share_log">Share log</string>
+    <string name="restart_app">Restart pi-phone</string>
+    <string name="restarting">Restarting pi-phone…</string>
     <string name="share_log_subject">pi-phone server.log</string>
     <string name="log_copied">The log\'s end is copied.</string>
     <string name="could_not_share_log">Could not share the log</string>

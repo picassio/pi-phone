@@ -194,7 +194,16 @@ files/tmp/        TMPDIR
 - The status screen (`assets/status.html`, `MainActivity.show`): progress, and a failure with its reason, the log's
   last error on top (a `FATAL` line before any other, with the stack under it), Copy log (its last 256 KB) and Share
   log (its last 4 MB as a file through the share sheet: `LogProvider`, not exported, read grant on the intent only),
-  then the log's last 64 KB scrolled to its end (PP-198).
+  then the log's last 64 KB scrolled to its end (PP-198). The last error is looked for only from the newest start on
+  (after the app's `pi-phone app: <time> starting the server (start N)` line, else the server's `pi-phone is running.`),
+  and never in a session's failed answer (`[error] No answer (model_error): …`, a model's or provider's refusal), a
+  `model_error` line, or the app's own lines (PP-656: Antigravity's license refusal from an hour before showed as the
+  last error). A failure has Restart pi-phone (`PiService.restart`: the service stops and starts again, a new start),
+  and the screen keeps watching the state, so a new start takes it back to waiting; Force stop is not the only way out.
+  The runner's state is said only by the newest start (`RunnerState`: each runner's number; a runner from before a
+  restart or a destroyed service never says FAILED or STOPPED over the start that replaced it). server.log gets the
+  service's start and stop, a swipe from Recents, each server start, the runner's failure (`the runtime failed (start
+  N): java.io.IOException: server exited with code 1`) and the failure the screen shows, each with its time.
 - `MainActivity`: starts the service, waits for `GET /` to stop answering 503, reads `ownerToken` from
   `home/.pi-pocket/config.json`, loads `http://127.0.0.1:8787/login?token=...` in a WebView. `GET /` is asked with a
   2 s read limit (`answers()`): a server that runs (the service's state RUNNING, the app reopened) and does not answer

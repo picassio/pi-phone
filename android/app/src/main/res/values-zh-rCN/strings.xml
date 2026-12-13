@@ -37,6 +37,8 @@
     <string name="log_end">日志末尾</string>
     <string name="copy_log">复制日志</string>
     <string name="share_log">分享日志</string>
+    <string name="restart_app">重启 pi-phone</string>
+    <string name="restarting">正在重启 pi-phone…</string>
     <string name="share_log_subject">pi-phone server.log</string>
     <string name="log_copied">已复制日志末尾。</string>
     <string name="could_not_share_log">无法分享日志</string>

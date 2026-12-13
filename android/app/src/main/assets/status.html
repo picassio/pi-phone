@@ -8,6 +8,11 @@
   with the stack under it) at the top, Copy log and Share log (window.PiPhoneApp), and the log's end: the box is
   scrolled to the bottom, where the newest lines are.
 
+  The last error is looked for only from the newest start on (PP-656: the app's "starting the server" line, else the
+  server's "pi-phone is running."), and never in a session's answer that failed ("[error] No answer (model_error): …",
+  a model's or a provider's refusal, not the server's) nor in the app's own lines. Restart pi-phone
+  (window.PiPhoneApp.restart) stops the service and starts it again: Force stop is not the only way out.
+
   MainActivity appends <script>show(state)</script></body></html>.
 -->
 <style>
@@ -29,6 +34,9 @@ pre{align-self:stretch;text-align:left;white-space:pre-wrap;overflow-wrap:anywhe
 .actions{align-self:stretch;display:flex;gap:10px;margin:16px 0 0}
 .actions button{flex:1;min-height:44px;border-radius:10px;border:1px solid rgba(169,177,214,.25);background:#1d1d22;color:#d4d8e8;font:inherit;font-size:14.5px}
 .actions button:active{background:#26262d}
+.actions button.primary{background:#7aa2f7;border-color:#7aa2f7;color:#141414;font-weight:600}
+.actions button.primary:active{background:#6a92e7}
+#restartRow{margin-top:20px}
 body.failed main{justify-content:flex-start;padding-top:56px}body.failed .title{color:#f7768e}
 [hidden]{display:none!important}
 </style></head><body><main>
@@ -40,6 +48,7 @@ body.failed main{justify-content:flex-start;padding-top:56px}body.failed .title{
 <div class='spin' id='spin'></div>
 <div class='title' id='title'></div><div class='note' id='note'></div>
 <div class='bar' id='bar' hidden><i id='fill'></i></div><div class='amount' id='amount'></div>
+<div class='actions' id='restartRow' hidden><button type='button' class='primary' id='restart'></button></div>
 <div class='label' id='errorLabel' hidden></div><pre id='error' hidden></pre>
 <div class='actions' id='actions' hidden><button type='button' id='copy'></button><button type='button' id='share'></button></div>
 <div class='label' id='logLabel' hidden></div><pre id='log' hidden></pre>
@@ -47,12 +56,32 @@ body.failed main{justify-content:flex-start;padding-top:56px}body.failed .title{
 /** Lines that look like an error, and the line of a crash. */
 var ERROR = /Error\b|Exception\b|Unhandled|FATAL|[Uu]ncaught|\berror\b/;
 var CRASH = /^FATAL\b|[Uu]ncaught|JavaScript heap out of memory/;
-/** The log's last error with the stack under it (at most 24 lines), or '': a crash (FATAL) before any other. */
+/** The app's line before each server start (PiService.START_MARK), and the server's once it is up (older logs). */
+var START = /^pi-phone app: \S+ starting the server\b/;
+var RUNNING = /^(?:pi-phone|Pi Pocket) is running\.$/;
+/**
+ * Lines that are not the server's errors: a session's answer that failed (a model's or provider's refusal, a reset),
+ * a wiki capture's model error, and the app's own lines (the screen's note says the app's reason).
+ */
+var NOT_OURS = /^(?:\S+Z )?\[error\] No answer \(|\bmodel_error\b|^pi-phone app: /;
+/** Where the newest start begins in `lines`: after its start line (the app's, else the server's), or 0. */
+function newestStart(lines) {
+  var running = -1;
+  for (var i = lines.length - 1; i >= 0; i--) {
+    if (START.test(lines[i])) return i + 1;
+    if (running < 0 && RUNNING.test(lines[i])) running = i + 1;
+  }
+  return Math.max(running, 0);
+}
+/**
+ * The log's last error from the newest start on, with the stack under it (at most 24 lines), or '': a crash (FATAL)
+ * before any other.
+ */
 function lastError(log) {
   var lines = String(log || '').split('\n');
   var last = -1, crash = -1;
-  for (var i = 0; i < lines.length; i++) {
-    if (/^\s+at\s/.test(lines[i])) continue;
+  for (var i = newestStart(lines); i < lines.length; i++) {
+    if (/^\s+at\s/.test(lines[i]) || NOT_OURS.test(lines[i])) continue;
     if (CRASH.test(lines[i])) crash = i;
     if (ERROR.test(lines[i])) last = i;
   }
@@ -78,10 +107,13 @@ function show(s) {
   var app = window.PiPhoneApp;
   actions.hidden = !s.log || !app || typeof app.shareLog !== 'function';
   copy.textContent = labels.copy || ''; share.textContent = labels.share || '';
+  restartRow.hidden = !s.failed || !labels.restart || !app || typeof app.restart !== 'function';
+  restart.textContent = labels.restart || ''; restart.disabled = false;
   document.body.classList.toggle('failed', !!s.failed);
   // The newest lines are at the end: show them.
   log.scrollTop = log.scrollHeight;
 }
 copy.onclick = function () { window.PiPhoneApp.copyLog(); };
 share.onclick = function () { window.PiPhoneApp.shareLog(); };
+restart.onclick = function () { restart.disabled = true; window.PiPhoneApp.restart(); };
 </script>
