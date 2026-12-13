@@ -1,11 +1,14 @@
 /**
  * Images and dictation through Google Antigravity (PP-556, PP-557), on the sign-in of `antigravity.ts` and in the shape
- * Google's `agy` 1.5.15 sends them (captured 2026-11-23; wiki: resources/antigravity-agy-fingerprint):
+ * Google's `agy` sends them (1.5.15 captured 2026-11-23, 1.5.30 on 2026-12-13; wiki: resources/antigravity-agy-fingerprint):
  *
  * - **Images**: agy's `generate_image` tool is `POST v1internal:generateContent` on Cloud Code with `requestType:
- *   "image_gen"` and the image model `fetchAvailableModels` names (`imageGenerationModelIds`, Gemini 3.1 Flash Image
- *   now): the prompt as text, the images to edit (agy takes three) as inline data after it, one candidate and an aspect
- *   ratio (agy's default 1:1). The pictures come back as inline data.
+ *   "image_gen"` and the image model `fetchAvailableModels` names first (`imageGenerationModelIds`: Nano Banana 3,
+ *   `gemini-nano-banana-3`, then Gemini 3.1 Flash Image, since 2026-12-08): the prompt as text, the images to edit (agy
+ *   takes three) as inline data after it, one candidate and an aspect ratio (agy's default 1:1); nothing else, for Nano
+ *   Banana 3 too (no size, no background). The pictures come back as inline data (Nano Banana 3: a JPEG, 1344x756 at
+ *   16:9). agy 1.5.30 calls the tool from its `image-generator` subagent, so the request's id names that subagent's
+ *   trajectory, never the conversation's (`#imageRequestId`).
  * - **Dictation**: agy's `/voice` streams the mic's 16 kHz pcm16 over gRPC to `aicode.googleapis.com`'s
  *   `PredictionService/BidiGenerateContent` with the transcription model the catalog names (`audioTranscriptionModelIds`,
  *   `models/proactive-observer-v10` now): a setup, an activity start, 40 ms of audio a message, then the end of the
@@ -33,17 +36,16 @@ import { type ClientHttp2Session, type ClientHttp2Stream, connect } from "node:h
 import https from "node:https";
 import type { Socket } from "node:net";
 import tls from "node:tls";
-import type { ConversationId } from "@earendil-works/pi-durable";
 import { AGY_GRPC_TLS, agyTransport } from "./agy-wire.ts";
-import { AGY_HOST, AGY_NAME, AGY_PROVIDER, type AgyAuth, type AgyCatalog, type AgySend, type AgyStep, cloudCodeHeaders, errorText, parseAuth, readText } from "./antigravity.ts";
+import { AGY_HOST, AGY_NAME, AGY_PROVIDER, type AgyAuth, type AgyCatalog, type AgySend, cloudCodeHeaders, errorText, parseAuth, readText } from "./antigravity.ts";
 import { HttpError } from "./errors.ts";
 import { imageType } from "./image-meta.ts";
 
 /** agy's dictation endpoint: gRPC on HTTP/2. */
 export const AGY_DICTATION_URL = "https://aicode.googleapis.com";
 export const AGY_DICTATION_PATH = "/google.gca.aicode.v1alpha.PredictionService/BidiGenerateContent";
-/** agy's gRPC client says this of itself. */
-export const AGY_GRPC_AGENT = "grpc-go/1.86.0-dev";
+/** agy's gRPC client says this of itself (agy 1.5.30's, captured 2026-12-13, PP-655; 1.5.15's was 1.86.0-dev). */
+export const AGY_GRPC_AGENT = "grpc-go/1.87.0-dev";
 /** What dictation hears: 16 kHz mono pcm16, as agy records it (`arecord -f S16_LE -r 16000 -c 1`). */
 export const AGY_PCM_RATE = 16000;
 /** agy's audio message: 40 ms. */
@@ -90,11 +92,6 @@ export interface AgyMediaOptions {
     beforeUse?: (account: string, auth: AgyAuth, wait: boolean) => Promise<void>;
     /** After a media call: agy's read of the account's quota after a turn. */
     afterUse?: (account: string) => void;
-    /**
-     * The agent request a session's tool call came from (its trajectory and step), when the session is on `account`'s
-     * models: a session on another account's (or another provider's) has no trajectory of this account's.
-     */
-    stepOf?: (conversationId: ConversationId, account: string) => Promise<AgyStep | undefined>;
     /** Tests answer for the dictation endpoint (an h2c server). */
     dictationUrl?: string;
     now?: () => number;
@@ -668,13 +665,13 @@ export class AgyMedia {
     }
 
     /**
-     * agy's image request id: `image_gen/<ms>/<the calling trajectory>/<the step after the agent request>`. A session on
-     * Antigravity gives its own; another session has no agy trajectory, so it gets a new one, as a first tool call (step 2).
+     * agy's image request id: `image_gen/<ms>/<trajectory>/<step>`. agy 1.5.30 calls its image tool from its
+     * `image-generator` subagent, a trajectory of its own (captured 2026-12-13, PP-655): its first agent request calls the
+     * tool for a new picture (`image_gen/…/2`), and for an edit it first looks at the images (`image_gen/…/4`). So each
+     * picture gets a new trajectory, whatever session asked, numbered so (1.5.15's tool was the conversation's own).
      */
-    async #imageRequestId(account: string, conversationId: ConversationId | undefined): Promise<string> {
-        const step = conversationId === undefined ? undefined : await this.#options.stepOf?.(conversationId, account).catch(() => undefined);
-
-        return `image_gen/${this.#now()}/${step?.trajectory ?? randomUUID()}/${step === undefined ? 2 : step.step + 1}`;
+    #imageRequestId(edit: boolean): string {
+        return `image_gen/${this.#now()}/${randomUUID()}/${edit ? 4 : 2}`;
     }
 
     /** One picture, or an edit of up to three, as agy's image tool asks for it, on `account` (the original by default). */
@@ -684,7 +681,6 @@ export class AgyMedia {
         inputs: AgyImage[];
         aspect?: string;
         signal?: AbortSignal;
-        conversationId?: ConversationId;
         account?: string;
     }): Promise<AgyImages> {
         if (request.inputs.length > AGY_MAX_INPUTS) {
@@ -700,18 +696,17 @@ export class AgyMedia {
         const account = request.account ?? AGY_PROVIDER;
         const auth = await this.#signedInAuth(account);
 
-        return this.#use(account, auth, true, () => this.#makeImage(account, auth, request, aspect));
+        return this.#use(account, auth, true, () => this.#makeImage(auth, request, aspect));
     }
 
     async #makeImage(
-        account: string,
         auth: AgyAuth,
-        request: { model: string; prompt: string; inputs: AgyImage[]; signal?: AbortSignal; conversationId?: ConversationId },
+        request: { model: string; prompt: string; inputs: AgyImage[]; signal?: AbortSignal },
         aspect: string,
     ): Promise<AgyImages> {
         const body = {
             project: auth.project,
-            requestId: await this.#imageRequestId(account, request.conversationId),
+            requestId: this.#imageRequestId(request.inputs.length > 0),
             request: {
                 contents: [
                     {

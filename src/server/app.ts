@@ -1120,18 +1120,6 @@ export class PocketApp {
                 }
             },
             afterUse: (account) => this.#antigravity.background.afterTurn(account),
-            // A tool call of a session on this Antigravity account's models: the agent request it came from.
-            stepOf: async (id, account) => {
-                const model = (await this.agentState(id))?.model;
-
-                if (model?.provider !== account) {
-                    return undefined;
-                }
-
-                const sessionId = (await this.harness.snapshot(ProviderDoc, id, context))?.sessionId;
-
-                return sessionId === undefined ? undefined : this.#antigravity.lastStep(sessionId);
-            },
             ...options.agyMedia,
             now: () => this.now(),
         });

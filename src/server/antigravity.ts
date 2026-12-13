@@ -7,7 +7,7 @@
  * account that has none yet; a Workspace account (a tier that needs a project of the person's own) is asked for its
  * Google Cloud project, used as gemini-cli uses `GOOGLE_CLOUD_PROJECT` (`ownProject`). From then on the requests go from this server with agy's own shape: its host, User-Agent
  * and headers, its request envelope (project, requestId, labels, sessionId, userAgent, requestType) and its thinking
- * settings per model, as captured from agy 1.5.15 (wiki: resources/antigravity-agy-fingerprint), the way `cc-patch.ts`
+ * settings per model, as captured from agy 1.5.15 and again from 1.5.30 (wiki: resources/antigravity-agy-fingerprint), the way `cc-patch.ts`
  * speaks as Claude Code. Its model list is what `agy models` lists (`fetchAvailableModels`), one model per family with
  * agy's efforts as thinking levels. The stream, tool calls, thinking and pictures are pi-ai's Google conversion
  * (`api/google-shared`), the parts pi-mono v0.70.6's `google-gemini-cli.ts` (MIT) had of its own.
@@ -61,9 +61,9 @@ import { foldDateNotes } from "./message-dates.ts";
 
 export const AGY_PROVIDER = "google-antigravity";
 export const AGY_NAME = "Google Antigravity";
-/** The agy release whose requests these are, and its build: in the User-Agent. Raise both with agy's. */
-export const AGY_VERSION = "1.5.15";
-export const AGY_BUILD = "1027820220";
+/** The agy release whose requests these are, and its build: in the User-Agent. Raise both with agy's (PP-655: 1.5.30). */
+export const AGY_VERSION = "1.5.30";
+export const AGY_BUILD = "1042669935";
 
 /**
  * A Cloud Code answer's finish reason, as pi-ai's `mapStopReasonString` said before Pi 1.7 left it out: `STOP` ends the
@@ -112,8 +112,10 @@ const GCP_SCOPES = SCOPES.filter((scope) => !scope.endsWith("/auth/aicode"));
 // token request); an installed app's client secret, never logged.
 const GCP_CLIENT_ID = atob("ODg0MzU0OTE5MDUyLTM2dHJjMWpqYjN0Z3VpYWMzMm92NmNvZDI2OGM1YmxoLmFwcHMuZ29vZ2xldXNlcmNvbnRlbnQuY29t");
 const GCP_CLIENT_SECRET = atob("R09DU1BYLTlZUVdwRjdSV0RDMFFUZGotWXhLTXdSMFp0c1g=");
-/** What agy's labels say of the agent that made a Gemini Enterprise turn. */
+/** What agy's labels say of the agent that made a Gemini Enterprise turn (agy 1.5.18). */
 const TRAJECTORY_SOURCE = "cortex_trajectory_source_cli";
+/** And of a Google sign-in's turn: agy 1.5.30 labels it too, in capitals (captured 2026-12-13, PP-655). */
+const CONSUMER_TRAJECTORY_SOURCE = "CORTEX_TRAJECTORY_SOURCE_CLI";
 /** How long an account's first project may take Google to set up, and how often it is asked. */
 const ONBOARD_TRIES = 24;
 const ONBOARD_EVERY_MS = 5_000;
@@ -489,7 +491,7 @@ const businessPlace = (auth: AgyAuth, enterprise: AgyEnterprise): string =>
 const catalogBody = (auth: AgyAuth): Record<string, unknown> =>
     auth.enterprise === undefined ? { project: auth.project } : { project: auth.project, entitlement: { userTier: auth.enterprise.userTier }, location: auth.enterprise.location };
 
-/** A stable UUID-shaped id from a seed: agy's cascade and trajectory ids for one session and one turn. */
+/** A stable UUID-shaped id from a seed: agy's cascade and trajectory ids for one session. */
 function uuidFrom(seed: string): string {
     const hex = createHash("sha256").update(seed).digest("hex");
 
@@ -694,13 +696,10 @@ export function antigravityProvider(options: AgyOptions = {}): Provider {
     return antigravity(options).provider;
 }
 
-/** A conversation's last agent request: its trajectory and the number its `requestId` ends with. */
-export type AgyStep = { trajectory: string; step: number };
-
 /**
  * What `antigravity()` gives the app: the provider, and what agy's other features share with it, as in one agy. Each
  * account (`google-antigravity` and the more accounts of `accounts.ts`, `google-antigravity~<slug>`) has its own
- * catalog, background reads and telemetry, keyed by its provider id; the transport and the conversations' steps are one.
+ * catalog, background reads and telemetry, keyed by its provider id; the transport is one.
  */
 export type AgyRuntime = {
     /** The original account's provider. */
@@ -716,8 +715,6 @@ export type AgyRuntime = {
     send: AgySend;
     /** The model list Google gave an account last (refreshed by its background reads), asked once when there is none. */
     catalog: (account: string, auth: AgyAuth, signal?: AbortSignal) => Promise<AgyCatalog>;
-    /** A conversation's last agent request (by Pi's provider session id), for the ids of a tool call it made. */
-    lastStep: (sessionId: string) => AgyStep | undefined;
     /** Clearcut telemetry client for session events of the original account (PP-559). */
     clearcut: ClearcutClient;
     /** An account's Clearcut client, on that account's own token. */
@@ -725,9 +722,6 @@ export type AgyRuntime = {
     /** The app closes: no more background reads nor telemetry, for any account. */
     close: () => void;
 };
-
-/** How many conversations' last steps are kept. */
-const STEPS_KEPT = 200;
 
 /** The provider, and agy's background reads, transport and catalog it shares with Antigravity's media. */
 export function antigravity(options: AgyOptions = {}): AgyRuntime {
@@ -738,8 +732,6 @@ export function antigravity(options: AgyOptions = {}): AgyRuntime {
     /** The last model list Google gave each account, for each request's model and settings; asked once after a start. */
     const catalogs = new Map<string, AgyCatalog>();
     const asking = new Map<string, Promise<AgyCatalog>>();
-    /** Each conversation's last agent request, newest last. */
-    const steps = new Map<string, AgyStep>();
 
     // Clearcut telemetry clients (PP-559), one per account on its own token: usage events to play.googleapis.com as agy sends them.
     const clearcuts = new Map<string, ClearcutClient>();
@@ -1236,23 +1228,6 @@ export function antigravity(options: AgyOptions = {}): AgyRuntime {
                         ? { body: requestBody(model, normalized, auth.project, agyId, info, streamOptions), headers: {} }
                         : enterpriseRequest(model, normalized, agyId, info, enterprise.userTier, streamOptions);
                 const body = made.body;
-                const sessionId = streamOptions?.sessionId;
-                const id = typeof body.requestId === "string" ? /^agent\/[^/]+\/\d+\/([^/]+)\/(\d+)$/.exec(body.requestId) : null;
-
-                // A tool this request calls (agy's image tool) names the trajectory and the step after it.
-                if (sessionId !== undefined && id !== null) {
-                    steps.delete(sessionId);
-                    steps.set(sessionId, { trajectory: id[1]!, step: Number(id[2]) });
-
-                    for (const oldest of steps.keys()) {
-                        if (steps.size <= STEPS_KEPT) {
-                            break;
-                        }
-
-                        steps.delete(oldest);
-                    }
-                }
-
                 const payload = (await streamOptions?.onPayload?.(body, model)) ?? body;
                 const json = JSON.stringify(payload);
                 const response = await retryProviderRequest(
@@ -1462,7 +1437,6 @@ export function antigravity(options: AgyOptions = {}): AgyRuntime {
         background,
         send,
         catalog: catalogFor,
-        lastStep: (sessionId) => steps.get(sessionId),
         clearcut,
         clearcutFor,
         close: () => {
@@ -1533,21 +1507,28 @@ export function enterpriseRequest(
     };
 }
 
-/** A turn's ids as agy makes them, stable per session and turn: the session's cascade, the turn's trajectory, its calls so far. */
-function turnIds(context: TranscriptContext, sessionId: string | undefined): { cascade: string; trajectory: string; calls: number } {
+/**
+ * A request's ids as agy makes them, stable per session: the session's cascade and trajectory, and the model calls made in
+ * it so far. agy's conversation is one trajectory across the person's messages (captured from agy 1.5.15's and 1.5.30's
+ * TUI: `<T>/1`, `<T>/3` and, at the next message, `<T>/5`, its `request_id` `<T>-0`, `-1`, `-2`); before PP-655 each
+ * message here began a trajectory of its own, numbered from its first call, which agy never sends.
+ */
+function turnIds(context: TranscriptContext, sessionId: string | undefined): { cascade: string; trajectory: string; calls: number; lastExecution?: string } {
     const turns = context.messages.filter((message) => message.role === "user").length;
-    const lastUser = context.messages.findLastIndex((message) => message.role === "user");
 
     return {
         cascade: sessionId === undefined ? randomUUID() : uuidFrom(`cascade:${sessionId}`),
-        trajectory: sessionId === undefined ? randomUUID() : uuidFrom(`trajectory:${sessionId}:${turns}`),
-        calls: context.messages.slice(lastUser + 1).filter((message) => message.role === "assistant").length,
+        trajectory: sessionId === undefined ? randomUUID() : uuidFrom(`trajectory:${sessionId}`),
+        calls: context.messages.filter((message) => message.role === "assistant").length,
+        // From the person's second message on, agy's labels name the run of the one before (`last_execution_id`, a
+        // UUID; in agy 1.5.15's and 1.5.30's captures alike).
+        ...(turns < 2 ? {} : { lastExecution: sessionId === undefined ? randomUUID() : uuidFrom(`execution:${sessionId}:${turns - 1}`) }),
     };
 }
 
 /**
- * agy's request for one turn. Its ids are made as agy makes them: the session is a cascade, each of the person's
- * messages a trajectory, each call in it a step; here they are stable per session and turn.
+ * agy's request for one call. Its ids are made as agy makes them: the session is a cascade and a trajectory, each content
+ * a step (`turnIds`); here they are stable per session.
  */
 export function requestBody(
     model: Model<Api>,
@@ -1563,12 +1544,7 @@ export function requestBody(
     const systemText = system === undefined ? "" : getSystemMessageText(system);
     const tools = getCurrentTools(context.messages);
     const claude = info.modelProvider === "MODEL_PROVIDER_ANTHROPIC";
-    const sessionId = options?.sessionId;
-    const turns = context.messages.filter((message) => message.role === "user").length;
-    const lastUser = context.messages.findLastIndex((message) => message.role === "user");
-    const calls = context.messages.slice(lastUser + 1).filter((message) => message.role === "assistant").length;
-    const cascade = sessionId === undefined ? randomUUID() : uuidFrom(`cascade:${sessionId}`);
-    const trajectory = sessionId === undefined ? randomUUID() : uuidFrom(`trajectory:${sessionId}:${turns}`);
+    const { cascade, trajectory, calls, lastExecution } = turnIds(context, options?.sessionId);
     const step = Math.max(0, contents.length - 1);
     const toolChoice = typeof options?.toolChoice === "string" && options.toolChoice !== "auto" ? options.toolChoice : undefined;
 
@@ -1582,17 +1558,19 @@ export function requestBody(
             ...(tools.length === 0 || toolChoice === undefined ? {} : { toolConfig: { functionCallingConfig: { mode: mapToolChoice(toolChoice) } } }),
             labels: {
                 cascade_id: cascade,
+                ...(lastExecution === undefined ? {} : { last_execution_id: lastExecution }),
                 last_step_index: String(step),
                 model_enum: info.model ?? "",
                 request_id: `${trajectory}-${calls}`,
                 root_cascade_id: cascade,
                 trajectory_id: trajectory,
+                trajectory_source: CONSUMER_TRAJECTORY_SOURCE,
                 used_claude: String(claude),
                 used_claude_conservative: String(claude),
                 used_non_gemini_model: String(info.modelProvider !== "MODEL_PROVIDER_GOOGLE"),
             },
             generationConfig: generationConfig(info),
-            sessionId: numericId(sessionId),
+            sessionId: numericId(options?.sessionId),
         },
         model: agyId,
         userAgent: "antigravity",

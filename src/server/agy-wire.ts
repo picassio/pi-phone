@@ -1,18 +1,21 @@
 /**
- * How Google Antigravity's requests go on the wire (PP-558, under PP-555): as Google's `agy` CLI 1.5.15 sends them, a Go
- * 1.28 binary, measured on the owner's devbox on 2026-11-23 (a local proxy read agy's ClientHello inside each tunnel and
- * relayed the bytes unchanged; mitmproxy read the requests; wiki: resources/antigravity-agy-fingerprint).
+ * How Google Antigravity's requests go on the wire (PP-558, under PP-555): as Google's `agy` CLI sends them, a Go 1.28
+ * binary, measured on the owner's devbox on 2026-11-23 (agy 1.5.15) and again on 2026-12-13 (agy 1.5.30, PP-655; a local
+ * proxy read agy's ClientHello inside each tunnel and relayed the bytes unchanged; mitmproxy read the requests; wiki:
+ * resources/antigravity-agy-fingerprint). The requests go on Go's own TLS (`agy-tls-proxy.ts`) when its program is
+ * there; this file's TLS is the fallback.
  *
  * - HTTP/1.1, as agy speaks to `daily-cloudcode-pa`, `aicode`, `www.googleapis.com` and `oauth2.googleapis.com` (its
  *   ClientHello offers only `http/1.1` there; it speaks HTTP/2 only to Clearcut and gstatic, which this server never asks).
  * - Headers as Go's `net/http` writes them: `Host`, `User-Agent`, `Content-Length`, the rest by name, then the transport's
  *   `Accept-Encoding: gzip`; no `Connection` header, and the connection kept open. Node's own client (`node:https`) is
  *   used, not undici, which writes `connection: keep-alive` first and `content-length` last whatever it is given.
- * - TLS as close to Go's ClientHello as OpenSSL lets Node say it: the same cipher suites, groups (X25519MLKEM768 and
- *   X25519 key shares), signature algorithms, ALPN, status_request, no session ticket, no encrypt-then-MAC, no resumption.
+ * - TLS as close to Go's ClientHello as OpenSSL lets Node say it: the same cipher suites, groups (agy 1.5.30: P-384 and
+ *   P-521 before X25519 and P-256, key shares X25519MLKEM768 and P-384), signature algorithms, ALPN, status_request, no
+ *   session ticket, no encrypt-then-MAC, no resumption, no `signature_algorithms_cert` (agy 1.5.30 sends none either).
  *   What OpenSSL does not let Node change stays Node's (DESIGN.md lists it): the TLS 1.3 suites come first, the extension
- *   order, `psk_key_exchange_modes` always sent, no `signed_certificate_timestamp` nor `signature_algorithms_cert`, and
- *   with OpenSSL 3.5 three EC point formats instead of one (the phone's OpenSSL 3.6 sends one, as Go).
+ *   order, `psk_key_exchange_modes` always sent, no `signed_certificate_timestamp` nor GREASE `encrypted_client_hello`,
+ *   and with OpenSSL 3.5 three EC point formats instead of one (the phone's OpenSSL 3.6 sends one, as Go).
  *
  * agy also reads in the background while it runs, and so does this server while the provider is in use (`AgyBackground`):
  * the reads agy makes when it starts, its config every minute, its project and models every six minutes, the account's
@@ -26,7 +29,7 @@ import type { IncomingMessage } from "node:http";
 import { pipeline } from "node:stream";
 import { createGunzip } from "node:zlib";
 
-/** agy's ClientHello, in Node's TLS options (measured from agy 1.5.15, Go 1.28, 2026-11-23). */
+/** agy's ClientHello, in Node's TLS options (measured from agy 1.5.30, Go 1.28 of 2026-12-07, on 2026-12-13). */
 export const AGY_TLS = {
     // Go's order: ECDHE GCM, ChaCha20, then CBC; OpenSSL puts the TLS 1.3 suites first whatever the order given.
     ciphers: [
@@ -44,8 +47,9 @@ export const AGY_TLS = {
         "ECDHE-ECDSA-AES256-SHA",
         "ECDHE-RSA-AES256-SHA",
     ].join(":"),
-    // `*` marks the groups with a key share, as Go sends them: X25519MLKEM768 and X25519.
-    ecdhCurve: "*X25519MLKEM768:SecP256r1MLKEM768:SecP384r1MLKEM1024:*X25519:P-256:P-384:P-521",
+    // `*` marks the groups with a key share, as Go 1.28 sends them: X25519MLKEM768 and P-384 (Go 1.27: X25519, and
+    // X25519 and P-256 before P-384 and P-521).
+    ecdhCurve: "*X25519MLKEM768:SecP256r1MLKEM768:SecP384r1MLKEM1024:*P-384:P-521:X25519:P-256",
     sigalgs: [
         "mldsa44",
         "mldsa65",
@@ -172,7 +176,9 @@ export type AgyRead =
     | "cascadeNuxes";
 
 /**
- * What agy 1.5.15 reads when it starts, in its order (its parts start together and some ask twice). Left out: the
+ * What agy 1.5.30 reads when its TUI starts, in its order (its parts start together and some ask twice; captured
+ * 2026-12-13, PP-655: one `loadCodeAssist` fewer than 1.5.15's, the quota right after the models, the second user info
+ * and the experiments earlier, `cascadeNuxes` near the end; the updater's manifest left out too). Left out: the
  * account's picture (lh3.googleusercontent.com) and gstatic's plugin lists, which its screen draws.
  */
 export const AGY_START: readonly AgyRead[] = [
@@ -182,17 +188,16 @@ export const AGY_START: readonly AgyRead[] = [
     "fetchUserInfo",
     "retrieveUserQuotaSummary",
     "fetchAvailableModels",
+    "retrieveUserQuotaSummary",
+    "loadCodeAssist",
+    "userinfo",
+    "fetchUserInfo",
     "listExperiments",
     "fetchConfig",
     "fetchConfig",
     "loadCodeAssist",
     "retrieveUserQuotaSummary",
-    "userinfo",
     "cascadeNuxes",
-    "loadCodeAssist",
-    "fetchUserInfo",
-    "retrieveUserQuotaSummary",
-    "loadCodeAssist",
     "retrieveUserQuotaSummary",
 ];
 

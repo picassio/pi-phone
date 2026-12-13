@@ -394,8 +394,8 @@
 - **图片。** `image_generate` 生成和编辑图片（一次最多编辑五张；一次生成 1 到 4 张；1:1、16:9、9:16、4:3 或 3:4），
   使用你在 **菜单 › 图片**（`image.model`）中选择的模型：通过 ChatGPT 登录的 *ChatGPT Images*（`openai-codex/gpt-image-2.5`，由 ChatGPT 自行选择模型和画质；计入套餐，花费中按张数统计）、
   OpenRouter 的图片模型如 Nano Banana（`google/gemini-*-image`；显示每百万图片 token 的价格，费用计入会话），
-  登录 Google Antigravity 后它的图片模型（Gemini 3.1 Flash Image，按 agy 的方式请求；计入其套餐；一次最多编辑三张），
-  或在提供商中标记为 **生成图片** 的你自己提供商的模型。*自动* 在已登录 ChatGPT 时用 ChatGPT 的，否则用 OpenRouter 的第一个，再否则用 Antigravity 的。
+  登录 Google Antigravity 后它的图片模型（Nano Banana 3 或 Gemini 3.1 Flash Image，按其套餐列出的为准，按 agy 的方式请求；计入其套餐；一次最多编辑三张），
+  或在提供商中标记为 **生成图片** 的你自己提供商的模型。*自动* 在已登录 ChatGPT 时用 ChatGPT 的，否则用 OpenRouter 的第一个，再否则用 Antigravity 的第一个（Nano Banana 3）。
   Pi 可以为某张图片指定其他模型。图片保存在会话工作的地方（包括其他机器上）的 `images/` 中，按提示词命名，
   第一张同时保存为 `images/latest.png`，并在聊天中显示；Pi 只拿到路径和费用，不拿图片本身，所以不占用上下文。
   涉及真实人物的图片（某人的照片、某个具名人物的肖像）会先在卡片上问你。当会话自己的模型能生成图片时，

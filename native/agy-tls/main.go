@@ -1,5 +1,11 @@
 // agy-tls: Google Antigravity's requests made with Go's own HTTP and TLS stack, as agy (a Go program) makes them, so the
-// handshake and the request line up with agy's (PP-559; measured against agy 1.5.15: JA4 t13d1312h1_f57a46bbacb6_f50d94e863eb).
+// handshake and the request line up with agy's (PP-559; measured against agy 1.5.30, built with Go 1.28 of 2026-12-07:
+// JA4 t13d1312h1_f57a46bbacb6_3f0b252f59a9, PP-655).
+//
+// agy 1.5.30's ClientHello is Go 1.28's default one, which Go 1.27 cannot send: the groups X25519MLKEM768,
+// SecP256r1MLKEM768, SecP384r1MLKEM1024, then P-384, P-521, X25519, P-256, key shares X25519MLKEM768 and P-384, a GREASE
+// encrypted_client_hello, and no signature_algorithms_cert. So it is built with Go at that commit
+// (scripts/build-agy-tls.sh), and the groups are Go's defaults: a CurvePreferences given here would drop the P-384 share.
 //
 // Usage: agy-tls <socket-path> [--allow=host:port ...]
 //
@@ -32,18 +38,6 @@ import (
 
 	"golang.org/x/net/http2"
 )
-
-// agy's key exchange groups, in its order: X25519MLKEM768, SecP256r1MLKEM768, SecP384r1MLKEM1024, X25519, P-256,
-// P-384, P-521. The ML-KEM ones need Go 1.26 or later (go.mod).
-var agyCurves = []tls.CurveID{
-	tls.X25519MLKEM768,
-	tls.SecP256r1MLKEM768,
-	tls.SecP384r1MLKEM1024,
-	tls.X25519,
-	tls.CurveP256,
-	tls.CurveP384,
-	tls.CurveP521,
-}
 
 // Headers of the socket's request that are not the upstream request's.
 var hopByHop = map[string]bool{
@@ -81,11 +75,11 @@ func dial(ctx context.Context, network, addr string) (net.Conn, error) {
 // HTTP/1.1 client for Cloud Code API calls (agy's main traffic).
 var client = &http.Client{
 	Transport: &http.Transport{
+		// Go's default groups and key shares, as agy's (see above).
 		TLSClientConfig: &tls.Config{
-			MinVersion:       tls.VersionTLS12,
-			MaxVersion:       tls.VersionTLS13,
-			CurvePreferences: agyCurves,
-			NextProtos:       []string{"http/1.1"},
+			MinVersion: tls.VersionTLS12,
+			MaxVersion: tls.VersionTLS13,
+			NextProtos: []string{"http/1.1"},
 		},
 		Proxy:               http.ProxyFromEnvironment,
 		DialContext:         dial,
@@ -103,10 +97,9 @@ var client = &http.Client{
 var clientH2 = &http.Client{
 	Transport: &http2.Transport{
 		TLSClientConfig: &tls.Config{
-			MinVersion:       tls.VersionTLS12,
-			MaxVersion:       tls.VersionTLS13,
-			CurvePreferences: agyCurves,
-			NextProtos:       []string{"h2"},
+			MinVersion: tls.VersionTLS12,
+			MaxVersion: tls.VersionTLS13,
+			NextProtos: []string{"h2"},
 		},
 		DialTLSContext: func(ctx context.Context, network, addr string, cfg *tls.Config) (net.Conn, error) {
 			// Use our custom dialer for DNS resolution on Android
@@ -116,11 +109,10 @@ var clientH2 = &http.Client{
 			}
 			host, _, _ := net.SplitHostPort(addr)
 			tlsConn := tls.Client(rawConn, &tls.Config{
-				MinVersion:       tls.VersionTLS12,
-				MaxVersion:       tls.VersionTLS13,
-				CurvePreferences: agyCurves,
-				NextProtos:       []string{"h2"},
-				ServerName:       host,
+				MinVersion: tls.VersionTLS12,
+				MaxVersion: tls.VersionTLS13,
+				NextProtos: []string{"h2"},
+				ServerName: host,
 			})
 			if err := tlsConn.HandshakeContext(ctx); err != nil {
 				rawConn.Close()

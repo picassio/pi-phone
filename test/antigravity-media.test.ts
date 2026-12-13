@@ -69,12 +69,17 @@ test("a picture is asked for as agy's image tool asks: generateContent, image_ge
     const { sent, send } = cloudCode((request) => (request.url.endsWith(":fetchAvailableModels") ? { body: JSON.stringify(CATALOG) } : imageAnswer()));
     const media = new AgyMedia({ apiKey: async () => AUTH, send, now: () => 1_795_438_869_238 });
 
-    assert.deepEqual(await media.imageModels(), [{ id: "gemini-3.1-flash-image", name: "Gemini 3.1 Flash Image" }]);
-    assert.deepEqual(await media.imageModels(), [{ id: "gemini-3.1-flash-image", name: "Gemini 3.1 Flash Image" }]);
+    const listed = [
+        { id: "gemini-nano-banana-3", name: "Nano Banana 3" },
+        { id: "gemini-3.1-flash-image", name: "Gemini 3.1 Flash Image" },
+    ];
+
+    assert.deepEqual(await media.imageModels(), listed, "the catalog's image models in its order: Nano Banana 3 first");
+    assert.deepEqual(await media.imageModels(), listed);
     assert.equal(sent.filter((each) => each.url.endsWith(":fetchAvailableModels")).length, 1, "the catalog is kept an hour");
     assert.deepEqual(JSON.parse(sent[0]!.body), { project: "aicode-consumers" });
 
-    const made = await media.makeImage({ model: "gemini-3.1-flash-image", prompt: "a red bicycle", inputs: [] });
+    const made = await media.makeImage({ model: "gemini-nano-banana-3", prompt: "a red bicycle", inputs: [] });
     const request = sent.at(-1)!;
     const body = JSON.parse(request.body) as Record<string, unknown>;
 
@@ -91,35 +96,26 @@ test("a picture is asked for as agy's image tool asks: generateContent, image_ge
     assert.deepEqual(Object.keys(body), ["project", "requestId", "request", "model", "userAgent", "requestType"]);
     assert.match(String(body.requestId), /^image_gen\/1795438869238\/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\/2$/);
     assert.deepEqual(body.request, { contents: [{ role: "user", parts: [{ text: "a red bicycle" }] }], generationConfig: { candidateCount: 1, imageConfig: { aspectRatio: "1:1" } } });
-    assert.deepEqual([body.project, body.model, body.userAgent, body.requestType], ["aicode-consumers", "gemini-3.1-flash-image", "antigravity", "image_gen"]);
+    // agy 1.5.30's Nano Banana 3 request is 1.5.15's shape: nothing more (no size, no background).
+    assert.deepEqual([body.project, body.model, body.userAgent, body.requestType], ["aicode-consumers", "gemini-nano-banana-3", "antigravity", "image_gen"]);
     assert.equal(made.images.length, 1);
     assert.equal(made.images[0]!.mimeType, "image/png", "the type is the bytes', whatever Google says");
     assert.deepEqual(made.tokens, { input: 72, output: 1607 });
 
-    await media.makeImage({ model: "gemini-3.1-flash-image", prompt: "make the wall blue", inputs: [{ mimeType: "image/png", data: new Uint8Array(PNG) }], aspect: "16:9" });
-    const edit = JSON.parse(sent.at(-1)!.body) as { request: unknown };
+    await media.makeImage({ model: "gemini-nano-banana-3", prompt: "make the wall blue", inputs: [{ mimeType: "image/png", data: new Uint8Array(PNG) }], aspect: "16:9" });
+    const edit = JSON.parse(sent.at(-1)!.body) as { request: unknown; requestId: string };
 
     assert.deepEqual(edit.request, {
         contents: [{ role: "user", parts: [{ text: "make the wall blue" }, { inlineData: { mimeType: "image/png", data: PNG.toString("base64") } }] }],
         generationConfig: { candidateCount: 1, imageConfig: { aspectRatio: "16:9" } },
     });
 
-    // A tool call of a session on Antigravity: agy's trajectory, and the step after the agent request that made it.
-    const steps: unknown[] = [];
-    const inSession = new AgyMedia({
-        apiKey: async () => AUTH,
-        send,
-        now: () => 1_795_438_869_238,
-        stepOf: async (id) => {
-            steps.push(id);
+    // agy 1.5.30 asks from its image-generator subagent's own trajectory (PP-655): a new one for each picture, at step 2
+    // for a new picture (the subagent's first request calls the tool) and 4 for an edit (it looks at the images first).
+    const trajectory = (requestId: string) => requestId.split("/")[2];
 
-            return { trajectory: "699a07fe-d017-4e54-aa86-9895b92c0a0d", step: 3 };
-        },
-    });
-
-    await inSession.makeImage({ model: "gemini-3.1-flash-image", prompt: "x", inputs: [], conversationId: 7 as never });
-    assert.equal((JSON.parse(sent.at(-1)!.body) as { requestId: string }).requestId, "image_gen/1795438869238/699a07fe-d017-4e54-aa86-9895b92c0a0d/4");
-    assert.deepEqual(steps, [7]);
+    assert.match(edit.requestId, /^image_gen\/1795438869238\/[0-9a-f-]{36}\/4$/);
+    assert.notEqual(trajectory(edit.requestId), trajectory(String(body.requestId)), "each picture its own trajectory");
 
     const four = Array.from({ length: 4 }, () => ({ mimeType: "image/png", data: new Uint8Array(PNG) }));
 
@@ -137,7 +133,6 @@ test("a picture on one more account (accounts.ts) is made on its own sign-in, ca
     const WORK_AUTH = JSON.stringify({ token: "ya29.work", project: "work-project", userAgent: UA });
     const { sent, send } = cloudCode((request) => (request.url.endsWith(":fetchAvailableModels") ? { body: JSON.stringify(CATALOG) } : imageAnswer()));
     const used: string[] = [];
-    const steps: unknown[][] = [];
     const media = new AgyMedia({
         apiKey: async (account) => (account === WORK ? WORK_AUTH : account === AGY_PROVIDER ? AUTH : undefined),
         accounts: async () => [{ id: AGY_PROVIDER }, { id: WORK, name: "Work" }],
@@ -145,26 +140,20 @@ test("a picture on one more account (accounts.ts) is made on its own sign-in, ca
         now: () => 1_795_438_869_238,
         beforeUse: async (account) => void used.push(`before ${account}`),
         afterUse: (account) => void used.push(`after ${account}`),
-        stepOf: async (id, account) => {
-            steps.push([id, account]);
-
-            return account === WORK ? { trajectory: "0b1f3d6e-0000-4000-8000-000000000001", step: 5 } : undefined;
-        },
     });
 
     assert.deepEqual(await media.accounts(), [{ id: AGY_PROVIDER }, { id: WORK, name: "Work" }]);
-    assert.deepEqual(await media.imageModels(WORK), [{ id: "gemini-3.1-flash-image", name: "Gemini 3.1 Flash Image" }]);
+    assert.deepEqual((await media.imageModels(WORK)).map((each) => each.id), ["gemini-nano-banana-3", "gemini-3.1-flash-image"]);
     assert.equal(sent.at(-1)!.headers.Authorization, "Bearer ya29.work", "its catalog asked on its token");
     await media.imageModels(AGY_PROVIDER);
     assert.equal(sent.at(-1)!.headers.Authorization, "Bearer ya29.live", "each account's catalog is kept apart");
 
-    await media.makeImage({ account: WORK, model: "gemini-3.1-flash-image", prompt: "x", inputs: [], conversationId: 9 as never });
+    await media.makeImage({ account: WORK, model: "gemini-nano-banana-3", prompt: "x", inputs: [] });
     const request = sent.at(-1)!;
 
     assert.equal(request.headers.Authorization, "Bearer ya29.work");
     assert.equal((JSON.parse(request.body) as { project: string }).project, "work-project");
-    assert.equal((JSON.parse(request.body) as { requestId: string }).requestId, "image_gen/1795438869238/0b1f3d6e-0000-4000-8000-000000000001/6");
-    assert.deepEqual(steps, [[9, WORK]]);
+    assert.match((JSON.parse(request.body) as { requestId: string }).requestId, /^image_gen\/1795438869238\/[0-9a-f-]{36}\/2$/);
     assert.deepEqual(used, [`before ${WORK}`, `after ${WORK}`]);
 
     // Not signed in: it says which account.
@@ -230,7 +219,8 @@ test("speech goes as agy's /voice sends it: gRPC headers, the setup with the cat
 
         assert.deepEqual(
             [headers[":method"], headers[":path"], headers["content-type"], headers["user-agent"], headers.te, headers.authorization],
-            ["POST", "/google.gca.aicode.v1alpha.PredictionService/BidiGenerateContent", "application/grpc", "grpc-go/1.86.0-dev", "trailers", "Bearer ya29.live"],
+            // agy 1.5.30's grpc-go (captured 2026-12-13, PP-655; 1.5.15's said 1.86.0-dev).
+            ["POST", "/google.gca.aicode.v1alpha.PredictionService/BidiGenerateContent", "application/grpc", "grpc-go/1.87.0-dev", "trailers", "Bearer ya29.live"],
         );
         // grpc-go's order on the wire: the pseudo-headers, content-type, user-agent, te, then the call's metadata.
         assert.deepEqual(
@@ -341,11 +331,14 @@ test("in the app: Antigravity's image model, its transcription and its dictation
 
         assert.deepEqual(
             models.filter((each) => each.provider === AGY_PROVIDER).map((each) => [each.id, each.name]),
-            [["google-antigravity/gemini-3.1-flash-image", "Gemini 3.1 Flash Image"]],
+            [
+                ["google-antigravity/gemini-nano-banana-3", "Nano Banana 3"],
+                ["google-antigravity/gemini-3.1-flash-image", "Gemini 3.1 Flash Image"],
+            ],
         );
         const choice = await app.images.resolve();
 
-        assert.equal(choice.id, "google-antigravity/gemini-3.1-flash-image");
+        assert.equal(choice.id, "google-antigravity/gemini-nano-banana-3", "auto: Antigravity's first, Nano Banana 3");
         const made = await app.images.generate(choice, { prompt: "a red bicycle", inputs: [], aspect: "16:9", count: 1 });
 
         assert.equal(made.images.length, 1);
@@ -353,7 +346,8 @@ test("in the app: Antigravity's image model, its transcription and its dictation
         assert.deepEqual((JSON.parse(sent.at(-1)!.body) as { request: { generationConfig: unknown } }).request.generationConfig, { candidateCount: 1, imageConfig: { aspectRatio: "16:9" } });
         assert.ok(sent.some((each) => each.url.endsWith(":retrieveUserQuotaSummary")), "a media call starts agy's background reads, as a turn does");
 
-        // A session on Antigravity calls image_generate: the image request names its trajectory and the next step, as agy's.
+        // A session on Antigravity calls image_generate: the session's steps go on around it, the image request is a new
+        // trajectory's step 2, as agy 1.5.30's image-generator subagent sends it.
         const id = await newSession(app);
         const agyModel = (await app.modelList()).find((each) => each.provider === AGY_PROVIDER)!;
 
@@ -369,7 +363,8 @@ test("in the app: Antigravity's image model, its transcription and its dictation
             ["agent", "image_gen", "agent"],
         );
         assert.deepEqual([ids[0]![4], ids[1]![3], ids[2]![4]], ["1", "2", "3"], "agent/1, image_gen/2, agent/3: agy's steps");
-        assert.equal(ids[1]![2], ids[0]![3], "the image request names the calling trajectory");
+        // agy 1.5.30's image tool is its image-generator subagent's: the image request names a trajectory of its own.
+        assert.notEqual(ids[1]![2], ids[0]![3], "not the calling trajectory");
         assert.equal(ids[2]![3], ids[0]![3]);
 
         // Menu › Audio: Antigravity's transcription is one to pick now.

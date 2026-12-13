@@ -644,9 +644,9 @@ dự án thật.</sub>
   nhập ChatGPT (`openai-codex/gpt-image-2.5`, ChatGPT tự chọn model và độ nét; tính vào gói, Chi phí đếm số hình), một mô hình hình ảnh của OpenRouter như Nano Banana
   (`google/gemini-*-image`; hiển giá theo triệu token hình ảnh, chi phí tính vào phiên), hoặc một mô hình của nhà
   cung cấp riêng được đánh dấu **Tạo hình ảnh** trong Nhà cung cấp, hoặc mô hình hình ảnh của Google Antigravity khi
-  bạn đã đăng nhập nó (Gemini 3.1 Flash Image, gửi đúng như agy gửi; tính vào gói của nó; sửa tối đa ba hình một lần).
-  *Tự động* là của ChatGPT khi bạn đã đăng nhập, nếu không thì mô hình đầu tiên của OpenRouter, rồi tới của
-  Antigravity. Pi có thể dùng mô hình khác cho một hình. Hình được lưu nơi phiên
+  bạn đã đăng nhập nó (Nano Banana 3 hoặc Gemini 3.1 Flash Image, theo danh sách gói của nó, gửi đúng như agy gửi;
+  tính vào gói của nó; sửa tối đa ba hình một lần). *Tự động* là của ChatGPT khi bạn đã đăng nhập, nếu không thì mô
+  hình đầu tiên của OpenRouter, rồi tới mô hình đầu tiên của Antigravity (Nano Banana 3). Pi có thể dùng mô hình khác cho một hình. Hình được lưu nơi phiên
   làm việc (cả trên máy khác) trong `images/`, đặt tên theo prompt, hình đầu còn là `images/latest.png`, và hiển thị
   trong cuộc trò chuyện; Pi chỉ nhận đường dẫn và chi phí, không nhận hình, nên không tốn ngữ cảnh. Hình về một
   người có thật (ảnh của ai đó, chân dung một người có tên) sẽ hỏi bạn trên một thẻ trước. Khi mô hình của phiên

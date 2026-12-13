@@ -5,14 +5,21 @@ import type { AddressInfo } from "node:net";
 import type { AgySend } from "../../src/server/antigravity.ts";
 import { endMessage, grpcFrame } from "../../src/server/antigravity-media.ts";
 
-export const AGY_UA = "antigravity/cli/1.5.15 (aidev_client; os_type=linux; arch=amd64; cl=1027820220; auth_method=consumer)";
+export const AGY_UA = "antigravity/cli/1.5.30 (aidev_client; os_type=linux; arch=amd64; cl=1042669935; auth_method=consumer)";
 /** The provider's `toAuth` key for a signed-in account. */
 export const AGY_AUTH = JSON.stringify({ token: "ya29.live", project: "aicode-consumers", userAgent: AGY_UA });
 export const AGY_STT_MODEL = "models/proactive-observer-v10";
-/** `fetchAvailableModels`' answer, as much of it as media reads (and a chat model for the provider's list). */
+/**
+ * `fetchAvailableModels`' answer, as much of it as media reads (and a chat model for the provider's list): its image
+ * models as Google lists them since 2026-12-08, Nano Banana 3 first (captured 2026-12-13, PP-655).
+ */
 export const AGY_MEDIA_CATALOG = {
-    models: { "gemini-3.1-flash-image": { displayName: "Gemini 3.1 Flash Image" }, "gemini-3.8-flash-low": { displayName: "Gemini 3.8 Flash (Low)" } },
-    imageGenerationModelIds: ["gemini-3.1-flash-image"],
+    models: {
+        "gemini-nano-banana-3": { displayName: "Nano Banana 3" },
+        "gemini-3.1-flash-image": { displayName: "Gemini 3.1 Flash Image" },
+        "gemini-3.8-flash-low": { displayName: "Gemini 3.8 Flash (Low)" },
+    },
+    imageGenerationModelIds: ["gemini-nano-banana-3", "gemini-3.1-flash-image"],
     audioTranscriptionModelIds: [AGY_STT_MODEL],
     agentModelSorts: [{ groups: [{ modelIds: ["gemini-3.8-flash-low"] }] }],
     groupedModels: {},
