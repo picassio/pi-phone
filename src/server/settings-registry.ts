@@ -926,7 +926,7 @@ export function appSettings(app: PocketApp): { settings: Setting[]; actions: App
             id: "image.model",
             area: "images",
             title: "Model image_generate makes images with",
-            help: "provider/model of an image model of a signed-in provider (ChatGPT: openai-codex/gpt-image-2.5, where ChatGPT picks the model and quality itself; OpenRouter: openrouter/google/gemini-2.5-flash-image and others; Google Antigravity: google-antigravity/gemini-3.1-flash-image, on its plan; your own provider's models marked as making images), or auto: ChatGPT's when signed in, else OpenRouter's first, else Google Antigravity's. Pi may name another for one call (image_generate's model).",
+            help: "provider/model of an image model of a signed-in provider (ChatGPT: openai-codex/gpt-image-2.5, where ChatGPT picks the model and quality itself; OpenRouter: openrouter/google/gemini-2.5-flash-image and others; Google Antigravity: google-antigravity/gemini-nano-banana-3 (Nano Banana 3) or google-antigravity/gemini-3.1-flash-image, as its plan lists them; your own provider's models marked as making images), or auto: ChatGPT's when signed in, else OpenRouter's first, else Google Antigravity's first (Nano Banana 3 when listed). Pi may name another for one call (image_generate's model).",
             owner: true,
             read: async () => {
                 const chosen = app.config.imageModel;

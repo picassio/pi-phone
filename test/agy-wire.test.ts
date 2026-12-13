@@ -1,5 +1,5 @@
-// Google Antigravity on the wire (PP-558, agy-wire.ts): requests go as agy 1.5.15's Go binary sends them, as measured on
-// the owner's devbox on 2026-11-23: HTTP/1.1, Go's headers in Go's order with no Connection header and the connection
+// Google Antigravity on the wire (PP-558, agy-wire.ts): requests go as agy's Go binary sends them, as measured on
+// the owner's devbox on 2026-11-23 (agy 1.5.15) and 2026-12-13 (agy 1.5.30, PP-655): HTTP/1.1, Go's headers in Go's order with no Connection header and the connection
 // kept, its ClientHello as near as OpenSSL lets Node say it, and agy's background reads at agy's times, never its
 // telemetry. Google is stood in for by local servers.
 import assert from "node:assert/strict";
@@ -11,10 +11,11 @@ import { after, mock, test } from "node:test";
 import { AGY_START, AgyBackground, agyAgent, agyTransport, goHeaders, parseAgyQuota } from "../src/server/agy-wire.ts";
 import { windowsOf } from "../src/server/usage-limits.ts";
 import { ENTERPRISE_FULL_QUOTA } from "./support/enterprise-catalog.ts";
+import { parseHello } from "./support/tls-hello.ts";
 import { antigravity, type AgySend } from "../src/server/antigravity.ts";
 import { type OAuthCredential } from "@earendil-works/pi-ai";
 
-const UA = "antigravity/cli/1.5.15 (aidev_client; os_type=linux; arch=amd64; cl=1027820220; auth_method=consumer)";
+const UA = "antigravity/cli/1.5.30 (aidev_client; os_type=linux; arch=amd64; cl=1042669935; auth_method=consumer)";
 const credential: OAuthCredential = {
     type: "oauth",
     access: "ya29.live",
@@ -135,58 +136,14 @@ test("on the wire: HTTP/1.1, the headers exactly as Go writes them and no Connec
     agent.destroy();
 });
 
-/** The fields of a TLS ClientHello that make its fingerprint. */
-function parseHello(bytes: Buffer) {
-    const u16 = (at: number) => bytes.readUInt16BE(at);
-    let at = 5 + 4 + 2 + 32;
-
-    at += 1 + bytes[at]!;
-    const ciphers: number[] = [];
-
-    for (let end = at + 2 + u16(at), each = at + 2; each < end; each += 2) {
-        ciphers.push(u16(each));
-    }
-
-    at += 2 + u16(at);
-    at += 1 + bytes[at]!;
-    const extensions: number[] = [];
-    const hello = { ciphers, extensions, groups: [] as number[], keyShares: [] as number[], sigalgs: [] as number[], alpn: [] as string[], versions: [] as number[] };
-    const list16 = (from: number) => Array.from({ length: u16(from) / 2 }, (_, index) => u16(from + 2 + index * 2));
-
-    for (let end = at + 2 + u16(at), each = at + 2; each < end; ) {
-        const type = u16(each);
-        const body = each + 4;
-
-        extensions.push(type);
-
-        if (type === 10) {
-            hello.groups = list16(body);
-        } else if (type === 13) {
-            hello.sigalgs = list16(body);
-        } else if (type === 43) {
-            hello.versions = Array.from({ length: bytes[body]! / 2 }, (_, index) => u16(body + 1 + index * 2));
-        } else if (type === 16) {
-            for (let name = body + 2; name < body + 2 + u16(body); name += 1 + bytes[name]!) {
-                hello.alpn.push(bytes.subarray(name + 1, name + 1 + bytes[name]!).toString());
-            }
-        } else if (type === 51) {
-            for (let share = body + 2; share < body + 2 + u16(body); share += 4 + u16(share + 2)) {
-                hello.keyShares.push(u16(share));
-            }
-        }
-
-        each = body + u16(each + 2);
-    }
-
-    return hello;
-}
-
 /** agy 1.5.15's ClientHello to daily-cloudcode-pa.googleapis.com, read on the devbox on 2026-11-23. */
+// agy 1.5.30's, read on 2026-12-13 (PP-655); 1.5.15's had X25519, P-256, P-384, P-521, an X25519 key share,
+// signature_algorithms_cert and no encrypted_client_hello.
 const GO_HELLO = {
     ciphers: [0xc02b, 0xc02f, 0xc02c, 0xc030, 0xcca9, 0xcca8, 0xc009, 0xc013, 0xc00a, 0xc014, 0x1301, 0x1302, 0x1303],
-    extensions: [0, 11, 65281, 23, 18, 5, 10, 13, 50, 16, 43, 51],
-    groups: [0x11ec, 0x11eb, 0x11ed, 29, 23, 24, 25],
-    keyShares: [0x11ec, 29],
+    extensions: [0, 11, 65281, 23, 18, 65037, 5, 10, 13, 16, 43, 51],
+    groups: [0x11ec, 0x11eb, 0x11ed, 24, 25, 29, 23],
+    keyShares: [0x11ec, 24],
     sigalgs: [0x0904, 0x0905, 0x0906, 0x0804, 0x0403, 0x0807, 0x0805, 0x0806, 0x0401, 0x0501, 0x0601, 0x0503, 0x0603],
     alpn: ["http/1.1"],
     versions: [0x0304, 0x0303],
@@ -224,9 +181,9 @@ test("TLS: agy's cipher suites (Go's order within each version), groups, key sha
     assert.deepEqual(node.alpn, GO_HELLO.alpn);
     assert.deepEqual(node.versions, GO_HELLO.versions);
     // Go's extensions that OpenSSL can send are sent (status_request asked for); none it never sends (session ticket,
-    // encrypt-then-MAC, a pre-shared key from an earlier connection). Left to OpenSSL: the order, SCT and
-    // signature_algorithms_cert (never sent), psk_key_exchange_modes (always sent).
-    const unreachable = new Set([18, 50]);
+    // encrypt-then-MAC, a pre-shared key from an earlier connection). Left to OpenSSL: the order, SCT and GREASE ECH
+    // (never sent), psk_key_exchange_modes (always sent).
+    const unreachable = new Set([18, 65037]);
 
     assert.deepEqual(
         GO_HELLO.extensions.filter((each) => !unreachable.has(each)).filter((each) => !node.extensions.includes(each)),
@@ -278,7 +235,10 @@ test("a Gemini Enterprise license's quota is per model: each window is its model
     assert.equal(windowsOf(parseAgyQuota(QUOTA), "gemini-4-carbon").length, 3);
 });
 
-/** agy 1.5.15's reads when it starts, in its order (mitmproxy on the devbox, 2026-11-23; its picture and gstatic's lists left out). */
+/**
+ * agy 1.5.30's reads when its TUI starts, in its order (mitmproxy on the devbox, 2026-12-13, PP-655; its picture,
+ * gstatic's lists and the updater's manifest left out).
+ */
 const MEASURED_START = [
     "userinfo",
     "loadCodeAssist",
@@ -286,17 +246,16 @@ const MEASURED_START = [
     "fetchUserInfo",
     "retrieveUserQuotaSummary",
     "fetchAvailableModels",
+    "retrieveUserQuotaSummary",
+    "loadCodeAssist",
+    "userinfo",
+    "fetchUserInfo",
     "listExperiments",
     "fetchConfig",
     "fetchConfig",
     "loadCodeAssist",
     "retrieveUserQuotaSummary",
-    "userinfo",
     "cascadeNuxes",
-    "loadCodeAssist",
-    "fetchUserInfo",
-    "retrieveUserQuotaSummary",
-    "loadCodeAssist",
     "retrieveUserQuotaSummary",
 ];
 

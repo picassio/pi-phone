@@ -33,7 +33,8 @@ import { ENTERPRISE_FULL_CATALOG } from "./support/enterprise-catalog.ts";
 import { HttpError } from "../src/server/errors.ts";
 import { withDates } from "../src/server/message-dates.ts";
 
-const UA = "antigravity/cli/1.5.15 (aidev_client; os_type=linux; arch=amd64; cl=1027820220; auth_method=consumer)";
+// agy 1.5.30's, captured 2026-12-13 (PP-655).
+const UA = "antigravity/cli/1.5.30 (aidev_client; os_type=linux; arch=amd64; cl=1042669935; auth_method=consumer)";
 const NOW = Date.parse("2026-11-23T08:00:00Z");
 
 const level = (suffix: string) => ({ thinkingSuffix: suffix, thinkingDisplayName: suffix });
@@ -449,7 +450,7 @@ test("a project Google refuses says why and what to do in Google Cloud: the API 
 
 // Gemini Enterprise, as agy 1.5.18 sent it for a Workspace account on a Gemini Enterprise license (captured 2026-11-26, wiki:
 // resources/antigravity-agy-fingerprint › Gemini Enterprise). Google's answers are the captured ones.
-const GCP_UA = "antigravity/cli/1.5.15 (aidev_client; os_type=linux; arch=amd64; cl=1027820220; auth_method=gcp)";
+const GCP_UA = "antigravity/cli/1.5.30 (aidev_client; os_type=linux; arch=amd64; cl=1042669935; auth_method=gcp)";
 const DASHER = {
     allowedTiers: [{ id: "standard-tier", name: "Antigravity", userDefinedCloudaicompanionProject: true, isDefault: true, usesGcpTos: true }],
     ineligibleTiers: [{ reasonCode: "RESTRICTED_DASHER_USER", reasonMessage: "Your current account is not eligible for Antigravity.", tierId: "free-tier", tierName: "Antigravity" }],
@@ -877,6 +878,20 @@ test("a request is agy's: its headers, envelope, the effort's model and thinking
     assert.deepEqual(Object.keys(inner), ["contents", "systemInstruction", "tools", "labels", "generationConfig", "sessionId"]);
     assert.deepEqual(inner.systemInstruction, { role: "user", parts: [{ text: "You are Pi." }] });
     assert.deepEqual(inner.generationConfig, { maxOutputTokens: 65536, thinkingConfig: { includeThoughts: true, thinkingLevel: "HIGH" } });
+    // agy 1.5.30's labels, in its order: `trajectory_source` came in, in capitals (PP-655).
+    assert.deepEqual(Object.keys(inner.labels), [
+        "cascade_id",
+        "last_step_index",
+        "model_enum",
+        "request_id",
+        "root_cascade_id",
+        "trajectory_id",
+        "trajectory_source",
+        "used_claude",
+        "used_claude_conservative",
+        "used_non_gemini_model",
+    ]);
+    assert.equal(inner.labels.trajectory_source, "CORTEX_TRAJECTORY_SOURCE_CLI");
     assert.equal(inner.labels.model_enum, "MODEL_PLACEHOLDER_M318");
     assert.equal(inner.labels.last_step_index, "0");
     assert.equal(inner.labels.used_claude, "false");
@@ -959,6 +974,36 @@ test("the date notes (PP-598) go inside the person's messages: agy's trajectory,
             ["user", ["<date>Today: Tuesday 2026-11-24, Asia/Saigon</date>", "And now?"]],
         ],
     );
+});
+
+test("a session is one agy trajectory across the person's messages: the next message's first call goes on with its steps and calls (PP-655, agy 1.5.30's TUI)", async () => {
+    const reply = sse({ response: { candidates: [{ content: { role: "model", parts: [{ text: "Hi!" }] }, finishReason: "STOP" }] } });
+    const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };
+    const from = { api: "google-gemini-cli", provider: AGY_PROVIDER, model: "gemini-3.8-flash", usage, timestamp: NOW } as const;
+    const first: Context["messages"] = [{ role: "user", content: "Read note.txt and tell me its first line.", timestamp: NOW }];
+    // As captured (agy 1.5.30, 2026-12-13): the first message's calls, then the next message.
+    const later: Context["messages"] = [
+        ...first,
+        { ...from, role: "assistant", content: [{ type: "toolCall", id: "call_1", name: "read", arguments: { path: "note.txt" } }], stopReason: "toolUse" },
+        { role: "toolResult", toolCallId: "call_1", toolName: "read", content: [{ type: "text", text: "hello-from-note" }], isError: false, timestamp: NOW },
+        { ...from, role: "assistant", content: [{ type: "text", text: "It says hello-from-note." }], stopReason: "stop" },
+        { role: "user", content: "Now say hi in one word.", timestamp: NOW + 90_000 },
+    ];
+    const one = (await turn("gemini-3.8-flash", { messages: first }, undefined, reply, "session-12")).body!;
+    const two = (await turn("gemini-3.8-flash", { messages: later }, undefined, reply, "session-12")).body!;
+    const trajectory = one.request.labels.trajectory_id;
+
+    assert.equal(one.request.labels.request_id, `${trajectory}-0`);
+    assert.deepEqual(
+        [two.request.labels.trajectory_id, two.request.labels.request_id, two.request.labels.last_step_index, two.requestId.split("/").slice(3)],
+        [trajectory, `${trajectory}-2`, "4", [trajectory, "5"]],
+    );
+    assert.equal(two.request.labels.cascade_id, one.request.labels.cascade_id);
+    assert.equal(two.request.sessionId, one.request.sessionId);
+    // From the second message on, the labels name the run before (agy's `last_execution_id`), after `cascade_id`.
+    assert.equal(one.request.labels.last_execution_id, undefined);
+    assert.match(two.request.labels.last_execution_id ?? "", /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    assert.deepEqual(Object.keys(two.request.labels).slice(0, 3), ["cascade_id", "last_execution_id", "last_step_index"]);
 });
 
 test("each model's thinking as agy sends it: xhigh as its number, GPT-OSS its budget, Claude low with the legacy schema; pictures go inline", async () => {

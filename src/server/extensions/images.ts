@@ -177,7 +177,6 @@ export default function createImages(host: PocketHost) {
                     ...(args.aspect === undefined ? {} : { aspect: args.aspect as Aspect }),
                     count: args.n ?? 1,
                     ...(context.abortSignal === undefined ? {} : { signal: context.abortSignal }),
-                    conversationId: api.conversationId,
                 });
             } catch (error) {
                 return reply(error instanceof Error ? error.message : String(error), true);

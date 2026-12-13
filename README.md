@@ -675,9 +675,10 @@ No Termux, no laptop, no cloud VM.
   (`openai-codex/gpt-image-2.5`, where ChatGPT picks the model and the quality itself; on the plan, counted in Spend as
   images), an OpenRouter image model such as Nano Banana (`google/gemini-*-image`; its
   price per million image tokens shown, its cost in the session's spend), Google Antigravity's image model when you are
-  signed in to it (Gemini 3.1 Flash Image, asked as agy asks; on its plan; edits take three images at most), or a model
+  signed in to it (Nano Banana 3 or Gemini 3.1 Flash Image, as its plan lists them, asked as agy asks; on its plan;
+  edits take three images at most), or a model
   of your own provider marked **Makes images** in Providers. *Automatic* is ChatGPT's when you are signed in, else
-  OpenRouter's first, else Antigravity's. Pi may name
+  OpenRouter's first, else Antigravity's first (Nano Banana 3). Pi may name
   another model for one image. The pictures are saved where the session works (on a machine too) in `images/`, named
   from the prompt, the first also as `images/latest.png`, and show in the chat; Pi gets their paths and the cost, not the
   pictures, so they cost no context. A picture of a real person (a photo of someone, a named person's likeness) asks

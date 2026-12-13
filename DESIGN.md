@@ -306,7 +306,10 @@ so Pi changes them through the settings tools; "the last session" is the one the
   headers `Host`, `User-Agent: antigravity/cli/<AGY_VERSION> (aidev_client; os_type=…; arch=…; cl=<AGY_BUILD>;
   auth_method=…)`, `Content-Length`, `Authorization`, `Content-Type`, `Accept-Encoding: gzip`, and agy's envelope: `project`, `requestId` `agent/<cascade>/<ms>/<trajectory>/<step+1>`, `request.labels`,
   `request.sessionId` (a 63-bit number), `model` (agy's id with its effort), `userAgent: "antigravity"`, `requestType:
-  "agent"`; cascade and trajectory are UUIDs made stable from the session id and its turn. `generationConfig` is agy's
+  "agent"`; cascade and trajectory are UUIDs made stable from the session id (agy's conversation is one trajectory
+  across the person's messages, its steps and `request_id`'s count going on: PP-655, as agy 1.5.15's and 1.5.30's TUI
+  send them, with `last_execution_id` in the labels from the second message on), and the labels carry agy 1.5.30's
+  `trajectory_source: CORTEX_TRAJECTORY_SOURCE_CLI`. `generationConfig` is agy's
   for that model: its `maxOutputTokens`, and `thinkingConfig` with `thinkingLevel` LOW/MEDIUM/HIGH (or the number agy
   sends, 100 for xhigh) or `thinkingBudget` (GPT-OSS); pi's `temperature`, `maxTokens` and request headers are not sent,
   as agy sends none. Contents, tools (`parameters` for Claude, `parametersJsonSchema` otherwise), tool results with
@@ -326,8 +329,9 @@ so Pi changes them through the settings tools; "the last session" is the one the
   `Connection` header (removed, the connection still kept), Go's own `User-Agent: Go-http-client/1.1` for the token
   endpoint and Google's userinfo, a kept-alive agent per app, no TLS resumption (Go keeps no session cache), and the
   app's proxy (`proxyEnv`, as Go reads `HTTPS_PROXY`). TLS (`AGY_TLS`): Go's 13 cipher suites (TLS 1.2's in Go's
-  order), its groups `X25519MLKEM768, SecP256r1MLKEM768, SecP384r1MLKEM1024, X25519, P-256, P-384, P-521` with key
-  shares for X25519MLKEM768 and X25519, its 13 signature algorithms (ML-DSA first) in order, ALPN `http/1.1`, TLS
+  order), its groups (agy 1.5.30, Go 1.28: `X25519MLKEM768, SecP256r1MLKEM768, SecP384r1MLKEM1024, P-384, P-521,
+  X25519, P-256` with key shares for X25519MLKEM768 and P-384; agy 1.5.15 had X25519 and P-256 first and an X25519
+  share), its 13 signature algorithms (ML-DSA first) in order, ALPN `http/1.1`, TLS
   1.2–1.3, `status_request` asked for, no session ticket and no encrypt-then-MAC: the ciphers, groups, key shares,
   signature algorithms, ALPN and versions are Go's exactly. What OpenSSL does not let Node change: the TLS 1.3 suites
   come first (Go puts them last), the extension order is OpenSSL's, `psk_key_exchange_modes` is always sent, Go's
@@ -339,8 +343,13 @@ so Pi changes them through the settings tools; "the last session" is the one the
   agy opens several (its parts each have a client), and the `CONNECT` request to a proxy, which only the proxy sees.
   **Go's own TLS** (PP-559, `native/agy-tls`, `src/server/agy-tls-proxy.ts`; the owner's choice of 2026-11-23, over
   the line above that shipped no Go binary). A small Go program makes the HTTP/1.1 requests with Go's `net/http` and
-  `crypto/tls` (agy's groups set, as agy does): its handshake is agy's, JA4 `t13d1312h1_f57a46bbacb6_f50d94e863eb`
-  (measured on the devbox: built with Go 1.27.1, through the same CONNECT recorder), and the request is written as Go
+  `crypto/tls`: its handshake is agy's. agy 1.5.30 (PP-655, 2026-12-13) is built with Go 1.28's development tree of
+  2026-12-07, whose default ClientHello no released Go sends: P-384 and P-521 before X25519 and P-256, a P-384 key
+  share, a GREASE `encrypted_client_hello` (on only for a module of `go 1.28`), no `signature_algorithms_cert`. So the
+  program is built with Go at that commit (`scripts/go-for-agy-tls.sh`: GitHub's archive of golang/go, `make.bash`
+  bootstrapped by Go 1.27, kept by CI's cache), with Go's default groups: JA4 `t13d1312h1_f57a46bbacb6_3f0b252f59a9`
+  and JA3 the same as agy 1.5.30's, 1894 bytes like its (measured through the same CONNECT recorder; Go 1.27 gave
+  agy 1.5.15's `t13d1312h1_f57a46bbacb6_f50d94e863eb`). The request is written as Go
   writes agy's: Host, User-Agent, Content-Length, the rest by name, `Accept-Encoding: gzip` last (Go's client adds it
   and unzips the answer), no `Connection`. Built by CI for the APK (`android-arm64`) and the server's tests and image
   (`linux-x64`, `linux-arm64`) with `scripts/build-agy-tls.sh`; never committed. The server talks to it over a Unix
@@ -377,15 +386,17 @@ so Pi changes them through the settings tools; "the last session" is the one the
   models come from the provider's catalog (`imageGenerationModelIds`, `audioTranscriptionModelIds`; the background
   reads keep it current), and a media call starts agy's background reads as a turn does (awaited, but for the mic) and
   reads the quota after it as after a turn. *Images* join `image_generate`'s
-  providers (`image-gen.ts`, `google-antigravity/<id>`, Gemini 3.1 Flash Image now; *Automatic* after ChatGPT and
-  OpenRouter; on the plan, no money) as agy's `generate_image` asks: `POST v1internal:generateContent` with agy's
+  providers (`image-gen.ts`, `google-antigravity/<id>`: the catalog's `imageGenerationModelIds` in its order, Nano
+  Banana 3 `gemini-nano-banana-3` first since 2026-12-08, then Gemini 3.1 Flash Image; *Automatic* after ChatGPT and
+  OpenRouter takes the first; on the plan, no money) as agy's `generate_image` asks (Nano Banana 3 in the same shape,
+  nothing added: captured from agy 1.5.30 on 2026-12-13, PP-655): `POST v1internal:generateContent` with agy's
   headers, `{project, requestId:"image_gen/<ms>/<trajectory>/<step>", request:{contents:[{role:"user", parts:[{text}, inline
   images…]}], generationConfig:{candidateCount:1, imageConfig:{aspectRatio}}}, model, userAgent:"antigravity",
   requestType:"image_gen"}` (no labels, session id, system text or safety settings: agy sends none), at most three
-  images to edit, aspect 1:1 unless asked. The id is agy's: a session on Antigravity's own models gives the trajectory
-  of the agent request that called the tool and its number plus one (`agent/…/1`, `image_gen/…/2`, `agent/…/3`, as
-  captured; the provider keeps each conversation's last request, `lastStep`); a session on another provider has no agy
-  trajectory, so it gets a new one, numbered as a first tool call (2). *Speech to text* is agy's dictation stream: gRPC
+  images to edit, aspect 1:1 unless asked. The id is agy 1.5.30's: its tool is called by its `image-generator`
+  subagent, a trajectory of its own, so each picture gets a new trajectory, at step 2 for a new picture (the subagent's
+  first request calls the tool) and 4 for an edit (it looks at the images first), whatever session asked (1.5.15's tool
+  was the conversation's own: its trajectory and the step after the calling request, which pi-phone sent until PP-655). *Speech to text* is agy's dictation stream: gRPC
   over HTTP/2 (`node:http2`, grpc-go's ClientHello `AGY_GRPC_TLS`: Go's without the CBC suites, ALPN `h2` only;
   through the app's proxy with grpc-go's CONNECT; Node's own SETTINGS and window updates)
   to `aicode.googleapis.com` `/google.gca.aicode.v1alpha.PredictionService/BidiGenerateContent`, headers in grpc-go's

@@ -8,11 +8,12 @@ ARG NODE_IMAGE=node:26.12.0-trixie-slim
 # A Debian mirror near the builder (http://debian.xtdv.net/debian in Vietnam, where deb.debian.org gives ~100 KB/s).
 ARG DEBIAN_MIRROR=http://deb.debian.org/debian
 
-# ─── Antigravity's Go TLS program (PP-559: native/agy-tls, scripts/build-agy-tls.sh) for the image's platform. ───
+# ─── Antigravity's Go TLS program (PP-559: native/agy-tls, scripts/build-agy-tls.sh) for the image's platform, with Go
+# 1.28's development tree that Go 1.27 bootstraps (scripts/go-for-agy-tls.sh, PP-655). ───
 FROM golang:1.27-trixie AS agy-tls
 WORKDIR /app
 COPY native/agy-tls ./native/agy-tls
-COPY scripts/build-agy-tls.sh ./scripts/
+COPY scripts/build-agy-tls.sh scripts/go-for-agy-tls.sh ./scripts/
 RUN bash scripts/build-agy-tls.sh "linux-$(dpkg --print-architecture | sed 's/amd64/x64/')" && chmod -R a+rX native
 
 # ─── Build: the Intelligent UI frame (dev dependencies), the pinned tools, then production dependencies only. Everything

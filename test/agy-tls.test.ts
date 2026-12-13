@@ -16,8 +16,9 @@ import { constants, createGzip } from "node:zlib";
 import { agyTlsBinary, agyTlsSocket, agyTlsTransport } from "../src/server/agy-tls-proxy.ts";
 import { goHeaders, type WireRequest, type WireResponse } from "../src/server/agy-wire.ts";
 import { APP_ROOT } from "../src/server/config.ts";
+import { parseHello, wholeRecord } from "./support/tls-hello.ts";
 
-const UA = "antigravity/cli/1.5.15 (aidev_client; os_type=linux; arch=amd64; cl=1027820220; auth_method=consumer)";
+const UA = "antigravity/cli/1.5.30 (aidev_client; os_type=linux; arch=amd64; cl=1042669935; auth_method=consumer)";
 const binary = agyTlsBinary(APP_ROOT);
 const built = existsSync(binary);
 const skip = built ? false : `no ${binary}: run bash scripts/build-agy-tls.sh ${process.platform}-${process.arch} (CI does)`;
@@ -243,6 +244,62 @@ test("it dials the address the server's lookup gave, never asking DNS itself (th
     assert.equal(status, 200);
     assert.match(google.requests[0]!, new RegExp(`^GET /v1internal:fetchConfig HTTP/1\\.1\\r\\nHost: ${host.replace(".", "\\.")}\\r\\n`));
     assert.doesNotMatch(google.requests[0]!, /X-Agy/i);
+});
+
+/** agy 1.5.30's ClientHello to Cloud Code, read on the devbox on 2026-12-13 (PP-655): Go 1.28's, in its order. */
+const AGY_HELLO = {
+    ciphers: [0xc02b, 0xc02f, 0xc02c, 0xc030, 0xcca9, 0xcca8, 0xc009, 0xc013, 0xc00a, 0xc014, 0x1301, 0x1302, 0x1303],
+    // 65037: a GREASE encrypted_client_hello; no signature_algorithms_cert (50), which Go 1.27 sends.
+    extensions: [0, 11, 65281, 23, 18, 65037, 5, 10, 13, 16, 43, 51],
+    // X25519MLKEM768, SecP256r1MLKEM768, SecP384r1MLKEM1024, P-384, P-521, X25519, P-256 (Go 1.27: X25519 and P-256 first).
+    groups: [0x11ec, 0x11eb, 0x11ed, 24, 25, 29, 23],
+    // X25519MLKEM768 and P-384 (Go 1.27: X25519).
+    keyShares: [0x11ec, 24],
+    sigalgs: [0x0904, 0x0905, 0x0906, 0x0804, 0x0403, 0x0807, 0x0805, 0x0806, 0x0401, 0x0501, 0x0601, 0x0503, 0x0603],
+    alpn: ["http/1.1"],
+    versions: [0x0304, 0x0303],
+};
+
+test("its ClientHello is agy 1.5.30's, field for field and in its order: Go 1.28's groups, P-384 key share and GREASE ECH (PP-655)", { skip }, async () => {
+    let hello: (bytes: Buffer) => void = () => {};
+    const got = new Promise<Buffer>((resolve) => (hello = resolve));
+    const server = createServer((socket) => {
+        let bytes = Buffer.alloc(0);
+
+        socket.on("error", () => {});
+        socket.on("data", (chunk: Buffer) => {
+            bytes = Buffer.concat([bytes, chunk]);
+
+            if (wholeRecord(bytes)) {
+                hello(bytes);
+                socket.destroy();
+            }
+        });
+    });
+
+    closing.push(server);
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+
+    const port = (server.address() as AddressInfo).port;
+    const socket = agyTlsSocket();
+    const child = spawn(binary, [socket], { stdio: ["pipe", "ignore", "pipe"] });
+
+    closing.push({ close: () => child.stdin.end() });
+    await new Promise<void>((resolve) => child.stderr.on("data", (data: Buffer) => data.toString().includes("listening on") && resolve()));
+
+    // Cloud Code's name, dialled at the local listener (X-Agy-Dial), which reads the hello and hangs up.
+    const outgoing = httpRequest({
+        socketPath: socket,
+        method: "POST",
+        path: "/",
+        headers: { "X-Agy-Target": `https://daily-cloudcode-pa.googleapis.com:${port}/v1internal:loadCodeAssist`, "X-Agy-Dial": "127.0.0.1", "Content-Length": "2" },
+    });
+
+    outgoing.on("response", (response) => response.resume());
+    outgoing.on("error", () => {});
+    outgoing.end("{}");
+
+    assert.deepEqual(parseHello(await got), AGY_HELLO);
 });
 
 test("the program ends when the server's pipe to it closes", { skip }, async () => {

@@ -10,7 +10,8 @@
  * - **OpenRouter**: `POST /api/v1/chat/completions` with `modalities` and `image_config.aspect_ratio`; the images come
  *   back as data URLs in the message's `images`, and `usage.cost` says what it cost. The models are those of
  *   `GET /api/v1/models` whose `architecture.output_modalities` include "image" (Nano Banana is `google/gemini-*-image`).
- * - **Google Antigravity** (PP-556): the image models its catalog names (Gemini 3.1 Flash Image now), asked as agy's own
+ * - **Google Antigravity** (PP-556): the image models its catalog names (Nano Banana 3 first, then Gemini 3.1 Flash Image,
+ *   since 2026-12-08: PP-655), asked as agy's own
  *   image tool asks (`antigravity-media.ts`), up to three images to edit, the aspect as its own setting. On the
  *   Antigravity plan, not in money.
  * - **OpenAI-compatible providers** (Settings › Providers, PP-248): only a model marked "makes images" there, through the
@@ -19,7 +20,6 @@
  * The default, when the owner picked none, is the Codex model when the ChatGPT sign-in is there, else OpenRouter's first
  * image model, else Antigravity's first, else none: then the tool fails, saying to set up a provider.
  */
-import type { ConversationId } from "@earendil-works/pi-durable";
 import { type AccountChoice, baseProvider } from "./accounts.ts";
 import { AGY_NAME, AGY_PROVIDER } from "./antigravity.ts";
 import type { AgyMedia } from "./antigravity-media.ts";
@@ -354,7 +354,7 @@ export class ImageGen {
     /** Make `count` images (one request each) with `choice`, from `inputs` when given (an edit). */
     async generate(
         choice: ImageModelChoice,
-        request: { prompt: string; inputs: ImageInput[]; aspect?: Aspect; count: number; signal?: AbortSignal; conversationId?: ConversationId },
+        request: { prompt: string; inputs: ImageInput[]; aspect?: Aspect; count: number; signal?: AbortSignal },
     ): Promise<MadeImages> {
         if (request.inputs.length > MAX_INPUT_IMAGES) {
             throw new Error(`At most ${MAX_INPUT_IMAGES} images to edit at once.`);
@@ -384,7 +384,7 @@ export class ImageGen {
     }
 
     /** One picture from Google Antigravity, as agy's image tool asks for it. */
-    async #agy(choice: ImageModelChoice, request: { prompt: string; inputs: ImageInput[]; aspect?: Aspect; signal?: AbortSignal; conversationId?: ConversationId }) {
+    async #agy(choice: ImageModelChoice, request: { prompt: string; inputs: ImageInput[]; aspect?: Aspect; signal?: AbortSignal }) {
         if (this.#options.agy === undefined) {
             throw new Error(`${AGY_NAME} is not set up here. Pick another image model in ${SETTING_HINT}.`);
         }
@@ -400,8 +400,6 @@ export class ImageGen {
                 inputs: request.inputs,
                 ...(request.aspect === undefined ? {} : { aspect: request.aspect }),
                 ...(request.signal === undefined ? {} : { signal: request.signal }),
-                // The session's agy trajectory, for the request's id (PP-556).
-                ...(request.conversationId === undefined ? {} : { conversationId: request.conversationId }),
             });
         } catch (error) {
             throw new Error(`${error instanceof Error ? error.message : String(error)} Another image model: ${SETTING_HINT}.`);

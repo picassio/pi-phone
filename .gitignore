@@ -16,6 +16,8 @@ native/android-arm64/officecli/
 native/android-arm64/ffmpeg/
 # Antigravity's Go TLS program (6 MB), built at build time: scripts/build-agy-tls.sh.
 native/android-arm64/agy-tls/
+# The Go that builds it (scripts/go-for-agy-tls.sh).
+.cache/go-agy-tls/
 # The server edition's tools (scripts/server-tools.ts), fetched by the Dockerfile.
 native/linux-x64/
 native/linux-arm64/
