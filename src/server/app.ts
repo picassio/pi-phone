@@ -800,7 +800,7 @@ export class PocketApp {
             return await this.selfCompact.keeperHold(id);
         },
         // Subscriptions left out (sessions.cacheKeeperSubscriptions off): a team account as the team server signed it in,
-        // any other as `UsageLimits.limited` tells (an OAuth sign-in of Claude, Codex, Copilot or Antigravity).
+        // any other as `UsageLimits.limited` tells (an OAuth sign-in of Claude, Codex, Copilot, Antigravity or xAI).
         accountRefused: async (provider) => {
             if (this.config.cacheKeeperSubscriptions) {
                 return undefined;

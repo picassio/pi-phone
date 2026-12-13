@@ -9,6 +9,7 @@ import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { anthropicProvider } from "@earendil-works/pi-ai/providers/anthropic";
 import { openaiCodexProvider } from "@earendil-works/pi-ai/providers/openai-codex";
 import { accountProvider } from "../src/server/accounts.ts";
+import * as usageLimits from "../src/server/usage-limits.ts";
 import { type AccountUsage, parseClaudeUsage, parseCodexUsage, parseCopilotUsage, UsageLimits } from "../src/server/usage-limits.ts";
 
 test("Claude's answer: the 5-hour and weekly windows, and per-model ones only where the plan has them", () => {
@@ -217,4 +218,145 @@ test("the last figures are kept across restarts, without sign-ins; too old, all 
     kept.forget("anthropic");
     assert.deepEqual(kept.known(), []);
     assert.deepEqual(new UsageLimits(options(quiet)).known(), []);
+});
+
+// ─── xAI (PP-660) ──────────────────────────────────────────────────────────────────────────────────
+
+/** The billing answer of the Grok Build CLI's proxy, in the shape its readers record (CodexBar, oh-my-pi #4874). */
+const XAI_WEEK = {
+    config: {
+        currentPeriod: { type: "USAGE_PERIOD_TYPE_WEEKLY", start: "2026-12-13T00:00:00Z", end: "2026-12-20T00:00:00Z" },
+        creditUsagePercent: 8,
+        productUsage: [{ product: "Api", usagePercent: 8 }, { product: "GrokChat" }],
+        onDemandCap: { val: 0 },
+        onDemandUsed: { val: 0 },
+        prepaidBalance: { val: "0" },
+    },
+};
+
+test("xAI's billing answer: the plan's weekly included usage with its reset, each product's share, and money beyond it", () => {
+    const parse = usageLimits.parseXaiUsage;
+    const now = Date.parse("2026-12-14T12:00:00Z");
+
+    assert.equal(typeof parse, "function", "xAI's answer is read");
+    assert.deepEqual(parse(XAI_WEEK, now), {
+        windows: [{ label: "Weekly", usedPercent: 8, resetsAt: Date.parse("2026-12-20T00:00:00Z"), detail: "API 8%" }],
+    });
+
+    // A week under way with no share yet: proto3 leaves the zero out.
+    const fresh = structuredClone(XAI_WEEK) as { config: Record<string, unknown>; subscriptionTier?: string };
+
+    delete fresh.config.creditUsagePercent;
+    fresh.config.productUsage = [];
+    fresh.config.prepaidBalance = { val: 1250 };
+    fresh.config.onDemandCap = { val: "2000" };
+    fresh.config.onDemandUsed = { val: 500 };
+    fresh.subscriptionTier = "SuperGrokHeavy";
+    assert.deepEqual(parse(fresh, now), {
+        plan: "Super Grok Heavy",
+        windows: [{ label: "Weekly", usedPercent: 0, resetsAt: Date.parse("2026-12-20T00:00:00Z"), detail: "$5.00 of $20.00 on-demand · $12.50 credit" }],
+    });
+
+    // A legacy plan: cents used of a monthly limit.
+    assert.deepEqual(parse({ config: { used: { val: 7500 }, monthlyLimit: { val: "30000" }, billingPeriodEnd: "2027-01-01T00:00:00Z" } }, now), {
+        windows: [{ label: "Monthly", usedPercent: 25, resetsAt: Date.parse("2027-01-01T00:00:00Z") }],
+    });
+
+    // Another shape is unavailable, never a guess: no period under way, or a share that is not a number.
+    assert.throws(() => parse({ config: { currentPeriod: { type: "USAGE_PERIOD_TYPE_WEEKLY", end: "2026-12-01T00:00:00Z" } } }, now), /no included usage in xAI's answer/);
+    assert.throws(() => parse({ config: { ...XAI_WEEK.config, creditUsagePercent: "8" } }, now), /not a number/);
+    assert.throws(() => parse([], now), /no billing in xAI's answer/);
+});
+
+/** A model runtime whose xAI sign-in is `credential`: OAuth (the subscription), or an API key. */
+async function xaiSignIn(credential: Record<string, unknown>) {
+    const folder = mkdtempSync(join(tmpdir(), "pi-phone-usage-xai-"));
+    const authPath = join(folder, "auth.json");
+
+    writeFileSync(authPath, JSON.stringify({ xai: credential }));
+
+    return await ModelRuntime.create({ authPath, modelsPath: null, refreshOnCreate: false });
+}
+
+test("an xAI subscription sign-in has plan limits, asked as the Grok Build CLI asks them (an API key has none)", async () => {
+    const models = await xaiSignIn({ type: "oauth", access: "xai-oauth-token", refresh: "r1", expires: Date.now() + 3_600_000 });
+    const asked: { url: string; headers: Record<string, string> }[] = [];
+    let user: { status: number; body: unknown } = { status: 200, body: { userId: "user-1", subscriptionTier: "XSubscriptionPlus" } };
+    let now = Date.parse("2026-12-14T12:00:00Z");
+    const told: AccountUsage[] = [];
+    const limits = new UsageLimits({
+        models: () => models,
+        claudeVersion: () => "2.1.322",
+        publish: (usage) => told.push(usage),
+        now: () => now,
+        fetch: (async (url: string, init: { headers: Record<string, string> }) => {
+            asked.push({ url, headers: init.headers });
+
+            return url.includes("/v1/user") ? new Response(JSON.stringify(user.body), { status: user.status }) : new Response(JSON.stringify(XAI_WEEK), { status: 200 });
+        }) as never,
+    });
+
+    assert.equal(await limits.limited("xai"), true, "the subscription sign-in has a plan");
+
+    const usage = await limits.get("xai");
+
+    assert.deepEqual("windows" in usage! ? [usage.plan, usage.windows] : usage, [
+        "X Subscription Plus",
+        [{ label: "Weekly", usedPercent: 8, resetsAt: Date.parse("2026-12-20T00:00:00Z"), detail: "API 8%" }],
+    ]);
+    assert.deepEqual(
+        asked.map((each) => [each.url, each.headers.authorization, each.headers["x-xai-token-auth"], each.headers["x-userid"]]),
+        [
+            ["https://cli-chat-proxy.grok.com/v1/user?include=subscription", "Bearer xai-oauth-token", "xai-grok-cli", undefined],
+            ["https://cli-chat-proxy.grok.com/v1/billing?format=credits", "Bearer xai-oauth-token", "xai-grok-cli", "user-1"],
+        ],
+    );
+    assert.equal(told.length, 1, "every tab is told: the top bar's meter");
+    assert.deepEqual(
+        (await limits.all()).map((each) => each.provider),
+        ["xai"],
+        "among every subscription account's figures",
+    );
+
+    // A minute on: the billing only, the id and plan kept.
+    now += 61_000;
+    const again = await limits.get("xai");
+
+    assert.equal(asked.length, 3);
+    assert.equal(asked[2]!.headers["x-userid"], "user-1");
+    assert.equal("windows" in again! ? again.plan : again, "X Subscription Plus");
+
+    // Signed in again: the id is asked again. A proxy that names none is still asked for the billing, without one.
+    limits.forget("xai");
+    user = { status: 404, body: {} };
+    now += 61_000;
+    assert.equal("windows" in (await limits.get("xai"))! ? "windows" : "error", "windows");
+    assert.deepEqual(
+        asked.slice(3).map((each) => [new URL(each.url).pathname, each.headers["x-userid"]]),
+        [
+            ["/v1/user", undefined],
+            ["/v1/billing", undefined],
+        ],
+    );
+
+    // A refused sign-in is usage unavailable, with why; the billing is not asked.
+    limits.forget("xai");
+    user = { status: 401, body: {} };
+    now += 61_000;
+    const refused = await limits.get("xai");
+
+    assert.match("error" in refused! ? refused.error : "", /^usage unavailable: cli-chat-proxy\.grok\.com answered 401/);
+    assert.equal(asked.length, 6);
+
+    // An API key is billed by the token: no plan, and the key never goes to Grok's proxy.
+    const keyed = await xaiSignIn({ type: "api_key", key: "xai-api-key" });
+    const keyLimits = new UsageLimits({ models: () => keyed, claudeVersion: () => "2.1.322", publish: () => undefined, fetch: (async (url: string) => {
+        asked.push(url as never);
+
+        return new Response("{}", { status: 200 });
+    }) as never });
+
+    assert.equal(await keyLimits.limited("xai"), false);
+    assert.equal(await keyLimits.get("xai", true), undefined);
+    assert.equal(asked.length, 6);
 });

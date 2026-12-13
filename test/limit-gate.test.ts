@@ -368,6 +368,54 @@ test("a limit with no time waits for the reset its account's usage bars know; a 
     weekly.close();
 });
 
+test("xAI's refusal with its Weekly bar full is that window's limit with its reset; with the bar not full it fails as it came, no retry (PP-660)", async () => {
+    const refusal =
+        '403 "You have either run out of available resources or do not have an active Grok subscription. Manage subscriptions at https://grok.com/?_s=usage or subscribe at https://grok.com/supergrok"';
+    const resetsAt = Date.now() + 6 * 86_400_000 + 3_600_000;
+    let windows = [{ label: "Weekly", usedPercent: 100, resetsAt, detail: "API 100%" }];
+    const asked: string[] = [];
+    const full = gate({
+        usage: async (provider) => {
+            asked.push(provider);
+
+            return windows;
+        },
+    });
+    const rt = fake([], { fail: refusal });
+
+    full.install(rt.models);
+    const spent = (await ask(rt, "grok-4.7", "xai")).errorMessage!;
+
+    assert.match(spent, /^xAI's usage limit: the plan's included usage is spent\. Not waiting: it resets in 6 d 1 h \(.+ UTC\), a limit of days/);
+    assert.deepEqual(asked, ["xai"], "the xAI sign-in's own bars, asked afresh");
+    assert.equal(rt.calls.length, 1, "no retry: nothing comes back before the reset");
+    // Every other request on the account is refused at once with the window's name, not sent.
+    assert.match((await ask(rt, "grok-4.6", "xai")).errorMessage!, /^xAI's Weekly limit\. Not waiting: it resets in 6 d/);
+    assert.equal(rt.calls.length, 1);
+    full.close();
+
+    // The bar is not full: no subscription, or no credit. xAI's own words go on, at once.
+    windows = [{ label: "Weekly", usedPercent: 8, resetsAt, detail: "API 8%" }];
+    const open = gate({ usage: async () => windows });
+    const rt2 = fake([], { fail: refusal });
+
+    open.install(rt2.models);
+    assert.equal((await ask(rt2, "grok-4.7", "xai")).errorMessage, refusal);
+    assert.equal(rt2.calls.length, 1);
+    assert.deepEqual(open.gates(), []);
+    open.close();
+
+    // An API team's spent credit (a 429): no bars, so it fails at once, never retried as a rate limit.
+    const team = '429 {"code":"Some resource has been exhausted","error":"Your team team-redacted has either used all available credits or reached its monthly spending limit."}';
+    const keyed = gate({ usage: async () => undefined });
+    const rt3 = fake([], { fail: team });
+
+    keyed.install(rt3.models);
+    assert.equal((await ask(rt3, "grok-4.7", "xai")).errorMessage, team);
+    assert.equal(rt3.calls.length, 1);
+    keyed.close();
+});
+
 test("a waiting request moved to another account goes there in the same stream, and a card's Wait is kept", async () => {
     const reset = String(Math.floor(Date.now() / 1000) + 3600);
     const headers = { "anthropic-ratelimit-unified-5h-status": "rejected", "anthropic-ratelimit-unified-5h-reset": reset };

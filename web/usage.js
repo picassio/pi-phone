@@ -5,7 +5,7 @@ import { t, tx } from "./i18n.js";
 import { actions, attempt, store } from "./store.js";
 import { Choice, html } from "./ui.js";
 
-const SHORT = { "5-hour": "5h", Weekly: "wk", "Weekly Opus": "wk Opus", "Weekly Sonnet": "wk Sonnet", "Premium requests": "premium" };
+const SHORT = { "5-hour": "5h", Weekly: "wk", "Weekly Opus": "wk Opus", "Weekly Sonnet": "wk Sonnet", Monthly: "mo", "Premium requests": "premium" };
 
 /**
  * A plan window's name in the person's language: the server names them in English ("5-hour", "Weekly", `usage-limits.ts`
@@ -22,6 +22,7 @@ export function windowName(label) {
         Weekly: t("Weekly"),
         "Weekly Opus": t("Weekly Opus"),
         "Weekly Sonnet": t("Weekly Sonnet"),
+        Monthly: t("Monthly"),
         "Premium requests": t("Premium requests"),
         Window: t("Window"),
     };
@@ -260,9 +261,9 @@ export async function switchAccount(provider, modelId, carryOn = false) {
     }
 }
 
-/** Whether a failed request says it hit a plan's limit (Claude's, Codex's, Copilot's words for it). */
+/** Whether a failed request says it hit a plan's limit (Claude's, Codex's, Copilot's, xAI's words for it). */
 export const limitError = (text) =>
-    /usage limit|rate.?limit|limit reached|reached your|hit your limit|quota|too many requests|\b429\b|UsageLimitExceeded/i.test(text ?? "");
+    /usage limit|rate.?limit|limit reached|reached your|hit your limit|quota|too many requests|\b429\b|UsageLimitExceeded|run out of available resources/i.test(text ?? "");
 
 /**
  * Over the composer, when a window of the session's account is at 90% or more: which, when it resets, and Switch to each

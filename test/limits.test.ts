@@ -81,6 +81,24 @@ test("a person's problem, a refused request, or a plan limit with no time never 
     assert.equal(ask("409 Conflict", 409, { "retry-after": "5" }).type, "limit");
 });
 
+test("xAI's refusal for money is a plan limit the usage bars may confirm, never a sign-in or a rate limit (PP-660)", () => {
+    // Verbatim, as xAI's Responses endpoint sends it to a subscription sign-in (Hermes Agent #26672), and as an API
+    // team's spent credit (OpenClaw #86614), with the status the recording fetch saw and in a stream with none.
+    const subscription =
+        '403 "You have either run out of available resources or do not have an active Grok subscription. Manage subscriptions at https://grok.com/?_s=usage or subscribe at https://grok.com/supergrok"';
+    const team =
+        '429 {"code":"Some resource has been exhausted","error":"Your team team-redacted has either used all available credits or reached its monthly spending limit. To continue making API requests, please purchase more credits or raise your spending limit."}';
+    const spent = { type: "other", why: "xAI's usage limit: the plan's included usage is spent.", usage: true };
+
+    assert.deepEqual(ask(subscription, 403, {}, "xai"), spent);
+    assert.deepEqual(ask(subscription, undefined, {}, "xai~work"), spent);
+    assert.deepEqual(ask(subscription, 200, {}, "xai"), spent, "an error event in a stream that began with 200");
+    assert.deepEqual(ask(team, 429, { "retry-after": "60" }, "xai"), spent, "spent credit does not come back in a minute");
+    // xAI's other refusals stay what they were.
+    assert.deepEqual(ask('403 {"error":"The caller does not have permission to execute the specified operation"}', 403, {}, "xai"), { type: "other", why: "HTTP 403" });
+    assert.equal(ask("429 Too Many Requests", 429, {}, "xai").type, "limit");
+});
+
 test("a ChatGPT Business admin cap never waits, even with a retry time", () => {
     const message = "subscription_sharing_workplace_individual_usage_limit_exceeded";
 
