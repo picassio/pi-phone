@@ -1442,9 +1442,11 @@ so Pi changes them through the settings tools; "the last session" is the one the
   endpoint, with the xAI sign-in's key, from any session on any model; it is not a Grok request option. Its arguments
   are xAI's filters (`allowed_x_handles` or `excluded_x_handles`, 20 at most, not both; `from_date`/`to_date` as
   `YYYY-MM-DD`, which it checks, as xAI ignores another form silently; image and video understanding). Grok's answer
-  and its citations come back as `web_search`'s do (`xaiResponses`, shared with the xai provider: annotations with
-  the text around them, then the tool calls' sources, then `citations`; a citation titled only by its number reads as
-  `@handle on X`), fenced as data; xAI's errors as it said them, and a failed or incomplete response too. It is offered
+  and its citations come back as `web_search`'s do (`xaiResponses`, shared with the xai provider: the links the
+  annotations cite, then the tool calls' sources, then `citations`, merged by link with the first real title and
+  excerpt any gave). xAI gives few: a text citation's title is its number ("1") and server-side tool outputs are not
+  returned, so a link with no title is named from itself (`@handle on X`, `decrypt.co › xai-launches-grok-4-7`) and
+  one with no excerpt has none: the text around the citation was Grok's answer again, as the owner saw (PP-659). Fenced as data; xAI's errors as it said them, and a failed or incomplete response too. It is offered
   only while xAI is signed in: `web.ts` asks `host.xSearch.offer()` as it builds its tools, and the app builds the
   module again when the sign-in came or went (`PocketApp.syncXSearch`, at each sign-in and sign-out in Settings ›
   Providers and before each message). It is one of the rarer tools (`deferred-tools.ts`), loaded with tool_search,
