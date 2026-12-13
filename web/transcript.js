@@ -3094,6 +3094,7 @@ function AnswerEnd({ entry }) {
         entry.stopReason === "error" &&
         // A provider's error as it came; one the server words itself (a license's refusal) in the person's language.
         html`<div class="error-box">${entry.error === undefined ? t("The model request failed.") : tServer(entry.error)}</div>
+            ${entry.refusal?.leftOut && html`<div class="muted small">${t("Left out of Pi's context: the provider's filter refused it.")}</div>`}
             <${LimitSwitch} error=${entry.error} />`
     }
     ${entry.stopReason === "aborted" && html`<div class="muted small">${t("Stopped.")}</div>`}

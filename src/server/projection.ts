@@ -13,6 +13,7 @@ import {
     FROM_PREFIX,
     type FromPiData,
     NOTE_ENTRY,
+    REFUSAL_RESET_ENTRY,
     TURN_NOTE_ENTRY,
     type TurnNoteData,
     SHELL_ENTRY,
@@ -23,6 +24,7 @@ import {
 } from "./entry-format.ts";
 import type { WaitView } from "./limit-gate.ts";
 import { isMediaPart, isPicturePart } from "./media-store.ts";
+import { refusalOf } from "./refusals.ts";
 import type { StreamTiming } from "./timing.ts";
 
 /** Shortest first-to-last-token window, in ms, that reads as a genuine stream rather than one buffered flush. */
@@ -60,6 +62,8 @@ export type ClientEntry =
           blocks: ClientBlock[];
           stopReason?: string;
           error?: string;
+          /** A provider's filter refused it (PP-658): its category, and whether the turn was left out of the context. */
+          refusal?: { category?: string; leftOut: boolean };
           model?: string;
           provider?: string;
           at?: number;
@@ -395,6 +399,11 @@ export function projectEntry(entry: EntryRecord, full = false): ClientEntry | un
                 typeof message?.stopReason === "string" ? message.stopReason : undefined;
             const error =
                 typeof message?.errorMessage === "string" ? message.errorMessage : undefined;
+            const refused = refusalOf(message);
+            const refusal =
+                refused === undefined
+                    ? undefined
+                    : { ...(typeof refused.category === "string" ? { category: refused.category } : {}), leftOut: (refused.leftOut ?? 0) > 0 };
 
             return {
                 id,
@@ -402,6 +411,7 @@ export function projectEntry(entry: EntryRecord, full = false): ClientEntry | un
                 blocks,
                 ...(stopReason === undefined ? {} : { stopReason }),
                 ...(error === undefined ? {} : { error }),
+                ...(refusal === undefined ? {} : { refusal }),
                 ...(typeof message?.model === "string" ? { model: message.model } : {}),
                 ...(typeof message?.provider === "string" ? { provider: message.provider } : {}),
                 ...madeAt(message),
@@ -439,6 +449,7 @@ export function projectEntry(entry: EntryRecord, full = false): ClientEntry | un
         }
 
         case "pi.system":
+        case REFUSAL_RESET_ENTRY:
             return undefined;
 
         case FROM_PI_ENTRY: {

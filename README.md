@@ -117,6 +117,11 @@ No Termux, no laptop, no cloud VM.
   command that writes project files by script (`sed -i`, `cat > file`, `writeFileSync`, `tee`) still runs, with a
   reminder in its result to use edit; scratch files get none (under /tmp or $TMPDIR, named `*.local.*`, or ignored by
   git there).
+- **A refused turn does not block the session.** When a provider's safety filter refuses a reply (Claude's "Cyber
+  safeguards flagged this message", OpenAI's content filter, Gemini's safety stop), the turn that led to it (your
+  message, or the tool results since Pi's last good answer) is left out of what Pi sends from then on, with a short line
+  in its place, so your next message is not refused for it again; compactions and the cache keeper leave it out too. The
+  chat still shows it, and the error card says "Left out of Pi's context: the provider's filter refused it."
 - **Auto-compact when you want.** A session compacts its context by itself just before the model's limit; it can
   happen sooner, at a percentage of the context you pick (10–95%), for every session or one (Menu › Compact context).
   The context meter marks where. Pi changes both on a card (`sessions.compactAt`, `sessions.sessionCompactAt`).

@@ -241,6 +241,7 @@ import { ANSWER_KEY, MAX_ANSWER_STATE_BYTES, MAX_ANSWER_STATES, OpenUiStateDoc }
 import { type ApprovalAnswer, type ApprovalRequest, Approvals, type PocketHost, type RelayProfileForm, type WebAccess } from "./host.ts";
 import { pendingApprovalsFor } from "./pending-approvals.ts";
 import { TurnNotes } from "./turn-notes.ts";
+import { leaveOutRefusedTurn, markRefusals } from "./refusals.ts";
 import { Inbox, type InboxDelivery } from "./inbox.ts";
 import { teammateMayUseMachines } from "./extensions/sharing.ts";
 import { waitForLock } from "./lock.ts";
@@ -1573,6 +1574,8 @@ export class PocketApp {
         // The team's machines (PP-82): their relay and agent, then the list, before sessions on them resume.
         await this.teamMachines.start();
         await this.syncTeamMachines();
+        // A response a provider's filter refused carries a mark of its own, with Claude's stop_details (PP-658).
+        markRefusals(this.models);
         measureModelStreams(this.models);
         // Outside the timing wrapper, so each attempt is timed on its own, not the wait before it; inside the image guard,
         // so a request's images are shrunk once, not at every try.
@@ -1726,6 +1729,17 @@ export class PocketApp {
                                 return undefined;
                             }
                         },
+                    }),
+                    // A refused response: the turn that led to it is left out of the context, before the refusal is stored,
+                    // or every later request is refused again (PP-658).
+                    hook(GenerationTask, {
+                        afterResponse: (message, api, hookContext) =>
+                            leaveOutRefusedTurn(
+                                { conversation: (id, at) => this.harness.conversation(id, at), commit: (run, at) => this.harness.commit(run, at) },
+                                api.conversationId,
+                                message,
+                                hookContext,
+                            ),
                     }),
                     // Each request gets the pictures back from their files, for that request only (PP-587).
                     hook(GenerationTask, {
