@@ -112,4 +112,19 @@ test("an MCP server of 111 tools serving the folder adds its section's line and 
     assert.ok(onlyOne.total - onlyNone.total <= MCP_LIMIT, `one MCP server adds ${onlyOne.total - onlyNone.total} characters in Only mode, over ${MCP_LIMIT}`);
 });
 
+test("x_search adds nothing up front, with xAI signed in or not: it waits for tool_search (PP-659)", async (t) => {
+    // Data folders of the same length: the prompt names the data folder.
+    const none = await firstRequest(join(root, "budget-x-out"));
+    const signedIn = await firstRequest(join(root, "budget-x-ins"), async (app) => {
+        await app.models.setRuntimeApiKey("xai", "xai-budget-key");
+        assert.equal(app.xSearch.available, true);
+    });
+    const before = new Map(none.items);
+    const changed = signedIn.items.filter(([name, chars]) => before.get(name) !== chars).map(([name, chars]) => `${name} ${before.get(name)} → ${chars}`);
+
+    t.diagnostic(`${none.total} characters signed out, ${signedIn.total} with xAI signed in`);
+    assert.deepEqual(changed, [], "the same first request");
+    assert.ok(signedIn.total <= LIMIT, `with xAI signed in the prompt is ${signedIn.total} characters, over the budget of ${LIMIT}`);
+});
+
 after(cleanUp);

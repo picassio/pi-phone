@@ -57,6 +57,7 @@ export const TOOLS: Readonly<Record<string, string>> = {
     computer_screenshot: "computer.control",
     computer_sign_in: "computer.control",
     web_search: "web.search",
+    x_search: "web.search",
     fetch_content: "web.search",
 };
 

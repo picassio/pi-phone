@@ -48,6 +48,7 @@ const ALWAYS_ALLOWED = new Set([
     // A subagent's step (PP-600): one line for its bar and status, not the work.
     "subagent_step",
     "web_search",
+    "x_search",
     "fetch_content",
     "openui_guide",
     // Only reads: the devices signed in.

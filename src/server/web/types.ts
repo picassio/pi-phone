@@ -35,6 +35,8 @@ export interface SearchResponse {
 export interface Credentials {
     key?: string;
     endpoint?: string;
+    /** For a Pi sign-in: the chat models it lists (xAI's Grok models), when it lists any. */
+    models?: readonly string[];
 }
 
 /** Where a provider's key comes from: nowhere, a secret in Settings › Secrets, or a Pi sign-in in Settings › Providers. */

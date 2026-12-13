@@ -192,6 +192,8 @@ export const BUILT_IN_TOOLS: ReadonlySet<string> = new Set([
     "secret_save",
     "interview",
     "web_search",
+    // Offered only while xAI is signed in (PP-659).
+    "x_search",
     "fetch_content",
     "file_to_markdown",
     "openui_guide",

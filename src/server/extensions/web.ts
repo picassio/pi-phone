@@ -2,15 +2,25 @@
  * Web access for Pi, pi-web-access's tools made native (`web/`): `web_search` with the provider the owner picked in
  * Settings › Web access, and `fetch_content` for pages, documents (markit), GitHub, and images. Same names and
  * arguments as pi-web-access, so prompts written for it work here. Both only read, so plan mode allows them.
+ *
+ * `x_search` (PP-659) searches X through xAI (`web/x-search.ts`): offered only while xAI is signed in in Settings ›
+ * Providers, as the app builds this module again when that sign-in comes or goes (`PocketApp.syncXSearch`), and then
+ * loaded with tool_search (`deferred-tools.ts`). A call to it without the sign-in says which setting it needs, the
+ * tool's own refusal or Pi Durable's "not available" alike.
  */
-import { arr, num, obj, opt, str, union } from "@earendil-works/pi-schema";
+import type { JsonValue } from "@earendil-works/chord/json";
+import type { Message } from "@earendil-works/pi-ai";
+import { arr, bool, num, obj, opt, str, union } from "@earendil-works/pi-schema";
 import { literal } from "../tool-schema.ts";
-import { defineExtension, defineTool, section } from "@earendil-works/pi-durable";
+import { defineExtension, defineTool, GenerationTask, hook, section } from "@earendil-works/pi-durable";
 import type { PocketHost } from "../host.ts";
 import { DOCUMENT_FORMATS, documentKind, toMarkdown } from "../documents.ts";
 import { fencedWeb } from "../fence.ts";
 import { fetchContent, inline } from "../web/fetch.ts";
 import type { Recency, SearchResult } from "../web/types.ts";
+import { notLoaded } from "../deferred-tools.ts";
+import { ProviderError } from "../web/http.ts";
+import { MAX_HANDLES, X_SEARCH_SIGN_IN, X_SEARCH_TOOL } from "../web/x-search.ts";
 
 type Part = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
 
@@ -25,6 +35,36 @@ function listed(query: string, provider: string, answer: string | undefined, res
     );
 
     return [`## ${query} (${provider}, ${results.length} result${results.length === 1 ? "" : "s"})`, ...(answer ? ["", answer] : []), "", ...(lines.length === 0 ? ["No results."] : lines)].join("\n");
+}
+
+/**
+ * Pi called x_search when it was not offered: Pi Durable's "Tool x_search is not available" says why, in every request
+ * (the same words each time while the sign-in stays as it is). Without xAI's sign-in, the setting it needs; with it, the
+ * tool waits for tool_search (`deferred-tools.ts`), as the rarer tools do.
+ */
+export function explainXSearch(messages: readonly Message[], signedIn: boolean): readonly Message[] | undefined {
+    const plain = `Tool ${X_SEARCH_TOOL} is not available`;
+    const why = signedIn ? notLoaded(X_SEARCH_TOOL) : ` ${X_SEARCH_SIGN_IN}`;
+    let changed = false;
+    const explained = messages.map((message) => {
+        if (message.role !== "toolResult" || !message.isError || message.toolName !== X_SEARCH_TOOL) {
+            return message;
+        }
+
+        const content = message.content.map((part) =>
+            part.type === "text" && part.text.includes(plain) && !part.text.includes(why) ? { ...part, text: part.text.replace(plain, `${plain}.${why}`) } : part,
+        );
+
+        if (content.every((part, index) => part === message.content[index])) {
+            return message;
+        }
+
+        changed = true;
+
+        return { ...message, content };
+    });
+
+    return changed ? explained : undefined;
 }
 
 /** In every prompt while the module is on. */
@@ -91,6 +131,67 @@ export default function createWeb(host: PocketHost) {
                 },
                 ...(failed ? { isError: true } : {}),
             };
+        },
+    });
+
+    const xSearch = defineTool({
+        name: X_SEARCH_TOOL,
+        description:
+            "Search X (posts, users, threads) through xAI's X Search on the person's xAI sign-in: Grok's answer from the posts it finds, with the x.com posts it cites (link, title, the text around the citation). For what people post on X; the web is web_search's.",
+        parameters: obj({
+            query: str({ description: "What to look for on X" }),
+            handles: opt(arr(str(), { description: `Only posts from these X handles (at most ${MAX_HANDLES})` })),
+            excludeHandles: opt(arr(str(), { description: `No posts from these handles (at most ${MAX_HANDLES}); not with handles` })),
+            fromDate: opt(str({ description: "Posts from this day, YYYY-MM-DD (UTC)" })),
+            toDate: opt(str({ description: "Posts before this day, YYYY-MM-DD (not included)" })),
+            images: opt(bool({ description: "Grok looks at the posts' images too" })),
+            videos: opt(bool({ description: "Grok watches the posts' videos too" })),
+            numResults: opt(num({ description: "Posts listed, 1 to 20 (default 10)" })),
+        }, { open: true }),
+        replay: "safe",
+        execute: async (args, _api, context) => {
+            const signal = context.abortSignal ?? new AbortController().signal;
+
+            if (!host.xSearch.available) {
+                return { output: [text(X_SEARCH_SIGN_IN)], isError: true };
+            }
+
+            try {
+                const found = await host.xSearch.search({
+                    query: args.query,
+                    ...(args.handles === undefined ? {} : { handles: args.handles }),
+                    ...(args.excludeHandles === undefined ? {} : { excludeHandles: args.excludeHandles }),
+                    ...(args.fromDate === undefined ? {} : { fromDate: args.fromDate }),
+                    ...(args.toDate === undefined ? {} : { toDate: args.toDate }),
+                    ...(args.images === undefined ? {} : { images: args.images }),
+                    ...(args.videos === undefined ? {} : { videos: args.videos }),
+                    numResults: args.numResults ?? 10,
+                    signal,
+                });
+
+                const details: { [key: string]: JsonValue } = {
+                    query: args.query,
+                    model: found.model,
+                    results: found.results.map(({ title, url }) => ({ title, url })),
+                };
+
+                // X Search's counts (posts and profiles fetched), as xAI bills them.
+                if (found.usage !== undefined) {
+                    details.usage = found.usage;
+                }
+
+                // Posts and Grok's answer are X's words: fenced as data.
+                return { output: [text(fencedWeb(listed(args.query, `xAI X search, ${found.model}`, found.answer, found.results)))], details };
+            } catch (error) {
+                if (signal.aborted) {
+                    throw error;
+                }
+
+                const message = error instanceof Error ? error.message : String(error);
+
+                // xAI's own words, as they are; they can quote what it read, so fenced too. The tool's own refusals are not.
+                return { output: [text(error instanceof ProviderError ? fencedWeb(message) : message)], details: { query: args.query, error: message }, isError: true };
+            }
         },
     });
 
@@ -189,7 +290,17 @@ export default function createWeb(host: PocketHost) {
 
     return defineExtension({
         name: "pocket-web",
-        tools: [search, fetchTool, convert],
+        // x_search only while xAI is signed in (asked as the module is built: the app builds it again on a change).
+        tools: [search, ...(host.xSearch.offer() ? [xSearch] : []), fetchTool, convert],
         sections: [section("web", () => WEB_RULE)],
+        hooks: [
+            hook(GenerationTask, {
+                beforeRequest: (request) => {
+                    const messages = explainXSearch(request.messages, host.xSearch.available);
+
+                    return messages === undefined ? undefined : { messages };
+                },
+            }),
+        ],
     });
 }

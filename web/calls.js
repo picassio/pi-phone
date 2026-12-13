@@ -238,6 +238,11 @@ export function describeCall(call) {
 
             return { icon: "search", label: t("Web search"), subject: queries.join(" · ") };
         }
+        case "x_search": {
+            const handles = (args.handles ?? []).map((handle) => `@${String(handle).replace(/^@/, "")}`);
+
+            return { icon: "search", label: t("X search"), subject: [args.query ?? "", ...handles].filter((part) => part !== "").join(" · ") };
+        }
         case "fetch_content": {
             const urls = [...(args.url ? [args.url] : []), ...(args.urls ?? [])];
 
