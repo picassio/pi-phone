@@ -18,6 +18,7 @@ import type { Context } from "@earendil-works/chord/context";
 import type { ConversationId } from "@earendil-works/pi-durable";
 import type { ExecutionEnv, ShellExecOptions, ShellOutputInfo } from "@earendil-works/pi-durable/env";
 import { hideSecrets, secretTail } from "./secret-scan.ts";
+import { MIN_RANDOM_BITS, randomBits } from "../../web/secret-strength.js";
 
 /** The shortest value an extension hides: shorter ones would turn up by chance in ordinary output. */
 export const MIN_HIDDEN = 4;
@@ -42,8 +43,89 @@ export interface HiddenValue {
     conversationId?: number;
 }
 
-/** A text that output must not show, and what shows instead. */
-export type Replacement = { text: string; replacement: string };
+/**
+ * A text that output must not show, and what shows instead. `form`: the text is a token, one of an owner's secret's forms
+ * (PP-657): it is replaced where it stands alone (`bounded`), and a part of it where the part looks random and stands
+ * alone, or holds too much randomness to be there by chance (`Fragments`). Without it, anywhere.
+ */
+export type Replacement = { text: string; replacement: string; form?: TokenForm };
+
+/** How a secret's value is written in a form: as it is, base64, base64url, or URL-encoded. */
+export type TokenForm = "raw" | "base64" | "base64url" | "uri";
+
+/** A token's alphabet: `word` `[A-Za-z0-9_-]` (a raw value, base64url, URL-encoded), or `base64` `[A-Za-z0-9+/]`. */
+type TokenKind = "word" | "base64";
+
+const kindOf = (form: TokenForm): TokenKind => (form === "base64" ? "base64" : "word");
+
+/**
+ * A part of a value that holds this many bits of randomness (`randomBits`, about 10 random characters) is hidden wherever
+ * it shows, inside a longer token too: no text holds it by chance (`echo $TOKEN | base64` writes most of the token's
+ * base64 inside a longer one).
+ */
+const SURE_BITS = 48;
+
+/**
+ * The part of a secret's value that characters `from` to `to` of its form `text` write: themselves; base64's whole groups
+ * of 4 that overlap them, decoded; URL-encoding's whole escapes among them, decoded. Only to count its randomness: a
+ * character cut at an end is let be.
+ */
+function rawOf(form: TokenForm, text: string, from: number, to: number): string {
+    if (form === "raw") {
+        return text.slice(from, to);
+    }
+
+    if (form === "uri") {
+        // Not an escape's last characters at the start, nor its first at the end.
+        const start = text[from - 1] === "%" ? from + 2 : text[from - 2] === "%" ? from + 1 : from;
+        const end = text[to - 1] === "%" ? to - 1 : text[to - 2] === "%" ? to - 2 : to;
+        const piece = text.slice(start, Math.max(start, end));
+
+        try {
+            return decodeURIComponent(piece);
+        } catch {
+            return piece;
+        }
+    }
+
+    const start = Math.floor(from / 4) * 4;
+    const end = Math.min(text.length, Math.ceil(to / 4) * 4);
+
+    return Buffer.from(text.slice(start, end), form).toString("latin1");
+}
+
+const isWordChar = (code: number) =>
+    (code >= 48 && code <= 57) || (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code === 95 || code === 45;
+const isBase64Char = (code: number) =>
+    (code >= 48 && code <= 57) || (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code === 43 || code === 47;
+
+/** Whether a character before (or, with `after`, after) a token of `kind` would make it part of a longer one. */
+function joins(kind: TokenKind, code: number, after: boolean): boolean {
+    // Base64's padding comes only at its end.
+    return kind === "word" ? isWordChar(code) : isBase64Char(code) || (after && code === 61);
+}
+
+/**
+ * Whether a `kind` token found in `text` from `start` to `end` stands alone (PP-657): the character before it and the one
+ * after it are not of its alphabet, so it is not a piece of a longer token (a base64 blob, a URL's path, another key).
+ * Before it, an escape (`\n` in a JSON string) or a URL-encoded character (`%22`) counts as a break too. `lead`: what
+ * came before `text` (what a stream sent already). The end of `text` is a break; a stream that may go on holds a token
+ * there back instead (`replaceWhole`'s `more`).
+ */
+function bounded(text: string, start: number, end: number, kind: TokenKind, lead = ""): boolean {
+    if (end < text.length && joins(kind, text.charCodeAt(end), true)) {
+        return false;
+    }
+
+    const before = start >= 3 ? text.slice(start - 3, start) : (lead + text.slice(0, start)).slice(-3);
+    const last = before.charCodeAt(before.length - 1);
+
+    if (before === "" || !joins(kind, last, false)) {
+        return true;
+    }
+
+    return before[before.length - 2] === "\\" || /^%[0-9A-Fa-f]{2}$/.test(before);
+}
 
 type Hidden = { value: string; replacement: string; conversationId?: number };
 
@@ -140,23 +222,68 @@ export function longestFirst(replacements: readonly Replacement[]): Replacement[
  * left, of `MIN_FRAGMENT` characters or more (`Fragments`). Give the same list each time where you can: what finds the
  * parts is built once for each list.
  */
-export function replaceAll(text: string, replacements: readonly Replacement[]): string {
-    const whole = replaceWhole(text, replacements);
+export function replaceAll(text: string, replacements: readonly Replacement[], lead = ""): string {
+    const whole = replaceWhole(text, replacements, lead).text;
 
-    return whole.length < MIN_FRAGMENT ? whole : fragmentsOf(replacements).hide(whole);
+    return whole.length < MIN_FRAGMENT ? whole : fragmentsOf(replacements).hide(whole, lead);
 }
 
-/** `text` with each whole value replaced, in the order given. */
-function replaceWhole(text: string, replacements: readonly Replacement[]): string {
+/**
+ * `text` with each whole value replaced, in the order given; a token only where it stands alone (`bounded`, with `lead`
+ * before the text). With `more` (a stream that may go on), a token that reaches the end of the text and may be the start
+ * of a longer one is left as it is, with what follows it: `held` is how many characters at the end wait for more.
+ */
+function replaceWhole(text: string, replacements: readonly Replacement[], lead = "", more = false): { text: string; held: number } {
     let out = text;
+    // What waits for more: a token at the end, and what came after it.
+    let frozen = "";
 
     for (const each of replacements) {
-        if (out.includes(each.text)) {
-            out = out.split(each.text).join(each.replacement);
+        if (!out.includes(each.text)) {
+            continue;
         }
+
+        const kind = each.form === undefined ? undefined : kindOf(each.form);
+
+        if (kind === undefined) {
+            out = out.split(each.text).join(each.replacement);
+            continue;
+        }
+
+        let result = "";
+        let from = 0;
+        // The text after `out`, for the boundary at its end.
+        const tail = out + frozen.slice(0, 1);
+
+        for (let at = out.indexOf(each.text); at !== -1; at = out.indexOf(each.text, at + 1)) {
+            const end = at + each.text.length;
+
+            if (at < from) {
+                continue;
+            }
+
+            // At the end of what came so far: what comes next decides.
+            if (more && frozen === "" && end === out.length) {
+                if (bounded(tail, at, end, kind, lead)) {
+                    frozen = out.slice(at);
+                    result += out.slice(from, at);
+                    from = out.length;
+                    break;
+                }
+
+                continue;
+            }
+
+            if (bounded(tail, at, end, kind, lead)) {
+                result += out.slice(from, at) + each.replacement;
+                from = end;
+            }
+        }
+
+        out = result + out.slice(from);
     }
 
-    return out;
+    return { text: out + frozen, held: frozen.length };
 }
 
 /**
@@ -653,7 +780,7 @@ class Fragments {
         const total = this.#values.reduce((sum, each) => sum + each.text.length - MIN_FRAGMENT + 1, 0);
         const step = Math.max(1, Math.ceil(total / MAX_GRAMS));
 
-        this.#values.forEach(({ text }, index) => {
+        this.#values.forEach(({ text, form }, index) => {
             const spans = secretSpans(text);
             const zones = new Map<Zone, number>();
 
@@ -672,6 +799,11 @@ class Fragments {
                 }
 
                 const gram = text.slice(at, at + MIN_FRAGMENT);
+
+                // A token's part that looks like ordinary text (`.google.com/`, a path's words) is not one (PP-657).
+                if (form !== undefined && randomBits(rawOf(form, text, at, at + MIN_FRAGMENT)) < MIN_RANDOM_BITS) {
+                    continue;
+                }
                 const where = this.#grams.get(gram);
                 const zone = zones.get(span.zone)!;
 
@@ -691,8 +823,11 @@ class Fragments {
         return this.#grams.size === 0;
     }
 
-    /** The parts of values in `text`, in order, none overlapping. */
-    regions(text: string): Region[] {
+    /**
+     * The parts of values in `text`, in order, none overlapping; a token's only where it stands alone (`bounded`, `lead`
+     * before the text).
+     */
+    regions(text: string, lead = ""): Region[] {
         const regions: Region[] = [];
 
         if (this.empty) {
@@ -722,10 +857,10 @@ class Fragments {
                 continue;
             }
 
-            let best: Region | undefined;
+            let best: (Region & { form?: TokenForm; value?: string; from?: number }) | undefined;
 
             for (let each = 0; each < where.length; each += 3) {
-                const { text: value, replacement } = this.#values[where[each]!]!;
+                const { text: value, replacement, form } = this.#values[where[each]!]!;
                 const from = where[each + 1]!;
                 const zone = this.#zones[where[each + 2]!]!;
                 // What of the part is past its zone (the quote before a JSON string) shows.
@@ -735,12 +870,23 @@ class Fragments {
                 const { end, open } = forward(text, at + MIN_FRAGMENT - trail, value, from + MIN_FRAGMENT - trail, zone.end);
 
                 if (best === undefined || end - start > best.end - best.start) {
-                    best = { start, end, replacement, open };
+                    // Where the part is in the value, for its randomness: as far back from the part found as the text goes.
+                    best = { start, end, replacement, open, ...(form === undefined ? {} : { form, value, from: Math.max(0, from - (at - start)) }) };
                 }
             }
 
-            regions.push(best!);
-            floor = best!.end;
+            const { form, value, from, ...region } = best!;
+
+            // A part inside a longer token (a base64 blob, a URL) is not one, unless no text could hold it by chance: on
+            // past it (PP-657).
+            if (
+                form === undefined ||
+                bounded(text, region.start, region.end, kindOf(form), lead) ||
+                randomBits(rawOf(form, value!, from!, Math.min(value!.length, from! + region.end - region.start))) >= SURE_BITS
+            ) {
+                regions.push(region);
+                floor = region.end;
+            }
             // Go on after it, with the hash taken again there.
             at = best!.end - 1;
             fresh = true;
@@ -750,8 +896,8 @@ class Fragments {
     }
 
     /** `text` with each part of a value replaced. */
-    hide(text: string): string {
-        return applyRegions(text, this.regions(text));
+    hide(text: string, lead = ""): string {
+        return applyRegions(text, this.regions(text, lead));
     }
 }
 
@@ -968,10 +1114,16 @@ export function redactStream(
     const starts = new Starts(replacements.map((each) => each.text));
     const fragments = fragmentsOf(replacements);
     // Keys found by their shape too (PP-578), once the values are replaced.
-    const replace = (text: string) => hideSecrets(replaceAll(text, replacements));
+    const replace = (text: string, lead: string) => hideSecrets(replaceAll(text, replacements, lead));
     const pending = new Map<string, { text: string; context: Context; info: ShellOutputInfo }>();
+    // The last characters each stream sent: whether a token at the start of what comes next stands alone (PP-657).
+    const leads = new Map<string, string>();
 
     const emit = (text: string, context: Context, info: ShellOutputInfo) => {
+        if (text !== "") {
+            leads.set(info.stream, ((leads.get(info.stream) ?? "") + text).slice(-3));
+        }
+
         if (text !== "" || info.skipped !== undefined) {
             onOutput(text, context, info);
         }
@@ -983,7 +1135,7 @@ export function redactStream(
         pending.delete(stream);
 
         if (held !== undefined && held.text !== "") {
-            emit(replace(held.text), held.context, { stream: held.info.stream });
+            emit(replace(held.text, leads.get(stream) ?? ""), held.context, { stream: held.info.stream });
         }
     };
 
@@ -996,13 +1148,16 @@ export function redactStream(
             // What came before an omission is not joined to what comes after it.
             if (info.skipped !== undefined) {
                 flushOne(info.stream);
+                leads.delete(info.stream);
             }
 
             const before = pending.get(info.stream)?.text ?? "";
-            const joined = replaceWhole(before + text, replacements);
+            const lead = leads.get(info.stream) ?? "";
+            // A token at the end waits: the next character says whether it stands alone (PP-657).
+            const { text: joined, held } = replaceWhole(before + text, replacements, lead, true);
             // An end that could still be a key found by its shape waits too (PP-578).
-            let cut = Math.min(replacements.length === 0 ? joined.length : safeCut(joined, starts), secretTail(joined));
-            const regions = fragments.regions(joined);
+            let cut = Math.min(replacements.length === 0 ? joined.length : safeCut(joined, starts), secretTail(joined), joined.length - held);
+            const regions = fragments.regions(joined, lead);
             const shown: Region[] = [];
 
             // A part of a value that the cut falls in, or that reaches the end and may go on, waits for what comes next.
@@ -1011,7 +1166,7 @@ export function redactStream(
                     break;
                 }
 
-                if (region.end > cut || region.open) {
+                if (region.end > cut || region.open || region.end === joined.length) {
                     cut = region.start;
                     break;
                 }

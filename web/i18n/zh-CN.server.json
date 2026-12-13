@@ -953,5 +953,7 @@
     "Choosing a profile of the owner's Chrome is the owner's.": "只有主人能选择其 Chrome 的个人资料。",
     "Choose one of the card's Chrome profiles.": "请选择卡片上的一个 Chrome 个人资料。",
     "pi-phone cannot use Pi's Google sign-in. Google approved it for Pi only.": "pi-phone 不能使用 Pi 的 Google 登录。Google 只批准 Pi 使用它。",
-    "pi-phone cannot use Pi's Google sign-in. Google approved it for Pi only. Sign out in Pi.": "pi-phone 不能使用 Pi 的 Google 登录。Google 只批准 Pi 使用它。请在 Pi 中退出登录。"
+    "pi-phone cannot use Pi's Google sign-in. Google approved it for Pi only. Sign out in Pi.": "pi-phone 不能使用 Pi 的 Google 登录。Google 只批准 Pi 使用它。请在 Pi 中退出登录。",
+    "redactSecrets is true or false": "redactSecrets 为 true 或 false",
+    "Hiding secrets in a session is true, false, or inherit": "会话中遮盖密钥为 true、false 或 inherit"
 }

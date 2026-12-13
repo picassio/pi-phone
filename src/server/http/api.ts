@@ -1738,7 +1738,14 @@ export function createApi(options: HttpOptions, auth: Auth) {
         if (first === "secrets" && method === "GET" && second === undefined) {
             requireOwner(user);
 
-            return json(response, 200, { secrets: app.secrets.list() });
+            // Each with why its value is not hidden in output, when it is not (PP-657).
+            return json(response, 200, {
+                secrets: app.secrets.list().map((each) => {
+                    const unhidden = app.secrets.unhidden(each.name);
+
+                    return unhidden === undefined ? each : { ...each, unhidden };
+                }),
+            });
         }
 
         if (first === "secrets" && method === "PUT" && second !== undefined && third === undefined) {
@@ -1746,7 +1753,10 @@ export function createApi(options: HttpOptions, auth: Auth) {
             const body = await readJson<SecretPatch>(request);
 
             try {
-                return json(response, 200, { secret: app.secrets.set(decodeURIComponent(second), body) });
+                const secret = app.secrets.set(decodeURIComponent(second), body);
+                const unhidden = app.secrets.unhidden(secret.name);
+
+                return json(response, 200, { secret: unhidden === undefined ? secret : { ...secret, unhidden } });
             } catch (error) {
                 throw new HttpError(400, error instanceof Error ? error.message : String(error));
             }
@@ -2080,6 +2090,7 @@ export function createApi(options: HttpOptions, auth: Auth) {
                 subagentRetireDays?: unknown;
                 subagentStall?: { part?: unknown; minutes?: unknown };
                 limitNotice?: unknown;
+                redactSecrets?: unknown;
                 commandQuietMinutes?: unknown;
                 assistant?: unknown;
                 voice?: unknown;
@@ -2107,6 +2118,7 @@ export function createApi(options: HttpOptions, auth: Auth) {
                     body.subagentRetireDays,
                     body.subagentStall,
                     body.limitNotice,
+                    body.redactSecrets,
                     body.commandQuietMinutes,
                     body.assistant,
                     body.voice,
@@ -2203,6 +2215,11 @@ export function createApi(options: HttpOptions, auth: Auth) {
 
             if (body.limitNotice !== undefined) {
                 await app.setLimitNotice(user, body.limitNotice);
+            }
+
+            // Whether the secrets' values are hidden in output, for every session without its own (PP-657).
+            if (body.redactSecrets !== undefined) {
+                await app.setRedactSecrets(user, body.redactSecrets);
             }
 
             // How long a command may print nothing before it is stopped (PP-569).

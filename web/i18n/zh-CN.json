@@ -4319,5 +4319,16 @@
     "refused": "已拒绝",
     "Pi's sign-in is stored · pi-phone does not use it": "Pi 的登录已保存 · pi-phone 不使用它",
     "not offered in pi-phone": "pi-phone 不提供",
-    "pi-phone cannot use Pi's Google sign-in. Google approved it for Pi only.": "pi-phone 不能使用 Pi 的 Google 登录。Google 只批准 Pi 使用它。"
+    "pi-phone cannot use Pi's Google sign-in. Google approved it for Pi only.": "pi-phone 不能使用 Pi 的 Google 登录。Google 只批准 Pi 使用它。",
+    "Not hidden in output: shorter than {n} characters, so ordinary text may hold it too.": "输出中不会遮盖：短于 {n} 个字符，普通文本也可能包含它。",
+    "Not hidden in output: it looks like an address (a URL, host or domain), which ordinary output shows too.": "输出中不会遮盖：它看起来是一个地址（URL、主机或域名），普通输出中也会出现。",
+    "Not hidden in output: it looks like words or a path, not a random token.": "输出中不会遮盖：它看起来是单词或路径，而不是随机令牌。",
+    "Hide secret values in output": "在输出中遮盖密钥的值",
+    "On: a value shows as [secret NAME]. Values that look like ordinary text (an address, words, under 12 characters) are not hidden.": "开：值显示为 [secret NAME]。看起来像普通文本的值（地址、单词、少于 12 个字符）不会遮盖。",
+    "Off: values show as they are in output. Keys found by their shape stay hidden; a session can choose for itself.": "关：值在输出中原样显示。按形状识别出的密钥仍会遮盖；每个会话可以自行选择。",
+    "Hide secrets in output": "在输出中遮盖密钥",
+    "on, as in Settings › Secrets": "开，与“设置 › 密钥”相同",
+    "off, as in Settings › Secrets": "关，与“设置 › 密钥”相同",
+    "on in this session": "本会话中开启",
+    "off in this session": "本会话中关闭"
 }

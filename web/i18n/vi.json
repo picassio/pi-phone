@@ -4299,5 +4299,16 @@
     "refused": "bị từ chối",
     "Pi's sign-in is stored · pi-phone does not use it": "Pi đã lưu đăng nhập · pi-phone không dùng nó",
     "not offered in pi-phone": "pi-phone không hỗ trợ",
-    "pi-phone cannot use Pi's Google sign-in. Google approved it for Pi only.": "pi-phone không dùng được đăng nhập Google của Pi. Google chỉ duyệt nó cho Pi."
+    "pi-phone cannot use Pi's Google sign-in. Google approved it for Pi only.": "pi-phone không dùng được đăng nhập Google của Pi. Google chỉ duyệt nó cho Pi.",
+    "Not hidden in output: shorter than {n} characters, so ordinary text may hold it too.": "Không được che trong kết quả: ngắn hơn {n} ký tự, nên văn bản thường cũng có thể chứa nó.",
+    "Not hidden in output: it looks like an address (a URL, host or domain), which ordinary output shows too.": "Không được che trong kết quả: nó trông như một địa chỉ (URL, host hay tên miền), thứ mà kết quả bình thường cũng hiện.",
+    "Not hidden in output: it looks like words or a path, not a random token.": "Không được che trong kết quả: nó trông như chữ hay đường dẫn, không phải một token ngẫu nhiên.",
+    "Hide secret values in output": "Ẩn giá trị bí mật trong kết quả",
+    "On: a value shows as [secret NAME]. Values that look like ordinary text (an address, words, under 12 characters) are not hidden.": "Bật: giá trị hiện thành [secret NAME]. Giá trị trông như văn bản thường (địa chỉ, chữ, dưới 12 ký tự) thì không bị che.",
+    "Off: values show as they are in output. Keys found by their shape stay hidden; a session can choose for itself.": "Tắt: giá trị hiện nguyên trong kết quả. Khóa nhận ra theo hình dạng vẫn bị che; từng phiên có thể tự chọn.",
+    "Hide secrets in output": "Ẩn bí mật trong kết quả",
+    "on, as in Settings › Secrets": "bật, theo Cài đặt › Bí mật",
+    "off, as in Settings › Secrets": "tắt, theo Cài đặt › Bí mật",
+    "on in this session": "bật trong phiên này",
+    "off in this session": "tắt trong phiên này"
 }

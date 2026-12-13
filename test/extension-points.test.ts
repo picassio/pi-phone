@@ -103,10 +103,11 @@ test("a hidden value leaves streamed output with the secrets, also split across 
     const hidden = new HiddenValues((id) => (id === 7 ? 3 : id));
     const secrets = new Secrets(mkdtempSync(join(root, "points-")), Date.now, () => {}, hidden);
 
-    secrets.set("API_KEY", { value: "hunter2-hunter2-hunter2" });
+    // A value with a random part: one of words alone is not hidden (PP-657).
+    secrets.set("API_KEY", { value: "hunter2-Xq7vT9w-hunter2" });
     const stop = hidden.add({ value: "abcdefgh", label: "secret X", conversationId: 3 });
     const env = printing(
-        ["one abc", "def", "gh two ", "abcdefgh", " three hunter2-hun", "ter2-hunter2 end"].map((text) => ({ text, stream: "stdout" })),
+        ["one abc", "def", "gh two ", "abcdefgh", " three hunter2-Xq7", "vT9w-hunter2 end"].map((text) => ({ text, stream: "stdout" })),
     );
     let seen = "";
 
@@ -118,7 +119,7 @@ test("a hidden value leaves streamed output with the secrets, also split across 
 
     await secrets.guard(env, 7).exec("x", { onOutput: (text) => (subagent += text) }, context);
     assert.equal(subagent, seen);
-    assert.equal(secrets.redact("abcdefgh hunter2-hunter2-hunter2", 4), "abcdefgh [secret API_KEY]");
+    assert.equal(secrets.redact("abcdefgh hunter2-Xq7vT9w-hunter2", 4), "abcdefgh [secret API_KEY]");
     assert.equal(secrets.redact("abcdefgh", undefined), "abcdefgh");
     assert.equal(secrets.guard(env, 3), secrets.guard(env, 3), "one guard per environment and session");
 

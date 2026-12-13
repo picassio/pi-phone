@@ -109,6 +109,13 @@ export async function conversationRoutes(
         return json(response, 200, { ok: true });
     }
 
+    // Whether the secrets' values are hidden in this session's output (PP-657): true, false, or "inherit" the setting for all.
+    if (third === "redact-secrets" && method === "POST") {
+        await app.setSessionRedactSecrets(app.rootOf(id), user, (await readJson<{ on?: unknown }>(request)).on);
+
+        return json(response, 200, { ok: true });
+    }
+
     if (third === "send-limit" && method === "POST") {
         const body = await readJson<{ limit?: unknown }>(request);
 

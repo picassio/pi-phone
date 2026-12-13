@@ -1023,6 +1023,9 @@ export class PocketApp {
         this.sshAgent = new SshAgent(sshDir, (line) => this.log(line));
         this.sshKeys = new SshKeys(options.dataDir, this.sshAgent, sshDir, this.#home);
         this.secrets = new Secrets(options.dataDir, Date.now, (line) => this.log(line), this.hidden);
+        // Whether the secrets' values are hidden: the session's own setting, a subagent's its session's, else the owner's (PP-657).
+        this.secrets.redacting = (id) =>
+            (id === undefined ? undefined : this.sessionMeta(this.rootOf(id as unknown as ConversationId))?.redactSecrets) ?? this.config.redactSecrets;
         this.sessionSearch = new SessionSearch(this);
         this.policy = new PolicyStore(options.dataDir);
         this.web = new WebSearch(this.config, this.secrets, async (provider) => (await this.models.getAuth(provider))?.auth.apiKey);
@@ -3277,6 +3280,45 @@ export class PocketApp {
 
         this.config.limitNotice = on;
         await this.#refreshClients();
+    }
+
+    /** The owner turns hiding the secrets' values in output on or off, for every session without its own (PP-657). */
+    async setRedactSecrets(user: User, on: unknown): Promise<void> {
+        if (user.role !== "owner") {
+            throw new HttpError(403, "Only the owner can do that");
+        }
+
+        if (typeof on !== "boolean") {
+            throw new HttpError(400, "redactSecrets is true or false");
+        }
+
+        this.config.redactSecrets = on;
+        await this.#refreshClients();
+    }
+
+    /** One session's own choice of hiding the secrets' values in its output: on, off, or "inherit" (the owner's setting). */
+    async setSessionRedactSecrets(id: ConversationId, user: User, on: unknown): Promise<void> {
+        if (user.role !== "owner") {
+            throw new HttpError(403, "Only the owner can do that");
+        }
+
+        if (typeof on !== "boolean" && on !== "inherit") {
+            throw new HttpError(400, "Hiding secrets in a session is true, false, or inherit");
+        }
+
+        await this.harness.commit(async (tx) => {
+            const meta = (await tx.doc(SessionsDoc)).items[String(id)];
+
+            if (meta === undefined) {
+                throw new HttpError(404, "There is no such session.");
+            }
+
+            if (on === "inherit") {
+                delete meta.redactSecrets;
+            } else {
+                meta.redactSecrets = on;
+            }
+        }, context);
     }
 
     /**
@@ -6245,6 +6287,8 @@ export class PocketApp {
                 limitWaitHours: this.config.limitWaitHours,
                 // Whether the phone hears of a wait of 10 minutes or more.
                 limitNotice: this.config.limitNotice,
+                // Whether the secrets' values are hidden in output (PP-657).
+                redactSecrets: this.config.redactSecrets,
                 // Minutes a command may print nothing before it is stopped; 0: never (`deadline.ts`, PP-569).
                 commandQuietMinutes: this.config.commandQuietMinutes,
                 // What the phone's assistant sheet does (PP-146): the owner's, as only the owner uses the sheet.
@@ -6630,6 +6674,8 @@ export class PocketApp {
                 : { worktree: { branch: meta.worktree.branch, source: meta.worktree.source } }),
             // Its own limit on messages to other sessions (`session-control.ts`); absent, the setting for all.
             ...(meta?.sendLimit === undefined ? {} : { sendLimit: meta.sendLimit }),
+            // Its own choice of hiding the secrets' values in output (PP-657); absent, the setting for all.
+            ...(meta?.redactSecrets === undefined ? {} : { redactSecrets: meta.redactSecrets }),
             // Its own auto-compact (`auto-compact.ts`); absent, the setting for all.
             ...(meta?.compactAt === undefined ? {} : { compactAt: meta.compactAt }),
             // Its own prompt cache (`cache-retention.ts`); absent, the setting for all.

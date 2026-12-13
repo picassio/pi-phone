@@ -1792,6 +1792,32 @@ export function appSettings(app: PocketApp): { settings: Setting[]; actions: App
         },
         // ─── Secrets: their settings (a value is typed by the person: secret_request) ───
         {
+            id: "secrets.redact",
+            area: "secrets",
+            title: "Hide secret values in output",
+            help: "on (the default: a value in output shows as [secret NAME]) or off (values show as they are). For every session without its own (sessions.redactSecrets). Off hides no saved value; keys found by their shape stay hidden, and every other guard stays.",
+            owner: true,
+            read: () => (app.config.redactSecrets ? "on" : "off"),
+            choices: () => ["on", "off"],
+            apply: (user, value) => app.setRedactSecrets(user, onOff(value)),
+        },
+        {
+            id: "sessions.redactSecrets",
+            area: "sessions",
+            title: "Hide secret values in one session's output",
+            help: "on, off, or inherit (secrets.redact, the setting for all). Its subagents follow it. Target: the session's number.",
+            owner: true,
+            target: "session",
+            read: (target) => {
+                const own = app.sessionMeta(app.rootOf(session(target)))?.redactSecrets;
+
+                return own === undefined ? `inherit (${app.config.redactSecrets ? "on" : "off"})` : own ? "on" : "off";
+            },
+            choices: () => ["on", "off", "inherit"],
+            apply: (user, value, target) =>
+                app.setSessionRedactSecrets(app.rootOf(session(target)), user, /^inherit$/i.test(value.trim()) ? "inherit" : onOff(value)),
+        },
+        {
             id: "secrets.ask",
             area: "secrets",
             title: "A secret's uses wait for a person",
