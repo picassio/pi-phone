@@ -22,6 +22,15 @@ export const TURN_NOTE_ENTRY = "pocket.turn-note";
 export type TurnNoteData = { source: string; text: string };
 
 /**
+ * The entry kind that leaves a turn a provider's filter refused out of the model's context (`refusals.ts`, PP-658): its
+ * context edits only, never shown. The entries it edits still show as they were.
+ */
+export const REFUSAL_RESET_ENTRY = "pocket.refusal-reset";
+
+/** What a refusal reset holds: whose filter refused, its stop reason and category, and the entries it left out. */
+export type RefusalResetData = { provider: string; reason: string; category?: string | null; entries: number[] };
+
+/**
  * How a message spoken in a voice call starts (`voice-bridge.ts`, PP-185): Pi knows speech-to-text may have misheard,
  * and the transcript marks it as voice.
  */

@@ -2257,6 +2257,7 @@
     "More": "Thêm nữa",
     "The model request failed.": "Yêu cầu tới mô hình thất bại.",
     "Stopped.": "Đã dừng.",
+    "Left out of Pi's context: the provider's filter refused it.": "Đã bỏ khỏi ngữ cảnh của Pi: bộ lọc của nhà cung cấp đã từ chối nó.",
     "Continued from a session shared with you": "Tiếp tục từ một phiên được chia sẻ với bạn",
     "Continued from Pi in the terminal": "Tiếp tục từ Pi trong terminal",
     "Context compacted": "Đã nén ngữ cảnh",

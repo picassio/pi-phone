@@ -2223,6 +2223,19 @@ so Pi changes them through the settings tools; "the last session" is the one the
     end (2,400 characters; an error 3,000, two thirds for the end). The block must equal Pi Durable's serialization of
     those messages first; a request that differs fails with an error naming `compaction-tail.ts`, not sent half changed.
     `test/compaction-tail.test.ts`.
+  - **A refused turn leaves the context** (PP-658, `refusals.ts`). pi-ai maps a filter's stop (Anthropic `refusal`,
+    `sensitive`; OpenAI `content_filter`; Gemini's safety reasons; Bedrock's guardrail) to `stopReason: "error"` and keeps
+    only `rawStopReason`. Pi Durable leaves the error out of the next request, but not the turn that led to it, and
+    Anthropic's guidance is to reset that turn or be refused again. `markRefusals` (a `streamSimple` wrapper) adds a
+    `pocket.refusal` diagnostic to such a message, known by `rawStopReason`, with Claude's `stop_details` type and
+    category read off the event stream through `options.fetch`. The generation's `afterResponse` hook, before Pi Durable
+    stores the refusal, appends one `pocket.refusal-reset` entry whose context edits replace the turn since the newest
+    good assistant message: its first user message becomes one line, its other user messages are omitted, each tool
+    result keeps its call id with a line as its text. Context edits rather than a `beforeRequest` hook: the hook sees no
+    refused message (Pi Durable already dropped it) and compaction's summary does not run it; edits reach every reader
+    of the context (generation, compaction and its tail, the cache keeper's copy of the newest request, forks). The
+    entries keep their own content, so the chat shows them; the error card says the turn was left out
+    (`refusal.leftOut`). `test/refusal-reset.test.ts`.
   - **Self-compaction** (PP-473, story PP-472; the owner's ask of 2026-11-09: an orchestrator session that waits long
     should not pay for a cold cache when its agents report back; `self-compact.ts`, `extensions/self-compact.ts`, module
     "Compact while waiting"). Anthropic's prompt cache lasts 5 minutes: a wake-up after it writes the whole context

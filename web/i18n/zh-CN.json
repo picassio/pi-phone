@@ -930,6 +930,7 @@
     "More": "更多",
     "The model request failed.": "模型请求失败。",
     "Stopped.": "已停止。",
+    "Left out of Pi's context: the provider's filter refused it.": "已从 Pi 的上下文中移除：提供方的过滤器拒绝了它。",
     "Continued from a session shared with you": "接续自一个共享给你的会话",
     "Continued from Pi in the terminal": "接续自终端中的 Pi",
     "Context compacted": "上下文已压缩",
