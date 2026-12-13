@@ -93,8 +93,11 @@ test("a compaction's summary reads the failure at the end of a long tool result,
     await say(app, id, "and now what");
     await app.commands.compact(id, owner(app), undefined);
     await until(async () => (await app!.transcripts.allEntries(id, true)).some((entry) => entry.kind === "compaction"), "a compaction", 20_000);
+    // An earlier compaction may have summarized only "[User]: run the build" (Pi Durable compacts by itself with so few
+    // tokens kept; build #604 read that one): the one to read is the summary of the tool results.
+    await until(() => requests.some((each) => each.includes("[Tool result]")), "a summary of the tool results", 20_000);
 
-    const request = requests.at(-1) ?? "";
+    const request = requests.find((each) => each.includes("[Tool result]")) ?? "";
 
     assert.match(request, /compiling module/);
     assert.match(request, /ENOSPC no space left on device \(the real cause\)/, request.slice(0, 600));
