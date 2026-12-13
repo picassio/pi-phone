@@ -37,6 +37,8 @@
     <string name="log_end">Cuối nhật ký</string>
     <string name="copy_log">Sao chép nhật ký</string>
     <string name="share_log">Chia sẻ nhật ký</string>
+    <string name="restart_app">Khởi động lại pi-phone</string>
+    <string name="restarting">Đang khởi động lại pi-phone…</string>
     <string name="share_log_subject">pi-phone server.log</string>
     <string name="log_copied">Đã sao chép phần cuối nhật ký.</string>
     <string name="could_not_share_log">Không chia sẻ được nhật ký</string>

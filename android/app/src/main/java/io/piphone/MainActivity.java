@@ -359,6 +359,15 @@ public final class MainActivity extends Activity {
             runOnUiThread(() -> speech.stop());
         }
 
+        /**
+         * The failure screen's Restart pi-phone (PP-656): the service stops and starts again, and the screen waits for
+         * the server as it does at a start; Force stop is no longer the only way out.
+         */
+        @JavascriptInterface
+        public void restart() {
+            runOnUiThread(MainActivity.this::restartRuntime);
+        }
+
         /** Sign in again and show the app: after a restore, the owner's sign-in is the backup's. */
         @JavascriptInterface
         public void reload() {
@@ -565,10 +574,22 @@ public final class MainActivity extends Activity {
         long busyShown = -1;
         while (!loaded) {
             PiService.State state = PiService.state();
+            // A failure stays on screen while the state is FAILED; this keeps watching, so a new start (Restart, or
+            // Android starting the service again) takes the screen back to waiting (PP-656).
             if (state == PiService.State.FAILED) {
-                failure(getString(R.string.runtime_failed), PiService.failure(), true);
-                return;
+                if (last != PiService.State.FAILED) {
+                    last = state;
+                    watchingFailure = true;
+                    failure(getString(R.string.runtime_failed), PiService.failure(), true);
+                }
+                try {
+                    Thread.sleep(500);
+                } catch (InterruptedException e) {
+                    return;
+                }
+                continue;
             }
+            watchingFailure = false;
             if (state != last) {
                 last = state;
                 if (state == PiService.State.INSTALLING) status(getString(R.string.unpacking), getString(R.string.unpacking_note));
@@ -894,17 +915,36 @@ public final class MainActivity extends Activity {
      * Copy log and Share log).
      */
     private void failure(String title, String reason, boolean withLog) {
+        // What the screen says, in server.log: the next look at the log tells which failure it was and why (PP-656).
+        PiService.note(PiService.logFile(getFilesDir()), "the app shows a failure: " + title + ": " + (reason == null ? "no reason given" : reason.replace('\n', ' ')));
         try {
             JSONObject labels = new JSONObject()
                     .put("lastError", getString(R.string.last_error))
                     .put("log", getString(R.string.log_end))
                     .put("copy", getString(R.string.copy_log))
-                    .put("share", getString(R.string.share_log));
+                    .put("share", getString(R.string.share_log))
+                    .put("restart", getString(R.string.restart_app));
             show(new JSONObject().put("title", title).put("note", reason).put("log", withLog ? logTail(SHOWN_LOG_BYTES) : "")
                     .put("labels", labels).put("failed", true));
         } catch (JSONException impossible) {
             throw new IllegalStateException(impossible);
         }
+    }
+
+    /** Whether a waitForServer is on a failure, watching for the state to change (it then goes on waiting). */
+    private volatile boolean watchingFailure = false;
+
+    /**
+     * Restart pi-phone, from the failure screen: the service stops and starts again (PiService.restart), and the screen
+     * waits for the server; by the waitForServer that watches the failure, else by a new one.
+     */
+    private void restartRuntime() {
+        // Before the state changes: the watching one stops watching only once it has.
+        boolean watched = watchingFailure;
+        loaded = false;
+        status(getString(R.string.restarting), null);
+        PiService.restart(this, "Restart on the failure screen");
+        if (!watched) new Thread(this::waitForServer, "pi-wait").start();
     }
 
     // ─── Updates ────────────────────────────────────────────────────────────

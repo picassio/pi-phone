@@ -55,7 +55,7 @@ before(async () => {
     await cdp.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
     // The app's bridge, as MainActivity adds it.
     await cdp.send("Page.addScriptToEvaluateOnNewDocument", {
-        source: "window.asked = []; window.PiPhoneApp = { copyLog: () => asked.push('copy'), shareLog: () => asked.push('share') };",
+        source: "window.asked = []; window.PiPhoneApp = { copyLog: () => asked.push('copy'), shareLog: () => asked.push('share'), restart: () => asked.push('restart') };",
     });
 });
 
@@ -64,7 +64,7 @@ after(async () => {
     await engine?.close();
 });
 
-const labels = { lastError: "Last error", log: "End of the log", copy: "Copy log", share: "Share log" };
+const labels = { lastError: "Last error", log: "End of the log", copy: "Copy log", share: "Share log", restart: "Restart pi-phone" };
 
 test("a runtime failure shows the last error on top, Copy and Share log, and the log's end", real, async () => {
     const lines = Array.from({ length: 400 }, (_, at) => `image guard: scaled 15 image(s) over 2000 px for anthropic/claude-opus-5-5 (${at})`);
@@ -72,11 +72,14 @@ test("a runtime failure shows the last error on top, Copy and Share log, and the
 
     await open({ title: "The runtime failed", note: "java.io.IOException: server exited with code 1; see /data/user/0/io.piphone/files/log/server.log", log: `${lines.join("\n")}\n${crash}`, labels, failed: true });
 
-    const seen = await inPage<{ error: string; errorTop: number; logTop: number; actionsTop: number; scrolled: number; width: number; buttons: string[] }>(`(() => {
+    const seen = await inPage<{ error: string; restart: string; restartTop: number; restartHeight: number; errorTop: number; logTop: number; actionsTop: number; scrolled: number; width: number; buttons: string[] }>(`(() => {
         const box = (id) => document.getElementById(id).getBoundingClientRect();
         const log = document.getElementById("log");
         return {
             error: document.getElementById("error").innerText,
+            restart: document.getElementById("restartRow").hidden ? "" : document.getElementById("restart").innerText,
+            restartTop: box("restart").top,
+            restartHeight: box("restart").height,
             errorTop: box("error").top,
             actionsTop: box("actions").top,
             logTop: box("log").top,
@@ -91,9 +94,12 @@ test("a runtime failure shows the last error on top, Copy and Share log, and the
     assert.ok(seen.scrolled <= 1, `the log box shows its end: ${seen.scrolled} px left below`);
     assert.ok(seen.width <= 390, `nothing wider than the screen: ${seen.width}`);
     assert.deepEqual(seen.buttons, ["Copy log", "Share log"]);
+    // PP-656: the way out, above the last error, as large as a finger needs.
+    assert.equal(seen.restart, "Restart pi-phone");
+    assert.ok(seen.restartTop < seen.errorTop && seen.restartHeight >= 44, `Restart above the last error, 44 px tall: ${JSON.stringify(seen)}`);
 
-    await inPage(`document.getElementById("copy").click(); document.getElementById("share").click();`);
-    assert.deepEqual(await inPage<string[]>("asked"), ["copy", "share"]);
+    await inPage(`document.getElementById("copy").click(); document.getElementById("share").click(); document.getElementById("restart").click();`);
+    assert.deepEqual(await inPage<string[]>("asked"), ["copy", "share", "restart"]);
 
     if (process.env.PHONE_SHOTS !== undefined) {
         mkdirSync(process.env.PHONE_SHOTS, { recursive: true });
@@ -105,8 +111,8 @@ test("a runtime failure shows the last error on top, Copy and Share log, and the
 
 test("a failure without a log has no last error and no buttons; progress has neither", real, async () => {
     await open({ title: "The update failed", note: "java.io.IOException: no network\n\nThe version before it is still installed: close and open the app.", log: "", labels, failed: true });
-    assert.deepEqual(await inPage<boolean[]>(`["error", "actions", "log"].map((id) => document.getElementById(id).hidden)`), [true, true, true]);
+    assert.deepEqual(await inPage<boolean[]>(`["error", "actions", "log", "restartRow"].map((id) => document.getElementById(id).hidden)`), [true, true, true, false]);
 
     await open({ title: "Starting the server…", note: "" });
-    assert.deepEqual(await inPage<boolean[]>(`["error", "actions", "log", "spin"].map((id) => document.getElementById(id).hidden)`), [true, true, true, false]);
+    assert.deepEqual(await inPage<boolean[]>(`["error", "actions", "log", "spin", "restartRow"].map((id) => document.getElementById(id).hidden)`), [true, true, true, false, true]);
 });
