@@ -164,6 +164,8 @@ const chrome = ["google-chrome", "google-chrome-stable", "chromium", "chromium-b
         return false;
     }
 });
+/** The device scale Pi's browser lays a page out at on that Chrome, acting as a phone: 2, or the display's 1 from Chrome 159 on (PP-662). */
+const SCALE = chrome === undefined ? 2 : phoneScale(execFileSync(chrome, ["--version"], { encoding: "utf8" })) || 1;
 
 const PAGES: Record<string, string> = {
     "/": `<!doctype html><title>Shop</title><meta name="viewport" content="width=device-width">
@@ -447,7 +449,7 @@ test("with Chrome: icons get names, hover, uploads to a field and through its bu
         assert.match(await browser.open(1, "http://pi.test/ua"), /phone 412 touch 5/);
 
         const picture = Buffer.from(shown(await browser.screenshot(1)).data, "base64");
-        const wide = 412 * (phoneScale(execFileSync(chrome!, ["--version"], { encoding: "utf8" })) || 1);
+        const wide = 412 * SCALE;
 
         assert.equal(picture.readUInt16BE(picture.indexOf(Buffer.from([0xff, 0xc0])) + 7), wide, `${wide} pixels wide`);
         await browser.open(1, "http://pi.test/tools");
@@ -516,12 +518,12 @@ test("with Chrome: a list with its own scroll area (Radix's select): every optio
         assert.equal(open.match(/\] option "/g)?.length, 40, open);
 
         // A picture of the open list alone, from one of its options (PP-118): 240 CSS pixels and its border, 8 around
-        // each side, at twice the CSS pixels.
+        // each side, at twice the CSS pixels (at its scale: `SCALE`).
         const list = shown(await browser.screenshot(1, { png: true, index: number(open, /\[(\d+)\] option "Org 2"/) }));
         const png = Buffer.from(list.data, "base64");
 
         assert.equal(list.whole, "listbox");
-        assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [(242 + 16) * 2, (218 + 16) * 2]);
+        assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [(242 + 16) * SCALE, (218 + 16) * SCALE]);
 
         // The 30th, far below the fold of the list: scrolled into view in it, then clicked.
         assert.match(await browser.click(1, number(open, /\[(\d+)\] option "Global Payments"/), NO_CARD), /Chose Global Payments/);
