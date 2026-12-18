@@ -1352,6 +1352,15 @@ export class BrowserPage {
     /** Run JavaScript in the page: an expression or statements (top-level await works), or a body that uses `return`. */
     async evaluate(script: string, options: { timeoutMs?: number } = {}): Promise<string> {
         this.usedAt = Date.now();
+        // A page that has only begun (a load the page started itself, as sign-out's `location.href`) may not have read
+        // its import map yet, while its parser waits for a stylesheet: a module imported then cannot resolve the app's
+        // bare names ("Failed to resolve module specifier "preact/hooks""), and the failure stays with the page's
+        // modules, so the app itself does not start there. A script that imports waits for the page's parse (PP-663).
+        const parsed = /\bimport\(/.test(script)
+            ? `if (document.readyState === "loading") await new Promise((done) => document.addEventListener("DOMContentLoaded", done, { once: true }));\n`
+            : "";
+
+        const body = `${parsed}${script}`;
         const run = (expression: string, replMode: boolean) =>
             this.#send(
                 "Runtime.evaluate",
@@ -1368,14 +1377,14 @@ export class BrowserPage {
             );
         // REPL mode, as in DevTools' console: top-level await works and names can be declared again. A body that returns
         // its result is not a script there; it runs as a function, outside REPL mode, which would not await its promise.
-        let response = await run(script, true);
+        let response = await run(body, true);
 
         if (
             /Illegal return statement/.test(
                 String(response.exceptionDetails?.exception?.description ?? ""),
             )
         ) {
-            response = await run(`(async () => {\n${script}\n})()`, false);
+            response = await run(`(async () => {\n${body}\n})()`, false);
         }
 
         try {
