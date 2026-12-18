@@ -2,7 +2,7 @@
 // mode (Base: Pi's own part replaced; Full: the whole prompt) and a text, with its versions. Add, edit, duplicate,
 // delete, and bring back an older version. A session gets a copy of one in its Menu › System prompt: an edit here
 // changes no session that has one.
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { api, attempt, closeSheet, notify } from "../store.js";
 import { html, Icon, Loader, Sheet, StateTag, timeAgo } from "../ui.js";
 import { formatNumber, t, tn } from "../i18n.js";
@@ -60,6 +60,8 @@ function Editor({ prompt, onSaved, onDeleted, onBack }) {
     const [note, setNote] = useState("");
     const [asking, setAsking] = useState(false);
     const [busy, setBusy] = useState(false);
+    // Said with this editor's prompt: the sheet opens what came back only while this editor is still the one open.
+    const done = (next) => onSaved(next, prompt?.id ?? "new");
 
     const changed = prompt === null ? name.trim() !== "" && text.trim() !== "" : name.trim() !== prompt.name || mode !== prompt.mode || text !== prompt.text;
     const act = (work) =>
@@ -81,7 +83,7 @@ function Editor({ prompt, onSaved, onDeleted, onBack }) {
                     : await api(`system-prompts/${prompt.id}`, { name, mode, text, note, expect: prompt.version }, { method: "PUT" });
 
             notify("info", t("Saved {name}, version {n}.", { name: answer.prompt.name, n: answer.prompt.version }));
-            onSaved(answer.prompt);
+            done(answer.prompt);
         });
     };
     const duplicate = () =>
@@ -89,7 +91,7 @@ function Editor({ prompt, onSaved, onDeleted, onBack }) {
             const { prompt: copy } = await api(`system-prompts/${prompt.id}/duplicate`, {});
 
             notify("info", t("Saved a copy as {name}.", { name: copy.name }));
-            onSaved(copy);
+            done(copy);
         });
     const remove = () =>
         act(async () => {
@@ -151,7 +153,7 @@ function Editor({ prompt, onSaved, onDeleted, onBack }) {
             }
             <button class="button primary" data-part="saved-prompt-save" disabled=${busy || !changed || text.trim() === "" || name.trim() === ""}>${t("Save")}</button>
         </div>
-        ${prompt !== null && html`<${Versions} prompt=${prompt} onRestored=${onSaved} />`}
+        ${prompt !== null && html`<${Versions} prompt=${prompt} onRestored=${done} />`}
     </form>`;
 }
 
@@ -160,6 +162,11 @@ export function SystemPromptsSheet() {
     // null: the list; "new": a new one; a number: that one, read whole.
     const [open, setOpen] = useState(null);
     const [prompt, setPrompt] = useState(null);
+    // What is open now, for answers that come back after the person moved on: Back pressed while Duplicate was on its
+    // way stays on the list, and a prompt opened and left does not take the place of the one opened next (PP-663).
+    const openNow = useRef(null);
+
+    openNow.current = open;
 
     const load = () => attempt(async () => setPrompts((await api("system-prompts")).prompts));
 
@@ -171,14 +178,26 @@ export function SystemPromptsSheet() {
         attempt(async () => {
             setPrompt(null);
             setOpen(id);
+            openNow.current = id;
 
             if (id !== "new") {
-                setPrompt((await api(`system-prompts/${id}`)).prompt);
+                const { prompt: read } = await api(`system-prompts/${id}`);
+
+                if (openNow.current === id) {
+                    setPrompt(read);
+                }
             }
         });
-    const saved = (next) => {
+    /** A prompt saved, copied or restored from the editor of `from`: shown, unless that editor is no longer open. */
+    const saved = (next, from) => {
         load();
+
+        if (openNow.current !== from) {
+            return;
+        }
+
         setOpen(next.id);
+        openNow.current = next.id;
         setPrompt(next);
     };
 
@@ -209,6 +228,7 @@ export function SystemPromptsSheet() {
                           onSaved=${saved}
                           onBack=${() => {
                               setOpen(null);
+                              openNow.current = null;
                               load();
                           }}
                           onDeleted=${() => {

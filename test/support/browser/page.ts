@@ -149,6 +149,9 @@ export class BrowserPage {
     #loading = false;
     #starts = 0;
     #stops = 0;
+    /** The main frame's documents committed since a navigation began (their loader ids), and its own address changes. */
+    readonly #committed = new Set<string>();
+    #withinDocument = 0;
     readonly #stopWaiters = new Set<() => void>();
     readonly #detachWaiters = new Set<() => void>();
     #viewport: Viewport;
@@ -331,6 +334,7 @@ export class BrowserPage {
                 }
 
                 this.#frameId = frame.id;
+                this.#committed.add(String(frame.loaderId ?? ""));
                 // A page that failed to load shows Chromium's error page; the address is still the one asked for.
                 this.#url = String(
                     frame.unreachableUrl ?? `${frame.url}${frame.urlFragment ?? ""}`,
@@ -348,6 +352,7 @@ export class BrowserPage {
                     return;
                 }
 
+                this.#withinDocument++;
                 this.#url = String(params.url);
                 this.#navigated();
 
@@ -933,21 +938,30 @@ export class BrowserPage {
             const dropped = this.#logs.some(
                 (entry) => entry.seq > seq && entry.text.includes("net::ERR_NETWORK_CHANGED"),
             );
+            const { cancelled, ...answer } = result;
 
-            if (!dropped || options.wait === false || attempt === 3) {
-                return result;
+            if ((!dropped && !cancelled) || options.wait === false || attempt === 3) {
+                return answer;
             }
 
-            this.#log("warn", `The computer's network changed while ${url} loaded: loading it again.`);
+            this.#log(
+                "warn",
+                cancelled
+                    ? `The page moved in its own history while ${url} loaded, and that load never came: loading it again.`
+                    : `The computer's network changed while ${url} loaded: loading it again.`,
+            );
         }
     }
 
     async #navigate(
         url: string,
         options: { wait?: boolean; timeoutMs?: number; signal?: AbortSignal },
-    ): Promise<{ error?: string; status?: number; slow?: boolean }> {
+    ): Promise<{ error?: string; status?: number; slow?: boolean; cancelled?: boolean }> {
         this.usedAt = Date.now();
         const mark = this.#mark();
+        const within = this.#withinDocument;
+
+        this.#committed.clear();
         const budget = options.wait === false ? 3000 : (options.timeoutMs ?? 30_000);
         // The browser answers once the page starts to arrive: a server that never responds keeps it waiting, while the
         // navigation goes on.
@@ -964,7 +978,20 @@ export class BrowserPage {
             return options.wait === false ? {} : { slow: true };
         }
 
+        // The page's own history step meanwhile (back.js taking a closed sheet's entry back off with history.go) cancels
+        // the load asked for: Chromium answers net::ERR_ABORTED, or stops loading with that step, on the page from before.
+        // No document came, the page moved within its own: the load is asked for again (PP-663, as PP-470 saw).
+        const cancelled = () => this.#committed.size === 0 && this.#withinDocument > within;
+
         if (result.errorText) {
+            if (/ERR_ABORTED/.test(String(result.errorText)) && options.wait !== false) {
+                await this.#settle(mark, 2000, options.signal, true);
+
+                if (cancelled()) {
+                    return { cancelled: true };
+                }
+            }
+
             return { error: String(result.errorText) };
         }
 
@@ -975,6 +1002,11 @@ export class BrowserPage {
         const loaded = await this.#settle(mark, options.timeoutMs ?? 30_000, options.signal, true);
 
         aborted(options.signal);
+
+        if (loaded && cancelled()) {
+            return { cancelled: true };
+        }
+
         // Apps fetch their data after the load event; give them a moment.
         await wait(300);
         const status = await this.#send("Runtime.evaluate", {

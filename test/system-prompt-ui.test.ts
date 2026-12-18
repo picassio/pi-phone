@@ -315,6 +315,8 @@ for (const [viewport, label] of WIDTHS) {
         // Duplicate, then back to the list: two.
         await press(`${LIBRARY} [data-part=saved-prompt-duplicate]`);
         await until(() => app.savedPrompts.find(owner(app).id, "Reviewer (copy)") !== undefined, "the copy");
+        // The copy opens once its answer is in: back from there, not from the one copied while the answer is on its way.
+        await until(async () => (await has(`${LIBRARY} .sp-editor-head h3`)) && (await textOf(`${LIBRARY} .sp-editor-head h3`)) === "Reviewer (copy)", "the copy open");
         await press(`${LIBRARY} .sp-editor-head .icon-button`);
         await until(async () => (await inPage<number>(`return JSON.stringify(document.querySelectorAll("${LIBRARY} [data-part=saved-prompt]").length)`)) === 2, "two in the list");
         assert.match(await textOf(LIBRARY), /Reviewer Full, 41 characters, version 2 Reviewer \(copy\) Full, 41 characters, version 1 2 prompts New prompt$/);
@@ -332,5 +334,20 @@ for (const [viewport, label] of WIDTHS) {
         await absent(`${LIBRARY} [data-part=saved-prompt-editor]`, "back to the list");
         await until(() => app.savedPrompts.find(owner(app).id, "Reviewer (copy)") === undefined, "deleted");
         assert.deepEqual(app.savedPrompts.list(owner(app).id).map((each) => each.name), ["Reviewer"]);
+
+        // Back while Duplicate is on its way: the list stays, and the copy's answer, come later, does not open it (PP-663).
+        await press(`${LIBRARY} [data-part=saved-prompt]`);
+        await present(`${LIBRARY} [data-part=saved-prompt-duplicate]`, "Reviewer open");
+        await page.evaluate(
+            `window.realFetch = window.fetch; window.fetch = (url, init) => String(url).endsWith("/duplicate") ? new Promise((done) => setTimeout(done, 400)).then(() => window.realFetch(url, init)) : window.realFetch(url, init); return "true";`,
+        );
+        await press(`${LIBRARY} [data-part=saved-prompt-duplicate]`);
+        await press(`${LIBRARY} .sp-editor-head .icon-button`);
+        await until(() => app.savedPrompts.find(owner(app).id, "Reviewer (copy)") !== undefined, "the late copy");
+        await until(async () => (await inPage<number>(`return JSON.stringify(document.querySelectorAll("${LIBRARY} [data-part=saved-prompt]").length)`)) === 2, "the copy listed");
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        assert.equal(await has(`${LIBRARY} [data-part=saved-prompt-editor]`), false, "still the list");
+        await page.evaluate(`window.fetch = window.realFetch; return "true";`);
+        app.savedPrompts.remove(owner(app).id, app.savedPrompts.get(owner(app).id, "Reviewer (copy)").id);
     });
 }
