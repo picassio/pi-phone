@@ -3812,6 +3812,29 @@ so Pi changes them through the settings tools; "the last session" is the one the
       waits for its next step."), not "Pi is not browsing now.".
     - Measured (`docs/stealth/`, devbox-01, Chrome 157): sannysoft 1 failure → 0 (headless and a window); creepjs
       headless 67 % → 0 % (window 33 % → 0 %), stealth 0 %.
+    - **Per session** (PP-665; `browser.sessionStealth`, target the session: inherit | on | off, `SessionMeta.browserStealth`,
+      `App.browserStealthOf` (a subagent's is its root's), `POST /api/c/<id>/browser-stealth`, the session menu's "Pi's
+      browser stealth" row; the owner's). Why: over tualh-laptop's DERP relay (110–140 ms a round trip) a hand's mouse
+      path (14–60 awaited steps) made a click on an internal dashboard take 22–47 s (wiki
+      `resources/pi-browser-slow-on-tualh-laptop`); a trusted site needs no disguise. Split by where it lives:
+      - Per tab, the session's: `PiBrowserOptions.stealth()` goes to `BrowserEngine.stealth(tab, on)` (before the setting
+        for all) as each tab is connected to, so a tab without it gets `init` without stealth: direct input (one
+        `mouseMoved` to a click), no preload, no identity override, reads in the page's world, a phone size emulated as
+        without stealth. `MachineEngine` reads what a Chrome started without stealth shows a page once, as it runs
+        (`forward.read`), for a session with it on; `ChromeEngine` reads it at every start anyway; `AttachedEngine` gives
+        a person's Chrome its quiet ways (`asIs`) by the session's value. The phone's WebView is made with stealth or
+        without (`newTab`'s `stealth`), a window as its opener was.
+      - Per process, the setting for all's: a machine's Chrome flags (no automation flags, `--user-agent` without
+        HeadlessChrome, `--screen-info`) and its workers' cover (`coverWorkers`) stay as it started; only
+        `browser.stealth` starts it again. One Chrome per mode was not made: a second Chrome is a second profile (sign-ins
+        twice, its own launch, forward and facts), more than the per-tab part needs; a session off on a Chrome with
+        stealth's flags shows only those (no `webdriver`, a real user agent), which a trusted site does not mind.
+      - A switch (`App.setSessionBrowserStealth`) runs `PiBrowser.stealthChanged()` on the session's browsers and its
+        subagents' when what it gets changes: a Chrome tab is connected to again (what the old connection set ends with
+        it: its preload script, overrides, isolated world after the reload) and reloaded; a phone tab is opened again at
+        its address (`#reopen`). Cookies stay (the same profile). Other sessions' tabs get no command
+        (`test/browser-session-stealth.test.ts`, a real Chrome: off 1 mouse move and ~0.4 s a click, on ≥14 moves and
+        ~1.1–1.5 s on devbox-01, Chrome 157 and 159).
     - **The phone's WebView** (PP-620): Chrome on Android, not a WebView. A tab keeps how it was made: `PhoneEngine`
       sends `stealth: {preload, channel}` with `open` and `window` while the setting is on; the app keeps the channel
       with the tab (`tabs` gives it back to a server that restarted), and a change of the setting closes the phone's tabs.

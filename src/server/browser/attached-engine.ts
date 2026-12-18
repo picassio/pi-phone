@@ -265,10 +265,11 @@ export class AttachedEngine implements BrowserEngine {
     }
 
     /** Stealth (`AttachedOptions.stealth`): on pi-phone's own browser, its kept facts; on a person's, only Pi's quiet ways (`asIs`). */
-    async stealth(): Promise<StealthOptions | undefined> {
+    async stealth(_tab?: string, on?: boolean): Promise<StealthOptions | undefined> {
         const stealth = this.#options.stealth;
 
-        if (stealth === undefined || !stealth.on()) {
+        // `on`: the session's (PP-665), before the setting for all.
+        if (stealth === undefined || !(on ?? stealth.on())) {
             return undefined;
         }
 

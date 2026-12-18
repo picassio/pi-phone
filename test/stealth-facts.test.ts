@@ -139,3 +139,27 @@ test("facts kept that are not whole are read again, said once in the log, and ke
         await machine.run(stopScript());
     }
 });
+
+test("a session with stealth on a machine's Chrome started without it (the setting off): what it shows a page is read once as it runs, no restart; inherit and off get none (PP-665)", real, async () => {
+    const machine = localMachine(true);
+    const logs: string[] = [];
+    const engine = new MachineEngine(machine.access, { stealth: () => false, log: (line: string) => logs.push(line) });
+
+    try {
+        await engine.tabs();
+
+        const running = pid(machine.home);
+
+        assert.equal(await engine.stealth("t"), undefined, "inherit: the setting, off");
+        assert.equal(await engine.stealth("t", false), undefined);
+
+        const identity = identityOf(await engine.stealth("t", true));
+
+        assert.doesNotMatch(identity.userAgent, /Headless/, "the page's part of stealth: a person's Chrome");
+        assert.equal(identityOf(await engine.stealth("t", true)).userAgent, identity.userAgent, "read once");
+        assert.equal(pid(machine.home), running, "the same Chrome, not started again: its flags stay as it started");
+        assert.deepEqual(logs, []);
+    } finally {
+        await machine.run(stopScript());
+    }
+});

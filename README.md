@@ -875,6 +875,14 @@ No Termux, no laptop, no cloud VM.
     composition) as a hand gives them; no input goes to a tab in the background. The phone size is then a narrow
     window, not an emulated phone. A browser of yours Pi attached to keeps its identity and window (Pi's sizes do not
     apply there). A change stops each machine's Chrome. Results: `docs/stealth/`.
+  - **Stealth for one session**: the session menu's **Pi's browser stealth** row (`browser.sessionStealth`, target the
+    session: *inherit*, the default, follows the setting above; *on*; *off*). For a trusted internal site where a
+    hand's mouse path makes each click slow over a slow link: off gives direct input (one mouse move to a click, a
+    scroll at once, typing at once), no preload, no identity override and Pi's reads in the page's own world, for that
+    session's tabs only; its subagents and `browser_run` follow it. A tap loads its open tabs again (sign-ins stay);
+    other sessions' tabs, also in the same Chrome, keep theirs. What a machine's Chrome was started with stays as the
+    setting for all made it (its automation flags, a headless user agent, its workers' cover): a session cannot change
+    those. On the phone each tab is made with its session's stealth.
   - **From a session on the phone**: `browser_open` and `browser_new_tab` with `machine` (or **Browse on** in the
     panel) move a session's browsing to one of your machines, or back to the phone; its tabs stay its own.
   - **Attach to a browser running there**: `browser_attach` (a port, or the path of a DevToolsActivePort file) drives

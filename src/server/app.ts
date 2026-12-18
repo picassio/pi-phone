@@ -4690,6 +4690,9 @@ export class PocketApp {
             saw: (url) => this.#browserSites.saw(`${place}#${session}`, url),
             popups: () => this.config.browserPopups,
             permissions: () => this.config.browserPermissions,
+            // The session's stealth (PP-665): its own, else the setting for all; a subagent follows its session. Not a web
+            // account's sign-in (`direct`), whose browser keeps its own.
+            ...(direct ? {} : { stealth: () => this.browserStealthOf(session as unknown as ConversationId) }),
             saveDownload: (name, bytes) => this.#saveDownload(session, name, bytes),
             // The network log (PP-635): not a web account's sign-in browser (`direct`), whose requests are the account's.
             ...(direct ? {} : { network: () => this.config.browserNetwork }),
@@ -5331,6 +5334,8 @@ export class PocketApp {
         }
 
         this.config.browserStealth = on;
+        // The session menu's row says what a session without its own gets (PP-665).
+        await this.#refreshClients();
 
         const stopped: string[] = [];
         const machines = this.browserMachines();
@@ -5352,6 +5357,69 @@ export class PocketApp {
         }
 
         return `${stopped.length === 0 ? "" : `Pi's browser's Chrome on ${stopped.join(", ")} stopped (its tabs closed, sign-ins stay). `}${phone ? "Pi's browser's tabs on the phone closed (sign-ins stay). " : ""}Pi's browser starts ${on ? "with" : "without"} stealth at its next use.`;
+    }
+
+    /** A session's stealth in Pi's browser (PP-665): its own (`browser.sessionStealth`), else `browser.stealth`; a subagent follows its session. */
+    browserStealthOf(id: ConversationId): boolean {
+        return this.sessionMeta(this.rootOf(id))?.browserStealth ?? this.config.browserStealth;
+    }
+
+    /**
+     * One session's stealth in Pi's browser (PP-665, `browser.sessionStealth`): on, off, or "inherit" (`browser.stealth`).
+     * The owner's. When what the session gets changes, its tabs and its subagents' (on the phone, each machine, a browser
+     * it attached to) are set up again and load again, sign-ins kept; other sessions' tabs are not touched. What a Chrome
+     * was started with (its flags) stays: only `browser.stealth` starts it again.
+     */
+    async setSessionBrowserStealth(id: ConversationId, user: User, on: unknown): Promise<string> {
+        if (user.role !== "owner") {
+            throw new HttpError(403, "Only the owner can do that");
+        }
+
+        if (typeof on !== "boolean" && on !== "inherit") {
+            throw new HttpError(400, "A session's stealth is true (on), false (off), or inherit.");
+        }
+
+        const root = this.rootOf(id);
+        const before = this.browserStealthOf(root);
+
+        await this.harness.commit(async (tx) => {
+            const meta = (await tx.doc(SessionsDoc)).items[String(root)];
+
+            if (meta === undefined) {
+                throw new HttpError(404, "There is no such session.");
+            }
+
+            if (on === "inherit") {
+                delete meta.browserStealth;
+            } else {
+                meta.browserStealth = on;
+            }
+        }, context);
+
+        const now = this.browserStealthOf(root);
+        const saying = on === "inherit" ? `as Settings › Pi's browser (${now ? "on" : "off"})` : now ? "on" : "off";
+
+        if (now === before) {
+            return `Stealth in this session's browser: ${saying}; unchanged, no tab loaded again.`;
+        }
+
+        let reloaded = 0;
+
+        for (const [key, browser] of [...this.#browsers]) {
+            const session = Number(key.slice(key.lastIndexOf("#") + 1)) as unknown as ConversationId;
+
+            if (this.rootOf(session) !== root || !browser.hasTabs) {
+                continue;
+            }
+
+            reloaded += await browser.stealthChanged().catch((error: unknown) => {
+                this.#log(`browser: setting up ${key}'s tabs again for its stealth: ${describe(error)}`);
+
+                return 0;
+            });
+        }
+
+        return `Stealth in this session's browser: ${saying}. ${reloaded === 0 ? "Its next tab opens so." : `${reloaded} of its tabs loaded again so (sign-ins stay); other sessions' tabs as they were.`}`;
     }
 
     /**
@@ -6329,6 +6397,8 @@ export class PocketApp {
                 limitNotice: this.config.limitNotice,
                 // Whether the secrets' values are hidden in output (PP-657).
                 redactSecrets: this.config.redactSecrets,
+                // Stealth in Pi's browser for every session without its own (PP-665): the session menu's row says it.
+                browserStealth: this.config.browserStealth,
                 // Minutes a command may print nothing before it is stopped; 0: never (`deadline.ts`, PP-569).
                 commandQuietMinutes: this.config.commandQuietMinutes,
                 // What the phone's assistant sheet does (PP-146): the owner's, as only the owner uses the sheet.
@@ -6716,6 +6786,8 @@ export class PocketApp {
             ...(meta?.sendLimit === undefined ? {} : { sendLimit: meta.sendLimit }),
             // Its own choice of hiding the secrets' values in output (PP-657); absent, the setting for all.
             ...(meta?.redactSecrets === undefined ? {} : { redactSecrets: meta.redactSecrets }),
+            // Its own stealth in Pi's browser (PP-665); absent, the setting for all.
+            ...(meta?.browserStealth === undefined ? {} : { browserStealth: meta.browserStealth }),
             // Its own auto-compact (`auto-compact.ts`); absent, the setting for all.
             ...(meta?.compactAt === undefined ? {} : { compactAt: meta.compactAt }),
             // Its own prompt cache (`cache-retention.ts`); absent, the setting for all.

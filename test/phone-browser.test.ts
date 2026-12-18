@@ -170,3 +170,48 @@ test("with stealth, each tab the phone makes gets the preload and keeps its chan
     assert.equal(made.stealth, undefined);
     assert.equal(await engine.stealth(await plain), undefined);
 });
+
+test("the phone makes each tab with its session's stealth, before the setting for all; a window as its opener was made (PP-665)", async () => {
+    const requests = new PhoneRequests("Pi's browser");
+    const engine = new PhoneEngine(requests, () => "allow", () => true);
+    const polling = new AbortController();
+    let seq = 0;
+    const next = async () => {
+        const { requests: asked } = await requests.after(seq, polling.signal);
+
+        seq = asked[0]!.seq;
+        requests.answer(asked[0]!.id, { pid: 7 });
+
+        return asked[0]!;
+    };
+
+    await requests.after(-1, polling.signal);
+
+    // A session with stealth off, the setting on: a plain WebView, as without stealth.
+    const making = engine.newTab(undefined, { stealth: false });
+    const plain = await next();
+    const quiet = await making;
+
+    assert.equal(plain.stealth, undefined);
+    assert.equal(await engine.stealth(quiet, true), undefined, "a WebView keeps how it was made");
+
+    // Its window is made as it was, without stealth.
+    engine.watchWindows((ask) => {
+        void ask.open({ width: 412, height: 860 });
+
+        return true;
+    });
+    engine.windowAsked({ opener: quiet, tab: "pi-browser-w2", gesture: true });
+    assert.equal((await next()).stealth, undefined);
+
+    // inherit: the setting; on: with stealth.
+    const inherit = engine.newTab();
+
+    assert.ok((await next()).stealth !== undefined);
+    await inherit;
+
+    const own = engine.newTab(undefined, { stealth: true });
+
+    assert.ok((await next()).stealth !== undefined);
+    assert.ok((await engine.stealth(await own)) !== undefined);
+});

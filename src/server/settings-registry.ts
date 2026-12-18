@@ -741,11 +741,28 @@ export function appSettings(app: PocketApp): { settings: Setting[]; actions: App
             id: "browser.stealth",
             area: "browser",
             title: "Stealth for Pi's browser, on the phone and machines",
-            help: "on (the default: the phone's browser is Chrome on Android, its user agent and Client Hints without the WebView's signs, X-Requested-With naming Chrome, not pi-phone (Android's WebView sends it on every request), window.chrome as Chrome has it, no local address over WebRTC, Pi's reads in a world of their own the page cannot see, and a finger's taps and swipes; a Chrome Pi's browser starts on a machine, or the server edition's, shows pages the computer's own Chrome as a person's: no automation flags, its real user agent and Client Hints without HeadlessChrome, a GPU name for software WebGL, no local address over WebRTC, Pi's reads in a world of their own the page cannot see, and mouse, scroll and typing as a hand gives them, a phone size being a narrow window) or off (as before: the phone's browser shows itself as a WebView, and on a machine a phone size presents as Chrome on a Pixel 8). Not a person's own Chrome Pi attached to. A change stops each machine's Chrome and closes the phone's tabs of Pi's browser now (sign-ins stay); they open as set at their next use. Settings › Pi's browser.",
+            help: "on (the default: the phone's browser is Chrome on Android, its user agent and Client Hints without the WebView's signs, X-Requested-With naming Chrome, not pi-phone (Android's WebView sends it on every request), window.chrome as Chrome has it, no local address over WebRTC, Pi's reads in a world of their own the page cannot see, and a finger's taps and swipes; a Chrome Pi's browser starts on a machine, or the server edition's, shows pages the computer's own Chrome as a person's: no automation flags, its real user agent and Client Hints without HeadlessChrome, a GPU name for software WebGL, no local address over WebRTC, Pi's reads in a world of their own the page cannot see, and mouse, scroll and typing as a hand gives them, a phone size being a narrow window) or off (as before: the phone's browser shows itself as a WebView, and on a machine a phone size presents as Chrome on a Pixel 8). Not a person's own Chrome Pi attached to. A change stops each machine's Chrome and closes the phone's tabs of Pi's browser now (sign-ins stay); they open as set at their next use. For every session without its own (browser.sessionStealth). Settings › Pi's browser.",
             owner: true,
             read: () => (app.config.browserStealth ? "on" : "off"),
             choices: () => ["on", "off"],
             apply: (user, value) => app.setBrowserStealth(user, onOff(value)),
+        },
+        {
+            id: "browser.sessionStealth",
+            area: "browser",
+            title: "Stealth for Pi's browser, one session",
+            // Short (PP-515): the settings list stays within a tool result's 50 KB.
+            help: "on, off, or inherit (the default: browser.stealth), for one session and its subagents (browser_run too): a finger's or a hand's input or direct input (one mouse move per click), the preload, user agent and Client Hints, window.chrome, WebRTC and reads in a world of their own, set per tab. A change loads its open tabs again (sign-ins stay); other sessions' tabs stay as they are. Not what a machine's Chrome started with (its automation flags, headless user agent, workers' cover): browser.stealth's. Session menu › Pi's browser stealth. Target: the session's number.",
+            owner: true,
+            target: "session",
+            read: (target) => {
+                const own = app.sessionMeta(app.rootOf(session(target)))?.browserStealth;
+
+                return own === undefined ? `inherit (${app.config.browserStealth ? "on" : "off"})` : own ? "on" : "off";
+            },
+            choices: () => ["inherit", "on", "off"],
+            apply: (user, value, target) =>
+                app.setSessionBrowserStealth(app.rootOf(session(target)), user, /^inherit$/i.test(value.trim()) ? "inherit" : onOff(value)),
         },
         {
             id: "browser.testSites",

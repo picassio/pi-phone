@@ -822,6 +822,14 @@ dự án thật.</sub>
     nó khởi động với các tính năng mới ở lần dùng tới (các thẻ đang mở ở đó đóng, đăng nhập vẫn giữ). Trình duyệt trên
     điện thoại và công cụ `screenshot` dùng WebView của điện thoại, vốn không nhận cờ nào: ảnh chụp một trang dùng
     HTML-in-Canvas sẽ nói rõ điều đó.
+  - **Ẩn danh cho một phiên**: dòng **Ẩn danh của trình duyệt Pi** trong menu của phiên (`browser.sessionStealth`, đích là
+    phiên: *inherit*, mặc định, theo `browser.stealth`; *on*; *off*). Dành cho site nội bộ tin cậy, nơi đường chuột
+    giả tay người làm mỗi cú bấm chậm qua một đường truyền chậm: tắt thì các tab của phiên đó nhận input thẳng (một lần
+    di chuột cho một cú bấm, cuộn và gõ một lần), không preload, không đổi danh tính, Pi đọc trong world của chính trang;
+    subagent và `browser_run` của phiên theo phiên. Một lần chạm tải lại các tab đang mở của phiên (đăng nhập vẫn giữ);
+    tab của phiên khác, kể cả trong cùng Chrome, giữ nguyên. Những gì Chrome trên máy được khởi động cùng (cờ tự động
+    hoá, user agent headless, phần che cho worker) vẫn theo cài đặt chung: một phiên không đổi được. Trên điện thoại, mỗi
+    tab được tạo theo ẩn danh của phiên.
   - **Từ một phiên trên điện thoại**: `browser_open` và `browser_new_tab` với `machine` (hoặc **Duyệt trên** trong
     khung) chuyển việc duyệt web của phiên sang một máy của bạn, hoặc về lại điện thoại; các thẻ vẫn là của phiên.
   - **Gắn vào trình duyệt đang chạy ở đó**: `browser_attach` (một cổng, hoặc đường dẫn tệp DevToolsActivePort) điều

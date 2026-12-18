@@ -4382,5 +4382,10 @@
     "A copy of {name}, version {n}": "{name} 第 {n} 版的副本",
     "Saved system prompts are the owner's: only they approve this. You can deny it.": "保存的系统提示词属于所有者：只有他们能批准。你可以拒绝。",
     "Base, {chars} characters, version {n}": "基础，{chars} 个字符，第 {n} 版",
-    "Full, {chars} characters, version {n}": "完整，{chars} 个字符，第 {n} 版"
+    "Full, {chars} characters, version {n}": "完整，{chars} 个字符，第 {n} 版",
+    "Pi's browser stealth": "Pi 浏览器隐身",
+    "on, as in Settings › Pi's browser": "开，与“设置 › Pi 的浏览器”相同",
+    "off, as in Settings › Pi's browser": "关，与“设置 › Pi 的浏览器”相同",
+    "Stealth is on in this session: its open tabs load again.": "本会话已开启隐身：其打开的标签页重新加载。",
+    "Stealth is off in this session: its open tabs load again.": "本会话已关闭隐身：其打开的标签页重新加载。"
 }

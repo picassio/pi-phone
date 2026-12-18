@@ -510,6 +510,36 @@ export function MenuSheet({ places = true }) {
                 )
             }
             ${
+                // Stealth in this session's Pi's browser (PP-665, browser.sessionStealth): a tap turns it the other way and
+                // its open tabs load again; back to the setting for all, it follows that again. Its subagents follow it.
+                conversation?.kind === "session" &&
+                me?.role === "owner" &&
+                typeof server?.browserStealth === "boolean" &&
+                html`<button
+                    class="list-item"
+                    data-part="session-stealth"
+                    onClick=${() => {
+                        const next = !(conversation.browserStealth ?? server.browserStealth);
+
+                        attempt(async () => {
+                            await api(`c/${conversation.id}/browser-stealth`, { on: next === server.browserStealth ? "inherit" : next });
+                            notify("info", next ? t("Stealth is on in this session: its open tabs load again.") : t("Stealth is off in this session: its open tabs load again."));
+                        });
+                    }}
+                >
+                    <span>${t("Pi's browser stealth")}</span>
+                    <span class="muted small"
+                        >${conversation.browserStealth === undefined
+                            ? server.browserStealth
+                                ? t("on, as in Settings › Pi's browser")
+                                : t("off, as in Settings › Pi's browser")
+                            : conversation.browserStealth
+                              ? t("on in this session")
+                              : t("off in this session")}</span
+                    >
+                </button>`
+            }
+            ${
                 me?.role === "owner" &&
                 isRemotePlace(view.agent?.cwd ?? conversation?.cwd) &&
                 item(
