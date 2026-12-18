@@ -131,8 +131,24 @@ const fill = (selector: string, value: string) =>
         `const field = document.querySelector(${JSON.stringify(selector)}); const proto = field instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype; Object.getOwnPropertyDescriptor(proto, "value").set.call(field, ${JSON.stringify(value)}); field.dispatchEvent(new Event("input", { bubbles: true })); return "true";`,
     );
 const state = (session: ConversationId) => app.harness.snapshot(SystemPromptDoc, session, context);
+/**
+ * Another address, once the page is still: a sheet closed by a save takes its history entry back off 40 ms later
+ * (back.js's `history.go`), and that step, landing while the next address loads, cancels that load or brings the old
+ * entry back over it (PP-663: the old page's sheet read, or no sheet at all). So no sheet closing, and with none open,
+ * history back at the session's own entry.
+ */
+const go = async (address: string) => {
+    await until(
+        () =>
+            inPage<boolean>(
+                `const sheets = [...document.querySelectorAll("[data-part=sheet]")]; return JSON.stringify(sheets.every((each) => each.dataset.state !== "closing") && (sheets.length > 0 || (history.state?.pocket?.layers ?? 0) === 0))`,
+            ),
+        "the page still",
+    );
+    await page.navigate(`${base}${address}`);
+};
 const openSheet = async (session: ConversationId) => {
-    await page.navigate(`${base}/s/${Number(session)}?sheet=system-prompt`);
+    await go(`/s/${Number(session)}?sheet=system-prompt`);
     await present(`${SHEET} [data-choice=pi]`, "the session's choices");
 };
 
@@ -186,7 +202,7 @@ for (const [viewport, label] of WIDTHS) {
             context,
         );
 
-        await page.navigate(`${base}/s/${Number(session)}`);
+        await go(`/s/${Number(session)}`);
         await present(`${CARD} .dv-block`, "the card's diff");
         assert.match(await textOf(CARD), /^Change this session's system prompt\? Pi reads it from its next message, its subagents too\. A change drops the prompt cache\. Session Session \d+[^]*? Now Full, 22 characters After Base, 44 characters [^]*Whole text after the change Deny Approve$/);
         await clean(`system-prompt-card-${label}`, viewport.width, CARD);
@@ -276,7 +292,7 @@ for (const [viewport, label] of WIDTHS) {
             context,
         );
 
-        await page.navigate(`${base}/s/${Number(session)}`);
+        await go(`/s/${Number(session)}`);
         await present(`${CARD}[data-saved-prompt] .dv-block`, "the saved prompt card's diff");
         assert.match(await textOf(CARD), new RegExp(`^Save the system prompt Rhymes ${label}\\? Sessions that use a copy of it keep their copy\\. The old version is kept\\. Name Rhymes ${label} Version 2 → a new version Note shorter Now Full, 34 characters After Full, 33 characters [^]*Whole text after the change Deny Approve$`));
         await clean(`saved-prompt-card-${label}`, viewport.width, CARD);
@@ -290,7 +306,7 @@ for (const [viewport, label] of WIDTHS) {
         }
 
         await page.setViewport(viewport);
-        await page.navigate(`${base}/?sheet=system-prompts`);
+        await go(`/?sheet=system-prompts`);
         await present(`${LIBRARY} [data-part=saved-prompt-new]`, "the list");
         assert.match(await textOf(LIBRARY), /No saved prompts yet\. Make one here, or save a session's from its Menu › System prompt\. 0 prompts New prompt$/);
         await clean(`system-prompts-empty-${label}`, viewport.width, LIBRARY);
