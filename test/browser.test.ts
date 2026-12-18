@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createServer, type Server } from "node:http";
 import { after, before, test } from "node:test";
-import { addressOf, cardHideTargets, describe, elementsOf, isLocalAddress, type Observed, SHORT_VALUE_NOTE, shortCardValueShowing } from "../src/server/browser/page.ts";
+import { addressOf, cardHideTargets, describe, elementsOf, isLocalAddress, type Observed, phoneScale, SHORT_VALUE_NOTE, shortCardValueShowing } from "../src/server/browser/page.ts";
 import { blockedInPlanMode } from "../src/server/extensions/plan.ts";
 import { cardFills, savedSignIn, shotCaption, signInFields } from "../src/server/extensions/browser.ts";
 import { type BrowserFrame, type BrowserState, ChromeEngine, PiBrowser, typedHideMarks } from "../src/server/browser/pi-browser.ts";
@@ -442,12 +442,14 @@ test("with Chrome: icons get names, hover, uploads to a field and through its bu
     try {
         const page = await browser.open(1, "http://pi.test/tools");
 
-        // A desktop Chrome presents itself as a phone's, at the phone's width, with pictures at twice its CSS pixels.
+        // A desktop Chrome presents itself as a phone's, at the phone's width, with pictures at twice its CSS pixels; from
+        // Chrome 159 on at its display's scale, 1 here (PP-662: `phoneScale`).
         assert.match(await browser.open(1, "http://pi.test/ua"), /phone 412 touch 5/);
 
         const picture = Buffer.from(shown(await browser.screenshot(1)).data, "base64");
+        const wide = 412 * (phoneScale(execFileSync(chrome!, ["--version"], { encoding: "utf8" })) || 1);
 
-        assert.equal(picture.readUInt16BE(picture.indexOf(Buffer.from([0xff, 0xc0])) + 7), 824, "824 pixels wide");
+        assert.equal(picture.readUInt16BE(picture.indexOf(Buffer.from([0xff, 0xc0])) + 7), wide, `${wide} pixels wide`);
         await browser.open(1, "http://pi.test/tools");
 
         // Icons with no text: named by their sprite, or where they go.

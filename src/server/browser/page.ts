@@ -136,6 +136,28 @@ export const READ_WORLD_NAME = "pi-read";
  * so its numbers are as they were.
  */
 export const FRAME_SPAN = 10_000_000;
+
+/**
+ * The first Chrome whose frames of other sites (out-of-process iframes) break under an emulated device scale that is not
+ * the display's (PP-662; Chromium issues 595375533 and 590532657, still in 161 beta on 2026-12-18): with a headless
+ * Chrome's display at 1 and the page emulated at 2, such a frame measured 150×85 in its 300×170 box and laid out in its
+ * top-left quarter, so a read missed what was below or right of it (a card form's Pay button and its words) and a
+ * click there missed; Chrome 158 gave 300×170. Raise or remove it once a Chrome lays them out right at 2 again: run
+ * test/browser-more.test.ts' PP-376 test and test/browser-row-parts.test.ts with `phoneScale` answering 2 for it.
+ */
+export const FRAMES_NEED_DISPLAY_SCALE = 159;
+
+/**
+ * The device scale a Chrome that acts as a phone lays pages out at, by its version (`Browser.getVersion`'s product,
+ * `HeadlessChrome/159.0.8154.58`, or what `--version` says):
+ * twice the CSS pixels, as a phone has them (sharp pictures); the display's own (0: no override) from
+ * `FRAMES_NEED_DISPLAY_SCALE` on, or when the version cannot be read, so frames of other sites are laid out right.
+ */
+export function phoneScale(product: string): number {
+    const major = Number(/(\d+)\.\d+\.\d+/.exec(product)?.[1] ?? Number.NaN);
+
+    return major < FRAMES_NEED_DISPLAY_SCALE ? 2 : 0;
+}
 /** Frames read with the page at most (those in view), and frames looked at to find them. */
 const MAX_FRAMES = 12;
 const MAX_FRAMES_LISTED = 40;
@@ -1927,7 +1949,7 @@ export class BrowserPage {
 
     /** The browser's own user agent, before any override: the phone's WebView's, to go back to it from Desktop. */
     #ownAgent = "";
-    /** Lay the page out at `viewport` (a desktop Chrome at twice its CSS pixels, as a phone has them). */
+    /** Lay the page out at `viewport` (a desktop Chrome at twice its CSS pixels, as a phone has them, before Chrome 159). */
     async #metrics(viewport: { width: number; height: number; mobile: boolean }, phone: boolean): Promise<void> {
         // With stealth, a window on a desktop's screen at either size: a headless Chrome's is `STEALTH_SCREEN` (larger
         // than the window); a Chrome with a window keeps the computer's own (PP-628), which its frames of other sites read
@@ -1940,7 +1962,16 @@ export class BrowserPage {
                   ? { mobile: false }
                   : { mobile: false, screenWidth: Math.max(STEALTH_SCREEN.width, viewport.width), screenHeight: Math.max(STEALTH_SCREEN.height, viewport.height) };
 
-        await this.cdp.send("Emulation.setDeviceMetricsOverride", { width: viewport.width, height: viewport.height, deviceScaleFactor: phone ? 2 : 0, ...window });
+        await this.cdp.send("Emulation.setDeviceMetricsOverride", { width: viewport.width, height: viewport.height, deviceScaleFactor: phone ? await this.#phoneScale() : 0, ...window });
+    }
+
+    /** `phoneScale` of this page's Chrome, read once. */
+    #scale: number | undefined;
+
+    async #phoneScale(): Promise<number> {
+        this.#scale ??= phoneScale((await this.cdp.send<{ product?: string }>("Browser.getVersion").catch(() => ({ product: "" }))).product ?? "");
+
+        return this.#scale;
     }
 
     /**
