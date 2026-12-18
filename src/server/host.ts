@@ -43,6 +43,7 @@ import type { Audio } from "./audio.ts";
 import type { CommandEnvProvider, HiddenValue } from "./hidden.ts";
 import type { DropInPackage } from "./drop-in-install.ts";
 import type { LibraryFiles, LibraryItem, LibraryKind, LibraryPin, LibraryVersion, PinView } from "./library.ts";
+import type { SavedPrompts } from "./saved-prompts.ts";
 import type { BrowserReport, PlacesReport } from "./extension-web.ts";
 import type { ExtensionInfo } from "./reload.ts";
 import type { McpServerForm } from "./mcp/admin.ts";
@@ -509,6 +510,8 @@ export interface PocketHost {
     libraryPinBoard(personId: string, key: string, kind: unknown, name: string, pinned: unknown): unknown;
     /** The library itself, for Pi's tools to list and change it on the owner's cards (PP-468). */
     readonly library: LibraryHost;
+    /** Each person's saved system prompts (`saved-prompts.ts`, PP-661), for Pi's tools on the owner's cards. */
+    readonly savedPrompts: SavedPrompts;
     /** The app's own skill folders now: those of extensions that are on (Design & video's) among them. */
     builtInSkills(): string[];
     /** What the prompt says of the person's default design system (`design-systems.ts`), or undefined for none. */

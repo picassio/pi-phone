@@ -69,8 +69,17 @@ dự án thật.</sub>
   hỏi trước khi trả tiền, gửi hay xóa, các thẻ duyệt), hướng dẫn dùng công cụ, AGENTS.md và skill; **Đầy đủ** thay toàn
   bộ prompt (công cụ vẫn giữ). Nội dung bắt đầu từ prompt của phiên như Pi đang đọc, không giới hạn độ dài, và hiện
   số ký tự, số token ước tính và phần trăm cửa sổ của mô hình; nó cảnh báo thay đổi sẽ bỏ bộ nhớ đệm prompt và khi
-  vượt 30% cửa sổ. Hướng dẫn cho Pi vẫn đi sau nó. Tắt thì Pi dùng lại prompt của nó. Pi đặt nó qua một thẻ hiện toàn
-  bộ nội dung và phần thay đổi (`sessions.systemPrompt`); đồng đội không xem và không đặt được.
+  vượt 30% cửa sổ. Hướng dẫn cho Pi vẫn đi sau nó. Chọn **Prompt riêng của Pi**, một prompt bạn đã lưu, hoặc một nội
+  dung viết riêng cho phiên, và đổi qua lại lúc nào cũng được; thay đổi có hiệu lực từ tin nhắn kế tiếp. Chọn một prompt
+  đã lưu thì nội dung được chép vào phiên, nên sửa prompt đó trong thư viện về sau không đổi phiên nào; phiên nhớ bản
+  chép lấy từ prompt nào (và bản nào). Sửa bản chép ngay tại đó, rồi **Lưu thành prompt mới** hoặc **Cập nhật** prompt
+  đã lưu. Chuyển sang prompt riêng của Pi rồi quay lại thì bản chép đã sửa của phiên vẫn còn. Pi đặt nó qua một thẻ
+  hiện toàn bộ nội dung và phần thay đổi (`sessions.systemPrompt`, cả `saved:<tên>`); đồng đội không xem và không đặt
+  được. Phiên mới bắt đầu với prompt riêng của Pi; subagent dùng prompt của phiên cha.
+- **Prompt hệ thống đã lưu.** Cài đặt › Prompt hệ thống giữ các prompt của riêng bạn, mỗi prompt có tên, Cơ bản hoặc
+  Đầy đủ, và nội dung, không giới hạn độ dài: thêm, sửa, đổi tên, nhân bản, xoá, và khôi phục bản cũ (mỗi lần đổi nội
+  dung hoặc chế độ giữ lại một bản). Pi tạo hoặc sửa prompt bằng `system_prompt_save` sau khi bạn duyệt thẻ có toàn văn
+  và phần thay đổi, và đọc chúng bằng `system_prompt_list` (cả hai chờ tool_search).
 - **Review code bằng subagent.** `/review` (hoặc "review PR này") cho một subagent với ngữ cảnh mới và công cụ chỉ đọc
   review các thay đổi chưa commit của thư mục, nhánh so với nhánh gốc, một commit, một pull request GitHub (theo số hoặc
   link: chỉ fetch, không checkout) hoặc các thư mục, theo bộ tiêu chí của pi-review (phát hiện P0 đến P3, kết luận, điều

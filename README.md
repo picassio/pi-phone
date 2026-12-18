@@ -66,9 +66,18 @@ No Termux, no laptop, no cloud VM.
   asking before what pays, sends or deletes, the approval cards), the tool guides, AGENTS.md and the skills; **Full**
   replaces the whole prompt (the tools stay). The text starts from the session's prompt as Pi reads it now, has no
   length limit, and shows its characters, about how many tokens, and its share of the model's window; it warns that a
-  change drops the prompt cache and when it passes 30% of the window. Instructions for Pi still come after it. Off
-  brings Pi's prompt back. Pi sets it on a card that shows the whole text and the change
-  (`sessions.systemPrompt`); teammates neither see nor set it.
+  change drops the prompt cache and when it passes 30% of the window. Instructions for Pi still come after it.
+  Choose **Pi's own prompt**, one of your saved prompts, or a text written for the session, and switch any time; the
+  change counts from the next message. Choosing a saved prompt copies it into the session, so editing it later in the
+  library changes no session; the session remembers which one (and which version) its copy came from. Edit the copy
+  right there, then **Save as new prompt** or **Update** the saved one. Going to Pi's own prompt and back keeps the
+  session's edited copy. Pi sets it on a card that shows the whole text and the change (`sessions.systemPrompt`, also
+  `saved:<name>`); teammates neither see nor set it. New sessions start on Pi's own prompt; subagents run on their
+  session's.
+- **Saved system prompts.** Settings › System prompts keeps your own prompts, each with a name, Base or Full, and its
+  text, with no length limit: add, edit, rename, duplicate, delete, and bring back an older version (every change of
+  the text or mode keeps one). Pi makes or edits one with `system_prompt_save` after you approve a card with the whole
+  text and the diff, and reads them with `system_prompt_list` (both wait for tool_search).
 - **Code review by a subagent.** `/review` (or "review this PR") has a subagent with a fresh context and read-only
   tools review the folder's uncommitted changes, the branch against a base, a commit, a GitHub pull request (by number
   or link: fetched, never checked out), or folders, with pi-review's rubric (P0 to P3 findings, a verdict, what a person

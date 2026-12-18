@@ -69,7 +69,17 @@ import { mentionedPaths, viewFile } from "./files.ts";
 import { isThinkingLevel, THINKING_LEVELS } from "./models.ts";
 import { PiSessionError, writeFromPi, writePiEntries } from "./pi-sessions.ts";
 import { isRemote } from "./places.ts";
-import { INSTRUCTIONS_SECTION, keeps, SystemPromptDoc, type SystemPromptMode, type SystemPromptOverride } from "./system-prompt.ts";
+import type { SavedPrompt, SavedPromptItem } from "./saved-prompts.ts";
+import {
+    activeOverride,
+    copyOf,
+    INSTRUCTIONS_SECTION,
+    keeps,
+    SystemPromptDoc,
+    type SystemPromptMode,
+    type SystemPromptOverride,
+    type SystemPromptSource,
+} from "./system-prompt.ts";
 import { describeMoment, describeRepeat, knownZone } from "./when.ts";
 import { snippet } from "./projection.ts";
 import { globalModelSettings, projectModelDefault } from "./project-model.ts";
@@ -186,8 +196,21 @@ const PLAN_APPROVED = "The plan is approved. Go ahead and carry it out.";
 const MAX_HANDOFF = 20_000;
 const MAX_INSTRUCTIONS = 8000;
 
-/** What the System prompt editor shows (`Commands.systemPrompt`). */
-export type SystemPromptView = { mode: SystemPromptMode | null; text: string | null; whole: string; own: string; kept: string[] };
+/**
+ * What the System prompt editor shows (`Commands.systemPrompt`): what requests send (`mode`, `text`; null for Pi's
+ * own), the session's copy kept while Pi's own prompt is chosen (`copy`, PP-661), the saved prompt it came from
+ * (`from`), and the owner's saved prompts (`saved`, without their texts).
+ */
+export type SystemPromptView = {
+    mode: SystemPromptMode | null;
+    text: string | null;
+    copy: SystemPromptOverride | null;
+    from: SystemPromptSource | null;
+    saved: SavedPromptItem[];
+    whole: string;
+    own: string;
+    kept: string[];
+};
 
 /** A request's override: `{ mode, text }` with a text, or null to clear it. */
 function systemPromptOverride(value: unknown): SystemPromptOverride | null {
@@ -2120,9 +2143,14 @@ export class Commands {
                 .map((each) => each.text)
                 .join("\n\n");
 
+        const active = activeOverride(own);
+
         return {
-            mode: own?.mode ?? null,
-            text: own?.text ?? null,
+            mode: active?.mode ?? null,
+            text: active?.text ?? null,
+            copy: copyOf(own),
+            from: own?.from ?? null,
+            saved: app.savedPrompts.list(user.id),
             // The agent's instructions are left out: both modes keep them after the text.
             whole: join((key) => key !== INSTRUCTIONS_SECTION),
             own: join((key) => !keeps("base", key)),
@@ -2131,28 +2159,73 @@ export class Commands {
     }
 
     /**
-     * Set a session's own system prompt (PP-560), or clear it with `null`: the owner's alone. No length limit; an empty
-     * text is refused (clear it instead). Every request from then on sends it, the session's subagents' too.
+     * Set a session's own system prompt (PP-560), or go back to Pi's own with `null`: the owner's alone. No length limit;
+     * an empty text is refused. Every request from then on sends it, the session's subagents' too.
+     *
+     * Pi's own prompt keeps the session's copy for later (PP-661). `from` names the saved prompt the text is a copy of
+     * (`{ id, version }`, the version copied), `null` for a text of the session's own; left out, it stays as it was.
      */
-    async setSystemPrompt(id: ConversationId, user: User, override: unknown): Promise<void> {
+    async setSystemPrompt(id: ConversationId, user: User, override: unknown, from?: unknown): Promise<void> {
         const app = this.#app;
         const session = this.#systemPromptSession(id, user);
         const next = systemPromptOverride(override);
+        const source = from === undefined || from === null || next === null ? from : this.#systemPromptSource(user, from);
 
         await app.harness.commit(async (tx) => {
             const doc = await tx.doc(SystemPromptDoc, session);
 
             if (next === null) {
-                delete doc.mode;
-                delete doc.text;
+                // Nothing to keep: as before, nothing at all.
+                if (doc.mode === undefined) {
+                    delete doc.off;
+                } else {
+                    doc.off = true;
+                }
             } else {
                 doc.mode = next.mode;
                 doc.text = next.text;
+                delete doc.off;
+
+                if (source === null) {
+                    delete doc.from;
+                } else if (source !== undefined) {
+                    doc.from = source as SystemPromptSource;
+                }
             }
 
             doc.by = user.id;
             doc.at = Date.now();
         }, context);
+    }
+
+    /**
+     * Copy one of the owner's saved prompts (PP-661, by id or name) into a session, as it is now: the session runs on the
+     * copy from its next message, and a later edit of the saved one does not reach it.
+     */
+    async useSavedPrompt(id: ConversationId, user: User, key: number | string): Promise<SavedPrompt> {
+        this.#systemPromptSession(id, user);
+        const saved = this.#app.savedPrompts.get(user.id, key);
+
+        await this.setSystemPrompt(id, user, { mode: saved.mode, text: saved.text }, { id: saved.id, version: saved.version });
+
+        return saved;
+    }
+
+    /** The saved prompt a copy names, `{ id, version }`, checked: one of the person's, at a version it has had. */
+    #systemPromptSource(user: User, value: unknown): SystemPromptSource {
+        const { id, version } = (typeof value === "object" && value !== null ? value : {}) as { id?: unknown; version?: unknown };
+
+        if (typeof id !== "number" || typeof version !== "number" || !Number.isInteger(version) || version < 1) {
+            throw new HttpError(400, "Name the saved prompt as { id, version }.");
+        }
+
+        const saved = this.#app.savedPrompts.get(user.id, id);
+
+        if (version > saved.version) {
+            throw new HttpError(400, `${saved.name} has no version ${version} yet.`);
+        }
+
+        return { id: saved.id, name: saved.name, version };
     }
 
     /** The session whose system prompt `id` runs on, for the owner; refused for anyone else. */

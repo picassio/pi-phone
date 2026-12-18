@@ -954,5 +954,14 @@
     "pi-phone cannot use Pi's Google sign-in. Google approved it for Pi only.": "pi-phone không dùng được đăng nhập Google của Pi. Google chỉ duyệt nó cho Pi.",
     "pi-phone cannot use Pi's Google sign-in. Google approved it for Pi only. Sign out in Pi.": "pi-phone không dùng được đăng nhập Google của Pi. Google chỉ duyệt nó cho Pi. Hãy đăng xuất trong Pi.",
     "redactSecrets is true or false": "redactSecrets là true hoặc false",
-    "Hiding secrets in a session is true, false, or inherit": "Ẩn bí mật trong một phiên là true, false hoặc inherit"
+    "Hiding secrets in a session is true, false, or inherit": "Ẩn bí mật trong một phiên là true, false hoặc inherit",
+    "Name the saved prompt as { id, version }.": "Nêu prompt đã lưu dưới dạng { id, version }.",
+    "{1} has no version {2} yet.": "{1} chưa có bản {2}.",
+    "Saved system prompts are the owner's.": "Prompt hệ thống đã lưu là của chủ sở hữu.",
+    "Name the saved prompt by its id: /api/system-prompts/<id>.": "Nêu prompt đã lưu theo id của nó: /api/system-prompts/<id>.",
+    "There is no such saved prompt.": "Không có prompt đã lưu này.",
+    "There is no saved prompt named {1}.": "Không có prompt đã lưu nào tên {1}.",
+    "A saved prompt is already named {1}.": "Đã có prompt đã lưu tên {1}.",
+    "{1} changed since (now version {2}): read it again.": "{1} đã đổi từ lúc đó (giờ là bản {2}): hãy đọc lại.",
+    "{1} has no version {2}.": "{1} không có bản {2}."
 }

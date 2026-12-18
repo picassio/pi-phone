@@ -333,12 +333,13 @@ export async function conversationRoutes(
         return json(response, 200, await app.commands.systemPrompt(id, user));
     }
 
-    // Set it ({ mode, text }) or clear it ({ override: null }). The text has no limit of its own: the body may be as big
-    // as an upload.
+    // Set it ({ override: { mode, text }, from? }) or go back to Pi's own ({ override: null }, the copy kept); `from` the
+    // saved prompt it is a copy of ({ id, version }, PP-661), or null. The text has no limit of its own: the body may be
+    // as big as an upload.
     if (third === "system-prompt" && method === "POST") {
-        const body = await readJson<{ override?: unknown }>(request, MAX_UPLOAD);
+        const body = await readJson<{ override?: unknown; from?: unknown }>(request, MAX_UPLOAD);
 
-        await app.commands.setSystemPrompt(id, user, body.override);
+        await app.commands.setSystemPrompt(id, user, body.override, body.from);
 
         return json(response, 200, { ok: true });
     }

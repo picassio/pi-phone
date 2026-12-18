@@ -977,6 +977,8 @@ const LINKED_SHEETS = new Set([
     "subagent-settings",
     // `/s/:id?sheet=system-prompt`: Menu › System prompt, the session's own (PP-560).
     "system-prompt",
+    // `/?sheet=system-prompts`: Settings › System prompts, the owner's saved ones (PP-661).
+    "system-prompts",
     "web-access",
 ]);
 const linkedSheet = new URLSearchParams(location.search).get("sheet");

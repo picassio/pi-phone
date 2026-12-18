@@ -18,7 +18,8 @@ import { frozenSkills, shownText } from "../context-policy.ts";
 import type { PocketHost } from "../host.ts";
 import { outdatedTools, toolsNote } from "../machine-tools.ts";
 import { withDates } from "../message-dates.ts";
-import { overrideMessages, SystemPromptDoc } from "../system-prompt.ts";
+import { activeOverride, overrideMessages, SystemPromptDoc } from "../system-prompt.ts";
+import { systemPromptTools } from "../system-prompt-tools.ts";
 
 /** How the environment section names the machine tools' updates (PP-325) a session had when it started (PP-598). */
 const UPDATES_AT_START = "Updates there when this session started: ";
@@ -321,6 +322,8 @@ export default function createPrompt(host: PocketHost) {
 
     return defineExtension({
         name: "pocket-prompt",
+        // The owner's saved system prompts (PP-661): rare, so they wait for tool_search.
+        tools: systemPromptTools(host),
         hooks: [
             // A session's own system prompt (PP-560): each request of the session, its subagents' and its `/better`
             // helpers', sends the override in place of Pi's prompt; the transcript keeps the sections as rendered.
@@ -328,13 +331,10 @@ export default function createPrompt(host: PocketHost) {
                 beforeRequest: async (request, api, context) => {
                     const id = api.conversationId as unknown as number;
                     const session = host.betterSessionOf(id) ?? host.rootOf(id);
-                    const own = await api.snapshot(SystemPromptDoc, session as never, context);
+                    // Pi's own prompt chosen again (PP-661) keeps the session's copy for later, and sends nothing of it.
+                    const own = activeOverride(await api.snapshot(SystemPromptDoc, session as never, context));
 
-                    if (own?.mode === undefined || own.text === undefined) {
-                        return undefined;
-                    }
-
-                    return { messages: overrideMessages(request.messages, { mode: own.mode, text: own.text }, GUARD_RULE) };
+                    return own === null ? undefined : { messages: overrideMessages(request.messages, own, GUARD_RULE) };
                 },
             }),
             // The date comes with the messages, not in the system prompt (PP-598): each from its message's own time, so
