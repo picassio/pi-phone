@@ -269,6 +269,7 @@ import {
     type PinPlace,
     type PinView,
 } from "./library.ts";
+import { SavedPrompts } from "./saved-prompts.ts";
 import { Projects, type Task, type TaskState } from "./projects.ts";
 import { BASE_THEME, Themes } from "./themes.ts";
 import { THEME_ID } from "./themes/format.ts";
@@ -885,6 +886,8 @@ export class PocketApp {
     #skillBundle: { folders: string; bundle: SkillBundle } | undefined;
     /** The owner's skills and slash commands, pinned to sessions, boards, or every session (`library.ts`, PP-466). */
     readonly library: Library;
+    /** Each person's saved system prompts (`saved-prompts.ts`, PP-661): copied into a session when chosen. */
+    readonly savedPrompts: SavedPrompts;
     /** The boards' store, read for a session's board mode (which board its library pins come from). */
     #boards: Projects | undefined;
     /** Where sessions work, here or on a machine, and each place's execution environment (`places.ts`). */
@@ -1273,6 +1276,7 @@ export class PocketApp {
         );
         this.machineSkills = new MachineSkills(this.places);
         this.library = new Library(options.dataDir);
+        this.savedPrompts = new SavedPrompts(options.dataDir);
         this.officecli.install();
         // The owner's tabs get the open ports again on every change, and hear why one closed by itself (PP-108).
         this.forwards = new Forwards(this.machines, (ended) => {
@@ -1800,6 +1804,7 @@ export class PocketApp {
                 setPin: (user, kind, name, pin, pinned) => this.librarySetPin(user, kind, name, pin.scope, pin.target, pinned),
                 pinView: (pin) => this.#pinView(pin),
             },
+            savedPrompts: this.savedPrompts,
             builtInSkills: () => this.builtInSkills(),
             designSystem: () => this.designSystemPrompt(),
             contextPolicy: (id) => this.contextPolicy(id),

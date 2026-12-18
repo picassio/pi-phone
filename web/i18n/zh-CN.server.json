@@ -955,5 +955,14 @@
     "pi-phone cannot use Pi's Google sign-in. Google approved it for Pi only.": "pi-phone 不能使用 Pi 的 Google 登录。Google 只批准 Pi 使用它。",
     "pi-phone cannot use Pi's Google sign-in. Google approved it for Pi only. Sign out in Pi.": "pi-phone 不能使用 Pi 的 Google 登录。Google 只批准 Pi 使用它。请在 Pi 中退出登录。",
     "redactSecrets is true or false": "redactSecrets 为 true 或 false",
-    "Hiding secrets in a session is true, false, or inherit": "会话中遮盖密钥为 true、false 或 inherit"
+    "Hiding secrets in a session is true, false, or inherit": "会话中遮盖密钥为 true、false 或 inherit",
+    "Name the saved prompt as { id, version }.": "请以 { id, version } 指明保存的提示词。",
+    "{1} has no version {2} yet.": "{1} 还没有第 {2} 版。",
+    "Saved system prompts are the owner's.": "保存的系统提示词属于所有者。",
+    "Name the saved prompt by its id: /api/system-prompts/<id>.": "请用 id 指明保存的提示词：/api/system-prompts/<id>。",
+    "There is no such saved prompt.": "没有这个保存的提示词。",
+    "There is no saved prompt named {1}.": "没有名为 {1} 的保存提示词。",
+    "A saved prompt is already named {1}.": "已有名为 {1} 的保存提示词。",
+    "{1} changed since (now version {2}): read it again.": "{1} 已更改（现为第 {2} 版）：请重新读取。",
+    "{1} has no version {2}.": "{1} 没有第 {2} 版。"
 }

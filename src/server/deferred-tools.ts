@@ -111,6 +111,9 @@ export const DEFERRED_TOOLS: readonly string[] = [
     "library_list",
     "library_undo",
     "library_delete",
+    // The owner's saved system prompts (PP-661): made or edited on a card, rarely.
+    "system_prompt_save",
+    "system_prompt_list",
     // The owner's MCP servers (PP-527): listed and changed rarely, each by a card. Their tools wait too (mcp__*).
     "list_mcp_servers",
     "set_mcp_server",

@@ -163,7 +163,9 @@ test("full: the system text equals the override; none brings Pi's prompt back", 
     assert.equal(sent("with full again").system, "Answer only in rhymes.", "a later request too, with the sections' changes left out");
 
     await app.commands.setSystemPrompt(id, owner(app), null);
-    assert.equal((await app.harness.snapshot(SystemPromptDoc, id, context))?.mode, undefined);
+    // Pi's own prompt again; the session keeps its copy for when it is chosen again (PP-661).
+    assert.equal((await app.harness.snapshot(SystemPromptDoc, id, context))?.off, true);
+    assert.equal((await app.commands.systemPrompt(id, owner(app))).mode, null);
     await say(app, id, "after clearing");
     assert.equal(sent("after clearing").system, normal.system);
 });

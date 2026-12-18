@@ -522,7 +522,7 @@ export function MenuSheet({ places = true }) {
             ${session && steer && driving && item("Instructions for Pi", () => openSheet({ type: "instructions" }), instructions ? "on" : "none")}
             ${
                 // The session's own system prompt (PP-560): the owner's alone, as are its words.
-                session && me?.role === "owner" && item("System prompt", () => openSheet({ type: "system-prompt" }), "replace Pi's own prompt here")
+                session && me?.role === "owner" && item("System prompt", () => openSheet({ type: "system-prompt" }), "Pi's own, or one of your saved prompts")
             }
             ${conversation && steer && driving && item("Compact context", () => openSheet({ type: "compact" }), compactHint(conversation.compactAt ?? store.state.server?.compactAt))}
             ${
@@ -600,6 +600,10 @@ export function MenuSheet({ places = true }) {
                     },
                     "your own, pinned where you want them",
                 )
+            }
+            ${
+                // The owner's saved system prompts (PP-661): a session gets a copy of one in its Menu › System prompt.
+                me?.role === "owner" && item("System prompts", () => openSheet({ type: "system-prompts" }), "saved, to use in sessions")
             }
             ${me?.role === "owner" && item("Subagents", () => openSheet({ type: "subagent-settings" }), subagentSummary(undefined))}
             ${me?.role === "owner" && !["app", "space"].includes(pushSupport()) && item("Notifications", () => openSheet({ type: "notifications" }), pushId() === null ? "off on this device" : "on on this device")}

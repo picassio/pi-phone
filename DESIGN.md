@@ -1586,10 +1586,42 @@ so Pi changes them through the settings tools; "the last session" is the one the
     the agent's sections rendered with what the transcript shows, as Pi Durable does): Base from Pi's own part (the
     sections base replaces), Full from the whole prompt, both without the agent's instructions; a saved override from
     its text. It shows the characters, about how many tokens (four characters a token) and the share of the model's
-    window, warns that a change drops the prompt cache, and warns past 30% of the window. Off saves a clear.
+    window, warns that a change drops the prompt cache, and warns past 30% of the window.
   - **Pi's card** (`setting_change` with the setting's `card`, form `system-prompt`, `web/system-prompt-card.js`):
     the session, the mode and length before and after, the unified diff, and the whole text after; the owner approves
     (`answerApproval` refuses anyone else).
+- **Saved system prompts** (PP-661, `saved-prompts.ts`; the owner's choices of 2026-12-18): a library of system
+  prompts, each a name, a mode (`base`/`full`) and a text, with versions.
+  - **Kept in** the app's database (`app.sqlite`, as the skill library's records): `pocket_saved_prompts` (an id that
+    a rename keeps, the person, the name, unique per person in any case, the current version) and
+    `pocket_saved_prompt_versions` (each version's mode, text and note). A change of mode or text keeps a new version
+    (a restore too, so the history stays in order); a rename keeps none; 50 kept, never the current one. No length
+    limit; the routes read a body as big as an upload. Keyed by person, used by the owner alone (session prompts are
+    the owner's): `/api/system-prompts` (list without texts, `POST` add), `/:id` (`GET` with the text, `PUT` with
+    `expect`, the version it was made from, a 409 when newer, `DELETE`), `/:id/duplicate`, `/:id/versions[/:n]`,
+    `/:id/restore`.
+  - **Copy, not link.** A session never runs on a saved prompt: choosing one copies its mode and text into the
+    session's `SystemPromptDoc` with `from: { id, name, version }`, so a later edit in the library changes no
+    session, and the sheet can say "a copy of X, version n", Edited, or that a newer version is saved (Copy it
+    again). A text written on the card or in the sheet for the session clears `from`.
+  - **Switching.** `SystemPromptDoc.off`: Pi's own prompt is chosen and the copy kept (`activeOverride` is what
+    requests send, `copyOf` the copy); `setSystemPrompt(null)` sets it when there is a copy, so choosing the copy
+    again brings it back as edited. One copy per session: choosing another saved prompt replaces it, and the sheet
+    warns first. Every change counts from the session's next request; the cache is written again as before.
+  - **Menu › System prompt** (`web/sheets/system-prompt.js`): Pi's own prompt, each saved prompt, and "Written for
+    this session" as choices; the session's copy under the saved prompt it came from while that is still saved, else
+    under Written. Each choice keeps its draft while the sheet is open. Save applies; **Save as new prompt** adds it
+    to the library and uses it; **Update** saves it over the saved one (`expect`) and uses that version.
+  - **Settings › System prompts** (`web/sheets/system-prompts.js`, `?sheet=system-prompts`): the list, add, edit
+    (name, mode, text, a note), duplicate, delete on a question of its own, and the versions with Restore.
+  - **Pi** (`system-prompt-tools.ts`, in the System prompt module): `system_prompt_save` makes or edits one (text,
+    mode, `rename`) after the owner approves a `system-prompt` card without `session`: the saved prompt's name, the
+    version it replaces, the note, the diff and the whole text; a prompt changed while the card waited is not
+    overwritten. `system_prompt_list` reads. Both are deferred (`deferred-tools.ts`): the prompt budget is unchanged.
+    A session is set from the library with `sessions.systemPrompt` `saved:<name>`, whose card shows the text and
+    which saved prompt and version it copies.
+  - **No default.** A new session starts on Pi's own prompt; subagents and `/better` helpers run on their session's
+    (`rootOf`), forks on their source's (the document is copied, `off` and `from` with it).
 - **Languages** (PP-81, PP-236): English, Simplified Chinese (`zh-CN`) and Vietnamese (`vi`). The list is in
   `web/i18n.js` (`LANGUAGES`, Auto by the browser's tags), `src/server/i18n.ts` (phone notifications, Auto by Android's
   locale), `PocketApp.LANGUAGES` and `appearance.language`; Pi's prompt says the person's language (`section("language")`).

@@ -353,6 +353,8 @@ export const BUILT_IN_TOOLS: ReadonlySet<string> = new Set([
     "library_list",
     "library_undo",
     "library_delete",
+    "system_prompt_save",
+    "system_prompt_list",
 ]);
 
 /** Pi Pocket's own modules, or the owner's from the drop-in folder. */

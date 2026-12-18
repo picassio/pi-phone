@@ -1646,6 +1646,74 @@ export function createApi(options: HttpOptions, auth: Auth) {
             throw new HttpError(404, "Not found");
         }
 
+        // Settings › System prompts (PP-661, `saved-prompts.ts`): the owner's saved system prompts, each with its versions.
+        // A text has no limit of its own: a body may be as big as an upload.
+        if (first === "system-prompts") {
+            const [, id, part, n] = parts;
+            const saved = app.savedPrompts;
+            const big = 50 * 1024 * 1024;
+
+            if (user.role !== "owner") {
+                throw new HttpError(403, "Saved system prompts are the owner's.");
+            }
+
+            if (id === undefined && method === "GET") {
+                return json(response, 200, { prompts: saved.list(user.id) });
+            }
+
+            if (id === undefined && method === "POST") {
+                const body = await readJson<{ name?: unknown; mode?: unknown; text?: unknown; note?: unknown }>(request, big);
+
+                return json(response, 200, { prompt: saved.create(user.id, { name: body.name, mode: body.mode, text: body.text, note: body.note }) });
+            }
+
+            if (id === undefined || !/^\d+$/.test(id)) {
+                throw new HttpError(404, "Name the saved prompt by its id: /api/system-prompts/<id>.");
+            }
+
+            const key = Number(id);
+
+            if (part === undefined && method === "GET") {
+                return json(response, 200, { prompt: saved.get(user.id, key) });
+            }
+
+            if (part === undefined && method === "PUT") {
+                const body = await readJson<{ name?: unknown; mode?: unknown; text?: unknown; note?: unknown; expect?: unknown }>(request, big);
+
+                return json(response, 200, { prompt: saved.update(user.id, key, body ?? {}) });
+            }
+
+            if (part === undefined && method === "DELETE") {
+                saved.remove(user.id, key);
+
+                return json(response, 200, { ok: true });
+            }
+
+            if (part === "duplicate" && method === "POST") {
+                return json(response, 200, { prompt: saved.duplicate(user.id, key, (await readJson<{ name?: unknown }>(request)).name) });
+            }
+
+            if (part === "versions" && n === undefined && method === "GET") {
+                return json(response, 200, { versions: saved.versions(user.id, key) });
+            }
+
+            if (part === "versions" && n !== undefined && /^\d+$/.test(n) && method === "GET") {
+                return json(response, 200, saved.version(user.id, key, Number(n)));
+            }
+
+            if (part === "restore" && method === "POST") {
+                const { n: version } = await readJson<{ n?: unknown }>(request);
+
+                if (typeof version !== "number" || !Number.isInteger(version)) {
+                    throw new HttpError(400, "n is the version's number.");
+                }
+
+                return json(response, 200, { prompt: saved.restore(user.id, key, version) });
+            }
+
+            throw new HttpError(404, "Not found");
+        }
+
         // Settings › Hooks (PP-419, `hooks.ts`): each hook on or off, and the built-in behaviours beside them.
         if (first === "hooks" && second === undefined && method === "GET") {
             return json(response, 200, app.hooksView(user));

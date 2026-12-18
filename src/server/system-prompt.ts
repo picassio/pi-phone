@@ -6,6 +6,10 @@
  * commit reads: a long text there would be copied with each of them. Pi Durable still renders and stores every section
  * as before, so the transcript, the prompt cache's normal shape and clearing the override all stay as they were; the
  * override changes only what each request sends (`overrideMessages`, from a `beforeRequest` hook in `prompt.ts`).
+ *
+ * Saved prompts (PP-661, `saved-prompts.ts`): choosing one copies it into this document, with where it came from
+ * (`from`); a later edit of the saved one changes no session. Going back to Pi's own prompt keeps the session's copy
+ * (`off`), so choosing it again brings back the copy as the session had it, edits and all.
  */
 import type { Message, SystemMessage } from "@earendil-works/pi-ai";
 import { defineDoc } from "@earendil-works/pi-durable";
@@ -21,15 +25,29 @@ export type SystemPromptOverride = { mode: SystemPromptMode; text: string };
  */
 export type SystemPromptForm = {
     type: "system-prompt";
-    session: number;
+    /** The session it sets; none for a saved prompt's card (`system_prompt_save`, PP-661). */
+    session?: number;
     title?: string;
+    /**
+     * A saved prompt: on a session's card, the one copied in (`saved:<name>`); on a saved prompt's own card, the one it
+     * saves, the version it replaces (`from`, none for a new one), its new name when renamed, and the note.
+     */
+    saved?: { name: string; version?: number; from?: number; rename?: string; note?: string };
     before: SystemPromptOverride | null;
     after: SystemPromptOverride | null;
     diff: string;
 };
 
-/** The session's override, when it has one, and who set it last. */
-export const SystemPromptDoc = defineDoc<{ mode?: SystemPromptMode; text?: string; by?: string; at?: number }>({
+/** The saved prompt a session's copy came from (PP-661): its id (which a rename keeps), its name then, and its version. */
+export type SystemPromptSource = { id: number; name: string; version: number };
+
+/**
+ * The session's own prompt (its copy) and who set it last. `off`: Pi's own prompt is used, the copy kept for when it is
+ * chosen again. `from`: the saved prompt it was copied from.
+ */
+export type SystemPromptState = { mode?: SystemPromptMode; text?: string; off?: boolean; from?: SystemPromptSource; by?: string; at?: number };
+
+export const SystemPromptDoc = defineDoc<SystemPromptState>({
     kind: "pocket.system-prompt",
     version: 1,
     ...rebased,
@@ -39,6 +57,16 @@ export const SystemPromptDoc = defineDoc<{ mode?: SystemPromptMode; text?: strin
     fork: "current",
     initial: () => ({}),
 });
+
+/** The session's copy, used or not. */
+export function copyOf(state: SystemPromptState | undefined): SystemPromptOverride | null {
+    return state?.mode === undefined || state.text === undefined ? null : { mode: state.mode, text: state.text };
+}
+
+/** What a session's requests send: its copy, unless Pi's own prompt is chosen (`off`). */
+export function activeOverride(state: SystemPromptState | undefined): SystemPromptOverride | null {
+    return state?.off === true ? null : copyOf(state);
+}
 
 /**
  * Sections a `base` override keeps, by why. Every other section is replaced, a drop-in extension's and a new one's
@@ -119,6 +147,13 @@ export function overrideMessages(messages: readonly Message[], override: SystemP
     });
 }
 
+/** The saved prompt a setting's value names (`saved:<name>`, PP-661), or undefined. */
+export function savedName(value: string): string | undefined {
+    const match = /^\s*saved\s*:\s*(.+?)\s*$/is.exec(value);
+
+    return match === null ? undefined : match[1]!;
+}
+
 /** A setting's value as Pi writes it: `base: <text>`, `full: <text>`, or none. */
 export function parseOverride(value: string): SystemPromptOverride | null {
     if (/^(none|null|off|-|)$/i.test(value.trim())) {
@@ -128,7 +163,7 @@ export function parseOverride(value: string): SystemPromptOverride | null {
     const match = /^\s*(base|full)\s*:[ \t]*\n?([\s\S]*)$/i.exec(value);
 
     if (match === null) {
-        throw new Error('Give the mode and the text, as "base: <text>" or "full: <text>", or none.');
+        throw new Error('Give the mode and the text, as "base: <text>" or "full: <text>", a saved prompt as "saved:<name>", or none.');
     }
 
     return { mode: match[1]!.toLowerCase() as SystemPromptMode, text: match[2]! };

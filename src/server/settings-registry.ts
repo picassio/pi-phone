@@ -11,7 +11,7 @@
 import type { ConversationId } from "@earendil-works/pi-durable";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { generateUnifiedPatch } from "@earendil-works/pi-coding-agent";
-import { overrideSummary, parseOverride, SystemPromptDoc, type SystemPromptForm, type SystemPromptOverride } from "./system-prompt.ts";
+import { activeOverride, overrideSummary, parseOverride, savedName, SystemPromptDoc, type SystemPromptForm, type SystemPromptOverride } from "./system-prompt.ts";
 import type { PocketApp } from "./app.ts";
 import type { User } from "./config.ts";
 import { HttpError } from "./errors.ts";
@@ -182,12 +182,9 @@ export function appSettings(app: PocketApp): { settings: Setting[]; actions: App
 
         return id as unknown as ConversationId;
     };
-    /** A session's own system prompt (PP-560), or null. */
-    const ownSystemPrompt = async (id: ConversationId): Promise<SystemPromptOverride | null> => {
-        const own = await app.harness.snapshot(SystemPromptDoc, id, BACKGROUND_CONTEXT);
-
-        return own?.mode === undefined || own.text === undefined ? null : { mode: own.mode, text: own.text };
-    };
+    /** A session's own system prompt as its requests send it (PP-560), or null for Pi's own. */
+    const ownSystemPrompt = async (id: ConversationId): Promise<SystemPromptOverride | null> =>
+        activeOverride(await app.harness.snapshot(SystemPromptDoc, id, BACKGROUND_CONTEXT));
     const person = (target: string | undefined) => {
         const found = app.config.users.find((user) => user.name.toLowerCase() === (target ?? "").trim().toLowerCase() || user.id === target);
 
@@ -1723,13 +1720,16 @@ export function appSettings(app: PocketApp): { settings: Setting[]; actions: App
             id: "sessions.systemPrompt",
             area: "sessions",
             title: "A session's own system prompt",
-            help: 'Replaces Pi\'s prompt in that session and its subagents: "base: <text>" (Pi\'s own part; the safety rules, tool guides, AGENTS.md and skills stay), "full: <text>" (the whole prompt), or none. No length limit. The card shows the whole text and the change. Target: the session\'s number.',
+            help: 'Replaces Pi\'s prompt in that session and its subagents: "base: <text>" (Pi\'s own part; the safety rules, tool guides, AGENTS.md and skills stay), "full: <text>" (the whole prompt), "saved:<name>" (a copy of one of the owner\'s saved prompts, system_prompt_list), or none (Pi\'s own again; the session keeps its copy). No length limit. The card shows the whole text and the change. Target: the session\'s number.',
             owner: true,
             target: "session",
             read: async (target) => overrideSummary(await ownSystemPrompt(session(target))),
             card: async (value, target) => {
                 const id = session(target);
-                const after = parseOverride(value);
+                const name = savedName(value);
+                // A saved prompt (PP-661): the session gets a copy of it as it is now.
+                const saved = name === undefined ? undefined : app.savedPrompts.get(owner().id, name);
+                const after = saved === undefined ? parseOverride(value) : { mode: saved.mode, text: saved.text };
 
                 if (after !== null && after.text.trim() === "") {
                     throw new HttpError(400, "Give the system prompt's text, or none to clear it.");
@@ -1737,13 +1737,15 @@ export function appSettings(app: PocketApp): { settings: Setting[]; actions: App
 
                 const before = await ownSystemPrompt(id);
                 const shown = (override: SystemPromptOverride | null) => (override === null ? "" : `${override.mode}:\n${override.text}\n`);
+                const from = saved === undefined ? "" : ` (saved prompt ${saved.name}, version ${saved.version})`;
 
                 return {
-                    subject: `Change the system prompt of session ${String(id)}: ${overrideSummary(before)} → ${overrideSummary(after)}`,
+                    subject: `Change the system prompt of session ${String(id)}: ${overrideSummary(before)} → ${overrideSummary(after)}${from}`,
                     form: {
                         type: "system-prompt",
                         session: Number(id),
                         ...(app.sessionMeta(id)?.title === undefined ? {} : { title: app.sessionMeta(id)!.title! }),
+                        ...(saved === undefined ? {} : { saved: { name: saved.name, version: saved.version } }),
                         before,
                         after,
                         diff: before === null ? "" : generateUnifiedPatch("system prompt", shown(before), shown(after), 3),
@@ -1751,9 +1753,18 @@ export function appSettings(app: PocketApp): { settings: Setting[]; actions: App
                 };
             },
             apply: async (user, value, target) => {
+                const name = savedName(value);
+
+                if (name !== undefined) {
+                    await app.commands.useSavedPrompt(session(target), user, name);
+
+                    return;
+                }
+
+                // A text written here is the session's own, not a saved prompt's copy.
                 const override = parseOverride(value);
 
-                await app.commands.setSystemPrompt(session(target), user, override);
+                await app.commands.setSystemPrompt(session(target), user, override, override === null ? undefined : null);
             },
         },
         {
