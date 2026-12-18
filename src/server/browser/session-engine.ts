@@ -356,8 +356,8 @@ export class SessionEngine implements EveryMember<BrowserEngine> {
     }
 
     /** The engine's stealth for its page `tab`, if it has any (PP-619; per tab on the phone, PP-620): this session's tabs are its pages too. */
-    async stealth(tab: string): Promise<StealthOptions | undefined> {
-        return await this.#engine.stealth?.(tab);
+    async stealth(tab: string, on?: boolean): Promise<StealthOptions | undefined> {
+        return await this.#engine.stealth?.(tab, on);
     }
 
     /** This session's tabs, oldest first: its own, and any nobody owns (taken now). */
@@ -379,8 +379,8 @@ export class SessionEngine implements EveryMember<BrowserEngine> {
         });
     }
 
-    async newTab(size?: { width: number; height: number }): Promise<string> {
-        const tab = await this.#engine.newTab(size);
+    async newTab(size?: { width: number; height: number }, options?: { stealth?: boolean }): Promise<string> {
+        const tab = await this.#engine.newTab(size, options);
 
         this.#owners.set(this.#place, tab, this.#session);
 

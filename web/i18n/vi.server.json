@@ -963,5 +963,6 @@
     "There is no saved prompt named {1}.": "Không có prompt đã lưu nào tên {1}.",
     "A saved prompt is already named {1}.": "Đã có prompt đã lưu tên {1}.",
     "{1} changed since (now version {2}): read it again.": "{1} đã đổi từ lúc đó (giờ là bản {2}): hãy đọc lại.",
-    "{1} has no version {2}.": "{1} không có bản {2}."
+    "{1} has no version {2}.": "{1} không có bản {2}.",
+    "A session's stealth is true (on), false (off), or inherit.": "Ẩn danh của một phiên là true (bật), false (tắt) hoặc inherit."
 }

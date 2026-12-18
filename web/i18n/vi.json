@@ -4362,5 +4362,10 @@
     "A copy of {name}, version {n}": "Bản chép của {name}, bản {n}",
     "Saved system prompts are the owner's: only they approve this. You can deny it.": "Prompt hệ thống đã lưu là của chủ sở hữu: chỉ họ duyệt việc này. Bạn có thể từ chối.",
     "Base, {chars} characters, version {n}": "Cơ bản, {chars} ký tự, bản {n}",
-    "Full, {chars} characters, version {n}": "Đầy đủ, {chars} ký tự, bản {n}"
+    "Full, {chars} characters, version {n}": "Đầy đủ, {chars} ký tự, bản {n}",
+    "Pi's browser stealth": "Ẩn danh của trình duyệt Pi",
+    "on, as in Settings › Pi's browser": "bật, theo Cài đặt › Trình duyệt của Pi",
+    "off, as in Settings › Pi's browser": "tắt, theo Cài đặt › Trình duyệt của Pi",
+    "Stealth is on in this session: its open tabs load again.": "Đã bật ẩn danh trong phiên này: các tab đang mở của phiên tải lại.",
+    "Stealth is off in this session: its open tabs load again.": "Đã tắt ẩn danh trong phiên này: các tab đang mở của phiên tải lại."
 }

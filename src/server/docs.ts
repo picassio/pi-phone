@@ -69,6 +69,8 @@ export type SessionMeta = {
     voiceMode?: "work" | "chat" | "think";
     /** The run model for this session's `browser_run`: "session" or a Jev model's OpenRouter id. Absent: the owner's. */
     browserRunModel?: string;
+    /** Stealth in this session's Pi's browser (PP-665, `browser.sessionStealth`), its subagents' too. Absent: `browser.stealth`. */
+    browserStealth?: boolean;
     /** The "Wiki capture" session (`para-capture.ts`): captures of the others run there. */
     wikiCapture?: boolean;
     /** Where the session went in Pi on a machine, and how far the two agree (`pi-handoff.ts`). */

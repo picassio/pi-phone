@@ -116,6 +116,13 @@ export async function conversationRoutes(
         return json(response, 200, { ok: true });
     }
 
+    // Stealth in this session's Pi's browser (PP-665): true, false, or "inherit" the setting for all; its tabs load again.
+    if (third === "browser-stealth" && method === "POST") {
+        const note = await app.setSessionBrowserStealth(app.rootOf(id), user, (await readJson<{ on?: unknown }>(request)).on);
+
+        return json(response, 200, { own: app.sessionMeta(app.rootOf(id))?.browserStealth ?? null, global: app.config.browserStealth, note });
+    }
+
     if (third === "send-limit" && method === "POST") {
         const body = await readJson<{ limit?: unknown }>(request);
 

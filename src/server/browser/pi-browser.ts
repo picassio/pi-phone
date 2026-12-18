@@ -189,8 +189,11 @@ export interface BrowserEngine {
      * family it presents as, read once per browser start; undefined when it is off, or for a browser pi-phone did not
      * start (a person's own Chrome Pi attached to: their identity is theirs). The phone's WebView (PP-620): `tab`'s own,
      * as the app made it (with stealth or not, as the setting was then).
+     * `on` (PP-665, `browser.sessionStealth`): the stealth of the session whose page it is, which comes before the
+     * setting for all; undefined, the setting for all. It reaches what is set per page (identity, preload, reads in a
+     * world of their own, a hand's input); what Chrome started with (its flags, its workers' cover) stays as it started.
      */
-    stealth?(tab: string): Promise<StealthOptions | undefined>;
+    stealth?(tab: string, on?: boolean): Promise<StealthOptions | undefined>;
     /**
      * A person's own browser (one Pi attached to that pi-phone did not start, PP-619): its pages keep their window's
      * size, user agent, platform, touch and focus as they are (no emulation of any), and `resize` is refused.
@@ -198,8 +201,11 @@ export interface BrowserEngine {
     readonly keepsWindow?: boolean;
     /** Pi's tabs there now (kept from before the server restarted, or opened by pages), by id, oldest first. */
     tabs(): Promise<string[]>;
-    /** Make a new tab, laid out at `size` (CSS pixels; the phone's by default): its id. */
-    newTab(size?: { width: number; height: number }): Promise<string>;
+    /**
+     * Make a new tab, laid out at `size` (CSS pixels; the phone's by default): its id. `stealth` (PP-665): the session's,
+     * for an engine that makes a tab with stealth or without (the phone's WebView); undefined, the setting for all.
+     */
+    newTab(size?: { width: number; height: number }, options?: { stealth?: boolean }): Promise<string>;
     /** Connect to a tab. */
     connect(id: string): Promise<Cdp>;
     closeTab(id: string): Promise<void>;
@@ -304,11 +310,12 @@ export class PhoneEngine implements BrowserEngine {
     }
 
     /**
-     * What the app needs to make tab `marker` with stealth, when the setting is on now: the preload for each frame of it,
-     * and its channel, which the app keeps with the tab (a server that restarts finds it again in `tabs`).
+     * What the app needs to make tab `marker` with stealth, when `on` (the session's, PP-665; else the setting for all):
+     * the preload for each frame of it, and its channel, which the app keeps with the tab (a server that restarts finds
+     * it again in `tabs`).
      */
-    #stealthFor(marker: string): { stealth?: { preload: string; channel: string } } {
-        if (!this.#stealthOn()) {
+    #stealthFor(marker: string, on: boolean = this.#stealthOn()): { stealth?: { preload: string; channel: string } } {
+        if (!on) {
             return {};
         }
 
@@ -319,7 +326,8 @@ export class PhoneEngine implements BrowserEngine {
         return { stealth: { preload: preloadSource(phonePreloadConfig(channel, newChannel())), channel } };
     }
 
-    async stealth(tab: string): Promise<StealthOptions | undefined> {
+    /** `tab`'s as it was made (PP-665: with its session's stealth then); a WebView keeps it, whatever `_on` says now. */
+    async stealth(tab: string, _on?: boolean): Promise<StealthOptions | undefined> {
         const channel = this.#channels.get(tab);
 
         if (channel === undefined) {
@@ -363,7 +371,8 @@ export class PhoneEngine implements BrowserEngine {
             tab,
             gesture,
             open: async (size) => {
-                this.#socket(await this.#requests.request({ op: "window", marker: tab, open: true, width: size.width, height: size.height, ...this.#stealthFor(tab) }));
+                // A window is made as its opener was (PP-665): the session's stealth, not the setting for all.
+                this.#socket(await this.#requests.request({ op: "window", marker: tab, open: true, width: size.width, height: size.height, ...this.#stealthFor(tab, this.#channels.has(opener)) }));
                 this.#openers.set(tab, opener);
             },
             refuse: async () => {
@@ -417,10 +426,10 @@ export class PhoneEngine implements BrowserEngine {
         return tabs.map((tab) => tab.marker);
     }
 
-    async newTab(size: { width: number; height: number } = VIEWPORT): Promise<string> {
+    async newTab(size: { width: number; height: number } = VIEWPORT, options: { stealth?: boolean } = {}): Promise<string> {
         const marker = `pi-browser-${crypto.randomUUID()}`;
 
-        this.#socket(await this.#requests.request({ op: "open", marker, width: size.width, height: size.height, popups: this.#popups(), ...this.#stealthFor(marker) }));
+        this.#socket(await this.#requests.request({ op: "open", marker, width: size.width, height: size.height, popups: this.#popups(), ...this.#stealthFor(marker, options.stealth) }));
         this.#urls.set(marker, `about:blank#${marker}`);
 
         return marker;
@@ -665,8 +674,12 @@ export class ChromeEngine implements BrowserEngine {
         return () => {};
     }
 
-    async stealth(): Promise<StealthOptions | undefined> {
-        if (this.#stealthOn?.() !== true) {
+    /**
+     * `on`: the session's (PP-665), before the setting. What Chrome shows a page is read at each start whenever the
+     * engine takes the setting, on or off, so a session with stealth on Chrome started without it gets its pages' part.
+     */
+    async stealth(_tab?: string, on?: boolean): Promise<StealthOptions | undefined> {
+        if (this.#stealthOn === undefined || (on ?? this.#stealthOn()) !== true) {
             return undefined;
         }
 
@@ -1021,6 +1034,11 @@ export type PiBrowserOptions = {
     popups?(): PopupMode;
     /** The setting `browser.permissions` now (PP-376); absent: deny, its default. */
     permissions?(): PermissionMode;
+    /**
+     * The session's stealth now (PP-665, `browser.sessionStealth` resolved: its own, else `browser.stealth`), for each tab
+     * it connects to and makes (`BrowserEngine.stealth`'s and `newTab`'s `on`); absent, the engine's setting for all.
+     */
+    stealth?(): boolean;
     /** A browser Pi attached to (`browser_attach`, PP-274): its label, shown in the panel. */
     attached?: string;
     /**
@@ -1174,13 +1192,22 @@ export class PiBrowser {
         this.#options.changed(this.#state);
     }
 
+    /** A new tab of the engine's, made with the session's stealth (PP-665: the phone's WebView makes it so). */
+    #newTab(size: { width: number; height: number }): Promise<string> {
+        const on = this.#options.stealth?.();
+
+        return on === undefined ? this.#options.engine.newTab(size) : this.#options.engine.newTab(size, { stealth: on });
+    }
+
     /** Connect to a tab the engine has, and keep it. */
     async #attach(id: string): Promise<Tab> {
         const cdp = await this.#options.engine.connect(id);
         const page = new BrowserPage(cdp);
         const tab: Tab = { id, page, observed: undefined, elements: [], url: "", title: "" };
 
-        const stealth = await this.#options.engine.stealth?.(id);
+        // The session's stealth (PP-665), before the setting for all; a tab whose stealth is fixed when it is made (the
+        // phone's) answers by how it was made.
+        const stealth = await this.#options.engine.stealth?.(id, this.#options.stealth?.());
 
         await page.init(SIZES[this.#state.size], {
             local: this.#options.engine.local,
@@ -1540,7 +1567,7 @@ export class PiBrowser {
             }
 
             if (this.#tabs.length === 0) {
-                await this.#attach(await engine.newTab(SIZES[this.#state.size]));
+                await this.#attach(await this.#newTab(SIZES[this.#state.size]));
             }
 
             this.#front(this.#tabs.at(-1));
@@ -2617,7 +2644,7 @@ export class PiBrowser {
                 throw new Error(`Pi's browser has ${MAX_TABS} tabs open, the most it keeps: close one first (browser_tabs with close).`);
             }
 
-            const tab = await this.#attach(await this.#options.engine.newTab(SIZES[this.#state.size]));
+            const tab = await this.#attach(await this.#newTab(SIZES[this.#state.size]));
 
             this.#front(tab);
             this.#set({});
@@ -3218,6 +3245,81 @@ export class PiBrowser {
         return this.#tabs.length === 0 ? `Pi's browser will lay pages out as a ${size}.` : `Now laid out as a ${size} (${SIZES[size].width}×${SIZES[size].height}).\n${await this.snapshot(session)}`;
     }
 
+    /**
+     * The session's stealth changed (PP-665, `browser.sessionStealth`): each of its tabs is set up again as it says now
+     * and loads again, at its address; sign-ins stay (the profile is the same). A Chrome's tab is connected to again
+     * (what Pi set in it ends with its old connection); the phone's WebView, made with stealth or without, is opened
+     * again in its place. Other sessions' tabs are not touched. Answers how many tabs loaded again.
+     */
+    async stealthChanged(): Promise<number> {
+        const changed = this.#queue.then(async () => {
+            const tabs = [...this.#tabs];
+
+            if (tabs.length === 0) {
+                return 0;
+            }
+
+            // Frames for those watching come again from the new connection.
+            const casting = this.#casting !== undefined;
+
+            this.#stopFrames?.();
+
+            for (const tab of tabs) {
+                if (this.#options.engine.reopensToResize) {
+                    await this.#reopen(tab, this.#state.size);
+                } else {
+                    await this.#reconnect(tab);
+                }
+            }
+
+            if (casting) {
+                await this.#startFrames().catch((error: unknown) => this.#options.log(`browser frames: ${String(error)}`));
+            }
+
+            return tabs.length;
+        });
+
+        this.#queue = changed.catch(() => {});
+
+        return changed;
+    }
+
+    /** Connect to `tab` again in its place (`stealthChanged`), set up as the session's stealth is now, and load it again. */
+    async #reconnect(tab: Tab): Promise<void> {
+        const index = this.#tabs.indexOf(tab);
+
+        // Out of the list first: the end of its old connection is not the tab closing.
+        this.#tabs = this.#tabs.filter((each) => each !== tab);
+        tab.page.cdp.close();
+
+        const fresh = await this.#attach(tab.id);
+
+        this.#tabs = this.#tabs.filter((each) => each !== fresh);
+        this.#tabs.splice(index, 0, fresh);
+
+        if (tab.opener !== undefined) {
+            fresh.opener = tab.opener;
+        }
+
+        for (const each of this.#tabs) {
+            if (each.opener === tab) {
+                each.opener = fresh;
+            }
+        }
+
+        if (this.#tab === tab) {
+            this.#front(fresh);
+        }
+
+        if (/^https?:/.test(fresh.url)) {
+            await fresh.page.cdp.send("Page.reload", {});
+            await fresh.page.settle(1500);
+            fresh.title = await fresh.page.evaluate<string>("document.title").catch(() => fresh.title);
+        }
+
+        this.#set({});
+    }
+
     /** A person takes Pi's browser over (their taps and typing go to the page), or hands it back. */
     takeOver(on: boolean): void {
         this.#usedAt = Date.now();
@@ -3242,7 +3344,7 @@ export class PiBrowser {
      */
     async #reopen(tab: Tab, size: BrowserSize): Promise<void> {
         const engine = this.#options.engine;
-        const fresh = await this.#attach(await engine.newTab(SIZES[size]));
+        const fresh = await this.#attach(await this.#newTab(SIZES[size]));
         const index = this.#tabs.indexOf(tab);
 
         // #attach put it last: it takes the old tab's place, and the front if it had it.

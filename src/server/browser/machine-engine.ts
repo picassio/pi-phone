@@ -735,9 +735,23 @@ export class MachineEngine implements BrowserEngine {
     readonly reopensToResize = false;
     readonly #machine: MachineAccess;
     readonly #window: WindowOptions;
-    /** The forward of Chrome's DevTools port, while it lasts, and the mode and features Chrome was started with. */
+    /**
+     * The forward of Chrome's DevTools port, while it lasts, and the mode and features Chrome was started with; `read`:
+     * what a Chrome started without stealth shows a page, read once for a session with stealth (PP-665).
+     */
     #forward:
-        | { port: number; remote: number; mode: MachineBrowserMode; features: string; stealth: boolean; profile: string; facts: BrowserFacts | undefined; family: BrowserFamily; close(): void }
+        | {
+              port: number;
+              remote: number;
+              mode: MachineBrowserMode;
+              features: string;
+              stealth: boolean;
+              profile: string;
+              facts: BrowserFacts | undefined;
+              family: BrowserFamily;
+              read?: Promise<BrowserFacts | undefined>;
+              close(): void;
+          }
         | undefined;
     #starting: Promise<number> | undefined;
     /** What was logged already: each problem once while the engine lasts. */
@@ -788,14 +802,33 @@ export class MachineEngine implements BrowserEngine {
      * Stealth (PP-619): when the setting is on, what its Chrome (started with stealth) shows a page, and its family.
      * When that could not be read (logged at the start), none: its pages are set up as without stealth, and work.
      */
-    async stealth(): Promise<StealthOptions | undefined> {
-        if (this.#window.stealth?.() !== true) {
+    /**
+     * `on` (PP-665): the session's, before the setting. A session with stealth on a Chrome started without it (the setting
+     * off) gets its pages' part: what that Chrome shows a page is read once, as it runs (no flags change, nothing starts
+     * again); its automation flags and headless user agent stay as it started.
+     */
+    async stealth(_tab?: string, on?: boolean): Promise<StealthOptions | undefined> {
+        if (this.#window.stealth === undefined || (on ?? this.#window.stealth()) !== true) {
             return undefined;
         }
 
         await this.#port();
 
         const forward = this.#forward;
+
+        if (forward !== undefined && forward.facts === undefined && !forward.stealth) {
+            forward.read ??= request(forward.port, "/json/version")
+                .then(async (version) => probeEndpoint(`ws://127.0.0.1:${forward.port}${new URL(String((JSON.parse(version) as { webSocketDebuggerUrl?: string }).webSocketDebuggerUrl)).pathname}`))
+                .catch((error: unknown) => {
+                    this.#logOnce(`browser on ${this.#machine.name}: stealth could not read what Chrome shows a page, so a session's pages with stealth go without its identity: ${error instanceof Error ? error.message : String(error)}`);
+
+                    return undefined;
+                });
+
+            const facts = await forward.read;
+
+            return facts === undefined ? undefined : { facts, family: forward.family };
+        }
 
         return forward?.facts === undefined ? undefined : { facts: forward.facts, family: forward.family };
     }
