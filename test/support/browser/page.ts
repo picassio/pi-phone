@@ -12,6 +12,7 @@ import {
     SNAPSHOT_SCRIPT,
 } from "./page-scripts.ts";
 import { clamp, presetOf, type Viewport, type ViewportPreset } from "./viewport.ts";
+import { phoneScale } from "../../../src/server/browser/page.ts";
 
 export type BrowserState = {
     /** A browser to run was found on this machine. */
@@ -1036,7 +1037,9 @@ export class BrowserPage {
             this.#send("Emulation.setDeviceMetricsOverride", {
                 width: viewport.width,
                 height: viewport.height,
-                deviceScaleFactor: viewport.scale,
+                // From Chrome 159 on the display's own scale (0), as Pi's browser does (`phoneScale`, PP-662): a frame of
+                // another site (an inline artifact's sandboxed frame) laid out in a part of its box at another scale.
+                deviceScaleFactor: viewport.scale === 1 || phoneScale(this.#baseAgent) !== 0 ? viewport.scale : 0,
                 mobile: viewport.mobile,
             }),
             this.#send("Emulation.setTouchEmulationEnabled", {
