@@ -709,6 +709,17 @@ No Termux, no laptop, no cloud VM.
   usage, not API credit (tried 2026-12-20: about $0.04 an image and $0.40 for a 5 s video at xAI's price). Each
   answer says xAI's price in dollars and the weekly usage before and after; xAI's refusal comes back word for word.
   *Automatic* never picks them: name them for one call, or pick them in Menu › Images, Videos or Audio.
+- **Images, videos and speech on your Muse account, at your own risk (off by default).** With `muse.enabled` on,
+  `image_generate` gets `muse/muse-image`, `video_generate` `muse/muse-video` (4 to 30 s, 720p with sound, from a
+  prompt or a first frame) and `audio_speak` the model `muse` (the voice as `style` describes it). Each asks your own
+  Muse account (muse.ai, Meta) in a new chat, in a headless Chrome of its own on one of your machines (`muse.machine`),
+  one request at a time, and saves the file Muse makes (tried 2026-12-20: a 2048×1152 image in 27 s, a 5 s 1280×720
+  video in 59 s, a line of speech in 24 s). Muse refuses video from some countries: `muse.proxy` sends its Chrome
+  through a relay elsewhere, and `muse.relay` starts that Google Cloud VM by gcloud on `muse.relayMachine` before a
+  request and stops it after `muse.relayIdleMinutes` (15) unused. `app_action muse.signIn` signs in with
+  `muse.email` and the code from your OTP inbox (`muse.otpSecret`), or opens the sign-in in a Browser panel for you.
+  Muse's words when it makes nothing (a refusal, its 24-hour video limit) come back word for word. *Automatic* never
+  picks Muse. Muse's terms do not allow automated use and Meta may lock the account: on is your choice.
 - **Media.** Pi's `media` tool works on images and video with ffmpeg where the session runs. On the phone it uses the
   slim build the app carries; in the server edition, the image's; on a machine, its ffmpeg tool (Menu › Machines ›
   Install tools) or its own. It can say what a file is (size, length, width and height, codecs); fit, crop, turn, flip,

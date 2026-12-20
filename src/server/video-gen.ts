@@ -11,7 +11,11 @@
  *   (google/gemini-3.5-flash-lite). A model not listed now fails naming the setting; nothing falls back to another.
  * - Making on the xAI sign-in (PP-666): `xai/grok-imagine-video-1.5` (`xai-media.ts`), listed after OpenRouter's while xAI
  *   is signed in, and used only when named (video.model or the call's model): the default stays OpenRouter's.
+ * - Making on Muse (PP-667, `muse/`, while `muse.enabled` is on): `muse/muse-video`, listed after OpenRouter's and used
+ *   only when named (video.model or the call's model). 4 to 30 s, from a first frame when given; no last frame or
+ *   references. On the owner's Muse account (Muse limits its videos per 24 hours, and says so), not in money.
  */
+import { MUSE_VIDEO_ASPECTS, MUSE_VIDEO_DURATIONS, MUSE_VIDEO_ID, MUSE_VIDEO_RESOLUTIONS, type Muse } from "./muse/muse.ts";
 import { XAI_VIDEO_ASPECTS, XAI_VIDEO_DURATIONS, XAI_VIDEO_ID, XAI_VIDEO_RESOLUTIONS, type XaiMedia } from "./xai-media.ts";
 
 const OPENROUTER_BASE = "https://openrouter.ai/api/v1";
@@ -37,6 +41,8 @@ export type VideoMakeModel = {
     withAudio?: number;
     /** Made on the xAI sign-in, on its plan's weekly usage (PP-666). */
     xai?: true;
+    /** Made on the owner's Muse account (PP-667). */
+    muse?: true;
 };
 
 /** xAI's video model as Menu › Videos lists it: what the docs say it takes. */
@@ -47,6 +53,16 @@ export const XAI_VIDEO_CHOICE: VideoMakeModel = {
     resolutions: XAI_VIDEO_RESOLUTIONS,
     aspects: XAI_VIDEO_ASPECTS,
     xai: true,
+};
+
+/** Muse's video model as Menu › Videos lists it (PP-667). */
+export const MUSE_VIDEO_CHOICE: VideoMakeModel = {
+    id: MUSE_VIDEO_ID,
+    name: "Muse video (Meta), your Muse account",
+    durations: MUSE_VIDEO_DURATIONS,
+    resolutions: MUSE_VIDEO_RESOLUTIONS,
+    aspects: MUSE_VIDEO_ASPECTS,
+    muse: true,
 };
 
 /** What a video is made of. */
@@ -136,6 +152,8 @@ export type VideosOptions = {
     pollMs?: number;
     /** xAI's video model on the xAI sign-in (PP-666). */
     xai?: Pick<XaiMedia, "signedIn" | "video">;
+    /** Muse (PP-667): listed while `muse.enabled` is on (`on`), its videos made by `muse`. */
+    muse?: { on(): boolean; muse(): Pick<Muse, "video"> };
 };
 
 /** A video to ask about: a file's bytes and type, or a YouTube address. */
@@ -261,15 +279,15 @@ export class Videos {
         return this.#options.xai !== undefined && (await this.#options.xai.signedIn());
     }
 
-    /** The models that make videos: OpenRouter's (kept an hour), then xAI's while it is signed in. */
+    /** The models that make videos: OpenRouter's (kept an hour), then xAI's while it is signed in, then Muse's while it is on. */
     async makeModels(): Promise<VideoMakeModel[]> {
-        const xai = (await this.#xaiListed()) ? [XAI_VIDEO_CHOICE] : [];
+        const more = [...((await this.#xaiListed()) ? [XAI_VIDEO_CHOICE] : []), ...(this.#options.muse?.on() === true ? [MUSE_VIDEO_CHOICE] : [])];
 
-        if (xai.length > 0 && (await this.#options.openRouterKey()) === undefined) {
-            return xai;
+        if (more.length > 0 && (await this.#options.openRouterKey()) === undefined) {
+            return more;
         }
 
-        return [...(await this.#openRouterMakeModels()), ...xai];
+        return [...(await this.#openRouterMakeModels()), ...more];
     }
 
     async #openRouterMakeModels(): Promise<VideoMakeModel[]> {
@@ -305,6 +323,14 @@ export class Videos {
             return XAI_VIDEO_CHOICE;
         }
 
+        if (wanted === MUSE_VIDEO_ID) {
+            if (this.#options.muse?.on() !== true) {
+                throw new Error(`${MUSE_VIDEO_ID} needs Muse on (muse.enabled), or pick another model in ${MAKE_HINT}.`);
+            }
+
+            return MUSE_VIDEO_CHOICE;
+        }
+
         const found = (await this.#openRouterMakeModels()).find((each) => each.id === wanted);
 
         if (found === undefined) {
@@ -323,7 +349,11 @@ export class Videos {
      * Make a video: OpenRouter's job is submitted, polled until done, and its first output downloaded. `progress` hears
      * its state as it changes. The cost is `usage.cost` of the finished job, when it says.
      */
-    async make(model: VideoMakeModel, request: MakeRequest, signal?: AbortSignal, progress?: (status: string) => void): Promise<{ data: Uint8Array; cost: number | undefined; job: string; quota?: string }> {
+    async make(model: VideoMakeModel, request: MakeRequest, signal?: AbortSignal, progress?: (status: string) => void): Promise<{ data: Uint8Array; cost: number | undefined; job: string; quota?: string; said?: string }> {
+        if (model.id === MUSE_VIDEO_ID) {
+            return this.#muse(request, signal, progress);
+        }
+
         if (model.id === XAI_VIDEO_ID) {
             if (this.#options.xai === undefined) {
                 throw new Error(`xAI is not set up here. Another model: ${MAKE_HINT}.`);
@@ -423,6 +453,31 @@ export class Videos {
         }
 
         return { data: new Uint8Array(await content.arrayBuffer()), cost, job };
+    }
+
+    /** A video from Muse (PP-667): its thread is the job; what Muse said beside it, as it wrote it. */
+    async #muse(request: MakeRequest, signal?: AbortSignal, progress?: (status: string) => void): Promise<{ data: Uint8Array; cost: undefined; job: string; said: string }> {
+        if (this.#options.muse?.on() !== true) {
+            throw new Error(`Muse is off (muse.enabled). Another model: ${MAKE_HINT}.`);
+        }
+
+        if (request.lastFrame !== undefined || (request.references !== undefined && request.references.length > 0)) {
+            throw new Error(`${MUSE_VIDEO_ID} starts from a first frame only: no last frame or references.`);
+        }
+
+        const made = await this.#options.muse.muse().video(
+            {
+                prompt: request.prompt,
+                ...(request.duration === undefined ? {} : { duration: request.duration }),
+                ...(request.aspect === undefined ? {} : { aspect: request.aspect }),
+                ...(request.audio === undefined ? {} : { audio: request.audio }),
+                ...(request.firstFrame === undefined ? {} : { firstFrame: request.firstFrame }),
+            },
+            signal,
+            progress,
+        );
+
+        return { data: made.data, cost: undefined, job: made.thread, said: made.text };
     }
 
     /** Ask a model about a video: its answer, the cost OpenRouter reports, and the tokens. */

@@ -115,6 +115,47 @@ export class CdpTab implements SiteTab {
     async cookies(urls: readonly string[]): Promise<Cookie[]> {
         return (await this.#cdp.send<{ cookies: Cookie[] }>("Network.getCookies", { urls })).cookies;
     }
+
+    /** Type `text` where the page's focus is, as a keyboard's input does (PP-667, Muse's composer). */
+    async insertText(text: string): Promise<void> {
+        await this.#cdp.send("Input.insertText", { text });
+    }
+
+    /** Press a key where the page's focus is. */
+    async press(key: "Enter" | "Escape"): Promise<void> {
+        const code = key === "Enter" ? 13 : 27;
+
+        await this.#cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key, code: key, windowsVirtualKeyCode: code, ...(key === "Enter" ? { text: "\r" } : {}) });
+        await this.#cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key, code: key, windowsVirtualKeyCode: code });
+    }
+
+    /** A real mouse click at `x`, `y` (CSS pixels in view): a page that ignores a script's click takes it. */
+    async click(x: number, y: number): Promise<void> {
+        for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) {
+            await this.#cdp.send("Input.dispatchMouseEvent", { type, x, y, button: type === "mouseMoved" ? "none" : "left", clickCount: type === "mouseMoved" ? 0 : 1 });
+        }
+    }
+
+    /**
+     * Hear the page's `blob:` responses from now on (PP-667: Muse's files reach its page only as blobs): each one's
+     * address, type and size, until `stop`.
+     */
+    async hearBlobs(): Promise<{ heard(): { url: string; mimeType: string; size: number }[]; stop(): void }> {
+        const heard: { url: string; mimeType: string; size: number }[] = [];
+        const off = this.#cdp.on("Network.responseReceived", (params) => {
+            const response = params.response as { url?: string; mimeType?: string; headers?: Record<string, string> } | undefined;
+
+            if (typeof response?.url === "string" && response.url.startsWith("blob:") && !heard.some((each) => each.url === response.url)) {
+                const length = Object.entries(response.headers ?? {}).find(([name]) => name.toLowerCase() === "content-length")?.[1];
+
+                heard.push({ url: response.url, mimeType: response.mimeType ?? "", size: Number(length) || 0 });
+            }
+        });
+
+        await this.#cdp.send("Network.enable", {});
+
+        return { heard: () => [...heard], stop: off };
+    }
 }
 
 /**

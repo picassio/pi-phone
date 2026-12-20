@@ -414,6 +414,15 @@
   `audio_speak` 可用模型 `xai`（xAI 的声音：eve、ara、leo、rex、sal 等，语言取自 设置 › 语音）。它们计入套餐的每周用量，
   不用 API 额度（2026-12-20 实测：按 xAI 的价格，一张图约 $0.04，5 秒视频 $0.40）。每次结果都写出 xAI 的美元价格和调用前后的每周用量；
   xAI 拒绝时原样给出它的话。*自动* 从不选它们：在一次调用中指定，或在 菜单 › 图片、视频、音频 中选择。
+- **用你的 Muse 账号生成图片、视频和语音，风险自负（默认关闭）。** 打开 `muse.enabled` 后，`image_generate` 可用
+  `muse/muse-image`，`video_generate` 可用 `muse/muse-video`（4 到 30 秒，720p 带声音，根据提示词或首帧），`audio_speak`
+  可用模型 `muse`（声音按 `style` 的描述）。每次都在一个新聊天里问你自己的 Muse 账号（muse.ai，Meta），用你某台机器上
+  一个独立的无头 Chrome（`muse.machine`），一次一个请求，并保存 Muse 生成的文件（2026-12-20 实测：2048×1152 的图片 27 秒，
+  5 秒 1280×720 视频 59 秒，一句语音 24 秒）。Muse 在某些国家不生成视频：`muse.proxy` 让它的 Chrome 经由别处的中继，
+  `muse.relay` 在请求前用 `muse.relayMachine` 上的 gcloud 启动那台 Google Cloud 虚拟机，空闲 `muse.relayIdleMinutes`（15）分钟后停止。
+  `app_action muse.signIn` 用 `muse.email` 和你的 OTP 收件箱（`muse.otpSecret`）里的验证码登录，或在浏览器面板里打开登录页让你自己登录。
+  Muse 什么都没生成时（拒绝、超出 24 小时视频限额），原样给出它的话。*自动* 从不选 Muse。Muse 的条款不允许自动化使用，
+  Meta 可能封锁账号：是否打开由你决定。
 - **媒体。** Pi 的 `media` 工具在会话运行的地方用 ffmpeg 处理图片和视频：手机上用应用自带的精简版；服务器版用镜像里的；
   远程电脑上用它的 ffmpeg 工具（菜单 › 电脑 › 安装工具）或它自己的。它能说明文件是什么（大小、时长、宽高、编码）；
   对图片缩放、裁剪、旋转、翻转、转换格式（JPEG、PNG、WebP）和压缩；取视频的帧（指定秒数、每隔几秒或均匀分布）或一张联系表；

@@ -43,6 +43,23 @@ export function dataDir(): string {
 }
 
 /** owner: everything. guest: steers Pi (which can run commands here). viewer: reads, chats, and reacts, never steers. */
+/**
+ * Muse's settings (PP-667): on, the machine whose Chrome holds the account (its id), the proxy that Chrome goes
+ * through, the account's email, the name of the secret holding its OTP inbox's address, and the relay (gcloud's machine
+ * by id, `project/zone/instance`, gcloud's command there, minutes unused before it stops).
+ */
+export type MuseSettings = {
+    enabled?: boolean;
+    machine?: string;
+    proxy?: string;
+    email?: string;
+    otpSecret?: string;
+    relayMachine?: string;
+    relay?: string;
+    relayGcloud?: string;
+    relayIdleMinutes?: number;
+};
+
 export type Role = "owner" | "guest" | "viewer";
 
 export interface User {
@@ -298,6 +315,11 @@ interface PocketConfig {
     webauthMachine?: string;
     /** Requests per web account per day (PP-632). Absent: `DEFAULT_DAILY_LIMIT`. */
     webauthDailyLimit?: number;
+    /**
+     * Muse for images, videos and speech (PP-667, `muse/`): its settings `muse.*`, each absent for its default; absent
+     * altogether, off, and none of it runs.
+     */
+    muse?: MuseSettings;
     /** The hooks the owner turned away from their defaults (PP-419, `hooks.ts`), by id. Absent: each hook's default. */
     hooks?: Partial<Record<HookId, boolean>>;
     /** Self-compaction (PP-473, `self-compact.ts`): only what differs from `SELF_COMPACT_DEFAULTS`. */
@@ -1119,6 +1141,32 @@ export class ConfigStore {
 
     get webauthDailyLimit(): number | undefined {
         return this.#config.webauthDailyLimit;
+    }
+
+    /** Muse's settings (PP-667), as kept: each absent for its default (off, none). */
+    get muse(): Readonly<MuseSettings> {
+        return { ...this.#config.muse };
+    }
+
+    /** Change some of Muse's settings: undefined takes one back to its default. */
+    setMuse(changes: Partial<MuseSettings>): void {
+        const next: MuseSettings = { ...this.#config.muse };
+
+        for (const [key, value] of Object.entries(changes) as [keyof MuseSettings, MuseSettings[keyof MuseSettings]][]) {
+            if (value === undefined || value === false) {
+                delete next[key];
+            } else {
+                (next as Record<string, unknown>)[key] = value;
+            }
+        }
+
+        if (Object.keys(next).length === 0) {
+            delete this.#config.muse;
+        } else {
+            this.#config.muse = next;
+        }
+
+        this.save();
     }
 
     set webauthDailyLimit(limit: number | undefined) {

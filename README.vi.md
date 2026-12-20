@@ -673,6 +673,18 @@ dự án thật.</sub>
   hình và $0,40 cho video 5 giây theo giá của xAI). Mỗi kết quả ghi giá của xAI bằng đô la và hạn mức tuần trước và sau;
   khi xAI từ chối, lời của xAI được giữ nguyên văn. *Tự động* không bao giờ chọn chúng: nêu tên cho một lần gọi, hoặc
   chọn trong Menu › Hình ảnh, Video hay Âm thanh.
+- **Hình ảnh, video và giọng đọc bằng tài khoản Muse, tự chịu rủi ro (mặc định tắt).** Bật `muse.enabled` thì
+  `image_generate` có `muse/muse-image`, `video_generate` có `muse/muse-video` (4 đến 30 giây, 720p có tiếng, từ prompt
+  hoặc khung hình đầu) và `audio_speak` có mô hình `muse` (giọng theo mô tả trong `style`). Mỗi lần Pi hỏi chính tài
+  khoản Muse của bạn (muse.ai, Meta) trong một chat mới, bằng một Chrome headless riêng trên một máy của bạn
+  (`muse.machine`), mỗi lần một yêu cầu, rồi lưu đúng tệp Muse tạo (thử ngày 2026-12-20: ảnh 2048×1152 trong 27 giây,
+  video 5 giây 1280×720 trong 59 giây, một câu đọc trong 24 giây). Muse không tạo video từ một số quốc gia:
+  `muse.proxy` cho Chrome của nó đi qua một relay ở nơi khác, và `muse.relay` bật VM Google Cloud đó bằng gcloud trên
+  `muse.relayMachine` trước mỗi yêu cầu, tắt sau `muse.relayIdleMinutes` (15) phút không dùng. `app_action
+  muse.signIn` đăng nhập bằng `muse.email` và mã từ hộp OTP của bạn (`muse.otpSecret`), hoặc mở trang đăng nhập trong
+  khung Trình duyệt cho bạn tự làm. Khi Muse không tạo gì (từ chối, hết lượt video trong 24 giờ), lời của Muse được giữ
+  nguyên văn. *Tự động* không bao giờ chọn Muse. Điều khoản của Muse không cho dùng tự động và Meta có thể khoá tài
+  khoản: bật là lựa chọn của bạn.
 - **Media.** Công cụ `media` của Pi xử lý hình ảnh và video bằng ffmpeg ở nơi phiên chạy. Trên điện thoại nó dùng bản
   gọn mà ứng dụng mang theo; trong bản máy chủ, bản của image; trên máy tính, công cụ ffmpeg của máy (Menu › Máy tính ›
   Cài công cụ) hoặc ffmpeg sẵn có. Nó cho biết một tệp là gì (dung lượng, độ dài, kích thước, codec); thu nhỏ vừa khung,

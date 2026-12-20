@@ -10,6 +10,9 @@
  *   file in 16 kHz parts, each stretch of speech in a stream of its own (`antigravity-media.ts`); its times are those
  *   stretches. It takes no language or words: Google hears the language itself. There is no Antigravity voice to read
  *   aloud: `audio_speak` stays on the ChatGPT sign-in.
+ * - Or by Muse (PP-667, `audio.speakModel` = `muse`, while `muse.enabled` is on): the whole text in one request to the
+ *   owner's Muse account (`muse/`), in the voice audio_speak's style describes; Muse's file (an mp3) is made the m4a or
+ *   wav asked for by the media engine. Not checked against its words (Muse says nothing of what it read).
  *
  * - Reading aloud on the xAI sign-in (PP-666, `audio.speakModel` = `xai`): xAI's `/v1/tts` (`xai-media.ts`) with one of
  *   its voices (`eve` by default), in Settings › Voice's language (or `auto`), in parts of up to `XAI_SPEAK_CHARS`. It
@@ -26,6 +29,7 @@ import { AGY_NAME, AGY_PROVIDER } from "./antigravity.ts";
 import { AGY_TRANSCRIBE, type AgyMedia } from "./antigravity-media.ts";
 import { HttpError } from "./errors.ts";
 import { XAI_DEFAULT_VOICE, XAI_PROVIDER, XAI_SPEAK, XAI_VOICES, type XaiMedia } from "./xai-media.ts";
+import { MUSE_SPEAK, type Muse } from "./muse/muse.ts";
 
 /** The ChatGPT (Codex) provider: the original account of audio's OpenAI models. */
 const CODEX = "openai-codex";
@@ -55,6 +59,8 @@ export type TranscribeChoice = { model: string; account: string; agy: boolean };
 export type SpeakChoice = { model: string; voice: string; account: string };
 
 export interface AudioOptions {
+    /** Muse (PP-667): its voice listed while `muse.enabled` is on (`on`), read by `muse`. */
+    muse?: { on(): boolean; muse(): Pick<Muse, "speak"> };
     /** A ChatGPT (Codex) account's sign-in: `openai-codex`, or one more account (`openai-codex~<slug>`). */
     auth: (account: string) => Promise<AudioAuth | undefined>;
     /** The ChatGPT accounts there are, the original first: those signed in offer their models. Default: the original alone. */
@@ -171,7 +177,7 @@ export class Audio {
         const more = await this.#moreCodex();
         const xai = this.#options.xai !== undefined && (await this.#options.xai.signedIn());
 
-        return [...SPEAK_MODELS, ...more.flatMap((account) => SPEAK_MODELS.map((model) => `${account.id}/${model}`)), ...(xai ? [XAI_SPEAK] : [])];
+        return [...SPEAK_MODELS, ...more.flatMap((account) => SPEAK_MODELS.map((model) => `${account.id}/${model}`)), ...(xai ? [XAI_SPEAK] : []), ...(this.#options.muse?.on() === true ? [MUSE_SPEAK] : [])];
     }
 
     /** The names of the more accounts the models are listed on, by id, for Menu › Audio. */
@@ -213,6 +219,20 @@ export class Audio {
     speakChoice(asked: { model?: string; voice?: string }): SpeakChoice {
         const setting = this.#options.speakSetting?.() ?? null;
         const value = asked.model ?? setting ?? DEFAULT_SPEAK_MODEL;
+
+        // Muse (PP-667) reads in the voice the style describes: OpenAI's voices are not its.
+        if (value === MUSE_SPEAK) {
+            if (this.#options.muse?.on() !== true) {
+                throw new HttpError(409, "Muse is off (muse.enabled): pick another model in Menu › Audio.");
+            }
+
+            if (asked.voice !== undefined) {
+                throw new HttpError(400, "Muse picks its voice from the words: describe it in style (a warm female voice, a news anchor…), not voice.");
+            }
+
+            return { model: MUSE_SPEAK, voice: MUSE_SPEAK, account: MUSE_SPEAK };
+        }
+
         const setVoice = this.#options.voiceSetting?.() ?? null;
         // A voice is one of its model's: xAI's voices for xAI's model, OpenAI's for the others; auto is each one's default.
         const misfit = (voice: string, family: string, voices: readonly string[]) =>
@@ -247,6 +267,20 @@ export class Audio {
         const own = asked.model !== undefined && !asked.model.includes("/") && setting !== null && setting !== XAI_SPEAK ? accountPart(setting, CODEX).account : account;
 
         return { model, voice, account: own };
+    }
+
+    /**
+     * The whole text read aloud by Muse (PP-667), in the voice `style` describes: the file it made (audio/mpeg, measured)
+     * and what it said beside it.
+     */
+    async speakMuse(text: string, style: string | undefined, signal?: AbortSignal): Promise<{ data: Uint8Array; mimeType: string; said: string }> {
+        if (this.#options.muse?.on() !== true) {
+            throw new HttpError(409, "Muse is off (muse.enabled): pick another model in Menu › Audio.");
+        }
+
+        const made = await this.#options.muse.muse().speak(text, style, signal);
+
+        return { data: made.data, mimeType: made.mimeType, said: made.text };
     }
 
     /** One part of a text read aloud by a realtime model: its pcm16 at 24 kHz, what it says it said, and the tokens. */

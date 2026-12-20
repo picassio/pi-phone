@@ -249,6 +249,33 @@ test("the launch script starts Chrome with --enable-features, keeps one running 
     assert.match(stopScript(), /rm -f "\$P\/mode" "\$P\/features"/);
 });
 
+test("a web account's proxy (PP-667, muse.proxy): Chrome starts with --proxy-server, is kept with the same, and starts again without it", async () => {
+    const box = machine();
+
+    try {
+        const proxied = await run(launchScript({ proxy: "socks5://100.64.0.10:1080" }), box.home, box.path);
+
+        assert.equal(proxied.code, 0, proxied.out);
+        assert.ok(box.args().includes("--proxy-server=socks5://100.64.0.10:1080"), box.args().join(" "));
+
+        const pid = box.pid();
+
+        assert.equal((await run(launchScript({ proxy: "socks5://100.64.0.10:1080" }), box.home, box.path)).code, 0);
+        assert.equal(box.pid(), pid, "the same Chrome, kept");
+        assert.equal((await run(launchScript(), box.home, box.path)).code, 0);
+        assert.notEqual(box.pid(), pid, "started again without it");
+        assert.ok(!box.args().some((each) => each.startsWith("--proxy-server")), box.args().join(" "));
+    } finally {
+        await run("pkill -f -- \"$HOME/.pi/mobile/browser/profile\"; true", box.home, box.path);
+    }
+
+    assert.throws(() => launchScript({ proxy: "socks5://x:1080 --no-sandbox" }), /Not a proxy Chrome takes/);
+    assert.throws(() => launchScript({ proxy: "socks5://$(id):1" }), /Not a proxy Chrome takes/);
+    assert.throws(() => launchScript({ mode: "user", source: "/s", profile: "Default", ports: [20000], proxy: "socks5://x:1080" }), /no proxy/);
+    assert.match(launchScript({ mode: "window", proxy: "http://proxy.lan:3128" }), new RegExp(`H="${WINDOW_FLAGS} --proxy-server=http://proxy.lan:3128"`));
+    assert.match(stopScript(), /"\$P\/proxy"/);
+});
+
 test("a page that uses HTML-in-Canvas the renderer lacks is said once a width, naming what it uses, the renderer's Chrome, and the setting", () => {
     const report: LayoutReport = {
         width: 390,

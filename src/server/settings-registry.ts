@@ -13,7 +13,7 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { generateUnifiedPatch } from "@earendil-works/pi-coding-agent";
 import { activeOverride, overrideSummary, parseOverride, savedName, SystemPromptDoc, type SystemPromptForm, type SystemPromptOverride } from "./system-prompt.ts";
 import type { PocketApp } from "./app.ts";
-import type { User } from "./config.ts";
+import type { MuseSettings, User } from "./config.ts";
 import { HttpError } from "./errors.ts";
 import { isBelowClaudeCodeVersion } from "./phone-settings.ts";
 import { MAX_COMPACT_AT, MIN_COMPACT_AT } from "./auto-compact.ts";
@@ -169,6 +169,51 @@ function voiceModels(check: VoiceCheck | undefined): string {
     const live = check.live.map((each) => `${each.id} (${each.path === "key" ? "short-lived key" : each.path === "server" ? "through pi-phone" : "Codex's endpoint"})`).join(", ");
 
     return `Live: ${live || "none"}. Dictation: ${check.dictation.join(", ") || "none"}. Not for this sign-in: ${check.hidden.join(", ") || "none"}.`;
+}
+
+/** Muse's settings (PP-667, `muse/`): off by default; each `none` for its default. */
+function museSettings(app: PocketApp): Setting[] {
+    const machineName = (id: string | undefined) => (id === undefined ? "none" : (app.browserMachines().find((each) => each.id === id)?.name ?? id));
+    const one = (key: keyof MuseSettings, title: string, help: string, read: () => string, choices?: () => string[]): Setting => ({
+        id: `muse.${key}`,
+        area: "muse",
+        title,
+        help,
+        owner: true,
+        read,
+        ...(choices === undefined ? {} : { choices }),
+        apply: (user, value) => app.setMuse(user, key, value),
+    });
+    const muse = () => app.config.muse;
+
+    return [
+        one(
+            "enabled",
+            "Muse (Meta) for images, videos and speech",
+            "off (the default: none of it runs) or on: image_generate gets muse/muse-image, video_generate muse/muse-video (4 to 30 s, a first frame) and audio_speak the model muse, never picked by auto. Each asks your own Muse account (muse.ai) in a new chat, in a headless Chrome of its own on muse.machine (its profile in ~/.pi/mobile/webauth/muse), one request at a time, and saves the file Muse makes. Muse's terms do not allow automated use and Meta may lock the account: on is your choice. Media only: Muse is no chat model here.",
+            () => (muse().enabled === true ? "on" : "off"),
+            () => ["on", "off"],
+        ),
+        one(
+            "machine",
+            "The machine whose Chrome holds the Muse account",
+            "A machine's name, or none (the default). Muse's Chrome runs there headless. A change stops it on the old machine; its profile stays there.",
+            () => machineName(muse().machine),
+            () => app.browserMachines().map((each) => each.name),
+        ),
+        one("proxy", "Proxy Muse's Chrome goes through", "socks5://host:port (or socks4://, http://, https://), or none (the default: straight out). Muse refuses video from some countries: a relay's proxy elsewhere (muse.relay) makes it. A change starts its Chrome again.", () => muse().proxy ?? "none"),
+        one("email", "Muse account's email", "The email Muse's sign-in sends its code to, or none. With muse.otpSecret, app_action muse.signIn signs in by itself.", () => muse().email ?? "none"),
+        one(
+            "otpSecret",
+            "Secret holding the Muse account's OTP inbox",
+            "The name of one of your secrets whose value is an https address that answers JSON {otp, receivedAt} with the newest code mailed to muse.email, or none: then the sign-in opens in a Browser panel for you. The code goes from the inbox to the page only.",
+            () => muse().otpSecret ?? "none",
+        ),
+        one("relay", "Muse's relay VM", "project/zone/instance of a Google Cloud VM whose proxy muse.proxy is, or none: started by gcloud on muse.relayMachine before a Muse request when its proxy does not answer, stopped after muse.relayIdleMinutes unused.", () => muse().relay ?? "none"),
+        one("relayMachine", "The machine that runs gcloud for the relay", "A machine's name where gcloud is signed in for the relay's project, or none.", () => machineName(muse().relayMachine), () => app.browserMachines().map((each) => each.name)),
+        one("relayGcloud", "gcloud's command on that machine", "Its path and flags, such as ~/google-cloud-sdk/bin/gcloud --configuration=work, or none for gcloud.", () => muse().relayGcloud ?? "gcloud"),
+        one("relayIdleMinutes", "Minutes before an unused relay stops", "1 to 240, or none for the default (15).", () => String(muse().relayIdleMinutes ?? 15)),
+    ];
 }
 
 /** Every setting and action as the app is now (the extensions list changes as modules come and go). */
@@ -803,6 +848,8 @@ export function appSettings(app: PocketApp): { settings: Setting[]; actions: App
             read: () => String(app.config.webauthDailyLimit ?? 200),
             apply: (user, value) => app.setWebAuthDailyLimit(user, count(value, "The daily limit")),
         },
+        // ─── Muse for images, videos and speech (PP-667): off by default ───
+        ...museSettings(app),
         // ─── Pages kept from artifacts (PP-370) ───
         {
             id: "artifacts.pages",
@@ -940,7 +987,7 @@ export function appSettings(app: PocketApp): { settings: Setting[]; actions: App
             id: "image.model",
             area: "images",
             title: "Model image_generate makes images with",
-            help: "provider/model of an image model of a signed-in provider (ChatGPT: openai-codex/gpt-image-2.5, where ChatGPT picks the model and quality itself; OpenRouter: openrouter/google/gemini-2.5-flash-image and others; Google Antigravity: google-antigravity/gemini-nano-banana-3 (Nano Banana 3) or google-antigravity/gemini-3.1-flash-image, as its plan lists them; xAI: xai/grok-imagine-image-2.0 on the xAI sign-in, on its plan's weekly usage, never picked by auto; your own provider's models marked as making images), or auto: ChatGPT's when signed in, else OpenRouter's first, else Google Antigravity's first (Nano Banana 3 when listed). Pi may name another for one call (image_generate's model).",
+            help: "provider/model of an image model of a signed-in provider (ChatGPT: openai-codex/gpt-image-2.5, where ChatGPT picks the model and quality itself; OpenRouter: openrouter/google/gemini-2.5-flash-image and others; Google Antigravity: google-antigravity/gemini-nano-banana-3 (Nano Banana 3) or google-antigravity/gemini-3.1-flash-image, as its plan lists them; xAI: xai/grok-imagine-image-2.0 on the xAI sign-in, on its plan's weekly usage, never picked by auto; Muse: muse/muse-image while muse.enabled is on, never picked by auto; your own provider's models marked as making images), or auto: ChatGPT's when signed in, else OpenRouter's first, else Google Antigravity's first (Nano Banana 3 when listed). Pi may name another for one call (image_generate's model).",
             owner: true,
             read: async () => {
                 const chosen = app.config.imageModel;
@@ -965,7 +1012,7 @@ export function appSettings(app: PocketApp): { settings: Setting[]; actions: App
             id: "video.model",
             area: "videos",
             title: "Model video_generate makes videos with",
-            help: `An OpenRouter model that makes videos (kwaivgi/kling-v3.0-std, google/veo-3.1-lite, alibaba/wan-3.0 and others; needs OpenRouter signed in), xai/grok-imagine-video-1.5 (on the xAI sign-in, on its plan's weekly usage), or auto: ${DEFAULT_MAKE_MODEL}. Pi may name another for one call (video_generate's model).`,
+            help: `An OpenRouter model that makes videos (kwaivgi/kling-v3.0-std, google/veo-3.1-lite, alibaba/wan-3.0 and others; needs OpenRouter signed in), xai/grok-imagine-video-1.5 (on the xAI sign-in, on its plan's weekly usage), muse/muse-video (your Muse account, while muse.enabled is on), or auto: ${DEFAULT_MAKE_MODEL}. Pi may name another for one call (video_generate's model).`,
             owner: true,
             read: () => app.config.videoModel ?? `auto (${DEFAULT_MAKE_MODEL})`,
             choices: async () => {
@@ -997,7 +1044,7 @@ export function appSettings(app: PocketApp): { settings: Setting[]; actions: App
                 key === "transcribeModel"
                     ? `One of ${choices.join(", ")} (on the ChatGPT (Codex) sign-in; openai-codex~<account>/<model> on another ChatGPT account), ${AGY_TRANSCRIBE} (Google Antigravity's, while it is signed in; google-antigravity~<account> on another of its accounts; it takes no language or prompt), or auto: ${fallback}. Menu › Audio. Pi may name another OpenAI model for one call, on the same account.`
                     : key === "speakModel"
-                      ? `One of ${choices.join(", ")} (openai-codex~<account>/<model> on another ChatGPT account) on the ChatGPT (Codex) sign-in, xai (xAI's voice on the xAI sign-in, while it is signed in; on the plan's weekly usage), or auto: ${fallback} (Menu › Audio). Pi may name another for one call, on the same account.`
+                      ? `One of ${choices.join(", ")} (openai-codex~<account>/<model> on another ChatGPT account) on the ChatGPT (Codex) sign-in, xai (xAI's voice on the xAI sign-in, while it is signed in; on the plan's weekly usage), muse (your Muse account while muse.enabled is on; the voice as audio_speak's style describes it), or auto: ${fallback} (Menu › Audio). Pi may name another for one call, on the same account.`
                       : `One of ${choices.join(", ")} (OpenAI's voices first, then xAI's, for the model xai), or auto: ${fallback} for OpenAI's models, eve for xai (Menu › Audio). Pi may name another for one call.`,
             owner: true,
             read: () => app.config.audioChoice(stored) ?? `auto (${fallback})`,
@@ -2018,6 +2065,47 @@ export function appSettings(app: PocketApp): { settings: Setting[]; actions: App
             args: { site: "gemini" },
             describe: (args) => `Delete ${args.site ?? ""}'s web account profile (signed out) on the web accounts' machine`,
             run: (user, args) => app.webauthForget(user, args.site ?? ""),
+        },
+        // ─── Muse for media (PP-667), while muse.enabled is on ───
+        {
+            id: "muse.signIn",
+            area: "muse",
+            title: "Sign Muse in",
+            help: "With muse.email and muse.otpSecret set: Pi types the email in Muse's page and the 6-digit code from the OTP inbox (it goes from the inbox to the page; nobody sees it). Without the inbox: Muse's sign-in page opens in a session's Browser panel (session), for the owner to sign in there; then muse.signInDone.",
+            owner: true,
+            args: { session: "Only without the OTP inbox: the session whose Browser panel shows the sign-in (this session's)" },
+            describe: (args) => (args.session === undefined || args.session === "" ? "Sign Muse in with its email and the code from the OTP inbox" : `Sign Muse in: by itself with the OTP inbox, else its page in session ${args.session}'s Browser panel`),
+            run: (user, args) => app.museSignIn(user, args.session === undefined || args.session === "" ? undefined : Number(args.session)),
+        },
+        {
+            id: "muse.signInDone",
+            area: "muse",
+            title: "Finish Muse's sign-in in the Browser panel",
+            help: "Check whether Muse's profile is signed in now; signed in, its sign-in tab closes and the profile keeps it.",
+            owner: true,
+            args: {},
+            describe: () => "Check Muse's sign-in and close its tab",
+            run: (user) => app.museSignInDone(user),
+        },
+        {
+            id: "muse.status",
+            area: "muse",
+            title: "Muse's state",
+            help: "Whether Muse is signed in (its page loaded again: the relay starts if it must), the relay's state and when it stops by itself.",
+            owner: true,
+            args: {},
+            describe: () => "Check Muse's sign-in and its relay",
+            run: (user) => app.museStatus(user),
+        },
+        {
+            id: "muse.relayStop",
+            area: "muse",
+            title: "Stop Muse's relay now",
+            help: "Stop the relay VM (muse.relay) now, by gcloud on muse.relayMachine, instead of when its idle time is up. Not while a Muse request uses it.",
+            owner: true,
+            args: {},
+            describe: () => "Stop Muse's relay VM now",
+            run: (user) => app.museRelayStop(user),
         },
         {
             id: "extensions.reload",
