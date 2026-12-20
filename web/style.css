@@ -4147,6 +4147,20 @@ pre.diff .del {
     max-height: 20rem;
 }
 
+/* A site's QR code to sign in (PP-670): on white, as the site's app scans it best, at a size a phone's camera reads. */
+.site-qr-image {
+    flex: none;
+    align-self: center;
+    box-sizing: border-box;
+    max-width: none;
+    width: 240px;
+    height: 240px;
+    padding: 8px;
+    border-radius: 8px;
+    background: #fff;
+    image-rendering: pixelated;
+}
+
 .library-whole {
     display: flex;
     flex-direction: column;

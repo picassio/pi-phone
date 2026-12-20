@@ -188,6 +188,13 @@ export const BUILT_IN_TOOLS: ReadonlySet<string> = new Set([
     // The app's own MCP extension (`mcp/admin.ts`, PP-527); its servers' tools are mcp__<server>__<tool>.
     "list_mcp_servers",
     "set_mcp_server",
+    // The app's own site tools extension (`sites/tools.ts`, PP-670); a site's tools are site_<site>_<name>.
+    "site_list",
+    "site_pack_save",
+    "site_learn",
+    "site_tool_save",
+    "site_tool_set",
+    "site_sign_in",
     "secret_request",
     "secret_save",
     "interview",

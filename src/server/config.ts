@@ -60,6 +60,20 @@ export type MuseSettings = {
     relayIdleMinutes?: number;
 };
 
+/**
+ * One site's settings for site tools (PP-670): the machine its Chrome runs on (its id), the proxy that Chrome goes
+ * through, headless or a window there, stealth, and its rate limit. Each absent for its default (no machine: none
+ * chosen; no proxy; headless; stealth on; `DEFAULT_MIN_SECONDS`, `DEFAULT_PER_HOUR`).
+ */
+export type SiteSettings = {
+    machine?: string;
+    proxy?: string;
+    mode?: "headless" | "window";
+    stealth?: boolean;
+    minSeconds?: number;
+    perHour?: number;
+};
+
 export type Role = "owner" | "guest" | "viewer";
 
 export interface User {
@@ -320,6 +334,10 @@ interface PocketConfig {
      * altogether, off, and none of it runs.
      */
     muse?: MuseSettings;
+    /** Site tools (PP-670, `sites/`): true turns them on. Absent: off, and none of it runs. */
+    sitesEnabled?: boolean;
+    /** Each site's settings (PP-670), by its id: only what differs from the defaults. */
+    sites?: Record<string, SiteSettings>;
     /** The hooks the owner turned away from their defaults (PP-419, `hooks.ts`), by id. Absent: each hook's default. */
     hooks?: Partial<Record<HookId, boolean>>;
     /** Self-compaction (PP-473, `self-compact.ts`): only what differs from `SELF_COMPACT_DEFAULTS`. */
@@ -1146,6 +1164,54 @@ export class ConfigStore {
     /** Muse's settings (PP-667), as kept: each absent for its default (off, none). */
     get muse(): Readonly<MuseSettings> {
         return { ...this.#config.muse };
+    }
+
+    get sitesEnabled(): boolean {
+        return this.#config.sitesEnabled === true;
+    }
+
+    set sitesEnabled(on: boolean) {
+        if (on) {
+            this.#config.sitesEnabled = true;
+        } else {
+            delete this.#config.sitesEnabled;
+        }
+
+        this.save();
+    }
+
+    /** A site's settings (PP-670), as kept: each absent for its default. */
+    site(id: string): Readonly<SiteSettings> {
+        return { ...this.#config.sites?.[id] };
+    }
+
+    /** Change some of a site's settings: undefined takes one back to its default. */
+    setSite(id: string, changes: Partial<SiteSettings>): void {
+        const next: SiteSettings = { ...this.#config.sites?.[id] };
+
+        for (const [key, value] of Object.entries(changes) as [keyof SiteSettings, SiteSettings[keyof SiteSettings]][]) {
+            if (value === undefined) {
+                delete next[key];
+            } else {
+                (next as Record<string, unknown>)[key] = value;
+            }
+        }
+
+        const all = { ...this.#config.sites };
+
+        if (Object.keys(next).length === 0) {
+            delete all[id];
+        } else {
+            all[id] = next;
+        }
+
+        if (Object.keys(all).length === 0) {
+            delete this.#config.sites;
+        } else {
+            this.#config.sites = all;
+        }
+
+        this.save();
     }
 
     /** Change some of Muse's settings: undefined takes one back to its default. */

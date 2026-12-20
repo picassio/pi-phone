@@ -39,6 +39,7 @@ import { CreatorCard, MadeCard, onWaitingMade, waitingMade } from "./made-card.j
 import { LibraryCard } from "./library-card.js";
 import { McpServerCard } from "./mcp-card.js";
 import { SystemPromptCard } from "./system-prompt-card.js";
+import { SiteCard } from "./site-card.js";
 import { parseReviewResult, ReviewCard } from "./review-card.js";
 import { ScreenCard } from "./guide.js";
 import { InlineArtifact } from "./inline-artifact.js";
@@ -1742,6 +1743,8 @@ function waitingRow(approval) {
             return { icon: "monitor", title: t("Which Chrome profile on {name} may Pi use?", { name: form.machineName }), detail: more(form.profiles.map((each) => each.label).join(", ")) };
         case "mcp-server":
             return { icon: "shield", title: t("Change the MCP server {name}?", { name: form.name }), detail: more(form.runs) };
+        case "site":
+            return { icon: form.action === "qr" ? "key" : "globe", title: form.action === "qr" ? t("Sign in to {site}: scan this code with its app", { site: form.siteName }) : approval.subject, detail: more(form.where) };
         default:
             return approval.tool === "board_mode"
                 ? { icon: "board", title: t("Track this on the board?"), detail: more(approval.reason) }
@@ -2900,6 +2903,10 @@ function ApprovalCard({ approval }) {
 
     if (approval.form?.type === "system-prompt") {
         return html`<${SystemPromptCard} approval=${approval} />`;
+    }
+
+    if (approval.form?.type === "site") {
+        return html`<${SiteCard} approval=${approval} />`;
     }
 
     if (approval.form?.type === "phone") {

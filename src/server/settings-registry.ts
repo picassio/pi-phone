@@ -216,6 +216,56 @@ function museSettings(app: PocketApp): Setting[] {
     ];
 }
 
+/**
+ * Site tools' settings (PP-670, `sites/`): on or off for all, and for each site added (a pack) where its Chrome runs and
+ * how often it may be asked. Nothing is set for a site until the owner sets it: no machine is chosen for one.
+ */
+function sitesSettings(app: PocketApp): Setting[] {
+    const machineName = (id: string | undefined) => (id === undefined ? "none" : (app.browserMachines().find((each) => each.id === id)?.name ?? id));
+    const perSite = app.siteStore.packs().flatMap((pack): Setting[] => {
+        const one = (key: "machine" | "proxy" | "mode" | "stealth" | "minSeconds" | "perHour", title: string, help: string, read: () => string, choices?: () => string[]): Setting => ({
+            id: `sites.${pack.id}.${key}`,
+            area: "sites",
+            title: `${pack.name}: ${title}`,
+            help,
+            owner: true,
+            read,
+            ...(choices === undefined ? {} : { choices }),
+            apply: (user, value) => app.setSiteSetting(user, pack.id, key, value),
+        });
+        const site = () => app.config.site(pack.id);
+
+        return [
+            one("machine", "the machine its Chrome runs on", `A machine's name, or none (the default: ${pack.name}'s tools cannot run). Its Chrome and profile (~/.pi/mobile/sites/${pack.id}/profile) are there, apart from Pi's browser. A change stops it on the old machine; its profile stays there.`, () => machineName(site().machine), () => app.browserMachines().map((each) => each.name)),
+            one("proxy", "the proxy its Chrome goes through", "socks5://host:port (or socks4://, http://, https://), or none (the default: straight out). A change starts its Chrome again.", () => site().proxy ?? "none"),
+            one("mode", "headless or a window", "headless (the default) or window: a window on the machine's desktop (computer control's desktop setup line), for a sign-in or a site that refuses headless Chrome. A change starts its Chrome again.", () => site().mode ?? "headless", () => ["headless", "window"]),
+            one("stealth", "stealth in its Chrome", "on (the default) or off: stealth as Pi's browser has it (PP-619). A change starts its Chrome again.", () => (site().stealth === false ? "off" : "on"), () => ["on", "off"]),
+            one("minSeconds", "seconds between its calls", "0 to 3600, or none for the default (3): a call waits until this long after the one before.", () => String(site().minSeconds ?? 3)),
+            one("perHour", "calls an hour at most", "1 to 10000, or none for the default (120): one past it is refused, saying when the next may go.", () => String(site().perHour ?? 120)),
+        ];
+    });
+
+    return [
+        {
+            id: "sites.enabled",
+            area: "sites",
+            title: "Site tools (a site you use often as tools Pi replays)",
+            help: "off (the default: none of it runs) or on: Pi learns a site once in a Chrome and profile of its own for that site (site_pack_save adds one, site_learn and site_tool_save write a tool on your card, installed off), then calls it again without a model or a page read (site_<site>_<name>). One request at a time per site, with its rate limit; tools that send, pay, book or delete ask you at each call. A site's terms may forbid automated use: on is your choice. Each site's own settings (sites.<id>.machine and the rest) show once it is added.",
+            owner: true,
+            read: () => (app.config.sitesEnabled ? "on" : "off"),
+            choices: () => ["on", "off"],
+            apply: (user, value) => {
+                if (!/^(on|off)$/i.test(value.trim())) {
+                    throw new HttpError(400, "Site tools are on or off.");
+                }
+
+                return app.setSitesEnabled(user, /^on$/i.test(value.trim()));
+            },
+        },
+        ...perSite,
+    ];
+}
+
 /** Every setting and action as the app is now (the extensions list changes as modules come and go). */
 export function appSettings(app: PocketApp): { settings: Setting[]; actions: AppAction[]; targets: Record<TargetKind, () => Promise<string[]> | string[]> } {
     const session = (target: string | undefined) => {
@@ -850,6 +900,8 @@ export function appSettings(app: PocketApp): { settings: Setting[]; actions: App
         },
         // ─── Muse for images, videos and speech (PP-667): off by default ───
         ...museSettings(app),
+        // ─── Site tools (PP-670): off by default; each site's settings once it is added ───
+        ...sitesSettings(app),
         // ─── Pages kept from artifacts (PP-370) ───
         {
             id: "artifacts.pages",
