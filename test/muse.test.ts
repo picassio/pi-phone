@@ -28,8 +28,11 @@ import {
 // Scripts PP-672 and PP-673 added, read by name: the tests load (and fail one by one) on the code before them too.
 import * as scripts from "../src/server/muse/page.ts";
 
-const { ATTACH_BUTTON, VIEWER_STATE } = scripts as Partial<typeof scripts>;
+const { ATTACH_BUTTON, VIEWER_STATE, PROBE } = scripts as Partial<typeof scripts>;
 import { type HeardBlob, MuseError, museMessage, MuseSite, type MuseTab, NEW_THREAD } from "../src/server/muse/site.ts";
+import { WebAuthProfiles } from "../src/server/webauth/profiles.ts";
+import type { BrowserEngine } from "../src/server/browser/pi-browser.ts";
+import type { Cdp } from "../src/server/browser/cdp.ts";
 import { codeOf, fetchCode } from "../src/server/muse/otp.ts";
 import { checkGcloud, gcloudLine, parseRelay, Relay } from "../src/server/muse/relay.ts";
 import { Muse, MUSE_IMAGE_ID, MUSE_VIDEO_ID } from "../src/server/muse/muse.ts";
@@ -78,8 +81,47 @@ class FakeMuse implements MuseTab {
      */
     slowFile: { ms: number; progress: boolean } | undefined;
     #due: { at: number; from: number; size: number; progress: boolean; blobs: HeardBlob[] } | undefined;
+    /**
+     * The tab's renderer, played (PP-677). The blobs its page made for files opened stay held, with what they weigh
+     * (`weighs`, else their size), until revoked or the tab goes: as live, where loading a new chat for each request
+     * did not bring it back, only killing Chrome did. Past `heavyBytes` held, or once `slowAfter` files were opened in
+     * the tab (its next load on: Muse's page, or a person's by-hand use, keeping it busy), it is busy: every script and
+     * load takes 31 s and fails as DevTools' did ("Runtime.evaluate took longer than 30 seconds"). `chromeSlow`: the
+     * whole Chrome is, a fresh tab too, until it starts again.
+     */
+    renderer = { held: new Map<string, number>(), opened: 0, busy: false };
+    weighs: number | undefined;
+    heavyBytes = Number.POSITIVE_INFINITY;
+    slowAfter = Number.POSITIVE_INFINITY;
+    chromeSlow = false;
+    /** The tab renewed (`tab`) or its Chrome started again (`chrome`), in order. */
+    renewals: string[] = [];
+
+    get heavy(): boolean {
+        return this.chromeSlow || this.renderer.busy || [...this.renderer.held.values()].reduce((sum, each) => sum + each, 0) > this.heavyBytes;
+    }
+
+    /** A fresh tab (or Chrome): its renderer new, the profile's sign-in kept (`step` stays). */
+    renew(how: "tab" | "chrome"): void {
+        this.renewals.push(how);
+        this.renderer = { held: new Map(), opened: 0, busy: false };
+        this.chromeSlow &&= how !== "chrome";
+        this.url = "about:blank";
+        this.messages = [];
+        this.composer = "";
+        this.sentAt = undefined;
+    }
 
     async navigate(url: string): Promise<void> {
+        if (this.renderer.opened >= this.slowAfter) {
+            this.renderer.busy = true;
+        }
+
+        if (this.heavy) {
+            this.now += 31_000;
+            throw new Error("Page.navigate took longer than 30 seconds.");
+        }
+
         this.url = url;
         this.navigations.push(url);
         // A new document: nothing typed.
@@ -118,6 +160,11 @@ class FakeMuse implements MuseTab {
     }
 
     async evaluate<T>(expression: string): Promise<T> {
+        if (this.heavy) {
+            this.now += 31_000;
+            throw new Error("Runtime.evaluate took longer than 30 seconds.");
+        }
+
         return this.#answer(expression) as T;
     }
 
@@ -159,6 +206,23 @@ class FakeMuse implements MuseTab {
             return true;
         }
 
+        if (PROBE !== undefined && expression === PROBE) {
+            return "complete";
+        }
+
+        // The blobs read let go of (PP-677): the renderer holds them no more.
+        const revoked = /const urls = new Set\((\[.*?\])\);[\s\S]*URL\.revokeObjectURL/.exec(expression);
+
+        if (revoked !== null) {
+            const urls = JSON.parse(revoked[1]!) as string[];
+
+            for (const url of urls) {
+                this.renderer.held.delete(url);
+            }
+
+            return urls.length;
+        }
+
         if (expression === LOG_IN_BUTTON) {
             return this.step === "account" ? { x: 385, y: 247 } : null;
         }
@@ -188,6 +252,9 @@ class FakeMuse implements MuseTab {
             if (url === undefined) {
                 return "";
             }
+
+            this.renderer.held.set(url, this.weighs ?? this.blobs.get(url)!.data.length);
+            this.renderer.opened++;
 
             // The viewer loads the preview again, then the full file (after `slowFile.ms`, when set).
             if (this.#listening) {
@@ -325,7 +392,7 @@ class FakeMuse implements MuseTab {
     }
 }
 
-const site = (fake: FakeMuse, times?: ConstructorParameters<typeof MuseSite>[0]["times"]) =>
+const site = (fake: FakeMuse, times?: ConstructorParameters<typeof MuseSite>[0]["times"], more: Partial<ConstructorParameters<typeof MuseSite>[0]> = {}) =>
     new MuseSite({
         tab: async () => fake,
         now: () => fake.now,
@@ -333,6 +400,16 @@ const site = (fake: FakeMuse, times?: ConstructorParameters<typeof MuseSite>[0][
             fake.now += ms;
         },
         ...(times === undefined ? {} : { times }),
+        ...more,
+    });
+
+/** A site whose tab can be renewed (PP-677): the fake's renderer starts anew, its sign-in kept. */
+const renewing = (fake: FakeMuse) =>
+    site(fake, undefined, {
+        renew: async (how) => {
+            fake.renew(how);
+            return fake;
+        },
     });
 
 test("an image: a new side chat, the words with its aspect, Enter, then the full file read out of the page in parts", async () => {
@@ -555,7 +632,7 @@ test("the relay's names and gcloud's command are checked before they go into a s
 });
 
 /** A Muse of fakes: its site plays `fake`, its relay is none. */
-const museOf = (fake: FakeMuse) =>
+const museOf = (fake: FakeMuse, of: MuseSite = site(fake)) =>
     new Muse({
         engine: () => assert.fail("no Chrome in these tests"),
         machineName: () => "devbox",
@@ -564,7 +641,7 @@ const museOf = (fake: FakeMuse) =>
         show: () => assert.fail("no panel"),
         placesChanged: () => {},
         log: () => {},
-        site: site(fake),
+        site: of,
         now: () => fake.now,
     });
 
@@ -773,7 +850,8 @@ test("PP-672: a video Muse made that did not load keeps its chat: the same reque
     const again = await muse.video(asked);
 
     assert.equal(fake.sent.length, 2, "nothing sent again");
-    assert.equal(fake.navigations.at(-1), "https://muse.ai/thread/t-1");
+    // The last page it worked in (leaving it for a blank page after, PP-677).
+    assert.equal(fake.navigations.filter((url) => url !== "about:blank").at(-1), "https://muse.ai/thread/t-1");
     assert.equal(again.thread, "https://muse.ai/thread/t-1");
     assert.ok(Buffer.from(again.data).equals(Buffer.from(bytes)), "the video made the first time");
 
@@ -812,6 +890,143 @@ test("PP-673: image_generate's images and video_generate's first frame reach Mus
     assert.deepEqual(fake.chosen.at(-1), "first-frame.png (2500000 bytes)");
     assert.match(fake.sent.at(-1)!, /Start it from the attached image as its first frame\./);
     assert.equal(fake.sent.length, 3);
+});
+
+const MB = 1024 * 1024;
+const endings = (results: PromiseSettledResult<unknown>[]) => results.map((each) => (each.status === "fulfilled" ? "made" : String(each.reason)));
+
+test("PP-677: a dozen videos whose 60 MB blobs the tab's renderer keeps: each read lets them go and leaves the page, a fresh tab after six; all made, signed in still", async () => {
+    const fake = new FakeMuse();
+
+    fake.makes("video", videoBytes(3000), "video/mp4");
+    // As live: a dozen videos, two of them 50-90 MB; here each weighs 60 MB, and past 150 MB held the renderer is busy.
+    fake.weighs = 60 * MB;
+    fake.heavyBytes = 150 * MB;
+
+    const muse = museOf(fake, renewing(fake));
+    const results: PromiseSettledResult<unknown>[] = [];
+    const left: string[] = [];
+
+    for (let each = 1; each <= 12; each++) {
+        results.push(...(await Promise.allSettled([muse.video({ prompt: `video ${each}`, duration: 5 })])));
+        left.push(fake.url);
+    }
+
+    assert.deepEqual(endings(results), Array<string>(12).fill("made"), "every request made: none times out");
+    assert.equal(fake.renderer.held.size, 0, "no blob held after its read");
+    assert.deepEqual(left, Array<string>(12).fill("about:blank"), "the page left after each");
+    assert.equal(fake.sent.length, 12, "each sent once");
+    assert.deepEqual(fake.renewals, ["tab"], "a fresh tab after six requests");
+    assert.equal(fake.step, "chat");
+    assert.equal(fake.typedCode, "", "never signed in again");
+});
+
+test("PP-677: a renderer slow by itself (its probe over 10 s) gets a fresh tab, and a Chrome slow in every tab starts again; one request in the page at a time, signed in still", async () => {
+    const fake = new FakeMuse();
+
+    fake.makes("video", videoBytes(3000), "video/mp4");
+    // Busy for good once two files were opened in a tab (live: Muse's page and a by-hand session in it, 70 min).
+    fake.slowAfter = 2;
+
+    const of = renewing(fake);
+    const make = of.make.bind(of);
+    let inPage = 0;
+    let most = 0;
+
+    of.make = async (request) => {
+        inPage++;
+        most = Math.max(most, inPage);
+
+        try {
+            return await make(request);
+        } finally {
+            inPage--;
+        }
+    };
+
+    const renew = fake.renew.bind(fake);
+    const renewedWith: number[] = [];
+
+    fake.renew = (how) => {
+        renewedWith.push(inPage);
+        renew(how);
+    };
+
+    const muse = museOf(fake, of);
+    const five = await Promise.allSettled([1, 2, 3, 4, 5].map((each) => muse.video({ prompt: `clip ${each}`, duration: 5 })));
+
+    assert.deepEqual(endings(five), Array<string>(5).fill("made"), "every request made: none times out");
+    assert.deepEqual(
+        fake.sent.map((each) => each.split("\n")[0]!.replace(/^Create an AI video \([^)]*\): /, "")),
+        ["clip 1", "clip 2", "clip 3", "clip 4", "clip 5"],
+        "each sent once, in order",
+    );
+    assert.equal(most, 1, "one request in the page at a time");
+    assert.deepEqual(fake.renewals, ["tab", "tab"], "a fresh tab when its probe was slow");
+    assert.deepEqual(renewedWith, [1, 1], "renewed in a request's own turn");
+
+    // The whole Chrome slow: a fresh tab is too, so its Chrome starts again.
+    fake.chromeSlow = true;
+    assert.equal((await muse.video({ prompt: "after", duration: 5 })).data.length, 3000);
+    assert.deepEqual(fake.renewals.slice(2), ["tab", "chrome"]);
+    assert.equal(fake.step, "chat");
+    assert.equal(fake.typedCode, "", "never signed in again");
+});
+
+test("PP-677: a fresh work tab is a new tab of the same Chrome, the old work tab closed (never a sign-in's); or its Chrome stopped and started again with its profile", async () => {
+    const log: string[] = [];
+    let chromes = 0;
+    const engine = (): BrowserEngine => {
+        const chrome = ++chromes;
+        let made = 1;
+        let tabs = [`c${chrome}-t1`];
+
+        return {
+            tabs: async () => [...tabs],
+            newTab: async () => {
+                const id = `c${chrome}-t${++made}`;
+
+                tabs.push(id);
+                log.push(`new ${id}`);
+
+                return id;
+            },
+            closeTab: async (id: string) => {
+                tabs = tabs.filter((each) => each !== id);
+                log.push(`close ${id}`);
+            },
+            connect: async (id: string) => {
+                log.push(`connect ${id}`);
+
+                const cdp = { closed: false, close: () => (cdp.closed = true) };
+
+                return cdp as unknown as Cdp;
+            },
+            close: async () => {
+                tabs = [];
+                log.push(`stop chrome ${chrome}`);
+            },
+            stage: async (name: string) => name,
+        } as unknown as BrowserEngine;
+    };
+    const profiles = new WebAuthProfiles(engine);
+
+    // A sign-in uses the tab Chrome started with: the work tab is a new one.
+    profiles.signInTab("muse", "c1-t1", true);
+
+    const first = await profiles.workTab("muse");
+    const fresh = await profiles.renewWorkTab("muse", "tab");
+
+    assert.notEqual(fresh, first);
+    assert.equal(first.closed, true, "the old work tab let go");
+    assert.equal(await profiles.workTab("muse"), fresh, "kept for the next request");
+    profiles.signInTab("muse", "c1-t1", false);
+
+    const again = await profiles.renewWorkTab("muse", "chrome");
+
+    assert.equal(await profiles.workTab("muse"), again);
+    assert.deepEqual(log, ["new c1-t2", "connect c1-t2", "new c1-t3", "close c1-t2", "connect c1-t3", "stop chrome 1", "connect c2-t1"]);
+    assert.equal(chromes, 2, "Chrome started again, in the same profile folder (the engine's)");
 });
 
 test("muse/muse-image, muse/muse-video and audio_speak's muse are listed only while Muse is on, never as the default", async () => {

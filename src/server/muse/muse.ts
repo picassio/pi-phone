@@ -13,6 +13,9 @@
  * - What Muse says when it makes nothing (a refusal, its rolling 24-hour video quota) comes back verbatim.
  * - A request Muse took that failed after (its file did not load in the page, PP-672) keeps its chat: the same request
  *   asked again reads the file there, nothing sent, so no second file is made of the account's quota.
+ * - The work tab is kept well (PP-677): each file read lets the page drop its blobs and leaves the page; a fresh tab is
+ *   taken after some requests or when its renderer is slow, and its Chrome started again when a fresh tab is slow too
+ *   (the profile, and the sign-in, stay).
  *
  * Off, none of it exists: no Chrome, no relay, no model listed.
  */
@@ -107,7 +110,15 @@ export class Muse {
         this.#options = options;
         this.profiles = new WebAuthProfiles(() => options.engine());
         this.signIns = new SignIns(this.profiles, options.show, options.placesChanged);
-        this.#site = options.site ?? new MuseSite({ tab: async (): Promise<MuseTab> => this.profiles.workTab(MUSE_PROVIDER), ...(options.now === undefined ? {} : { now: options.now }) });
+        this.#site =
+            options.site ??
+            new MuseSite({
+                tab: async (): Promise<MuseTab> => this.profiles.workTab(MUSE_PROVIDER),
+                // PP-677: a fresh tab after some requests or when its renderer is slow; still slow, its Chrome again.
+                renew: async (how): Promise<MuseTab> => this.profiles.renewWorkTab(MUSE_PROVIDER, how),
+                log: options.log,
+                ...(options.now === undefined ? {} : { now: options.now }),
+            });
     }
 
     get #now(): number {

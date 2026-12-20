@@ -209,6 +209,43 @@ export const blobPart = (start: number, end: number): string => `(async () => {
 export const FORGET_BLOB = "(() => { delete globalThis.__piMuse; return true; })()";
 
 /**
+ * Once a file is read (PP-677): let the page let go of it. The viewer closes, every player stops and drops its `blob:`
+ * source, and those blobs and `urls` (the ones heard while opening it) are revoked; the kept copy goes. Answers how many
+ * blob addresses were revoked. After a dozen videos (two of 50-90 MB) the tab's renderer held 386 MB and stayed busy.
+ */
+export const releaseMedia = (urls: readonly string[]): string => `(() => {
+    ${CLOSE_VIEWER};
+    const urls = new Set(${JSON.stringify(urls.filter((each) => each.startsWith("blob:")))});
+
+    for (const media of document.querySelectorAll("video, audio")) {
+        const src = media.currentSrc || media.src || "";
+
+        media.pause();
+
+        if (src.startsWith("blob:")) {
+            urls.add(src);
+            media.removeAttribute("src");
+            for (const source of media.querySelectorAll("source")) source.remove();
+            media.load();
+        }
+    }
+
+    for (const url of urls) {
+        try { URL.revokeObjectURL(url); } catch {}
+    }
+
+    ${FORGET_BLOB};
+
+    return urls.size;
+})()`;
+
+/**
+ * The work tab's health check (PP-677): a script its renderer runs at once when it is well. A renderer kept busy (live:
+ * 27-45% CPU, 386 MB) answers it late or never, and then every page load and read of the tab times out.
+ */
+export const PROBE = "document.readyState";
+
+/**
  * Where the composer's "Attach file" button is, in view, for a real click (PP-673): Muse takes files only as a person's
  * chosen ones (files a script puts in its file box are not taken: "took 0 of 1", live); null when there is none.
  */

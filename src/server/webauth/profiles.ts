@@ -301,6 +301,40 @@ export class WebAuthProfiles {
     }
 
     /**
+     * A fresh work tab for `site` (PP-677: a renderer kept busy for good only goes with its tab), its profile and sign-in
+     * kept: `tab`, a new tab of the same Chrome, then the old work tab closed (never one a sign-in uses); `chrome`, the
+     * site's Chrome stopped (found by its folder, so one that hangs too) and started again with its profile.
+     */
+    async renewWorkTab(site: string, how: "tab" | "chrome"): Promise<CdpTab> {
+        const known = this.#work.get(site);
+
+        this.#work.delete(site);
+        known?.tab.close();
+
+        if (how === "chrome") {
+            const engine = this.#engines.get(site);
+
+            this.#engines.delete(site);
+            await engine?.close();
+
+            return this.workTab(site);
+        }
+
+        const engine = this.engine(site);
+        const id = await engine.newTab({ width: 1280, height: 800 });
+
+        if (known !== undefined && known.id !== id && !(this.#signIns.get(site)?.has(known.id) ?? false)) {
+            await engine.closeTab(known.id).catch(() => {});
+        }
+
+        const tab = new CdpTab(await engine.connect(id), (name, bytes) => engine.stage(name, bytes));
+
+        this.#work.set(site, { id, tab });
+
+        return tab;
+    }
+
+    /**
      * Stop these sites' Chromes (their profiles stay): one started before the app (it runs on across restarts) too, as
      * the engine's stop finds it by its folder.
      */

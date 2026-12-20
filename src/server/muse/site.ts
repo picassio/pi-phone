@@ -11,14 +11,12 @@ import { type AuthState } from "../webauth/types.ts";
 import {
     ATTACH_BUTTON,
     blobPart,
-    CLOSE_VIEWER,
     COMPOSER_UPLOADING,
     COMPOSER_VALUE,
     FOCUS_CODE,
     FOCUS_COMPOSER,
     FILE_FIELD,
     FOCUS_EMAIL,
-    FORGET_BLOB,
     loadBlob,
     type MuseKind,
     type MuseSnapshot,
@@ -26,6 +24,8 @@ import {
     openMedia,
     outcome,
     LOG_IN_BUTTON,
+    PROBE,
+    releaseMedia,
     SNAPSHOT,
     VIEWER_MEDIA,
     VIEWER_STATE,
@@ -118,6 +118,20 @@ export const TIMES: Record<MuseKind, { totalMs: number; quietMs: number }> = {
 /** Bytes read out of the page per part (base64 makes a third more). */
 const PART_BYTES = 2 * 1024 * 1024;
 
+/**
+ * The work tab's upkeep (PP-677): after a dozen videos (two of 50-90 MB) in an hour, the tab's renderer stayed busy
+ * (386 MB, 27-45% CPU) and every request timed out until its Chrome was killed. So a fresh tab is taken after this many
+ * requests or bytes read in one, and when its probe takes longer than `PROBE_MS`; still slow, its Chrome starts again.
+ * Its profile stays (the sign-in with it).
+ */
+export const RENEW_AFTER = { requests: 6, bytes: 200 * 1024 * 1024 };
+export const PROBE_MS = 10_000;
+/** How long leaving the page after a request may take before it is left to the next one's probe. */
+const LEAVE_MS = 5_000;
+
+/** How the work tab is renewed: a new tab in the same Chrome (the old one closed), or its Chrome started again. */
+export type MuseRenew = "tab" | "chrome";
+
 export type MuseFile = { name: string; mimeType: string; data: Uint8Array };
 
 export type MuseRequest = {
@@ -144,6 +158,12 @@ export type MuseSiteOptions = {
     /** How often the page is read while waiting (tests: less). */
     pollMs?: number;
     times?: Partial<Record<MuseKind, { totalMs: number; quietMs: number }>>;
+    /**
+     * A fresh work tab, the profile and its sign-in kept (PP-677): `tab`, a new tab of the same Chrome, the old one closed;
+     * `chrome`, its Chrome stopped and started again. Without it, the tab is never renewed.
+     */
+    renew?: (how: MuseRenew) => Promise<MuseTab>;
+    log?: (line: string) => void;
 };
 
 const defaultSleep = (ms: number, signal?: AbortSignal): Promise<void> =>
@@ -208,6 +228,8 @@ export class MuseSite {
     readonly #options: MuseSiteOptions;
     readonly #now: () => number;
     readonly #sleep: (ms: number, signal?: AbortSignal) => Promise<void>;
+    /** What the work tab did since it was fresh: requests, and bytes read out of it. */
+    #used: { tab: MuseTab | undefined; requests: number; bytes: number } = { tab: undefined, requests: 0, bytes: 0 };
 
     constructor(options: MuseSiteOptions) {
         this.#options = options;
@@ -221,6 +243,99 @@ export class MuseSite {
 
     async #snapshot(tab: MuseTab): Promise<MuseSnapshot> {
         return tab.evaluate<MuseSnapshot>(SNAPSHOT);
+    }
+
+    /**
+     * Why the tab is slow, or undefined when it is well: its probe failed, did not answer within `PROBE_MS`, or took
+     * longer (as the clock tells).
+     */
+    async #slow(tab: MuseTab): Promise<string | undefined> {
+        const started = this.#now();
+        let timer: NodeJS.Timeout | undefined;
+        const late = new Promise<string>((resolve) => {
+            timer = setTimeout(() => resolve(`it did not answer within ${PROBE_MS / 1000} s`), PROBE_MS);
+            timer.unref();
+        });
+
+        try {
+            const answer = await Promise.race([
+                tab.evaluate<string>(PROBE).then(
+                    () => undefined,
+                    (error: unknown) => `it failed: ${error instanceof Error ? error.message : String(error)}`,
+                ),
+                late,
+            ]);
+            const took = this.#now() - started;
+
+            return answer ?? (took > PROBE_MS ? `it answered after ${Math.round(took / 1000)} s` : undefined);
+        } finally {
+            clearTimeout(timer);
+        }
+    }
+
+    /**
+     * The work tab, well (PP-677): fresh after `RENEW_AFTER` requests or bytes, and when its probe is slow; still slow, its
+     * Chrome started again; still slow then, an error.
+     */
+    async #tab(progress?: (step: string) => void): Promise<MuseTab> {
+        let tab = await this.#options.tab();
+        const renew = this.#options.renew;
+
+        if (tab !== this.#used.tab) {
+            this.#used = { tab, requests: 0, bytes: 0 };
+        }
+
+        if (renew === undefined) {
+            return tab;
+        }
+
+        const fresh = async (how: MuseRenew, why: string): Promise<MuseTab> => {
+            this.#options.log?.(`muse: ${how === "tab" ? "a fresh tab" : "its Chrome started again"}: ${why}`);
+            progress?.(how === "tab" ? "a fresh Muse tab" : "starting Muse's Chrome again");
+
+            const made = await renew(how);
+
+            this.#used = { tab: made, requests: 0, bytes: 0 };
+
+            return made;
+        };
+
+        if (this.#used.requests >= RENEW_AFTER.requests || this.#used.bytes >= RENEW_AFTER.bytes) {
+            tab = await fresh("tab", `${this.#used.requests} requests and ${Math.round(this.#used.bytes / 1_000_000)} MB read in the one before`);
+        }
+
+        for (const how of ["tab", "chrome"] as const) {
+            const slow = await this.#slow(tab);
+
+            if (slow === undefined) {
+                return tab;
+            }
+
+            tab = await fresh(how, `its tab is slow: ${slow}`);
+        }
+
+        const slow = await this.#slow(tab);
+
+        if (slow !== undefined) {
+            throw new MuseError("page", `Muse's Chrome is slow even started again: ${slow}.`);
+        }
+
+        return tab;
+    }
+
+    /** Leave Muse's page once a request is done (PP-677): nothing of it runs in the tab until the next one. */
+    async #leave(tab: MuseTab): Promise<void> {
+        let timer: NodeJS.Timeout | undefined;
+
+        // A renderer that does not answer is left as it is: the next request's probe renews it.
+        await Promise.race([
+            tab.navigate("about:blank").catch(() => undefined),
+            new Promise<void>((resolve) => {
+                timer = setTimeout(resolve, LEAVE_MS);
+                timer.unref();
+            }),
+        ]);
+        clearTimeout(timer);
     }
 
     /**
@@ -269,7 +384,7 @@ export class MuseSite {
 
     /** Whether the profile is signed in: Muse's page shows its chat, not its sign-in. */
     async check(): Promise<AuthState> {
-        const tab = await this.#options.tab();
+        const tab = await this.#tab();
 
         await this.#open(tab, MUSE_URL);
 
@@ -283,7 +398,7 @@ export class MuseSite {
      * newer one), and the tab types it. Already signed in, nothing is done.
      */
     async signIn(email: string, code: (asked: number) => Promise<string>, signal?: AbortSignal): Promise<"already" | "signed in"> {
-        const tab = await this.#options.tab();
+        const tab = await this.#tab();
 
         await this.#open(tab, MUSE_URL);
 
@@ -383,25 +498,36 @@ export class MuseSite {
      */
     async make(request: MuseRequest): Promise<MuseMade> {
         const { signal } = request;
-        const tab = await this.#options.tab();
+
+        if (request.resume !== undefined && !isThread(request.resume)) {
+            throw new MuseError("page", `Not a Muse chat: ${request.resume}.`);
+        }
+
+        const tab = await this.#tab(request.progress);
         const started = this.#now();
         let snapshot: MuseSnapshot;
         let before: string[];
 
-        if (request.resume !== undefined) {
-            if (!isThread(request.resume)) {
-                throw new MuseError("page", `Not a Muse chat: ${request.resume}.`);
+        this.#used.requests++;
+
+        try {
+            if (request.resume !== undefined) {
+                request.progress?.("opening the Muse chat it was made in");
+                snapshot = await this.#load(tab, request.resume, request.progress, signal);
+                // Every message of that chat is the request's.
+                before = [];
+            } else {
+                ({ snapshot, before } = await this.#send(tab, request));
             }
 
-            request.progress?.("opening the Muse chat it was made in");
-            snapshot = await this.#load(tab, request.resume, request.progress, signal);
-            // Every message of that chat is the request's.
-            before = [];
-        } else {
-            ({ snapshot, before } = await this.#send(tab, request));
-        }
+            const made = await this.#watch(tab, request, snapshot, before, started);
 
-        return this.#watch(tab, request, snapshot, before, started);
+            this.#used.bytes += made.data.length;
+
+            return made;
+        } finally {
+            await this.#leave(tab);
+        }
     }
 
     /**
@@ -620,13 +746,13 @@ export class MuseSite {
      */
     async #read(tab: MuseTab, kind: MuseKind, message: string, index: number, seconds: number | undefined, signal?: AbortSignal): Promise<{ data: Uint8Array; mimeType: string }> {
         const ears = await tab.hearBlobs();
+        let url: string | undefined;
 
         try {
             if ((await tab.evaluate<string>(openMedia(message, index))) === "") {
                 throw new MuseError("page", `Muse's ${kind} could not be opened in the page.`);
             }
 
-            let url: string | undefined;
             const opened = this.#now();
             const patience = readMs(kind, seconds);
             let moved = opened;
@@ -692,9 +818,11 @@ export class MuseSite {
 
             return { data, mimeType: blob.type === "" ? `${kind}/${kind === "video" ? "mp4" : kind === "audio" ? "mpeg" : "webp"}` : blob.type };
         } finally {
+            const heard = [...ears.heard().map((each) => each.url), ...(url === undefined ? [] : [url])];
+
             ears.stop();
-            await tab.evaluate(CLOSE_VIEWER).catch(() => {});
-            await tab.evaluate(FORGET_BLOB).catch(() => {});
+            // The viewer closed, its players stopped, the blobs revoked (PP-677).
+            await tab.evaluate(releaseMedia(heard)).catch(() => {});
         }
     }
 }
