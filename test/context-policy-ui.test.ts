@@ -62,6 +62,39 @@ const outside = () =>
         return JSON.stringify(document.documentElement.scrollWidth > innerWidth + 1 ? [...out, "page scrolls sideways"] : out);
     `);
 
+/**
+ * Animations running on the dropdown of the row `row` or around it, as the dropdown's `moving` sees them (web/ui.js),
+ * read after the page's next frame: the scroll events of a scroll before it have been sent by then.
+ */
+const running = (row: string) =>
+    inPage<number>(`
+        await new Promise((done) => requestAnimationFrame(() => done()));
+        let count = 0;
+
+        for (let at = document.querySelector('[data-part="${row}"] .choice'); at; at = at.parentElement) {
+            count += at.getAnimations().filter((each) => each.playState === "running").length;
+        }
+
+        return JSON.stringify(count);
+    `);
+
+/**
+ * Open the dropdown of the row `row`, as a person taps it once it is in view, and wait for its `options` options.
+ * Scrolled first, and still: a scroll closes an open menu, and a menu opened on a moving button follows it. A click in
+ * the same script as `scrollIntoView` came before the scroll's event, which the page sends at its next frame: on a
+ * starved CPU after the menu had opened, and it closed at once (PP-668, "Timed out waiting for on and only": menu open
+ * at 64 ms, the sheet's scroll at 140 ms, menu closed at 141 ms).
+ */
+async function openChoice(row: string, options: number): Promise<void> {
+    await see(`return JSON.stringify(document.querySelector(".choice-menu") === null)`, "no menu open");
+    await page.evaluate(`document.querySelector('[data-part="${row}"]').scrollIntoView({ block: "center" }); return "true";`);
+    await until(async () => (await running(row)) === 0, `${row} still`);
+    await page.evaluate(`document.querySelector('[data-part="${row}"] .choice').click(); return "true";`);
+    await see(`return JSON.stringify(document.querySelectorAll('.choice-menu [role="option"]').length === ${options})`, `${row}'s options`);
+    // The open button's own transition ends first: a menu that follows its moving button would open again.
+    await until(async () => (await running(row)) === 0, `${row}'s menu still`);
+}
+
 before(async () => {
     if (chromium === undefined) {
         return;
@@ -176,8 +209,7 @@ test("Compact context sets how Pi calls its tools for every session: only from c
     await open(Number(id), "mobile");
     await page.evaluate(`(await import("/store.js")).openSheet({ type: "compact" }); return "true";`);
     await see(`return JSON.stringify(document.querySelector('[data-part="prompt-part-codemode"] .choice') !== null)`, "the row");
-    await page.evaluate(`document.querySelector('[data-part="prompt-part-codemode"]').scrollIntoView({ block: "center" }); document.querySelector('[data-part="prompt-part-codemode"] .choice').click(); return "true";`);
-    await see(`return JSON.stringify(document.querySelectorAll('.choice-menu [role="option"]').length === 2)`, "on and only");
+    await openChoice("prompt-part-codemode", 2);
     assert.deepEqual(await outside(), []);
     await shot("codemode-choice-390");
     await page.evaluate(`[...document.querySelectorAll('.choice-menu [role="option"]')].find((each) => each.textContent.includes("Only from scripts")).click(); return "true";`);
@@ -197,26 +229,7 @@ test("Compact context sets how long the prompt cache lasts, for this session and
     app.config.lastModel ??= { provider: "faux", modelId: "faux-1", thinkingLevel: "off" };
     const { id } = await app.commands.createSession(owner(app), { cwd: work });
     const pick = async (row: string, option: string, options: number) => {
-        await see(`return JSON.stringify(document.querySelector(".choice-menu") === null)`, "no menu open");
-        // Scrolled first, and still: a scroll closes an open menu, and a menu opened on a moving button follows it.
-        await page.evaluate(`document.querySelector('[data-part="${row}"]').scrollIntoView({ block: "center" }); return "true";`);
-        // Animations running on the row's button or around it, as the dropdown's `moving` sees them (web/ui.js).
-        const running = () =>
-            inPage<number>(`
-                let count = 0;
-
-                for (let at = document.querySelector('[data-part="${row}"] .choice'); at; at = at.parentElement) {
-                    count += at.getAnimations().filter((each) => each.playState === "running").length;
-                }
-
-                return JSON.stringify(count);
-            `);
-
-        await until(async () => (await running()) === 0, `${row} still`);
-        await page.evaluate(`document.querySelector('[data-part="${row}"] .choice').click(); return "true";`);
-        await see(`return JSON.stringify(document.querySelectorAll('.choice-menu [role="option"]').length === ${options})`, `${row}'s options`);
-        // The open button's own transition ends first: a menu that follows its moving button would open again.
-        await until(async () => (await running()) === 0, `${row}'s menu still`);
+        await openChoice(row, options);
         assert.deepEqual(await outside(), []);
         await page.evaluate(`[...document.querySelectorAll('.choice-menu [role="option"]')].find((each) => each.textContent.includes(${JSON.stringify(option)})).click(); return "true";`);
         await see(`return JSON.stringify(document.querySelector('[data-part="${row}"] .choice-text > span:first-child')?.textContent.trim() === ${JSON.stringify(option)})`, `${row} says ${option}`);
