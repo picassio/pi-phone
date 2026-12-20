@@ -702,6 +702,13 @@ No Termux, no laptop, no cloud VM.
   pictures, so they cost no context. A picture of a real person (a photo of someone, a named person's likeness) asks
   you on a card first. When the session's own model can write images, Pi is told that the chat shows only a model's
   text, so it still makes them with `image_generate` (naming its own model if you like).
+- **Images, videos and speech on your xAI sign-in.** Signed in to xAI in Settings › Providers, `image_generate` can
+  use `xai/grok-imagine-image-2.0` (edits up to five images), `video_generate` `xai/grok-imagine-video-1.5` (1 to 15
+  s, 480p to 1080p, with sound, from a prompt or the frames it starts and ends on) and `audio_speak` the model `xai`
+  (xAI's voices: eve, ara, leo, rex, sal and more, in Settings › Voice's language). They draw on your plan's weekly
+  usage, not API credit (tried 2026-12-20: about $0.04 an image and $0.40 for a 5 s video at xAI's price). Each
+  answer says xAI's price in dollars and the weekly usage before and after; xAI's refusal comes back word for word.
+  *Automatic* never picks them: name them for one call, or pick them in Menu › Images, Videos or Audio.
 - **Media.** Pi's `media` tool works on images and video with ffmpeg where the session runs. On the phone it uses the
   slim build the app carries; in the server edition, the image's; on a machine, its ffmpeg tool (Menu › Machines ›
   Install tools) or its own. It can say what a file is (size, length, width and height, codecs); fit, crop, turn, flip,
@@ -711,7 +718,8 @@ No Termux, no laptop, no cloud VM.
 - **Making videos.** `video_generate` makes a video through OpenRouter on your key, from a prompt or from images it
   starts and ends on, with the length, shape, resolution and sound the model takes (checked before anything is paid). It
   takes a minute or two; the video is saved in `videos/` where the session works and plays in the chat, with its length
-  and cost. Menu › Videos picks the model (`video.model`), each with its price a second.
+  and cost. Menu › Videos picks the model (`video.model`), each with its price a second; signed in to xAI, its
+  `xai/grok-imagine-video-1.5` is there too.
 - **Transcribing audio.** `audio_transcribe` turns speech in an audio or video file where the session works (a
   meeting recording, a voice note, a video) into text, SRT or VTT subtitles, or JSON with each utterance's times, on
   your ChatGPT (Codex) sign-in with no API key (gpt-4o-transcribe by default). Long files go in ten-minute parts; the

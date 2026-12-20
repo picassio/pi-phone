@@ -40,6 +40,7 @@ import {
 import { slugOf } from "./images.ts";
 import { imageType } from "../image-meta.ts";
 import { m4aArgs, PART_SECONDS, PCM_RATE, pcmPartArgs, saidAsWritten, SPEAK_MODELS, speakParts, srtOf, TRANSCRIBE_MODELS, type Utterance, VOICES, vttOf, wavData, wavOf } from "../audio.ts";
+import { XAI_SPEAK, XAI_SPEAK_CHARS } from "../xai-media.ts";
 import { AGY_NAME } from "../antigravity.ts";
 import { AGY_PCM_RATE, AGY_TRANSCRIBE } from "../antigravity-media.ts";
 import type { Usage } from "@earendil-works/pi-ai";
@@ -454,7 +455,7 @@ export default function createMedia(host: PocketHost) {
     const generate = defineTool({
         name: "video_generate",
         description:
-            "Make a video with the model Menu › Videos sets (setting video.model, Kling 3.0 Standard by default), through OpenRouter: from a prompt, or from images it starts and ends on (first_frame, last_frame) and style references. " +
+            "Make a video with the model Menu › Videos sets (setting video.model, Kling 3.0 Standard by default), through OpenRouter, or xai/grok-imagine-video-1.5 on the xAI sign-in when named (1-15 s, on the plan's weekly usage): from a prompt, or from images it starts and ends on (first_frame, last_frame) and style references. " +
             "It takes a minute or more, and money (Kling Standard about $0.08 a second, $0.13 with sound): say what it will cost when you are not asked for a set length. " +
             "duration (seconds), aspect (16:9, 9:16, 1:1, 4:3, 3:4, 21:9), resolution (480p, 720p, 1080p...) and audio are checked against what the model takes. " +
             "The video is saved where this session works, in videos/, and shows in the chat; you get its path, size and cost. model overrides the setting for this call.",
@@ -467,7 +468,7 @@ export default function createMedia(host: PocketHost) {
             first_frame: opt(str({ description: "An image it starts on: a path where this session works" })),
             last_frame: opt(str({ description: "An image it ends on" })),
             references: opt(arr(str(), { maxItems: 4, description: "Images for its look (paths)" })),
-            model: opt(str({ description: "An OpenRouter video model for this call only, instead of the setting video.model" })),
+            model: opt(str({ description: "An OpenRouter video model, or xai/grok-imagine-video-1.5, for this call only, instead of the setting video.model" })),
         }, { open: true }),
         execute: async (args, api, context) => {
             if (args.prompt.trim() === "") {
@@ -569,7 +570,7 @@ export default function createMedia(host: PocketHost) {
             const written = await env.writeFile(path, made.data, context);
 
             if (!written.ok) {
-                return reply(`Could not save ${path}: ${written.error.message} (OpenRouter's job ${made.job} keeps it a while).`, true);
+                return reply(`Could not save ${path}: ${written.error.message} (${model.xai === true ? "xAI's" : "OpenRouter's"} job ${made.job} keeps it a while).`, true);
             }
 
             // Its size and length, read by the media engine where the session works.
@@ -582,18 +583,22 @@ export default function createMedia(host: PocketHost) {
                 info = probed.code === 0 ? readProbe(probed.stdout) : undefined;
             }
 
-            const cost = made.cost === undefined ? "cost not reported" : `cost $${made.cost.toFixed(2)}`;
-            const usage: Usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: made.cost ?? 0 } };
+            // xAI's (PP-666): its price in dollars, on the plan's weekly usage, not counted as money in Spend.
+            const xai = model.xai === true;
+            const price = made.cost === undefined ? "not reported" : `$${made.cost.toFixed(2)}`;
+            const cost = xai ? `on the xAI plan's weekly usage, xAI's price ${price}` : made.cost === undefined ? "cost not reported" : `cost $${made.cost.toFixed(2)}`;
+            const usage: Usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: xai ? 0 : (made.cost ?? 0) } };
 
             return {
-                output: [{ type: "text" as const, text: `Made a video with ${model.id}, ${cost}:\n- ${path} (${info === undefined ? megabytes(made.data.length) : describe(info)})\nIt shows in the chat.` }],
+                output: [{ type: "text" as const, text: `Made a video with ${model.id}, ${cost}:\n- ${path} (${info === undefined ? megabytes(made.data.length) : describe(info)})\nIt shows in the chat.${made.quota === undefined ? "" : `\n${made.quota}.`}` }],
                 details: plain({
                     model: model.id,
                     video: { path, bytes: made.data.length, ...(info?.width === undefined ? {} : { width: info.width, height: info.height }), ...(info?.duration === undefined ? {} : { duration: info.duration }) },
                     job: made.job,
-                    ...(made.cost === undefined ? {} : { cost: made.cost }),
+                    ...(xai ? { plan: "xai", ...(made.cost === undefined ? {} : { price: made.cost }) } : made.cost === undefined ? {} : { cost: made.cost }),
+                    ...(made.quota === undefined ? {} : { quota: made.quota }),
                 }),
-                usage,
+                ...(xai ? {} : { usage }),
             };
         },
     });
@@ -733,13 +738,14 @@ export default function createMedia(host: PocketHost) {
         description:
             "Read a text aloud into an audio file (m4a by default, or wav) on the person's ChatGPT (Codex) sign-in, through a realtime model (gpt-realtime-mini by default; setting audio.speakModel), in any language: voice-overs, read-aloud reports, audio summaries. " +
             `voice: one of ${VOICES.join(", ")} (default setting audio.voice); style: how to read it (calm, cheerful, slow, a news anchor...). Long text is read in parts, each checked against what the voice says it said and read again once when it differs. ` +
+            `model ${XAI_SPEAK}: xAI's voice on the xAI sign-in (voices eve, ara, leo, rex, sal and more; no style, no check; on the plan's weekly usage). ` +
             "Saved in audio/ where this session works; it plays in the chat.",
         parameters: obj({
             text: str({ description: "What to read, as it should be said" }),
-            voice: opt(union(VOICES.map((each) => literal(each)))),
+            voice: opt(str({ description: "A voice of the model" })),
             style: opt(str({ description: "How to read it" })),
             format: opt(union([literal("m4a"), literal("wav")], { description: "m4a (default, AAC) or wav" })),
-            model: opt(union(SPEAK_MODELS.map((each) => literal(each)), { description: "The realtime model for this call only" })),
+            model: opt(union([...SPEAK_MODELS, XAI_SPEAK].map((each) => literal(each)), { description: "The model for this call only" })),
         }, { open: true }),
         execute: async (args, api, context) => {
             if (args.text.trim() === "") {
@@ -757,38 +763,10 @@ export default function createMedia(host: PocketHost) {
             const cwd = (await api.agent(context)).cwd ?? "";
             const env = host.envOf(cwd);
             const format = args.format ?? "m4a";
-            const engine = format === "m4a" ? await engineFor(cwd, env, context) : undefined;
+            let engine = format === "m4a" ? await engineFor(cwd, env, context) : undefined;
 
             if (typeof engine === "string") {
                 return reply(`${engine} (or ask for format: "wav")`, true);
-            }
-
-            const parts = speakParts(args.text);
-            const pcm: Uint8Array[] = [];
-            const tokens = { input: 0, output: 0 };
-
-            for (const [index, part] of parts.entries()) {
-                let read;
-
-                try {
-                    for (let attempt = 0; attempt < 2; attempt++) {
-                        read = await host.audio.speakPart(part, { ...choice, ...(args.style === undefined ? {} : { style: args.style }) }, context.abortSignal);
-                        tokens.input += read.usage.input;
-                        tokens.output += read.usage.output;
-
-                        if (saidAsWritten(part, read.said)) {
-                            break;
-                        }
-                    }
-                } catch (error) {
-                    return reply(`${error instanceof Error ? error.message : String(error)}${parts.length > 1 ? ` (part ${index + 1} of ${parts.length})` : ""}`, true);
-                }
-
-                if (read === undefined || !saidAsWritten(part, read.said)) {
-                    return reply(`The voice did not read part ${index + 1} of ${parts.length} as written, twice. It was to read: "${part}". It said: "${read?.said ?? ""}". Nothing was saved; change the wording (spell out numbers and abbreviations) and try again.`, true);
-                }
-
-                pcm.push(read.pcm);
             }
 
             const folder = await env.absolutePath(AUDIO, context);
@@ -799,6 +777,68 @@ export default function createMedia(host: PocketHost) {
             }
 
             const base = `${folder.value}/${stamp(new Date())}-${slugOf(args.text)}`;
+            const xai = choice.model === XAI_SPEAK;
+            const parts = speakParts(args.text, xai ? XAI_SPEAK_CHARS : undefined);
+            const pcm: Uint8Array[] = [];
+            const tokens = { input: 0, output: 0 };
+            const quotas: string[] = [];
+
+            for (const [index, part] of parts.entries()) {
+                let read;
+                const where = parts.length > 1 ? ` (part ${index + 1} of ${parts.length})` : "";
+
+                try {
+                    for (let attempt = 0; attempt < 2; attempt++) {
+                        read = await host.audio.speakPart(part, { ...choice, ...(args.style === undefined ? {} : { style: args.style }) }, context.abortSignal);
+                        tokens.input += read.usage.input;
+                        tokens.output += read.usage.output;
+
+                        if (read.unchecked === true || saidAsWritten(part, read.said)) {
+                            break;
+                        }
+                    }
+                } catch (error) {
+                    return reply(`${error instanceof Error ? error.message : String(error)}${where}`, true);
+                }
+
+                if (read === undefined || (read.unchecked !== true && !saidAsWritten(part, read.said))) {
+                    return reply(`The voice did not read part ${index + 1} of ${parts.length} as written, twice. It was to read: "${part}". It said: "${read?.said ?? ""}". Nothing was saved; change the wording (spell out numbers and abbreviations) and try again.`, true);
+                }
+
+                if (read.quota !== undefined) {
+                    quotas.push(read.quota);
+                }
+
+                if (read.encoded === undefined) {
+                    pcm.push(read.pcm);
+                    continue;
+                }
+
+                // Encoded audio (xAI's mp3): its samples, by the media engine where the session works.
+                engine ??= await engineFor(cwd, env, context);
+
+                if (typeof engine === "string") {
+                    return reply(`xAI sent ${read.encoded.mimeType}, which needs the media engine to read: ${engine}${where}`, true);
+                }
+
+                const encoded = `${base}-part${index + 1}.${read.encoded.mimeType.includes("mpeg") ? "mp3" : "audio"}`;
+                const samples = `${base}-part${index + 1}.wav`;
+                const wrote = await env.writeFile(encoded, read.encoded.data, context);
+                const ran = wrote.ok ? await output(env, commandOf(engine, "ffmpeg", pcmPartArgs(encoded, samples, 0, 24 * 3600)), context) : undefined;
+                const bytes = ran?.code === 0 ? await env.readBinaryFile(samples, context) : undefined;
+
+                await env.remove(encoded, { force: true }, context);
+                await env.remove(samples, { force: true }, context);
+
+                const decoded = bytes?.ok === true ? wavData(bytes.value) : undefined;
+
+                if (decoded === undefined) {
+                    return reply(`Could not read xAI's ${read.encoded.mimeType}${where}: ${!wrote.ok ? wrote.error.message : ran?.code !== 0 ? (ran?.stderr.trim() ?? "") : "no samples"}`, true);
+                }
+
+                pcm.push(decoded);
+            }
+
             const joined = Buffer.concat(pcm);
             const wav = `${base}.wav`;
             const written = await env.writeFile(wav, wavOf(joined), context);
@@ -809,7 +849,7 @@ export default function createMedia(host: PocketHost) {
 
             let path = wav;
 
-            if (engine !== undefined) {
+            if (format === "m4a" && engine !== undefined) {
                 path = `${base}.m4a`;
                 const ran = await output(env, commandOf(engine, "ffmpeg", m4aArgs(wav, path)), context);
 
@@ -824,9 +864,13 @@ export default function createMedia(host: PocketHost) {
             const size = await env.fileInfo(path, context);
             const bytes = size.ok ? size.value.size : joined.length;
 
+            const notes = xai
+                ? [`On the xAI plan's weekly usage; xAI's price not reported. Not checked against its words (xAI says nothing of what it read)${args.style === undefined ? "" : "; style is not used by xAI's voice"}.`, ...[...new Set(quotas)].map((each) => `${each}.`)]
+                : [];
+
             return {
-                output: [{ type: "text" as const, text: `Read aloud with ${choice.model}, voice ${choice.voice}${parts.length > 1 ? `, in ${parts.length} parts` : ""}: ${path} (${seconds} s, ${megabytes(bytes)}). It plays in the chat.` }],
-                details: plain({ model: choice.model, voice: choice.voice, audio: { path, bytes, duration: seconds }, parts: parts.length, tokens }),
+                output: [{ type: "text" as const, text: [`Read aloud with ${choice.model}, voice ${choice.voice}${parts.length > 1 ? `, in ${parts.length} parts` : ""}: ${path} (${seconds} s, ${megabytes(bytes)}). It plays in the chat.`, ...notes].join("\n") }],
+                details: plain({ model: choice.model, voice: choice.voice, audio: { path, bytes, duration: seconds }, parts: parts.length, tokens, ...(xai ? { plan: "xai" } : {}), ...(quotas.length === 0 ? {} : { quota: quotas.at(-1) }) }),
             };
         },
     });

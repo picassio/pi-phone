@@ -20,7 +20,7 @@ import { webauthDir } from "./webauth/profiles.ts";
 import { CODEX_PROVIDER, ImageGen, type ImageGenOptions } from "./image-gen.ts";
 import { JEV_ID, JevModels } from "./jev.ts";
 import { Videos, type VideosOptions } from "./video-gen.ts";
-import { Audio, type AudioOptions, m4aArgs, VOICES as SPEAK_VOICES, wavOf } from "./audio.ts";
+import { ALL_VOICES, Audio, type AudioOptions, m4aArgs, wavOf } from "./audio.ts";
 
 /** What a voice's sample says, in the person's language. */
 const AUDIO_SAMPLES: Record<"vi" | "zh-CN" | "en", string> = {
@@ -42,6 +42,7 @@ import {
     formatSkillsForPrompt,
     getAgentDir,
     ModelRuntime,
+    readStoredCredential,
     resolveModelScopeWithDiagnostics,
     SettingsManager,
     type Skill,
@@ -235,6 +236,7 @@ import { ask, askedAt, checkValues } from "./extension-points.ts";
 import type { Tailnet } from "./tailnet.ts";
 import { WebSearch } from "./web/access.ts";
 import { XAI_PROVIDER, XSearch } from "./web/x-search.ts";
+import { XaiMedia, type XaiMediaOptions } from "./xai-media.ts";
 import { InterviewHelpers } from "./interview-helpers.ts";
 import { checkDraft, type Interview, InterviewsDoc } from "./interviews.ts";
 import type { JsonValue } from "@earendil-works/chord/json";
@@ -578,6 +580,8 @@ export interface OpenOptions {
     images?: Partial<Pick<ImageGenOptions, "endpoints" | "fetch" | "codexAuth">>;
     videos?: Partial<Pick<VideosOptions, "endpoints" | "fetch" | "pollMs">>;
     audio?: Partial<Pick<AudioOptions, "endpoints" | "auth">>;
+    /** Where xAI's media endpoints are, the sign-in's token and the plan's usage (`xai-media.ts`, PP-666): tests stand in fakes. */
+    xaiMedia?: Partial<XaiMediaOptions>;
     /** How Jev and OpenRouter's list of its models are reached (`jev.ts`, PP-312): tests stand in a fake OpenRouter. */
     jev?: { fetch?: typeof fetch };
 }
@@ -855,6 +859,8 @@ export class PocketApp {
     readonly web: WebSearch;
     /** X search on the owner's xAI sign-in (`web/x-search.ts`, PP-659): `x_search`, offered while xAI is signed in. */
     readonly xSearch: XSearch;
+    /** Images, videos and speech on the owner's xAI sign-in (`xai-media.ts`, PP-666). */
+    readonly xaiMedia: XaiMedia;
     /** Other computers sessions can work on, over ssh (`machines.ts`). */
     readonly machines: Machines;
     /** More accounts of a subscription provider, each a provider of its own (`accounts.ts`). */
@@ -1104,7 +1110,31 @@ export class PocketApp {
             changed: () => this.providers.modelsChanged(),
             log: (line) => this.log(line),
         });
+        this.xaiMedia = new XaiMedia({
+            // The xAI sign-in's token; `fresh` refreshes it now (asked once after xAI's bad-credentials 403): the stored
+            // token's remaining life, and a second, required of it.
+            key: async (fresh) => {
+                if (!this.models.hasConfiguredAuth(XAI_PROVIDER)) {
+                    return undefined;
+                }
+
+                const stored = fresh === true ? readStoredCredential(XAI_PROVIDER) : undefined;
+                const expires = stored?.type === "oauth" && typeof stored.expires === "number" ? stored.expires : undefined;
+                const key = (await this.models.getAuth(XAI_PROVIDER, expires === undefined ? undefined : { minOAuthValidityMs: Math.max(0, expires - Date.now()) + 1000 }))?.auth.apiKey;
+
+                return key === undefined || key === "" ? undefined : key;
+            },
+            // The plan's included usage read now, past its cache (PP-660): every tab and the models tool see it too.
+            usage: async () => {
+                const usage = await this.usageLimits.get(XAI_PROVIDER, true);
+                const window = usage === undefined || "error" in usage ? undefined : usage.windows[0];
+
+                return window === undefined ? undefined : { label: window.label, percent: window.usedPercent, ...(window.detail === undefined ? {} : { detail: window.detail }) };
+            },
+            ...options.xaiMedia,
+        });
         this.videos = new Videos({
+            xai: this.xaiMedia,
             openRouterKey: async () => {
                 const key = (await this.models.getAuth("openrouter"))?.auth.apiKey;
 
@@ -1144,6 +1174,7 @@ export class PocketApp {
         });
         this.audio = new Audio({
             agy: this.agyMedia,
+            xai: this.xaiMedia,
             // Each ChatGPT account's own sign-in (`openai-codex`, or one more account `openai-codex~<slug>`).
             auth: (account) => this.codexAuth(account),
             codexAccounts: async () => this.accountsOf(CODEX_PROVIDER),
@@ -1181,6 +1212,7 @@ export class PocketApp {
             setting: () => this.config.imageModel,
             codexMade: (count) => this.spend.codexImagesMade(count),
             agy: this.agyMedia,
+            xai: this.xaiMedia,
             ...options.images,
             now: () => this.now(),
         });
@@ -9009,8 +9041,8 @@ export class PocketApp {
      * model set now, made once as an m4a under the data folder and kept (`audio-samples/<model>-<voice>-<language>.m4a`).
      */
     async audioSample(user: User, voice: string): Promise<string> {
-        if (!(SPEAK_VOICES as readonly string[]).includes(voice)) {
-            throw new HttpError(400, `${voice} is not a voice: ${SPEAK_VOICES.join(", ")}.`);
+        if (!ALL_VOICES.includes(voice)) {
+            throw new HttpError(400, `${voice} is not a voice: ${ALL_VOICES.join(", ")}.`);
         }
 
         const language = resolveLanguage(user.language, this.config.voice.language === "auto" ? undefined : this.config.voice.language);
@@ -9029,10 +9061,11 @@ export class PocketApp {
 
         const text = AUDIO_SAMPLES[language];
         const read = await this.audio.speakPart(text, { model, voice, account });
-        const wav = `${file}.wav`;
+        // xAI's voice may send mp3 (PP-666): ffmpeg reads it as it is.
+        const wav = read.encoded === undefined ? `${file}.wav` : `${file}.${read.encoded.mimeType.includes("mpeg") ? "mp3" : "audio"}`;
 
         mkdirSync(dirname(file), { recursive: true });
-        writeFileSync(wav, wavOf(read.pcm));
+        writeFileSync(wav, read.encoded === undefined ? wavOf(read.pcm) : read.encoded.data);
 
         try {
             await promisify(execFile)(engine.ffmpeg, m4aArgs(wav, file), { timeout: 60_000 });
@@ -9051,7 +9084,7 @@ export class PocketApp {
 
         // Google Antigravity's transcription is one only while it is signed in (PP-557).
         // Another ChatGPT or Antigravity account's (`openai-codex~work/gpt-4o-transcribe`) while it is signed in.
-        const allowed: readonly string[] = key === "transcribeModel" ? await this.audio.transcribeModels() : key === "speakModel" ? await this.audio.speakModels() : SPEAK_VOICES;
+        const allowed: readonly string[] = key === "transcribeModel" ? await this.audio.transcribeModels() : key === "speakModel" ? await this.audio.speakModels() : ALL_VOICES;
 
         if (value !== null && (typeof value !== "string" || !allowed.includes(value))) {
             throw new HttpError(400, `Choose one of: ${allowed.join(", ")}, or none for the default.`);

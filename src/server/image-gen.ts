@@ -16,9 +16,13 @@
  *   Antigravity plan, not in money.
  * - **OpenAI-compatible providers** (Settings › Providers, PP-248): only a model marked "makes images" there, through the
  *   same chat-completions shape as OpenRouter, the aspect in the prompt.
+ * - **xAI sign-in** (PP-666): `xai/grok-imagine-image-2.0` through `xai-media.ts`, all `n` in one request, the aspect as
+ *   its own `aspect_ratio`. Drawn on the plan's weekly usage; xAI's price comes as `cost_in_usd_ticks`, shown in
+ *   dollars beside the usage before and after, not counted in Spend's money.
  *
  * The default, when the owner picked none, is the Codex model when the ChatGPT sign-in is there, else OpenRouter's first
- * image model, else Antigravity's first, else none: then the tool fails, saying to set up a provider.
+ * image model, else Antigravity's first, else none: then the tool fails, saying to set up a provider. xAI's is never the
+ * default: it is used when the owner or Pi names it.
  */
 import { type AccountChoice, baseProvider } from "./accounts.ts";
 import { AGY_NAME, AGY_PROVIDER } from "./antigravity.ts";
@@ -26,6 +30,7 @@ import type { AgyMedia } from "./antigravity-media.ts";
 import { HttpError } from "./errors.ts";
 import { imageType } from "./image-meta.ts";
 import { chatgptAccount } from "./voice.ts";
+import { XAI_IMAGE_MODEL, XAI_PROVIDER, type XaiMedia } from "./xai-media.ts";
 
 export const CODEX_PROVIDER = "openai-codex";
 export const CODEX_IMAGE_MODEL = "gpt-image-2.5";
@@ -82,6 +87,8 @@ export type MadeImages = {
     tokens: { input: number; output: number };
     /** What the model wrote beside its images, if anything. */
     text: string;
+    /** xAI's plan usage before and after (PP-666), when it was read. */
+    quota?: string;
 };
 
 /** A provider of the owner's own (Settings › Providers), with the models marked as making images. */
@@ -105,6 +112,8 @@ export type ImageGenOptions = {
     codexMade(count: number): void;
     /** Google Antigravity's image models and requests, when the app has them (PP-556); its models list only when signed in. */
     agy?: Pick<AgyMedia, "accounts" | "imageModels" | "makeImage">;
+    /** xAI's image model on the xAI sign-in (PP-666), listed while it is signed in. */
+    xai?: Pick<XaiMedia, "signedIn" | "image">;
     endpoints?: { codex?: string; openRouter?: string };
     fetch?: typeof fetch;
     now?: () => number;
@@ -276,6 +285,10 @@ export class ImageGen {
             }
         }
 
+        if (this.#options.xai !== undefined && (await this.#options.xai.signedIn())) {
+            models.push({ id: `${XAI_PROVIDER}/${XAI_IMAGE_MODEL}`, provider: XAI_PROVIDER, model: XAI_IMAGE_MODEL, name: "Grok Imagine Image 2.0 (xAI)", text: false });
+        }
+
         for (const provider of this.#options.custom()) {
             for (const model of provider.models) {
                 models.push({ id: `${provider.id}/${model}`, provider: provider.id, model, name: `${model} (${provider.name})`, text: true });
@@ -303,7 +316,13 @@ export class ImageGen {
             const found = ImageGen.defaultOf(models);
 
             if (found === undefined) {
-                throw new Error(`No image model: sign in to ChatGPT, OpenRouter or ${AGY_NAME} in Settings › Providers, or mark a model of your own provider as making images there; then pick one in ${SETTING_HINT}.${why}`);
+                const xai = models.find((each) => each.provider === XAI_PROVIDER);
+
+                throw new Error(
+                    xai === undefined
+                        ? `No image model: sign in to ChatGPT, OpenRouter or ${AGY_NAME} in Settings › Providers, or mark a model of your own provider as making images there; then pick one in ${SETTING_HINT}.${why}`
+                        : `No image model is picked automatically: xAI's is used only when named. Pass model: "${xai.id}", or pick it in ${SETTING_HINT}.${why}`,
+                );
             }
 
             return found;
@@ -360,6 +379,10 @@ export class ImageGen {
             throw new Error(`At most ${MAX_INPUT_IMAGES} images to edit at once.`);
         }
 
+        if (choice.provider === XAI_PROVIDER) {
+            return this.#xai(choice, request);
+        }
+
         const plan = isCodex(choice.provider) || isAgy(choice.provider);
         const made: MadeImages = { choice, images: [], cost: plan ? undefined : 0, tokens: { input: 0, output: 0 }, text: "" };
 
@@ -381,6 +404,29 @@ export class ImageGen {
         }
 
         return made;
+    }
+
+    /** Every picture asked for from xAI in one request (`n`), on the xAI sign-in. */
+    async #xai(choice: ImageModelChoice, request: { prompt: string; inputs: ImageInput[]; aspect?: Aspect; count: number; signal?: AbortSignal }): Promise<MadeImages> {
+        if (this.#options.xai === undefined) {
+            throw new Error(`xAI is not set up here. Pick another image model in ${SETTING_HINT}.`);
+        }
+
+        let made;
+
+        try {
+            made = await this.#options.xai.image({
+                prompt: request.prompt,
+                inputs: request.inputs,
+                count: request.count,
+                ...(request.aspect === undefined ? {} : { aspect: request.aspect }),
+                ...(request.signal === undefined ? {} : { signal: request.signal }),
+            });
+        } catch (error) {
+            throw new Error(`${error instanceof Error ? error.message : String(error)}\nAnother image model: ${SETTING_HINT}.`);
+        }
+
+        return { choice, images: made.images, cost: made.cost, tokens: made.tokens, text: "", ...(made.quota === undefined ? {} : { quota: made.quota }) };
     }
 
     /** One picture from Google Antigravity, as agy's image tool asks for it. */

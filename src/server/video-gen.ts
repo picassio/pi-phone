@@ -9,7 +9,11 @@
  *   The cost is `usage.cost`.
  * - The setting `video.askModel` (`config.videoAskModel`, Menu › Videos): a listed model, or null for the default
  *   (google/gemini-3.5-flash-lite). A model not listed now fails naming the setting; nothing falls back to another.
+ * - Making on the xAI sign-in (PP-666): `xai/grok-imagine-video-1.5` (`xai-media.ts`), listed after OpenRouter's while xAI
+ *   is signed in, and used only when named (video.model or the call's model): the default stays OpenRouter's.
  */
+import { XAI_VIDEO_ASPECTS, XAI_VIDEO_DURATIONS, XAI_VIDEO_ID, XAI_VIDEO_RESOLUTIONS, type XaiMedia } from "./xai-media.ts";
+
 const OPENROUTER_BASE = "https://openrouter.ai/api/v1";
 /** The model `video_ask` watches with unless the owner picked another (PP-294: cheap, long videos, Vietnamese). */
 export const DEFAULT_ASK_MODEL = "google/gemini-3.5-flash-lite";
@@ -31,6 +35,18 @@ export type VideoMakeModel = {
     perSecond?: number;
     /** Dollars a second with sound, when it says. */
     withAudio?: number;
+    /** Made on the xAI sign-in, on its plan's weekly usage (PP-666). */
+    xai?: true;
+};
+
+/** xAI's video model as Menu › Videos lists it: what the docs say it takes. */
+export const XAI_VIDEO_CHOICE: VideoMakeModel = {
+    id: XAI_VIDEO_ID,
+    name: "Grok Imagine Video 1.5 (xAI)",
+    durations: XAI_VIDEO_DURATIONS,
+    resolutions: XAI_VIDEO_RESOLUTIONS,
+    aspects: XAI_VIDEO_ASPECTS,
+    xai: true,
 };
 
 /** What a video is made of. */
@@ -118,6 +134,8 @@ export type VideosOptions = {
     now?: () => number;
     /** How often a video job is polled (tests: less). */
     pollMs?: number;
+    /** xAI's video model on the xAI sign-in (PP-666). */
+    xai?: Pick<XaiMedia, "signedIn" | "video">;
 };
 
 /** A video to ask about: a file's bytes and type, or a YouTube address. */
@@ -238,8 +256,23 @@ export class Videos {
         return model === null || model === "" || model === "auto" ? null : (await this.resolveAsk(model)).id;
     }
 
-    /** The models that make videos, kept an hour; only with OpenRouter signed in. */
+    /** Whether xAI's video model is offered now: the xAI sign-in is there. */
+    async #xaiListed(): Promise<boolean> {
+        return this.#options.xai !== undefined && (await this.#options.xai.signedIn());
+    }
+
+    /** The models that make videos: OpenRouter's (kept an hour), then xAI's while it is signed in. */
     async makeModels(): Promise<VideoMakeModel[]> {
+        const xai = (await this.#xaiListed()) ? [XAI_VIDEO_CHOICE] : [];
+
+        if (xai.length > 0 && (await this.#options.openRouterKey()) === undefined) {
+            return xai;
+        }
+
+        return [...(await this.#openRouterMakeModels()), ...xai];
+    }
+
+    async #openRouterMakeModels(): Promise<VideoMakeModel[]> {
         const key = await this.#key();
         const now = (this.#options.now ?? Date.now)();
 
@@ -263,7 +296,16 @@ export class Videos {
     /** The model to make with: one named for this call, the owner's, or the default; not listed now, an error. */
     async resolveMake(asked?: string): Promise<VideoMakeModel> {
         const wanted = (asked ?? this.#options.makeSetting?.() ?? DEFAULT_MAKE_MODEL).trim().replace(/^openrouter\//, "");
-        const found = (await this.makeModels()).find((each) => each.id === wanted);
+
+        if (wanted === XAI_VIDEO_ID) {
+            if (!(await this.#xaiListed())) {
+                throw new Error(`${XAI_VIDEO_ID} needs the xAI sign-in: sign in to xAI in Settings › Providers, or pick another model in ${MAKE_HINT}.`);
+            }
+
+            return XAI_VIDEO_CHOICE;
+        }
+
+        const found = (await this.#openRouterMakeModels()).find((each) => each.id === wanted);
 
         if (found === undefined) {
             throw new Error(`${wanted} does not make videos on OpenRouter now. Pick one that does in ${MAKE_HINT}.`);
@@ -281,7 +323,23 @@ export class Videos {
      * Make a video: OpenRouter's job is submitted, polled until done, and its first output downloaded. `progress` hears
      * its state as it changes. The cost is `usage.cost` of the finished job, when it says.
      */
-    async make(model: VideoMakeModel, request: MakeRequest, signal?: AbortSignal, progress?: (status: string) => void): Promise<{ data: Uint8Array; cost: number | undefined; job: string }> {
+    async make(model: VideoMakeModel, request: MakeRequest, signal?: AbortSignal, progress?: (status: string) => void): Promise<{ data: Uint8Array; cost: number | undefined; job: string; quota?: string }> {
+        if (model.id === XAI_VIDEO_ID) {
+            if (this.#options.xai === undefined) {
+                throw new Error(`xAI is not set up here. Another model: ${MAKE_HINT}.`);
+            }
+
+            let made;
+
+            try {
+                made = await this.#options.xai.video(request, signal, progress);
+            } catch (error) {
+                throw new Error(`${error instanceof Error ? error.message : String(error)}\nAnother model: ${MAKE_HINT}.`);
+            }
+
+            return { data: made.data, cost: made.cost, job: made.job, ...(made.quota === undefined ? {} : { quota: made.quota }) };
+        }
+
         const key = await this.#key();
         const headers = { "content-type": "application/json", authorization: `Bearer ${key}`, "http-referer": "https://github.com/picassio/pi-phone", "x-title": "pi-phone" };
         const image = (picture: { data: Uint8Array; mimeType: string }) => ({ type: "image_url", image_url: { url: `data:${picture.mimeType};base64,${Buffer.from(picture.data).toString("base64")}` } });

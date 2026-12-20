@@ -26,7 +26,7 @@ import { type CustomProviderView, idFromName, type KeyChoice } from "./custom-pr
 import { type VoiceCheck, VOICES } from "./voice.ts";
 import { CODEX_PROVIDER, ImageGen } from "./image-gen.ts";
 import { DEFAULT_ASK_MODEL, DEFAULT_MAKE_MODEL } from "./video-gen.ts";
-import { DEFAULT_SPEAK_MODEL, DEFAULT_TRANSCRIBE_MODEL, DEFAULT_VOICE, SPEAK_MODELS, TRANSCRIBE_MODELS, VOICES as SPEAK_VOICES } from "./audio.ts";
+import { ALL_VOICES, DEFAULT_SPEAK_MODEL, DEFAULT_TRANSCRIBE_MODEL, DEFAULT_VOICE, SPEAK_MODELS, TRANSCRIBE_MODELS } from "./audio.ts";
 import { AGY_TRANSCRIBE } from "./antigravity-media.ts";
 import { baseProvider } from "./accounts.ts";
 import { AGY_PROVIDER } from "./antigravity.ts";
@@ -940,7 +940,7 @@ export function appSettings(app: PocketApp): { settings: Setting[]; actions: App
             id: "image.model",
             area: "images",
             title: "Model image_generate makes images with",
-            help: "provider/model of an image model of a signed-in provider (ChatGPT: openai-codex/gpt-image-2.5, where ChatGPT picks the model and quality itself; OpenRouter: openrouter/google/gemini-2.5-flash-image and others; Google Antigravity: google-antigravity/gemini-nano-banana-3 (Nano Banana 3) or google-antigravity/gemini-3.1-flash-image, as its plan lists them; your own provider's models marked as making images), or auto: ChatGPT's when signed in, else OpenRouter's first, else Google Antigravity's first (Nano Banana 3 when listed). Pi may name another for one call (image_generate's model).",
+            help: "provider/model of an image model of a signed-in provider (ChatGPT: openai-codex/gpt-image-2.5, where ChatGPT picks the model and quality itself; OpenRouter: openrouter/google/gemini-2.5-flash-image and others; Google Antigravity: google-antigravity/gemini-nano-banana-3 (Nano Banana 3) or google-antigravity/gemini-3.1-flash-image, as its plan lists them; xAI: xai/grok-imagine-image-2.0 on the xAI sign-in, on its plan's weekly usage, never picked by auto; your own provider's models marked as making images), or auto: ChatGPT's when signed in, else OpenRouter's first, else Google Antigravity's first (Nano Banana 3 when listed). Pi may name another for one call (image_generate's model).",
             owner: true,
             read: async () => {
                 const chosen = app.config.imageModel;
@@ -965,7 +965,7 @@ export function appSettings(app: PocketApp): { settings: Setting[]; actions: App
             id: "video.model",
             area: "videos",
             title: "Model video_generate makes videos with",
-            help: `An OpenRouter model that makes videos (kwaivgi/kling-v3.0-std, google/veo-3.1-lite, alibaba/wan-3.0 and others), or auto: ${DEFAULT_MAKE_MODEL}. Pi may name another for one call (video_generate's model). Needs OpenRouter signed in.`,
+            help: `An OpenRouter model that makes videos (kwaivgi/kling-v3.0-std, google/veo-3.1-lite, alibaba/wan-3.0 and others; needs OpenRouter signed in), xai/grok-imagine-video-1.5 (on the xAI sign-in, on its plan's weekly usage), or auto: ${DEFAULT_MAKE_MODEL}. Pi may name another for one call (video_generate's model).`,
             owner: true,
             read: () => app.config.videoModel ?? `auto (${DEFAULT_MAKE_MODEL})`,
             choices: async () => {
@@ -987,7 +987,7 @@ export function appSettings(app: PocketApp): { settings: Setting[]; actions: App
             [
                 ["audio.transcribeModel", "transcribeModel", "audioTranscribeModel", "Model audio_transcribe transcribes with", TRANSCRIBE_MODELS, DEFAULT_TRANSCRIBE_MODEL],
                 ["audio.speakModel", "speakModel", "audioSpeakModel", "Model audio_speak reads aloud with", SPEAK_MODELS, DEFAULT_SPEAK_MODEL],
-                ["audio.voice", "voice", "audioVoice", "Voice audio_speak reads with", SPEAK_VOICES, DEFAULT_VOICE],
+                ["audio.voice", "voice", "audioVoice", "Voice audio_speak reads with", ALL_VOICES, DEFAULT_VOICE],
             ] as const
         ).map(([id, key, stored, title, choices, fallback]) => ({
             id,
@@ -997,8 +997,8 @@ export function appSettings(app: PocketApp): { settings: Setting[]; actions: App
                 key === "transcribeModel"
                     ? `One of ${choices.join(", ")} (on the ChatGPT (Codex) sign-in; openai-codex~<account>/<model> on another ChatGPT account), ${AGY_TRANSCRIBE} (Google Antigravity's, while it is signed in; google-antigravity~<account> on another of its accounts; it takes no language or prompt), or auto: ${fallback}. Menu › Audio. Pi may name another OpenAI model for one call, on the same account.`
                     : key === "speakModel"
-                      ? `One of ${choices.join(", ")} (openai-codex~<account>/<model> on another ChatGPT account), or auto: ${fallback}. On the ChatGPT (Codex) sign-in (Menu › Audio). Pi may name another for one call, on the same account.`
-                      : `One of ${choices.join(", ")}, or auto: ${fallback}. On the ChatGPT (Codex) sign-in (Menu › Audio). Pi may name another for one call.`,
+                      ? `One of ${choices.join(", ")} (openai-codex~<account>/<model> on another ChatGPT account) on the ChatGPT (Codex) sign-in, xai (xAI's voice on the xAI sign-in, while it is signed in; on the plan's weekly usage), or auto: ${fallback} (Menu › Audio). Pi may name another for one call, on the same account.`
+                      : `One of ${choices.join(", ")} (OpenAI's voices first, then xAI's, for the model xai), or auto: ${fallback} for OpenAI's models, eve for xai (Menu › Audio). Pi may name another for one call.`,
             owner: true,
             read: () => app.config.audioChoice(stored) ?? `auto (${fallback})`,
             choices: async () => ["auto", ...(key === "transcribeModel" ? await app.audio.transcribeModels() : key === "speakModel" ? await app.audio.speakModels() : choices)],
