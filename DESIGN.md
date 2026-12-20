@@ -1756,6 +1756,34 @@ so Pi changes them through the settings tools; "the last session" is the one the
   joined into a WAV (`wavOf`) and made an AAC m4a by the media engine (`m4aArgs`: the phone's slim ffmpeg encodes only
   AAC and PCM, so no mp3 or ogg; `-f mp4` since it has no ipod muxer for .m4a), or kept as WAV; saved as
   `audio/<stamp>-<text's first words>.<m4a|wav>`.
+- **Media on the xAI sign-in** (PP-666; `xai-media.ts`, wired into `image-gen.ts`, `video-gen.ts`, `audio.ts`): the
+  OAuth token pi-ai's xAI sign-in keeps (the Grok CLI's device code, scopes `grok-cli:access api:access`), as a bearer to
+  `https://api.x.ai/v1`, where chat on it goes. Tried live 2026-12-20 on a Plus plan with $0 credit: every call below
+  answered 200 and drew on The X Subscription's weekly pool (`creditUsagePercent` 9% → 14% after two images, a 5 s
+  video and a line of speech), not on API credit; `/v1/models` answers 403 to this token, so nothing is listed from it.
+  **Images** `xai/grok-imagine-image-2.0`: `POST /images/generations` (`model`, `prompt`, `n` for all at once,
+  `aspect_ratio`, `response_format: b64_json`), or `/images/edits` with `image: { url }` (one data URL) or
+  `images: [{ url }]` (up to five); an image comes as `b64_json` or a temporary `url` (imgen.x.ai; an edit answered
+  so), downloaded. **Video** `xai/grok-imagine-video-1.5`: `POST /videos/generations` (`model`, `prompt`, `duration`
+  1-15, `aspect_ratio`, `resolution` 480p/720p/1080p, `generate_audio`, `image`, `last_frame`, `reference_images`, each
+  `{ url }`) → `request_id`, `GET /videos/{id}` every 5 s until `done` (`video.url` on vidgen.x.ai, downloaded) or
+  `failed` (`error.code` and `message`), 15 minutes at most (a 5 s 480p one took 1-3 minutes). **Speech** model `xai`
+  (`audio.speakModel`): `POST /tts` (`text`, `voice_id` of `XAI_VOICES`, eve default, `language` from Settings › Voice,
+  or `auto`; `output_format: { codec: pcm, sample_rate: 24000 }` so the samples join the WAV/m4a pipeline); raw bytes or
+  the JSON envelope (`audio`, `content_type`) both read; mp3 (xAI's default, as a request without `output_format` got)
+  is decoded by the media engine. It gives no transcript, so parts (15,000 characters) are not checked, and no style.
+  A voice is its model's: `audio.voice` holds OpenAI's and xAI's (`ALL_VOICES`); auto is each model's default, and a
+  set voice of the other family fails naming the setting. **Never auto:** `image.model`'s, `video.model`'s and
+  `audio.speakModel`'s automatic choices are unchanged; xAI's models are used only when named (setting or call); with
+  no other image provider, auto's error says to name xAI's. **Errors:** xAI's status and body word for word (2000
+  characters), with the method and path; nothing is retried (401, 402, 403, 429 included) except one 403 whose `code`
+  is `unauthenticated:bad-credentials` ("The OAuth2 access token could not be validated", seen live once before the same
+  call passed), asked again once with a refreshed token (`getAuth` with `minOAuthValidityMs` just past the stored
+  token's remaining life, which forces pi-ai's refresh under its lock). **Usage and price:** around each call the plan's
+  usage is read again past its minute's cache (`UsageLimits.get(xai, true)`, which publishes to every tab, so the header
+  chip and the models tool see it too) and the answer says `xAI weekly usage: 9% before, 14% after (…)`, an error
+  too; `usage.cost_in_usd_ticks` (1e10 a dollar) is shown as xAI's price, in dollars, in the answer and `details.price`,
+  and not counted as money in Spend, since the plan pays it.
 - **Menu › Audio and the chat** (PP-307; `web/sheets/audio.js`, `web/audio-results.js`): three `Choice` dropdowns (the
   owner's call) for `audio.transcribeModel`, `audio.speakModel`, `audio.voice` (`config.audioChoice`, null for the
   default; `GET /api/audio`, `PUT /api/audio/<transcribe-model|speak-model|voice>` with `{ value }`, and the settings

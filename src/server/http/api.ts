@@ -34,7 +34,7 @@ import type { ConversationId } from "@earendil-works/pi-durable";
 import { VOICES } from "../voice.ts";
 import { ImageGen } from "../image-gen.ts";
 import { DEFAULT_ASK_MODEL, DEFAULT_MAKE_MODEL } from "../video-gen.ts";
-import { DEFAULT_SPEAK_MODEL, DEFAULT_TRANSCRIBE_MODEL, DEFAULT_VOICE, VOICES as SPEAK_VOICES } from "../audio.ts";
+import { ALL_VOICES, DEFAULT_SPEAK_MODEL, DEFAULT_TRANSCRIBE_MODEL, DEFAULT_VOICE } from "../audio.ts";
 import { serveLocalVideo } from "./assets.ts";
 import { makeBackup, receiveArchive, stageRestore } from "../backup.ts";
 import { addressOf, deviceName } from "../devices.ts";
@@ -1175,9 +1175,10 @@ export function createApi(options: HttpOptions, auth: Auth) {
                 speakModels: await app.audio.speakModels(),
                 accounts: await app.audio.accountNames(),
                 voice: app.config.audioChoice("audioVoice"),
-                voices: SPEAK_VOICES,
+                // OpenAI's voices, then xAI's (PP-666).
+                voices: ALL_VOICES,
                 defaults: { transcribeModel: DEFAULT_TRANSCRIBE_MODEL, speakModel: DEFAULT_SPEAK_MODEL, voice: DEFAULT_VOICE },
-                signedIn: await app.audio.signedIn(),
+                signedIn: (await app.audio.signedIn()) || (await app.xaiMedia.signedIn()),
             });
         }
 

@@ -11,6 +11,11 @@
  *   stretches. It takes no language or words: Google hears the language itself. There is no Antigravity voice to read
  *   aloud: `audio_speak` stays on the ChatGPT sign-in.
  *
+ * - Reading aloud on the xAI sign-in (PP-666, `audio.speakModel` = `xai`): xAI's `/v1/tts` (`xai-media.ts`) with one of
+ *   its voices (`eve` by default), in Settings › Voice's language (or `auto`), in parts of up to `XAI_SPEAK_CHARS`. It
+ *   says nothing of what it read, so a part is not checked against its words, and it takes no style. On the plan's
+ *   weekly usage.
+ *
  * Accounts (`accounts.ts`): a setting names the account it runs on. `gpt-4o-transcribe` and `gpt-realtime-mini` are the
  * original ChatGPT account's, `openai-codex~work/gpt-4o-transcribe` one more account's; `antigravity` is the original
  * Google Antigravity account's, `google-antigravity~work` one more. Each runs on that account's own sign-in only.
@@ -20,6 +25,7 @@ import { type AccountChoice, accountPart, isAccountOf } from "./accounts.ts";
 import { AGY_NAME, AGY_PROVIDER } from "./antigravity.ts";
 import { AGY_TRANSCRIBE, type AgyMedia } from "./antigravity-media.ts";
 import { HttpError } from "./errors.ts";
+import { XAI_DEFAULT_VOICE, XAI_PROVIDER, XAI_SPEAK, XAI_VOICES, type XaiMedia } from "./xai-media.ts";
 
 /** The ChatGPT (Codex) provider: the original account of audio's OpenAI models. */
 const CODEX = "openai-codex";
@@ -63,7 +69,22 @@ export interface AudioOptions {
     endpoints?: { socket: string };
     /** Google Antigravity's transcription, when the app has it (PP-557). */
     agy?: Pick<AgyMedia, "signedIn" | "transcribe"> & Partial<Pick<AgyMedia, "accounts">>;
+    /** xAI's voice on the xAI sign-in (PP-666). */
+    xai?: Pick<XaiMedia, "signedIn" | "speak">;
 }
+
+/** One part read aloud: pcm16 at 24 kHz (or the audio as the provider encoded it), what the voice says it said, the tokens. */
+export type SpokenPart = {
+    pcm: Uint8Array;
+    said: string;
+    usage: TranscribeUsage;
+    /** xAI's voice says nothing of what it read: the part is not checked. */
+    unchecked?: true;
+    /** Audio the provider sent encoded (xAI's mp3), for the media engine to turn into samples. */
+    encoded?: { data: Uint8Array; mimeType: string };
+    /** xAI's plan usage before and after. */
+    quota?: string;
+};
 
 /** A transcription setting's value read, or undefined when it is none. */
 function readTranscribe(value: string): TranscribeChoice | undefined {
@@ -145,11 +166,12 @@ export class Audio {
         ];
     }
 
-    /** The reading models to pick from now: on the original ChatGPT account, then on each more account signed in. */
+    /** The reading models to pick from now: on the original ChatGPT account, then on each more account signed in, then xAI's. */
     async speakModels(): Promise<string[]> {
         const more = await this.#moreCodex();
+        const xai = this.#options.xai !== undefined && (await this.#options.xai.signedIn());
 
-        return [...SPEAK_MODELS, ...more.flatMap((account) => SPEAK_MODELS.map((model) => `${account.id}/${model}`))];
+        return [...SPEAK_MODELS, ...more.flatMap((account) => SPEAK_MODELS.map((model) => `${account.id}/${model}`)), ...(xai ? [XAI_SPEAK] : [])];
     }
 
     /** The names of the more accounts the models are listed on, by id, for Menu › Audio. */
@@ -191,18 +213,38 @@ export class Audio {
     speakChoice(asked: { model?: string; voice?: string }): SpeakChoice {
         const setting = this.#options.speakSetting?.() ?? null;
         const value = asked.model ?? setting ?? DEFAULT_SPEAK_MODEL;
+        const setVoice = this.#options.voiceSetting?.() ?? null;
+        // A voice is one of its model's: xAI's voices for xAI's model, OpenAI's for the others; auto is each one's default.
+        const misfit = (voice: string, family: string, voices: readonly string[]) =>
+            new HttpError(
+                400,
+                asked.voice === undefined
+                    ? `The voice setting (audio.voice) is ${voice}, not one of ${family}'s voices: ${voices.join(", ")}. Pass a voice, or change audio.voice in Menu › Audio.`
+                    : `${voice} is not one of ${family}'s voices: ${voices.join(", ")}.`,
+            );
+
+        if (value === XAI_SPEAK) {
+            const voice = asked.voice ?? setVoice ?? XAI_DEFAULT_VOICE;
+
+            if (!(XAI_VOICES as readonly string[]).includes(voice)) {
+                throw misfit(voice, "xAI", XAI_VOICES);
+            }
+
+            return { model: XAI_SPEAK, voice, account: XAI_PROVIDER };
+        }
+
         const { account, rest: model } = accountPart(value, CODEX);
-        const voice = asked.voice ?? this.#options.voiceSetting?.() ?? DEFAULT_VOICE;
+        const voice = asked.voice ?? setVoice ?? DEFAULT_VOICE;
 
         if (!(SPEAK_MODELS as readonly string[]).includes(model)) {
-            throw new HttpError(400, `${value} is not a speaking model: ${SPEAK_MODELS.join(", ")}, or one of them on another account (Menu › Audio lists them).`);
+            throw new HttpError(400, `${value} is not a speaking model: ${SPEAK_MODELS.join(", ")}, or one of them on another account, or ${XAI_SPEAK} (Menu › Audio lists them).`);
         }
 
         if (!(VOICES as readonly string[]).includes(voice)) {
-            throw new HttpError(400, `${voice} is not a voice: ${VOICES.join(", ")}.`);
+            throw misfit(voice, "OpenAI", VOICES);
         }
 
-        const own = asked.model !== undefined && !asked.model.includes("/") && setting !== null ? accountPart(setting, CODEX).account : account;
+        const own = asked.model !== undefined && !asked.model.includes("/") && setting !== null && setting !== XAI_SPEAK ? accountPart(setting, CODEX).account : account;
 
         return { model, voice, account: own };
     }
@@ -212,7 +254,25 @@ export class Audio {
         text: string,
         settings: { model: string; voice: string; style?: string; account?: string },
         signal?: AbortSignal,
-    ): Promise<{ pcm: Uint8Array; said: string; usage: TranscribeUsage }> {
+    ): Promise<SpokenPart> {
+        if (settings.model === XAI_SPEAK) {
+            if (this.#options.xai === undefined) {
+                throw new HttpError(409, "xAI's voice is not set up here: pick another model in Menu › Audio.");
+            }
+
+            const language = this.#options.voice().language;
+            const read = await this.#options.xai.speak(text, { voice: settings.voice, language: language === "" ? "auto" : language }, signal);
+
+            return {
+                pcm: read.pcm ?? new Uint8Array(),
+                said: "",
+                usage: { input: 0, output: 0 },
+                unchecked: true,
+                ...(read.encoded === undefined ? {} : { encoded: read.encoded }),
+                ...(read.quota === undefined ? {} : { quota: read.quota }),
+            };
+        }
+
         const auth = await this.#auth(settings.account ?? CODEX);
         const socket = new WebSocket(`${this.#options.endpoints?.socket ?? "wss://api.openai.com/v1"}/realtime?model=${encodeURIComponent(settings.model)}`, {
             headers: { authorization: `Bearer ${auth.token}`, ...(auth.account === undefined ? {} : { "chatgpt-account-id": auth.account }), originator: "pi" },
@@ -401,6 +461,8 @@ export const SPEAK_MODELS = ["gpt-realtime-mini", "gpt-realtime"] as const;
 export const DEFAULT_SPEAK_MODEL = SPEAK_MODELS[0];
 export const VOICES = ["marin", "cedar", "alloy", "ash", "ballad", "coral", "echo", "sage", "shimmer", "verse"] as const;
 export const DEFAULT_VOICE = VOICES[0];
+/** Every voice audio.voice may name: OpenAI's, then xAI's (PP-666). */
+export const ALL_VOICES: readonly string[] = [...VOICES, ...XAI_VOICES];
 /** The most characters one part of a text read in one answer. */
 export const SPEAK_PART_CHARS = 600;
 

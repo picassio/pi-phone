@@ -665,6 +665,14 @@ dự án thật.</sub>
   người có thật (ảnh của ai đó, chân dung một người có tên) sẽ hỏi bạn trên một thẻ trước. Khi mô hình của phiên
   tự viết được hình ảnh, Pi được biết rằng cuộc trò chuyện chỉ hiển thị chữ của mô hình, nên vẫn tạo hình bằng
   `image_generate` (có thể nêu chính mô hình của nó).
+- **Hình ảnh, video và giọng đọc bằng đăng nhập xAI.** Khi đã đăng nhập xAI trong Cài đặt › Nhà cung cấp,
+  `image_generate` dùng được `xai/grok-imagine-image-2.0` (sửa tối đa năm hình), `video_generate` dùng
+  `xai/grok-imagine-video-1.5` (1 đến 15 giây, 480p đến 1080p, có tiếng, từ prompt hoặc từ khung hình đầu và cuối), và
+  `audio_speak` dùng mô hình `xai` (các giọng của xAI: eve, ara, leo, rex, sal và nhiều giọng khác, theo ngôn ngữ trong
+  Cài đặt › Giọng nói). Chúng trừ vào hạn mức tuần của gói, không dùng credit API (thử ngày 2026-12-20: khoảng $0,04 một
+  hình và $0,40 cho video 5 giây theo giá của xAI). Mỗi kết quả ghi giá của xAI bằng đô la và hạn mức tuần trước và sau;
+  khi xAI từ chối, lời của xAI được giữ nguyên văn. *Tự động* không bao giờ chọn chúng: nêu tên cho một lần gọi, hoặc
+  chọn trong Menu › Hình ảnh, Video hay Âm thanh.
 - **Media.** Công cụ `media` của Pi xử lý hình ảnh và video bằng ffmpeg ở nơi phiên chạy. Trên điện thoại nó dùng bản
   gọn mà ứng dụng mang theo; trong bản máy chủ, bản của image; trên máy tính, công cụ ffmpeg của máy (Menu › Máy tính ›
   Cài công cụ) hoặc ffmpeg sẵn có. Nó cho biết một tệp là gì (dung lượng, độ dài, kích thước, codec); thu nhỏ vừa khung,
