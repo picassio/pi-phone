@@ -155,7 +155,7 @@ test("browser.chromeFeatures: none by default, changed on the owner's card, whos
 
     assert.match((await turn(id, "open on sandbox")).said, /example\.com/);
     assert.ok(launches().length > opened, "launched again");
-    assert.match(launches().at(-1)!, /H="--headless=new --disable-gpu --enable-features=CanvasDrawElement"/);
+    assert.match(launches().at(-1)!, /H="--headless=new --disable-gpu --enable-unsafe-swiftshader --enable-features=CanvasDrawElement"/);
     assert.match(launches().at(-1)!, /^FEATURES="CanvasDrawElement"$/m);
 
     assert.match((await turn(id, "a bad feature", true)).said, /only letters, digits and underscores, like CanvasDrawElement: not Canvas-Draw/);
@@ -243,9 +243,9 @@ test("the launch script starts Chrome with --enable-features, keeps one running 
     }
 
     // A window has them too, on Linux and on Windows; stopping forgets them.
-    assert.match(launchScript({ mode: "window", features: ["CanvasDrawElement"] }), new RegExp(`H="${WINDOW_FLAGS} --enable-features=CanvasDrawElement"`));
-    assert.match(launchScript({ mode: "window", windows: true, features: ["CanvasDrawElement"] }), new RegExp(`PI_FLAGS="${WINDOW_FLAGS} --enable-features=CanvasDrawElement"`));
-    assert.match(launchScript({ features: ["CanvasDrawElement"] }), /\*chrome-headless-shell\*\) H="--disable-gpu --enable-features=CanvasDrawElement"/);
+    assert.match(launchScript({ mode: "window", features: ["CanvasDrawElement"] }), new RegExp(`H="${WINDOW_FLAGS} --enable-unsafe-swiftshader --enable-features=CanvasDrawElement"`));
+    assert.match(launchScript({ mode: "window", windows: true, features: ["CanvasDrawElement"] }), new RegExp(`PI_FLAGS="${WINDOW_FLAGS} --enable-unsafe-swiftshader --enable-features=CanvasDrawElement"`));
+    assert.match(launchScript({ features: ["CanvasDrawElement"] }), /\*chrome-headless-shell\*\) H="--disable-gpu --enable-unsafe-swiftshader --enable-features=CanvasDrawElement"/);
     assert.match(stopScript(), /rm -f "\$P\/mode" "\$P\/features"/);
 });
 
@@ -272,7 +272,7 @@ test("a web account's proxy (PP-667, muse.proxy): Chrome starts with --proxy-ser
     assert.throws(() => launchScript({ proxy: "socks5://x:1080 --no-sandbox" }), /Not a proxy Chrome takes/);
     assert.throws(() => launchScript({ proxy: "socks5://$(id):1" }), /Not a proxy Chrome takes/);
     assert.throws(() => launchScript({ mode: "user", source: "/s", profile: "Default", ports: [20000], proxy: "socks5://x:1080" }), /no proxy/);
-    assert.match(launchScript({ mode: "window", proxy: "http://proxy.lan:3128" }), new RegExp(`H="${WINDOW_FLAGS} --proxy-server=http://proxy.lan:3128"`));
+    assert.match(launchScript({ mode: "window", proxy: "http://proxy.lan:3128" }), new RegExp(`H="${WINDOW_FLAGS} --enable-unsafe-swiftshader --proxy-server=http://proxy.lan:3128"`));
     assert.match(stopScript(), /"\$P\/proxy"/);
 });
 

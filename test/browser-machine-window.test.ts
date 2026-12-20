@@ -104,9 +104,40 @@ test("window mode starts the machine's Chrome without --headless, with flags tha
 test("headless stays the default: --headless=new, and no window flags", () => {
     const script = launchScript();
 
-    assert.match(script, /H="--headless=new --disable-gpu"/);
+    assert.match(script, /H="--headless=new --disable-gpu --enable-unsafe-swiftshader"/);
     assert.ok(!script.includes(WINDOW_FLAGS));
-    assert.match(launchScript({ mode: "window" }), new RegExp(`H="${WINDOW_FLAGS}"`));
+    assert.match(launchScript({ mode: "window" }), new RegExp(`H="${WINDOW_FLAGS} --enable-unsafe-swiftshader"`));
+});
+
+// Measured on tuanlh-devbox-01 (no GPU): with --disable-gpu alone Chrome 159.0.8154.58 headless gave getContext('webgl')
+// and 'webgl2' null and get.webgl.org "disabled or unavailable" (157 still fell back to SwiftShader, with a warning that
+// the fallback is deprecated); a window under Xvfb had none on 157 and 159. With --enable-unsafe-swiftshader, as stealth
+// has it, all four had WebGL 1 and 2 (SwiftShader).
+test("without stealth, the machine's Chrome asks for WebGL in software, headless, the headless shell and a window, so a page has WebGL where the machine has no GPU (PP-664)", async () => {
+    const headless = launchScript();
+
+    assert.match(headless, /\*chrome-headless-shell\*\) H="--disable-gpu --enable-unsafe-swiftshader";;/);
+    assert.match(headless, /\*\) H="--headless=new --disable-gpu --enable-unsafe-swiftshader";;/);
+    assert.match(launchScript({ mode: "window", windows: true }), new RegExp(`PI_FLAGS="${WINDOW_FLAGS} --enable-unsafe-swiftshader"`));
+
+    // With stealth it comes once, from its flags (your Chrome, user mode, has none: browser-real-chrome).
+    const times = (line: string) => line.split("--enable-unsafe-swiftshader").length - 1;
+
+    assert.equal(times(/\*\) H="--headless=new[^"]*"/.exec(launchScript({ stealth: true }))![0]), 1);
+    assert.equal(times(new RegExp(`H="${WINDOW_FLAGS}[^"]*"`).exec(launchScript({ stealth: true, mode: "window" }))![0]), 1);
+
+    for (const mode of ["headless", "window"] as const) {
+        const box = machine("chrome");
+
+        try {
+            const started = await run(launchScript({ mode, prepare: "export DISPLAY=:99" }), box.home, box.path);
+
+            assert.equal(started.code, 0, started.out);
+            assert.ok(box.args().split("\n").includes("--enable-unsafe-swiftshader"), `${mode}: ${box.args()}`);
+        } finally {
+            await run("pkill -f -- \"$HOME/.pi/mobile/browser/profile\"; true", box.home, box.path);
+        }
+    }
 });
 
 test("window mode refuses without a display, and with only the headless shell, saying what to do", async () => {
@@ -196,7 +227,7 @@ test("on Windows, window mode starts Chrome in the signed-in desktop session thr
     assert.ok(!/Password|Highest|SYSTEM/.test(powershell), "no password, not elevated, never SYSTEM");
     assert.match(powershell, /exit 21 \}/);
     assert.match(powershell, /LogonUI .* exit 23 \}/);
-    assert.match(script, new RegExp(`PI_FLAGS="${WINDOW_FLAGS}"`));
+    assert.match(script, new RegExp(`PI_FLAGS="${WINDOW_FLAGS} --enable-unsafe-swiftshader"`));
     assert.match(script, /cygpath -w "\$P\/profile"/);
     // Not started by Git Bash itself, which runs in session 0.
     assert.ok(!script.includes('"$C" $H $F'), "no Chrome started from the ssh session");

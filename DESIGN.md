@@ -3744,7 +3744,9 @@ so Pi changes them through the settings tools; "the last session" is the one the
     Machines and `setting_change`, through `setMachineBrowserMode`, which stops its Chrome so the next action starts it
     in the new mode; the launch script also restarts a Chrome whose `~/.pi/mobile/browser/mode` differs). The same
     Chrome search and profile, without `--headless` and `--disable-gpu`, with `--disable-backgrounding-occluded-windows
-    --disable-renderer-backgrounding --disable-background-timer-throttling`. Only a real Chrome, Chromium or Edge: the
+    --disable-renderer-backgrounding --disable-background-timer-throttling`. Without stealth, headless or a window, also
+    `--enable-unsafe-swiftshader` (PP-664): on a machine with no GPU, `--disable-gpu` alone left Chrome 159 headless no
+    WebGL at all (157 fell back to SwiftShader, deprecated) and a window none on 157 or 159, measured. Only a real Chrome, Chromium or Edge: the
     headless shell exits 8. Linux: computer control's desktop setup line runs first (`ComputerControl.prepareOf`), and
     no `DISPLAY` or `WAYLAND_DISPLAY` exits 7. Windows: sshd's commands run in session 0, so Git Bash registers a
     one-shot task "pi-phone browser" as the user (Interactive, Limited: no password, not elevated, no trigger) whose

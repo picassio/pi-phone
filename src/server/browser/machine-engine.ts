@@ -512,7 +512,11 @@ export function launchScript({ mode = "headless", windows = false, prepare = "",
 
     // With stealth (PP-619): its flags, and no --disable-gpu (it makes WebGL software, which no person's Chrome has).
     const flag = `${featuresFlag(features)}${stealth && !user ? ` ${shellFlags(STEALTH_FLAGS)}` : ""}${through === "" ? "" : ` --proxy-server=${through}`}`;
-    const gpu = stealth ? "" : " --disable-gpu";
+    // Without it (PP-664): WebGL in software asked for, as stealth's flags ask for it. Measured on a machine with no GPU,
+    // --disable-gpu alone gave Chrome 159 headless no WebGL at all (157 still fell back to SwiftShader, deprecated), and a
+    // window none on 157 or 159; a real GPU is used as it is.
+    const software = stealth ? "" : " --enable-unsafe-swiftshader";
+    const gpu = stealth ? "" : ` --disable-gpu${software}`;
     // A headless one's screen too, for every frame (PP-630).
     const headless = stealth ? ` ${shellFlags(HEADLESS_STEALTH_FLAGS)}` : "";
     // The user data dir Chrome runs on: pi-phone's own profile, or your Chrome's copy.
@@ -630,7 +634,7 @@ export function launchScript({ mode = "headless", windows = false, prepare = "",
                   ...copy,
                   user
                       ? `export PI_CHROME="$(cygpath -w "$C")" PI_PROFILE="$(cygpath -w "${dir}")" PI_PORT="$PORT"`
-                      : `export PI_CHROME="$(cygpath -w "$C")" PI_PROFILE="$(cygpath -w "${dir}")" PI_FLAGS="${WINDOW_FLAGS}${flag}"`,
+                      : `export PI_CHROME="$(cygpath -w "$C")" PI_PROFILE="$(cygpath -w "${dir}")" PI_FLAGS="${WINDOW_FLAGS}${software}${flag}"`,
                   `powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ${encodePowerShell(windowsWindowCommands(user))} >"$P/chrome.log" 2>&1 </dev/null`,
                   "W=$?",
                   `if [ $W -eq ${LAUNCH_EXIT.notLoggedOn} ]; then echo notloggedon; exit ${LAUNCH_EXIT.notLoggedOn}; fi`,
@@ -657,7 +661,7 @@ export function launchScript({ mode = "headless", windows = false, prepare = "",
                       : [
                             // Chrome refuses to run as root with its sandbox; the headless shell is headless already.
                             'F=""; [ "$(id -u 2>/dev/null)" = "0" ] && F="--no-sandbox"',
-                            window ? `H="${WINDOW_FLAGS}${flag}"` : `case "$C" in *chrome-headless-shell*) H="${gpu.trim()}${flag}${headless}";; *) H="--headless=new${gpu}${flag}${headless}";; esac`,
+                            window ? `H="${WINDOW_FLAGS}${software}${flag}"` : `case "$C" in *chrome-headless-shell*) H="${gpu.trim()}${flag}${headless}";; *) H="--headless=new${gpu}${flag}${headless}";; esac`,
                             'S=""; command -v setsid >/dev/null 2>&1 && S=setsid',
                             "start() {",
                             '  ( $S "$C" $H $F --remote-debugging-port=0 --user-data-dir="$P/profile" --no-first-run --no-default-browser-check ${AGENT:+"--user-agent=$AGENT"} about:blank >"$P/chrome.log" 2>&1 </dev/null & echo $! >"$P/chrome.pid" )',
