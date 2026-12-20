@@ -12,6 +12,11 @@
  * core (`indexPace`): less still while Pi works. Each conversation's high-water mark (the last entry read) is kept with
  * its rows, in the same transaction, so a build resumes where it stopped after a restart. A lost or corrupt index file
  * is made again from nothing; the storage is never touched.
+ *
+ * A conversation that gets entries is kept in `pending` until the build has read them (PP-594): a restart (an app update)
+ * reads only those, and counts every other conversation with a mark read at once. Before, a start checked every
+ * conversation again, one read of the storage each, paced: the count fell to what it had checked ("652 of 1197") and
+ * rose a few a minute while Pi worked.
  */
 import { existsSync, mkdirSync, rmSync, statSync } from "node:fs";
 import { dirname } from "node:path";
@@ -297,6 +302,7 @@ export type IndexedRow = Omit<IndexHit, "conversation" | "folder"> & { size: num
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
 CREATE TABLE IF NOT EXISTS marks (conversation INTEGER PRIMARY KEY, entry INTEGER NOT NULL) STRICT;
+CREATE TABLE IF NOT EXISTS pending (conversation INTEGER PRIMARY KEY) STRICT;
 CREATE TABLE IF NOT EXISTS rows (
     id INTEGER PRIMARY KEY,
     conversation INTEGER NOT NULL,
@@ -377,6 +383,22 @@ export class SessionIndex {
                 throw new VersionError(`it is of version ${version}, not ${VERSION}`);
             }
 
+            // An index from before `pending` (PP-594) kept no record of what changed: each conversation it has is checked
+            // once, as the start before it did, in the same transaction that says it keeps the record from now on.
+            if (db.prepare("SELECT value FROM meta WHERE key = 'pending'").get() === undefined) {
+                db.exec("BEGIN IMMEDIATE");
+
+                try {
+                    db.exec("INSERT OR IGNORE INTO pending (conversation) SELECT conversation FROM marks");
+                    db.exec("INSERT INTO meta (key, value) VALUES ('pending', '1')");
+                    db.exec("COMMIT");
+                } catch (error) {
+                    db.exec("ROLLBACK");
+
+                    throw error;
+                }
+            }
+
             return db;
         } catch (error) {
             db.close();
@@ -418,8 +440,28 @@ export class SessionIndex {
         return new Map(rows.map((row) => [row.conversation, row.entry]));
     }
 
-    /** Add a batch of one conversation's rows and move its mark, in one transaction. */
-    write(conversation: number, folder: string, rows: readonly (IndexRow & { entry: number })[], mark: number): void {
+    /** The conversations with entries the build has not read yet, as the index last knew them. */
+    pending(): Set<number> {
+        const rows = this.#open.prepare("SELECT conversation FROM pending").all() as { conversation: number }[];
+
+        return new Set(rows.map((row) => row.conversation));
+    }
+
+    /** A conversation got entries the build has not read: it stays to read after a restart until it is read. */
+    markPending(conversation: number): void {
+        writer(this.#open, "INSERT OR IGNORE INTO pending (conversation) VALUES (?)").run(conversation);
+    }
+
+    /** A conversation's entries are all read. */
+    settle(conversation: number): void {
+        writer(this.#open, "DELETE FROM pending WHERE conversation = ?").run(conversation);
+    }
+
+    /**
+     * Add a batch of one conversation's rows and move its mark, in one transaction, with whether it is `pending`: not
+     * `settled` (more entries after the mark, or a commit came meanwhile), a restart reads on from the mark.
+     */
+    write(conversation: number, folder: string, rows: readonly (IndexRow & { entry: number })[], mark: number, settled: boolean): void {
         const db = this.#open;
         const addRow = writer(db, "INSERT INTO rows (conversation, entry, part, at, kind, role, who, tool, folder, size) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
         const addWords = writer(db, "INSERT INTO words (rowid, body) VALUES (?, ?)");
@@ -434,6 +476,7 @@ export class SessionIndex {
             }
 
             writer(db, "INSERT INTO marks (conversation, entry) VALUES (?, ?) ON CONFLICT (conversation) DO UPDATE SET entry = excluded.entry").run(conversation, mark);
+            writer(db, settled ? "DELETE FROM pending WHERE conversation = ?" : "INSERT OR IGNORE INTO pending (conversation) VALUES (?)").run(conversation);
             db.exec("COMMIT");
         } catch (error) {
             db.exec("ROLLBACK");
@@ -454,6 +497,7 @@ export class SessionIndex {
                 writer(db, "DELETE FROM words WHERE rowid IN (SELECT id FROM rows WHERE conversation = ?)").run(conversation);
                 removed += Number(writer(db, "DELETE FROM rows WHERE conversation = ?").run(conversation).changes);
                 writer(db, "DELETE FROM marks WHERE conversation = ?").run(conversation);
+                writer(db, "DELETE FROM pending WHERE conversation = ?").run(conversation);
             }
 
             db.exec("COMMIT");
@@ -616,6 +660,8 @@ export class SessionIndexer {
     /** Bumped when a conversation gets entries while a batch of it runs: it stays queued. */
     readonly #changed = new Map<number, number>();
     #marks = new Map<number, number>();
+    /** What the index file keeps as `pending`: conversations with a mark and entries after it not read yet. */
+    #pending = new Set<number>();
     #targets = new Map<number, IndexTarget>();
     #timer: NodeJS.Timeout | undefined;
     /** A batch of the build runs: a commit meanwhile arms no other. */
@@ -643,14 +689,32 @@ export class SessionIndexer {
         this.#schedule(indexPace.startMs);
     }
 
-    /** Every conversation queued again, with the marks the index holds. */
+    /**
+     * The marks the index holds, and the queue: every conversation without a mark, and those `pending` (PP-594); the
+     * others are up to date at once. What was queued before (a commit before the index opened) stays, kept as pending.
+     */
     #reload(): void {
         this.#marks = this.index.marks();
+        this.#pending = this.index.pending();
         this.#targets = new Map(this.#source.conversations().map((target) => [target.id, target]));
         this.#passed = false;
 
+        for (const id of this.#queue.keys()) {
+            this.#keepPending(id);
+        }
+
         for (const target of this.#targets.values()) {
-            this.#queue.set(target.id, target.order);
+            if (!this.#marks.has(target.id) || this.#pending.has(target.id)) {
+                this.#queue.set(target.id, target.order);
+            }
+        }
+    }
+
+    /** Keep in the index file that a conversation with a mark has entries to read: a restart reads them. */
+    #keepPending(id: number): void {
+        if (this.#marks.has(id) && !this.#pending.has(id)) {
+            this.index.markPending(id);
+            this.#pending.add(id);
         }
     }
 
@@ -662,6 +726,16 @@ export class SessionIndexer {
 
         this.#changed.set(id, (this.#changed.get(id) ?? 0) + 1);
         this.#queue.set(id, this.#targets.get(id)?.order ?? Date.now());
+
+        // Kept at once, before the build reads it: an update may stop the app before then. Before the index opens, the
+        // start keeps it (`#reload`). A commit's listener must not throw: a corrupt index is made again by the build.
+        if (this.#started) {
+            try {
+                this.#keepPending(id);
+            } catch (error) {
+                this.#log(`session search: a change not kept: ${error instanceof Error ? error.message : String(error)}`);
+            }
+        }
         // The pass this ends takes out what is no longer known, as the first did.
         this.#passed = false;
 
@@ -790,21 +864,33 @@ export class SessionIndexer {
         }
 
         const writeStart = performance.now();
+        const done = !more;
+        // Read to its end, and no commit came meanwhile: it leaves the queue and `pending`.
+        const settled = done && (this.#changed.get(id) ?? 0) === version;
+        const wrote = (last !== undefined && this.#marks.get(id) !== last) || !this.#marks.has(id);
 
         if (last !== undefined && this.#marks.get(id) !== last) {
-            this.index.write(id, target.folder, rows, last);
+            this.index.write(id, target.folder, rows, last, settled);
             this.#marks.set(id, last);
         } else if (!this.#marks.has(id)) {
             // Nothing in it yet: marked where its own entries start, so it counts as read.
-            this.index.write(id, target.folder, [], after);
+            this.index.write(id, target.folder, [], after, settled);
             this.#marks.set(id, after);
+        } else if (settled && this.#pending.has(id)) {
+            this.index.settle(id);
         }
 
         const writeMs = performance.now() - writeStart;
-        const done = !more;
 
-        if (done && (this.#changed.get(id) ?? 0) === version) {
+        if (settled) {
             this.#queue.delete(id);
+            this.#pending.delete(id);
+        } else if (wrote) {
+            // The write above kept it as pending, in its transaction.
+            this.#pending.add(id);
+        } else {
+            // Kept by `changed` already: written again only if it was not.
+            this.#keepPending(id);
         }
 
         const stats = this.stats;
@@ -860,6 +946,7 @@ export class SessionIndexer {
         for (const id of ids) {
             this.#queue.delete(id);
             this.#marks.delete(id);
+            this.#pending.delete(id);
             this.#targets.delete(id);
         }
 

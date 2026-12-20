@@ -321,3 +321,32 @@ test("the build reads in short batches, at a small share of the time, and search
         Object.assign(indexPace, pace);
     }
 });
+
+test("after a restart (an app update) the index counts every session read at once and reads none again (PP-594)", async () => {
+    await search().indexer.drain();
+    const total = search().indexer.progress().total;
+
+    assert.deepEqual(search().indexer.progress(), { done: total, total });
+    await app.close();
+
+    const pace = { ...indexPace };
+    const lines: string[] = [];
+
+    // As in the app: the build waits a minute, so what the start counts is what the index file says.
+    indexPace.startMs = 60_000;
+
+    try {
+        app = await openApp(scriptedModel(route, { contextWindow: 1_000_000 }), data, undefined, { log: (line: string) => lines.push(line) });
+        assert.deepEqual(search().indexer.progress(), { done: total, total }, "every session read as the app opens");
+        assert.match(await search().search(reader, { query: "zebrafish" }), /The index is up to date/);
+        await search().indexer.drain();
+        assert.equal(search().indexer.stats.batches, 0, "no conversation read of the storage again");
+        assert.equal(search().indexer.stats.entries, 0, "no entry read again");
+        assert.deepEqual(
+            lines.filter((line) => /made again/.test(line)),
+            [],
+        );
+    } finally {
+        Object.assign(indexPace, pace);
+    }
+});
