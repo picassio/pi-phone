@@ -44,6 +44,11 @@ export type Target = { ref?: string; selector?: string; label?: string; x?: numb
 export type Saved = { url?: string; viewport?: Viewport };
 
 const MAX_LOGS = 300;
+/** What Chromium logs for each request it dropped when the computer's network changed (PP-532). */
+const NETWORK_CHANGED = "net::ERR_NETWORK_CHANGED";
+/** How long the network stays unchanged before a load it broke is asked for again, and how many loads at most. */
+const NETWORK_QUIET_MS = 2500;
+const LOAD_ATTEMPTS = 6;
 /** Frame numbers, for every page: a page opened again goes on from where the last one was. */
 let frameCount = 0;
 /** At most one screencast frame per this many milliseconds. */
@@ -934,13 +939,11 @@ export class BrowserPage {
             // Chromium drops every request in flight when an address on the computer changes, the loopback's too
             // (`net::ERR_NETWORK_CHANGED`: a shared devbox's containers come and go), and the app then stops on "A file
             // of the app did not load" (PP-532: "Timed out waiting for the three cards"). That load says nothing of the
-            // page: it is loaded again, as a person would.
-            const dropped = this.#logs.some(
-                (entry) => entry.seq > seq && entry.text.includes("net::ERR_NETWORK_CHANGED"),
-            );
+            // page: it is loaded again, as a person would, once the network is quiet.
+            const dropped = this.#networkChanged(seq);
             const { cancelled, ...answer } = result;
 
-            if ((!dropped && !cancelled) || options.wait === false || attempt === 3) {
+            if ((!dropped && !cancelled) || options.wait === false || attempt === LOAD_ATTEMPTS) {
                 return answer;
             }
 
@@ -950,6 +953,10 @@ export class BrowserPage {
                     ? `The page moved in its own history while ${url} loaded, and that load never came: loading it again.`
                     : `The computer's network changed while ${url} loaded: loading it again.`,
             );
+
+            if (dropped) {
+                await this.#networkQuiet();
+            }
         }
     }
 
@@ -1043,7 +1050,79 @@ export class BrowserPage {
         return true;
     }
 
+    /** Whether Chromium dropped a request for the computer's network changing since the log line `seq` (PP-532). */
+    #networkChanged(seq: number): boolean {
+        return this.#logs.some((entry) => entry.seq > seq && entry.text.includes(NETWORK_CHANGED));
+    }
+
+    /**
+     * Until the computer's network has not changed for a while (at most 15 s). A container that restarts again and again
+     * changes it in bursts of a few seconds, every 10 to 20 s (PP-668, a devbox: three loads in a row each lost files):
+     * a load asked for again at once lands in the same burst.
+     */
+    async #networkQuiet(): Promise<void> {
+        const started = Date.now();
+        const last = () => this.#logs.findLast((entry) => entry.text.includes(NETWORK_CHANGED))?.at ?? 0;
+
+        while (Date.now() - last() < NETWORK_QUIET_MS && Date.now() - started < 15_000) {
+            await wait(100);
+        }
+    }
+
+    /**
+     * Load the page again; with `wait`, until it has. A load that lost a file to the computer's network changing (a shared
+     * devbox's containers coming and going) leaves the app stopped on "A file of the app did not load": as `navigate`'s,
+     * it is loaded again (PP-668: "Timed out waiting for Pi's browser after a reload", board.js and the fonts lost to
+     * net::ERR_NETWORK_CHANGED).
+     */
     async reload(options: { wait?: boolean; signal?: AbortSignal } = {}): Promise<void> {
+        for (let attempt = 1; ; attempt++) {
+            const seq = this.#logSeq;
+
+            await this.#reload(options);
+
+            if (options.wait === false || attempt === LOAD_ATTEMPTS || !this.#networkChanged(seq)) {
+                return;
+            }
+
+            this.#log("warn", "The computer's network changed while the page loaded again: loading it again.");
+            await this.#networkQuiet();
+        }
+    }
+
+    /**
+     * Run `action`, which makes the page load another document itself (a sign-out's `location.href`), and wait until that
+     * document has loaded. A read sent while the page swaps its document has no answer ("Inspected target navigated or
+     * closed", PP-668), and one sent before the swap reads the document that goes. A load that lost a file to the
+     * computer's network changing is loaded again, as `reload` does. The action's result.
+     */
+    async loads<T>(action: () => Promise<T>, timeoutMs = 30_000): Promise<T> {
+        const seq = this.#logSeq;
+
+        this.#committed.clear();
+        const result = await action();
+        const started = Date.now();
+
+        while (this.#committed.size === 0 || this.#loading) {
+            if (Date.now() - started > timeoutMs) {
+                throw new BrowserError(
+                    this.#committed.size === 0 ? "The page loaded no other document." : "The page's new document did not load in time.",
+                );
+            }
+
+            await wait(20);
+        }
+
+        if (this.#networkChanged(seq)) {
+            this.#log("warn", "The computer's network changed while the page loaded: loading it again.");
+            await this.#networkQuiet();
+            await this.reload();
+        }
+
+        return result;
+    }
+
+    async #reload(options: { wait?: boolean; signal?: AbortSignal }): Promise<void> {
         this.usedAt = Date.now();
         this.#crashed = false;
         const mark = this.#mark();

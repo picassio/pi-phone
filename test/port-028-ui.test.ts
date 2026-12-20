@@ -31,6 +31,14 @@ async function inPage<T>(script: string): Promise<T> {
 const see = (script: string, what: string, timeoutMs?: number) =>
     until(async () => (await inPage<boolean>(script)) === true, what, timeoutMs);
 
+/**
+ * Sign out, as the menu's Sign out does, and wait for the sign-in page it loads: a read of the page while it swaps its
+ * document has no answer ("Inspected target navigated or closed", PP-668).
+ */
+async function signOut(store: string): Promise<void> {
+    await page.loads(() => page.evaluate(`${store}.signOut(); return "null";`));
+}
+
 /** Signed in as the owner, at phone size, on `path`. */
 async function signedIn(path = "/"): Promise<void> {
     await page.setViewport(VIEWPORTS.mobile);
@@ -76,7 +84,7 @@ test("Back after a sign-out loads the page again, signed out, not the conversati
     await see(`return JSON.stringify((await import("/store.js")).store.state.conversationId === ${session})`, "the session open");
     // What only the page kept for Back still has: a page loaded again has none.
     await page.evaluate(`window.keptForBack = true; return "null";`);
-    await page.evaluate(`(await import("/store.js")).signOut(); return "null";`);
+    await signOut(`(await import("/store.js"))`);
     await see(
         `return JSON.stringify(location.pathname === "/" && (await import("/store.js")).store.state.me === null)`,
         "signed out, on the sign-in page",
@@ -322,7 +330,7 @@ test("an ask card keeps its unsent answers through a switch, a reload and the sa
     assert.notEqual(await saved(), null);
     const key = `pocket.ask.${String(app.config.users.find((user) => user.role === "owner")!.id)}.${String(id)}`;
 
-    await page.evaluate(`${store}.signOut(); return "null";`);
+    await signOut(store);
     await see(`return JSON.stringify(localStorage.getItem(${JSON.stringify(key)}) === null && (await import("/store.js")).store.state.me === null)`, "signed out, the answers gone");
     app.approvals.answer(`ask-${id}`, { allow: false, by: "test" });
 });
@@ -381,7 +389,7 @@ test("each session shows again the panel it showed, after a reload and in a new 
 
     await go(b);
     assert.notEqual(await inPage<string | null>(`return JSON.stringify(localStorage.getItem("pocket.layouts.${person}"))`), null);
-    await page.evaluate(`${store}.signOut(); return "null";`);
+    await signOut(store);
     await see(
         `return JSON.stringify(${store}.store.state.me === null && sessionStorage.getItem("pocket.layouts") === null && localStorage.getItem("pocket.layouts.${person}") === null)`,
         "signed out, the layouts gone",

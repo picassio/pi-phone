@@ -199,6 +199,18 @@ await idle(2500);`;
     return out;
 }
 
+/**
+ * A runnable thread's stall, as `stallCause` tells it from the main thread's CPU time over the window: synchronous work
+ * with at least half of it, else runnable but no CPU. The line's figures are rounded to 0.1 s: near half, either.
+ */
+function assertVerdict(cause: string | undefined, cpu: number, of: number, line: string): void {
+    assert.ok(cause === "synchronous work" || cause === "runnable but no CPU", line);
+
+    if (Math.abs(cpu * 2 - of) > 0.15) {
+        assert.equal(cause, cpu * 2 >= of ? "synchronous work" : "runnable but no CPU", line);
+    }
+}
+
 /** The last line of the stall labelled `label`, and its main thread's CPU time and the time it was measured over. */
 function stallEnd(out: string, label: string): { line: string; cpu: number; of: number } {
     const line = out.split("\n").find((each) => each.includes(" runs again after about ") && each.includes(`last started: ${label} (`));
@@ -218,20 +230,27 @@ loopLabel("GET /s/42");
 const until = Date.now() + 3500;
 while (Date.now() < until) {}`);
 
-    assert.match(
-        out,
-        /^pi-phone loop: \d{4}-\d\d-\d\dT[\d:.]+Z the server's event loop has stood still for [23]\.\d s \(since [^)]+\); last started: GET \/s\/42 \(0\.\d s before it stood still\); rss \d+ MB, swap \d+ MB; while still: cpu [\d.]+ s of [\d.]+ s \(sys [\d.]+ s; process [\d.]+ s\), majflt \d+ \(main \d+\), state R \d+.*, GC not known yet, slept 0\.0 s, watch late [\d.]+ s; likely synchronous work$/m,
-    );
+    // A busy thread is runnable (R): with at least half of a core it is synchronous work, with less (a CI runner that gives
+    // the test half a core, build #621: "cpu 1.0 s of 2.0 s") runnable but no CPU. Both are the app's right verdict.
+    const busy = /^pi-phone loop: \d{4}-\d\d-\d\dT[\d:.]+Z the server's event loop has stood still for [23]\.\d s \(since [^)]+\); last started: GET \/s\/42 \(0\.\d s before it stood still\); rss \d+ MB, swap \d+ MB; while still: cpu ([\d.]+) s of ([\d.]+) s \(sys [\d.]+ s; process [\d.]+ s\), majflt \d+ \(main \d+\), state R \d+.*, GC not known yet, slept 0\.0 s, watch late [\d.]+ s; likely (synchronous work|runnable but no CPU)$/m;
+
+    assert.match(out, busy);
+    const [, stillCpu, stillOf, stillCause] = busy.exec(out) ?? [];
+
+    assertVerdict(stillCause, Number(stillCpu), Number(stillOf), out);
     // From the last beat before to the first after: up to a beat (0.5 s) and a timer's slack more than it stood still.
     assert.match(out, /^pi-phone loop: .* runs again after about (3\.[5-9]|4\.\d) s still .*last started: GET \/s\/42 \(0\.\d s before it stood still\)/m);
     const { line, cpu, of } = stallEnd(out, "GET /s/42");
 
     // Measured from the worker's last probe before the stall (up to a second of idling) to its first after. A shared CI
-    // runner gives a 3.5 s busy wait less than all of a core (build #573: 2.8 s of 4.0; build #620: 2.5 s of 4.0). A
-    // sleeping thread has next to none (the test below), so half of the window still tells the two apart.
-    assert.ok(cpu >= 2 && cpu >= of * 0.5, line);
-    // No call was timed in it (PP-612): a busy loop is not blamed on one.
-    assert.match(line, /, state R \d+(, |\s).*; likely synchronous work; sync calls in it: none; no call over 200 ms$/, line);
+    // runner gives a 3.5 s busy wait less than all of a core (build #573: 2.8 s of 4.0; build #620: 2.5 s of 4.0; a busy
+    // neighbour on the same core of a loaded devbox: 0.8 s of 3.6). A sleeping thread has next to none (the test below:
+    // at most 0.3 s), and is asleep (S), not runnable (R).
+    assert.ok(cpu >= 0.5, line);
+    // No call was timed in it (PP-612): a busy loop is not blamed on one. Runnable all along, whatever CPU it got.
+    const [, cause] = /, state R \d+(?:, |\s).*; likely (synchronous work|runnable but no CPU); sync calls in it: none; no call over 200 ms$/.exec(line) ?? [];
+
+    assertVerdict(cause, cpu, of, line);
 });
 
 test("a main thread asleep in a synchronous wait: no CPU time, state S", () => {
