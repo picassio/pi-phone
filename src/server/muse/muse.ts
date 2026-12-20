@@ -11,9 +11,12 @@
  * - Signing in (`muse.signIn`): with `muse.email` and the OTP inbox the secret `muse.otpSecret` names, by itself; else
  *   the sign-in page opens in a session's Browser panel, for the owner to type the code there (`muse.signInDone`).
  * - What Muse says when it makes nothing (a refusal, its rolling 24-hour video quota) comes back verbatim.
+ * - A request Muse took that failed after (its file did not load in the page, PP-672) keeps its chat: the same request
+ *   asked again reads the file there, nothing sent, so no second file is made of the account's quota.
  *
  * Off, none of it exists: no Chrome, no relay, no model listed.
  */
+import { createHash } from "node:crypto";
 import type { BrowserEngine } from "../browser/pi-browser.ts";
 import { type ShowSignIn, SignIns } from "../webauth/login.ts";
 import { WebAuthProfiles } from "../webauth/profiles.ts";
@@ -74,6 +77,21 @@ export type MuseResult = { data: Uint8Array; mimeType: string; text: string; thr
 
 const reason = (signal: AbortSignal | undefined) => (signal?.reason instanceof Error ? signal.reason : new Error("Stopped."));
 
+/** How long a failed request's chat is kept for its retry (Muse's video quota is per 24 hours), and how many at most. */
+const KEEP_MS = 24 * 60 * 60_000;
+const KEEP_MAX = 20;
+
+/** A request as Muse gets it: its kind, its words and its files' bytes, for a retry to find its chat. */
+const requestKey = (kind: string, message: string, files: readonly MuseFile[]): string => {
+    const hash = createHash("sha256").update(`${kind}\n${message}\n`);
+
+    for (const file of files) {
+        hash.update(`${file.mimeType}\n`).update(file.data);
+    }
+
+    return hash.digest("hex");
+};
+
 export class Muse {
     readonly #options: MuseOptions;
     readonly profiles: WebAuthProfiles;
@@ -82,6 +100,8 @@ export class Muse {
     /** The request before the next one (its end): one at a time for the account. */
     #lane: Promise<void> = Promise.resolve();
     #waiting = 0;
+    /** The chats of requests Muse took that failed after, by `requestKey`: a retry reads its file there. */
+    readonly #kept = new Map<string, { thread: string; at: number }>();
 
     constructor(options: MuseOptions) {
         this.#options = options;
@@ -145,15 +165,56 @@ export class Muse {
         }
     }
 
-    async #make(kind: "image" | "video" | "audio", message: string, files: MuseFile[], signal?: AbortSignal, progress?: (step: string) => void): Promise<MuseResult> {
+    async #make(kind: "image" | "video" | "audio", message: string, files: MuseFile[], signal?: AbortSignal, progress?: (step: string) => void, seconds?: number): Promise<MuseResult> {
+        const key = requestKey(kind, message, files);
+
         return this.#turn(
             async () => {
                 const started = this.#now;
-                const made = await this.#site.make({ kind, message, files, ...(signal === undefined ? {} : { signal }), ...(progress === undefined ? {} : { progress }) });
 
-                this.#options.log(`muse: made ${kind} ${made.mimeType} ${made.data.length} bytes in ${Math.round((this.#now - started) / 1000)} s`);
+                for (const [each, kept] of this.#kept) {
+                    if (started - kept.at > KEEP_MS) {
+                        this.#kept.delete(each);
+                    }
+                }
 
-                return { data: made.data, mimeType: made.mimeType, text: made.text, thread: made.thread, ms: this.#now - started };
+                const resume = this.#kept.get(key)?.thread;
+
+                if (resume !== undefined) {
+                    this.#options.log(`muse: reading the ${kind} of the same request again in its chat ${resume}`);
+                }
+
+                try {
+                    const made = await this.#site.make({
+                        kind,
+                        message,
+                        files,
+                        ...(signal === undefined ? {} : { signal }),
+                        ...(progress === undefined ? {} : { progress }),
+                        ...(seconds === undefined ? {} : { seconds }),
+                        ...(resume === undefined ? {} : { resume }),
+                    });
+
+                    this.#kept.delete(key);
+                    this.#options.log(`muse: made ${kind} ${made.mimeType} ${made.data.length} bytes in ${Math.round((this.#now - started) / 1000)} s`);
+
+                    return { data: made.data, mimeType: made.mimeType, text: made.text, thread: made.thread, ms: this.#now - started };
+                } catch (error) {
+                    if (error instanceof MuseError && error.thread !== undefined) {
+                        this.#kept.delete(key);
+                        this.#kept.set(key, { thread: error.thread, at: started });
+
+                        while (this.#kept.size > KEEP_MAX) {
+                            this.#kept.delete(this.#kept.keys().next().value!);
+                        }
+
+                        error.message += ` Muse took the request in its chat ${error.thread}: ask again the same way (the same words and settings) to read its ${kind} there, with nothing new made.`;
+                    } else if (error instanceof MuseError && error.kind === "said") {
+                        this.#kept.delete(key);
+                    }
+
+                    throw error;
+                }
             },
             signal,
             progress,
@@ -184,7 +245,7 @@ export class Muse {
             firstFrame: files.length > 0,
         });
 
-        return this.#make("video", message, files, signal, progress);
+        return this.#make("video", message, files, signal, progress, request.duration);
     }
 
     /** `text` read aloud, in the voice `voice` describes (Muse picks one when none). */

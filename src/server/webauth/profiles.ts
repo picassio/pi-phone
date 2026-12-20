@@ -33,9 +33,12 @@ export interface SiteTab {
 export class CdpTab implements SiteTab {
     readonly #cdp: Cdp;
     #world: number | undefined;
+    /** Put a file where the tab's Chrome reads it (its engine's `stage`): its path there. */
+    readonly #stage: ((name: string, bytes: Uint8Array) => Promise<string>) | undefined;
 
-    constructor(cdp: Cdp) {
+    constructor(cdp: Cdp, stage?: (name: string, bytes: Uint8Array) => Promise<string>) {
         this.#cdp = cdp;
+        this.#stage = stage;
     }
 
     get closed(): boolean {
@@ -137,12 +140,82 @@ export class CdpTab implements SiteTab {
     }
 
     /**
-     * Hear the page's `blob:` responses from now on (PP-667: Muse's files reach its page only as blobs): each one's
-     * address, type and size, until `stop`.
+     * Give files to the page as a person choosing them does (PP-673: Muse takes no files a script puts in its file box):
+     * put where Chrome reads them, then a real click at `at` with the file chooser caught, and the files given to the
+     * field it opened; no click, or none opened, to the file box `field` finds (an expression of an element). Answers
+     * how many were given, or -1 when nothing took them.
      */
-    async hearBlobs(): Promise<{ heard(): { url: string; mimeType: string; size: number }[]; stop(): void }> {
+    async chooseFiles(at: { x: number; y: number } | null, files: readonly { name: string; data: Uint8Array }[], field = 'document.querySelector(\'input[type="file"]\')'): Promise<number> {
+        if (this.#stage === undefined) {
+            throw new Error("This tab cannot be given files.");
+        }
+
+        const paths: string[] = [];
+
+        for (const file of files) {
+            paths.push(await this.#stage(file.name, file.data));
+        }
+
+        if (at !== null) {
+            let off = () => {};
+            const opened = new Promise<{ backendNodeId: number } | undefined>((resolve) => {
+                const timer = setTimeout(() => resolve(undefined), 3000);
+
+                off = this.#cdp.on("Page.fileChooserOpened", (params) => {
+                    clearTimeout(timer);
+                    resolve(params as { backendNodeId: number });
+                });
+            });
+            let chooser: { backendNodeId: number } | undefined;
+
+            // Page's events (the chooser opened) come only with its domain on.
+            await this.#cdp.send("Page.enable", {});
+            await this.#cdp.send("Page.setInterceptFileChooserDialog", { enabled: true });
+
+            try {
+                await this.click(at.x, at.y);
+                chooser = await opened;
+            } finally {
+                off();
+                await this.#cdp.send("Page.setInterceptFileChooserDialog", { enabled: false }).catch(() => {});
+            }
+
+            if (chooser !== undefined) {
+                await this.#cdp.send("DOM.setFileInputFiles", { files: paths, backendNodeId: chooser.backendNodeId });
+
+                return paths.length;
+            }
+        }
+
+        const node = await this.#cdp.send<{ result: { objectId?: string; subtype?: string } }>("Runtime.evaluate", { expression: field, contextId: await this.#worldId() });
+
+        if (node.result.objectId === undefined || node.result.subtype === "null") {
+            return -1;
+        }
+
+        await this.#cdp.send("DOM.setFileInputFiles", { files: paths, objectId: node.result.objectId });
+
+        return paths.length;
+    }
+
+    /**
+     * Hear the page's `blob:` responses from now on (PP-667: Muse's files reach its page only as blobs): each one's
+     * address, type and size, until `stop`; and the bytes the page received meanwhile (its sockets' frames, its loads),
+     * which show a file still coming before its blob is made (PP-672).
+     */
+    async hearBlobs(): Promise<{ heard(): { url: string; mimeType: string; size: number }[]; received(): number; stop(): void }> {
         const heard: { url: string; mimeType: string; size: number }[] = [];
-        const off = this.#cdp.on("Network.responseReceived", (params) => {
+        let received = 0;
+        const frames = this.#cdp.on("Network.webSocketFrameReceived", (params) => {
+            const payload = (params.response as { opcode?: number; payloadData?: string } | undefined)?.payloadData ?? "";
+
+            // A binary frame's payload comes as base64.
+            received += (params.response as { opcode?: number } | undefined)?.opcode === 2 ? Math.floor((payload.length * 3) / 4) : payload.length;
+        });
+        const data = this.#cdp.on("Network.dataReceived", (params) => {
+            received += Number(params.dataLength) || 0;
+        });
+        const responses = this.#cdp.on("Network.responseReceived", (params) => {
             const response = params.response as { url?: string; mimeType?: string; headers?: Record<string, string> } | undefined;
 
             if (typeof response?.url === "string" && response.url.startsWith("blob:") && !heard.some((each) => each.url === response.url)) {
@@ -154,7 +227,15 @@ export class CdpTab implements SiteTab {
 
         await this.#cdp.send("Network.enable", {});
 
-        return { heard: () => [...heard], stop: off };
+        return {
+            heard: () => [...heard],
+            received: () => received,
+            stop: () => {
+                frames();
+                data();
+                responses();
+            },
+        };
     }
 }
 
@@ -212,7 +293,7 @@ export class WebAuthProfiles {
 
         const busy = this.#signIns.get(site) ?? new Set<string>();
         const id = tabs.find((tab) => !busy.has(tab)) ?? (await engine.newTab({ width: 1280, height: 800 }));
-        const tab = new CdpTab(await engine.connect(id));
+        const tab = new CdpTab(await engine.connect(id), (name, bytes) => engine.stage(name, bytes));
 
         this.#work.set(site, { id, tab });
 

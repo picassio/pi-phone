@@ -166,6 +166,18 @@ export const VIEWER_MEDIA = `(() => {
     return media.filter((each) => each.src.startsWith("blob:")).sort((a, b) => b.size - a.size);
 })()`;
 
+/**
+ * What the open viewer shows while its file loads (PP-672): its players' sources, readiness and what they buffered, and
+ * its progress bars' values, as one string: when it changes, the file is still coming.
+ */
+export const VIEWER_STATE = `(() => {
+    const root = document.querySelector('[role="dialog"]') ?? document;
+    const players = [...root.querySelectorAll("video, audio")].map((each) => [each.currentSrc.slice(0, 80), each.readyState, each.buffered.length > 0 ? Math.round(each.buffered.end(each.buffered.length - 1)) : 0]);
+    const bars = [...root.querySelectorAll('[role="progressbar"], progress')].map((each) => each.getAttribute("aria-valuenow") ?? String(each.value ?? ""));
+
+    return JSON.stringify([players, bars, root.querySelectorAll('[aria-busy="true"]').length]);
+})()`;
+
 /** Close the viewer (its Close button), and pause what plays. */
 export const CLOSE_VIEWER = `(() => {
     document.querySelector('[role="dialog"] button[aria-label="Close"]')?.click();
@@ -197,41 +209,36 @@ export const blobPart = (start: number, end: number): string => `(async () => {
 export const FORGET_BLOB = "(() => { delete globalThis.__piMuse; return true; })()";
 
 /**
- * Give the composer's file box `files` (base64, a name and a type each), as a person choosing them would: a change it
- * hears. Answers how many it took, or -1 when there is no file box.
+ * Where the composer's "Attach file" button is, in view, for a real click (PP-673): Muse takes files only as a person's
+ * chosen ones (files a script puts in its file box are not taken: "took 0 of 1", live); null when there is none.
  */
-export const attachFiles = (files: readonly { name: string; mimeType: string; base64: string }[]): string => `(() => {
-    const input = document.querySelector('[data-hatch-composer-chrome] input[type="file"]') ?? document.querySelector('input[type="file"]');
+export const ATTACH_BUTTON = `(() => {
+    const root = document.querySelector("[data-hatch-composer-chrome]") ?? document;
+    const button = [...root.querySelectorAll('button, [role="button"]')].find((each) => /^attach( a)? files?$/i.test((each.getAttribute("aria-label") ?? each.innerText ?? "").trim()) && !each.disabled);
 
-    if (input === null) {
-        return -1;
+    if (button === undefined) {
+        return null;
     }
 
-    const transfer = new DataTransfer();
+    button.scrollIntoView({ block: "center", behavior: "instant" });
 
-    for (const file of ${JSON.stringify(files)}) {
-        const binary = atob(file.base64);
-        const bytes = new Uint8Array(binary.length);
+    const box = button.getBoundingClientRect();
 
-        for (let at = 0; at < binary.length; at++) {
-            bytes[at] = binary.charCodeAt(at);
-        }
-
-        transfer.items.add(new File([bytes], file.name, { type: file.mimeType }));
-    }
-
-    input.files = transfer.files;
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-    input.dispatchEvent(new Event("change", { bubbles: true }));
-
-    return input.files.length;
+    return box.width === 0 || box.bottom > innerHeight || box.top < 0 ? null : { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 })()`;
 
-/** Whether the composer shows attachments still uploading: any of its parts busy, or a progress bar. */
-export const COMPOSER_UPLOADING = `(() => {
-    const row = document.querySelector("[data-hatch-composer-input-row]")?.parentElement ?? document.body;
+/** The composer's file box itself (an element, not a value): for files given to it as chosen when no button opens it. */
+export const FILE_FIELD = `document.querySelector('[data-hatch-composer-chrome] input[type="file"]') ?? document.querySelector('input[type="file"]')`;
 
-    return { busy: row.querySelector('[aria-busy="true"], [role="progressbar"]') !== null, previews: row.querySelectorAll("img").length };
+/**
+ * Whether the composer shows attachments still uploading (any of its parts busy, or a progress bar), and how many it
+ * shows: each file's chip ("<name> Remove attachment", live) or preview.
+ */
+export const COMPOSER_UPLOADING = `(() => {
+    const row = document.querySelector("[data-hatch-composer-chrome]") ?? document.querySelector("[data-hatch-composer-input-row]")?.parentElement ?? document.body;
+    const chips = [...row.querySelectorAll('button, [role="button"]')].filter((each) => /remove attachment/i.test(each.getAttribute("aria-label") ?? each.innerText ?? "")).length;
+
+    return { busy: row.querySelector('[aria-busy="true"], [role="progressbar"]') !== null, previews: Math.max(chips, row.querySelectorAll("img").length) };
 })()`;
 
 /** The messages of a request: those not among `before`, in order. */
