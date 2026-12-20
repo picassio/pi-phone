@@ -25,6 +25,10 @@ import {
     SNAPSHOT,
     VIEWER_MEDIA,
 } from "../src/server/muse/page.ts";
+// Scripts PP-672 and PP-673 added, read by name: the tests load (and fail one by one) on the code before them too.
+import * as scripts from "../src/server/muse/page.ts";
+
+const { ATTACH_BUTTON, VIEWER_STATE } = scripts as Partial<typeof scripts>;
 import { type HeardBlob, MuseError, museMessage, MuseSite, type MuseTab, NEW_THREAD } from "../src/server/muse/site.ts";
 import { codeOf, fetchCode } from "../src/server/muse/otp.ts";
 import { checkGcloud, gcloudLine, parseRelay, Relay } from "../src/server/muse/relay.ts";
@@ -58,13 +62,58 @@ class FakeMuse implements MuseTab {
     #listening = false;
     #kept: Uint8Array | undefined;
     script: Script = () => {};
+    navigations: string[] = [];
+    /**
+     * The next new chat's page is slow, as Muse's was for the first request of a batch (PP-671): no composer for
+     * `loadMs`; then for `deafMs` its Enter sends nothing (the page does not listen yet), and when it gets ready it
+     * empties its composer.
+     */
+    cold: { loadMs: number; deafMs: number } | undefined;
+    #loadingUntil = 0;
+    #deafUntil = 0;
+    #ready = true;
+    /**
+     * The file opened comes over Muse's socket for `ms` before its blob is made (PP-672: a 30 s video, 89 MB, ~40 s);
+     * with `progress`, its bytes reach the page all along.
+     */
+    slowFile: { ms: number; progress: boolean } | undefined;
+    #due: { at: number; from: number; size: number; progress: boolean; blobs: HeardBlob[] } | undefined;
 
     async navigate(url: string): Promise<void> {
         this.url = url;
+        this.navigations.push(url);
+        // A new document: nothing typed.
+        this.composer = "";
 
         if (url === NEW_THREAD) {
             this.messages = [];
             this.sentAt = undefined;
+
+            if (this.cold !== undefined) {
+                this.#loadingUntil = this.now + this.cold.loadMs;
+                this.#deafUntil = this.#loadingUntil + this.cold.deafMs;
+                this.#ready = false;
+                this.cold = undefined;
+            }
+        }
+    }
+
+    /** The slow page gets ready: what was typed before goes. */
+    #tick(): void {
+        if (!this.#ready && this.now >= this.#deafUntil) {
+            this.#ready = true;
+            this.composer = "";
+        }
+    }
+
+    get #loading(): boolean {
+        return this.now < this.#loadingUntil;
+    }
+
+    #flush(): void {
+        if (this.#due !== undefined && this.now >= this.#due.at) {
+            this.#heard.push(...this.#due.blobs);
+            this.#due = undefined;
         }
     }
 
@@ -73,21 +122,27 @@ class FakeMuse implements MuseTab {
     }
 
     #answer(expression: string): unknown {
+        this.#tick();
+
         if (expression === SNAPSHOT) {
             if (this.sentAt !== undefined) {
                 this.script(this, this.now - this.sentAt);
             }
 
-            return structuredClone({ url: this.url, step: this.step, busy: this.busy, messages: this.messages, alert: "" });
+            return structuredClone({ url: this.url, step: this.#loading ? "loading" : this.step, busy: this.busy, messages: this.#loading ? [] : this.messages, alert: "" });
         }
 
         if (expression === FOCUS_COMPOSER) {
             this.focused = "composer";
-            return this.step === "chat";
+            return this.step === "chat" && !this.#loading;
         }
 
         if (expression === COMPOSER_VALUE) {
             return this.composer.trim();
+        }
+
+        if (VIEWER_STATE !== undefined && expression === VIEWER_STATE) {
+            return "[]";
         }
 
         if (expression === FOCUS_EMAIL) {
@@ -116,9 +171,13 @@ class FakeMuse implements MuseTab {
             return [];
         }
 
+        if (ATTACH_BUTTON !== undefined && expression === ATTACH_BUTTON) {
+            return this.step === "chat" ? { x: 612, y: 700 } : null;
+        }
+
+        // Files a script puts in the composer's file box: Muse takes none ("took 0 of 1", live 2026-12-20, PP-673).
         if (expression.includes("new DataTransfer()")) {
-            this.attached = expression.split('"base64":').length - 1;
-            return this.attached;
+            return 0;
         }
 
         const opened = /data-message-id"\) === "([^"]+)"\);[\s\S]*querySelectorAll\('\[data-testid\^="hatch-chat-attachment-presentation-"\]'\)\[(\d+)\]/.exec(expression);
@@ -130,9 +189,17 @@ class FakeMuse implements MuseTab {
                 return "";
             }
 
-            // The viewer loads the preview again, then the full file.
+            // The viewer loads the preview again, then the full file (after `slowFile.ms`, when set).
             if (this.#listening) {
-                this.#heard.push({ url: "blob:https://muse.ai/preview", mimeType: "image/webp", size: Math.min(42_000, this.blobs.get(url)!.data.length) }, { url, mimeType: this.blobs.get(url)!.type, size: this.blobs.get(url)!.data.length });
+                const size = this.blobs.get(url)!.data.length;
+                const blobs = [{ url: "blob:https://muse.ai/preview", mimeType: "image/webp", size: Math.min(42_000, size) }, { url, mimeType: this.blobs.get(url)!.type, size }];
+
+                if (this.slowFile === undefined) {
+                    this.#heard.push(...blobs);
+                } else {
+                    this.#heard.push(blobs[0]!);
+                    this.#due = { at: this.now + this.slowFile.ms, from: this.now, size, progress: this.slowFile.progress, blobs: [blobs[1]!] };
+                }
             }
 
             return "Open";
@@ -158,6 +225,8 @@ class FakeMuse implements MuseTab {
     }
 
     async insertText(text: string): Promise<void> {
+        this.#tick();
+
         if (this.focused === "composer") {
             this.composer += text;
         } else if (this.focused === "email") {
@@ -169,7 +238,10 @@ class FakeMuse implements MuseTab {
     }
 
     async press(key: "Enter" | "Escape"): Promise<void> {
-        if (key !== "Enter") {
+        this.#tick();
+
+        // Not listening yet: Enter sends nothing.
+        if (key !== "Enter" || this.now < this.#deafUntil) {
             return;
         }
 
@@ -187,6 +259,21 @@ class FakeMuse implements MuseTab {
         }
     }
 
+    /** The files the composer took, by name, as its chips show them. */
+    chosen: string[] = [];
+
+    /** Only a real click on "Attach file" opens the file chooser; the files given to it show as chips. */
+    async chooseFiles(at: { x: number; y: number } | null, files: readonly { name: string; data: Uint8Array }[]): Promise<number> {
+        if (at?.x !== 612 || at.y !== 700) {
+            return -1;
+        }
+
+        this.chosen.push(...files.map((each) => `${each.name} (${each.data.length} bytes)`));
+        this.attached = this.chosen.length;
+
+        return files.length;
+    }
+
     clicks: string[] = [];
 
     async click(x: number, y: number): Promise<void> {
@@ -198,11 +285,20 @@ class FakeMuse implements MuseTab {
         }
     }
 
-    async hearBlobs(): Promise<{ heard(): HeardBlob[]; stop(): void }> {
+    async hearBlobs(): Promise<{ heard(): HeardBlob[]; received(): number; stop(): void }> {
         this.#heard = [];
+        this.#due = undefined;
         this.#listening = true;
 
-        return { heard: () => [...this.#heard], stop: () => (this.#listening = false) };
+        return {
+            heard: () => {
+                this.#flush();
+                return [...this.#heard];
+            },
+            // The file's bytes as they come, when the socket shows them.
+            received: () => (this.#due?.progress === true ? Math.floor(this.#due.size * Math.min(1, (this.now - this.#due.from) / (this.#due.at - this.#due.from))) : 0),
+            stop: () => (this.#listening = false),
+        };
     }
 
     /** Muse answers in words, then (after `ms`) sends a file of `kind`. */
@@ -508,6 +604,214 @@ test("one request at a time for the account: the next waits for the one before t
     await second;
     assert.deepEqual(fake.sent.map((each) => each.split("\n")[0]), ["Create an image: one", "Create an image: two"]);
     assert.equal(muse.waiting, 0);
+});
+
+/** A video's bytes, `size` long, each its own. */
+const videoBytes = (size: number) => new Uint8Array(size).map((_, index) => (index * 7) % 251);
+
+test("PP-671: three requests at once, the first meeting Muse's slow page (no composer for 35 s; or Enter not taken for 25 s): all three made, each sent once", async () => {
+    const fake = new FakeMuse();
+    const bytes = videoBytes(3000);
+
+    fake.makes("video", bytes, "video/mp4", { ms: 60_000 });
+
+    const muse = museOf(fake);
+    const batch = (names: string[]) => Promise.allSettled(names.map((prompt) => muse.video({ prompt, duration: 6 })));
+    const firstLines = () => fake.sent.map((each) => each.split("\n")[0]!.replace(/^Create an AI video \([^)]*\): /, ""));
+
+    // Batch one (live 11:37): the first's page shows no composer for longer than the 30 s it was given.
+    fake.cold = { loadMs: 35_000, deafMs: 0 };
+
+    const one = await batch(["octopus", "hanoi", "earbuds"]);
+    const sentOne = firstLines();
+
+    // Batch two (live 11:41): the composer shows, but Enter sends nothing for 25 s and the page empties it when ready.
+    fake.sent.length = 0;
+    fake.cold = { loadMs: 0, deafMs: 25_000 };
+
+    const two = await batch(["street", "diver", "market"]);
+    const ended = (results: PromiseSettledResult<unknown>[]) => results.map((each) => (each.status === "fulfilled" ? "made" : String(each.reason)));
+
+    assert.deepEqual({ one: ended(one), two: ended(two) }, { one: ["made", "made", "made"], two: ["made", "made", "made"] });
+    assert.deepEqual(sentOne, ["octopus", "hanoi", "earbuds"], "each sent once, in order");
+    assert.deepEqual(firstLines(), ["street", "diver", "market"], "each sent once: Enter again only while the words were not taken");
+    assert.ok(two.every((each) => each.status === "fulfilled" && Buffer.from(each.value.data).equals(Buffer.from(bytes))));
+});
+
+test("PP-671: a request that comes while gcloud is stopping the idle relay waits for the stop, then starts it again, never through the proxy about to go", async () => {
+    const lines: string[] = [];
+    let running = true;
+    let stopped!: () => void;
+    const gcloudStops = new Promise<void>((resolve) => (stopped = resolve));
+    const spec = { machine: "devbox", gcloud: "gcloud", project: "p", zone: "z", instance: "relay", idleMinutes: 15 };
+    const relay = new Relay({
+        spec: () => spec,
+        run: async (_machine, script) => {
+            lines.push(script.split(" ").slice(1, 4).join(" "));
+
+            if (script.includes(" describe ")) {
+                return { code: 0, out: running ? "RUNNING\n" : "TERMINATED\n" };
+            }
+
+            if (script.includes(" stop ")) {
+                // The VM shuts down while gcloud waits for it: its proxy answers until the end.
+                await gcloudStops;
+                running = false;
+            } else {
+                running = true;
+            }
+
+            return { code: 0, out: "Updated.\n" };
+        },
+        proxyUp: async () => running,
+        log: () => {},
+        sleep: async () => {},
+    });
+    // Its idle time is up: the stop begins.
+    const stopping = relay.stop("idle");
+    const steps: string[] = [];
+    // Muse's page loads through the proxy for a while: the VM must still be up when it is done.
+    const made = relay.use(
+        async () => {
+            await new Promise((resolve) => setTimeout(resolve, 20));
+
+            if (!running) {
+                throw new Error("Muse's page did not load within 30 s.");
+            }
+
+            return "made";
+        },
+        (step) => steps.push(step),
+    );
+
+    await new Promise((resolve) => setImmediate(resolve));
+    stopped();
+    assert.equal(await made, "made");
+    assert.match(await stopping, /is stopped/);
+    assert.deepEqual(lines, ["compute instances stop", "compute instances describe", "compute instances start"], "stopped, then started again for the request");
+    assert.deepEqual(steps, ["the relay is stopping: waiting to start it again", "starting the relay relay", "waiting for the relay's proxy"]);
+    assert.notEqual(relay.stopsAt, undefined, "started by pi-phone again: it stops when idle again");
+    relay.close();
+});
+
+test("PP-672: a big video's blob made slowly in the page is waited for by the length asked, and past it while its bytes keep coming", async () => {
+    const bytes = videoBytes(6_000_000);
+    const thirty = new FakeMuse();
+
+    thirty.makes("video", bytes, "video/mp4", { ms: 120_000 });
+    // A 30 s video (89 MB live): its blob 45 s after the viewer opened, and nothing the socket shows meanwhile.
+    thirty.slowFile = { ms: 45_000, progress: false };
+
+    const made = await site(thirty).make({ kind: "video", message: museMessage({ kind: "video", prompt: "motorbikes", duration: 30 }), seconds: 30 });
+
+    assert.equal(made.mimeType, "video/mp4");
+    assert.ok(Buffer.from(made.data).equals(Buffer.from(bytes)), "the whole file, in parts");
+
+    // A 5 s video waits 45 s; its blob comes at 70 s, but the file's bytes reach the page all along: waited for.
+    const coming = new FakeMuse();
+
+    coming.makes("video", bytes, "video/mp4");
+    coming.slowFile = { ms: 70_000, progress: true };
+    assert.equal((await site(coming).make({ kind: "video", message: "x", seconds: 5 })).data.length, bytes.length);
+
+    // The same, with nothing coming: it stalls, and says how long it waited.
+    const stalled = new FakeMuse();
+
+    stalled.makes("video", bytes, "video/mp4");
+    stalled.slowFile = { ms: 70_000, progress: false };
+    await assert.rejects(
+        site(stalled).make({ kind: "video", message: "x", seconds: 5 }),
+        (error: unknown) => error instanceof MuseError && error.kind === "timeout" && /did not load in the page within 4\d s of opening it/.test(error.message) && error.thread === "https://muse.ai/thread/t-1",
+    );
+});
+
+test("PP-672: a video Muse made that did not load keeps its chat: the same request again reads it there, nothing sent, no second video", async () => {
+    const fake = new FakeMuse();
+    const bytes = videoBytes(5_000_000);
+
+    fake.makes("video", bytes, "video/mp4", { ms: 90_000 });
+    fake.slowFile = { ms: Number.POSITIVE_INFINITY, progress: false };
+
+    const muse = museOf(fake);
+    const asked = { prompt: "a Hanoi street on motorbikes", duration: 30, aspect: "16:9" };
+
+    await assert.rejects(
+        muse.video(asked),
+        (error: unknown) =>
+            error instanceof MuseError &&
+            error.kind === "timeout" &&
+            error.thread === "https://muse.ai/thread/t-1" &&
+            /ask again the same way \(the same words and settings\) to read its video there, with nothing new made/.test(error.message),
+    );
+    assert.equal(fake.sent.length, 1);
+
+    // Another request is made anew, in a chat of its own.
+    fake.slowFile = undefined;
+    await muse.video({ prompt: "something else", duration: 5 });
+    assert.equal(fake.sent.length, 2);
+
+    // The same request again: its chat opened, its video read, nothing sent.
+    const original = fake.navigate.bind(fake);
+
+    fake.navigate = async (url) => {
+        // The kept chat, as Muse shows it again: the request's video in it.
+        if (url === "https://muse.ai/thread/t-1") {
+            fake.url = url;
+            fake.navigations.push(url);
+            fake.messages = [
+                { id: "user-1", role: "user", text: "a Hanoi street", busy: false, media: [] },
+                { id: "reply-1", role: "assistant", text: "Creating it now.", busy: false, media: [] },
+                { id: "file-1", role: "assistant", text: "", busy: false, media: [{ kind: "video", label: "Open it", index: 0 }] },
+            ];
+            fake.sentAt = undefined;
+            return;
+        }
+
+        return original(url);
+    };
+
+    const again = await muse.video(asked);
+
+    assert.equal(fake.sent.length, 2, "nothing sent again");
+    assert.equal(fake.navigations.at(-1), "https://muse.ai/thread/t-1");
+    assert.equal(again.thread, "https://muse.ai/thread/t-1");
+    assert.ok(Buffer.from(again.data).equals(Buffer.from(bytes)), "the video made the first time");
+
+    // Read: a third time makes a new one.
+    await muse.video(asked);
+    assert.equal(fake.sent.length, 3);
+});
+
+test("PP-673: image_generate's images and video_generate's first frame reach Muse as a person attaches them: a real click on Attach file, the files given to its chooser, a chip each", async () => {
+    const fake = new FakeMuse();
+    const muse = museOf(fake);
+    const option = { on: () => true, muse: () => muse };
+    const images = new ImageGen({ codexAuth: async () => undefined, openRouterKey: async () => undefined, custom: () => [], customKey: async () => undefined, setting: () => null, codexMade: () => {}, muse: option });
+    // As live: a 2.5 MB PNG character sheet, and a 197 KB JPG.
+    const png = new Uint8Array(2_500_000).fill(0x50);
+    const jpg = new Uint8Array(197_000).fill(0xd8);
+
+    fake.makes("image", new Uint8Array([0x89, 0x50, 0x4e, 0x47]), "image/png", { words: "Here she is, riding." });
+
+    const made = await images.generate(await images.resolve(MUSE_IMAGE_ID), { prompt: "the same girl riding a bike", inputs: [{ mimeType: "image/png", data: png }], count: 1 });
+
+    assert.equal(made.text, "Here she is, riding.");
+    assert.deepEqual(fake.chosen, ["image-1.png (2500000 bytes)"]);
+    assert.match(fake.sent[0]!, /^Edit the attached image: the same girl riding a bike/);
+
+    await images.generate(await images.resolve(MUSE_IMAGE_ID), { prompt: "again", inputs: [{ mimeType: "image/jpeg", data: jpg }], count: 1 });
+    assert.deepEqual(fake.chosen.at(-1), "image-1.jpg (197000 bytes)");
+
+    const videos = new Videos({ openRouterKey: async () => undefined, askSetting: () => null, muse: option });
+
+    fake.makes("video", videoBytes(4000), "video/mp4");
+
+    const video = await videos.make(await videos.resolveMake(MUSE_VIDEO_ID), { prompt: "she rides off", duration: 5, firstFrame: { mimeType: "image/png", data: png } });
+
+    assert.equal(video.data.length, 4000);
+    assert.deepEqual(fake.chosen.at(-1), "first-frame.png (2500000 bytes)");
+    assert.match(fake.sent.at(-1)!, /Start it from the attached image as its first frame\./);
+    assert.equal(fake.sent.length, 3);
 });
 
 test("muse/muse-image, muse/muse-video and audio_speak's muse are listed only while Muse is on, never as the default", async () => {

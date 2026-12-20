@@ -9,13 +9,14 @@
  */
 import { type AuthState } from "../webauth/types.ts";
 import {
-    attachFiles,
+    ATTACH_BUTTON,
     blobPart,
     CLOSE_VIEWER,
     COMPOSER_UPLOADING,
     COMPOSER_VALUE,
     FOCUS_CODE,
     FOCUS_COMPOSER,
+    FILE_FIELD,
     FOCUS_EMAIL,
     FORGET_BLOB,
     loadBlob,
@@ -27,6 +28,7 @@ import {
     LOG_IN_BUTTON,
     SNAPSHOT,
     VIEWER_MEDIA,
+    VIEWER_STATE,
 } from "./page.ts";
 
 export const MUSE_URL = "https://muse.ai/";
@@ -46,9 +48,24 @@ export interface MuseTab {
     press(key: "Enter" | "Escape"): Promise<void>;
     /** A real mouse click at `x`, `y` (CSS pixels in view): where a script's click does nothing. */
     click(x: number, y: number): Promise<void>;
-    /** Start hearing the page's `blob:` responses: those heard since, and how to stop. */
-    hearBlobs(): Promise<{ heard(): HeardBlob[]; stop(): void }>;
+    /**
+     * Give `files` to the file chooser a real click at `at` opens (none: to the page's file box itself), as a person's
+     * chosen files (PP-673): put where the tab's Chrome reads them first. Answers how many were given, or -1 when nothing
+     * took them (no chooser opened and no file box).
+     */
+    chooseFiles(at: { x: number; y: number } | null, files: readonly MuseFile[], field?: string): Promise<number>;
+    /**
+     * Start hearing the page's `blob:` responses: those heard since, the bytes the page received since (its sockets'
+     * frames and its loads: how a file still coming shows), and how to stop.
+     */
+    hearBlobs(): Promise<{ heard(): HeardBlob[]; received(): number; stop(): void }>;
 }
+
+/** Whether `url` is a new side chat not sent yet (`NEW_THREAD`), its query and hash aside. */
+const isNewThread = (url: string): boolean => url.split(/[?#]/)[0]!.replace(/\/$/, "") === NEW_THREAD;
+
+/** Whether `url` is one of Muse's own threads, sent (`https://muse.ai/thread/<id>`): a request's chat to open again. */
+export const isThread = (url: string): boolean => /^https:\/\/muse\.ai\/thread\/[A-Za-z0-9_-]+\/?$/.test(url.split(/[?#]/)[0]!) && !isNewThread(url);
 
 /**
  * Why a Muse request failed: `signin` (sign in again: app_action muse.signIn), `said` (Muse answered without the file:
@@ -58,13 +75,37 @@ export type MuseErrorKind = "signin" | "said" | "page" | "timeout" | "relay" | "
 
 export class MuseError extends Error {
     readonly kind: MuseErrorKind;
+    /** The request's chat, when Muse took it before it failed: a retry opens it again instead of asking anew (PP-672). */
+    thread: string | undefined;
 
-    constructor(kind: MuseErrorKind, message: string) {
+    constructor(kind: MuseErrorKind, message: string, thread?: string) {
         super(message);
         this.name = "MuseError";
         this.kind = kind;
+        this.thread = thread;
     }
 }
+
+/** How long a new chat's page may take to show its composer, each time it is loaded (Muse's was slower than 30 s, PP-671). */
+export const LOAD_MS = 60_000;
+/** How many times a new chat is opened for a request whose page did not load or did not take the message. */
+const SEND_TRIES = 3;
+/** How long after Enter the request's message may take to show before the chat is opened again. */
+const SENT_MS = 45_000;
+/** How long nothing may come of an Enter before it is pressed again (the page did not take it yet). */
+const NUDGE_MS = 6_000;
+/** How long an emptied composer, with nothing shown of the message, waits before it is given the words again. */
+const RETYPE_MS = 12_000;
+
+/**
+ * How long an opened file may take to load in the page before its progress decides (PP-672): 30 s, and for a video
+ * 3 s more per second asked (a 30 s video was 89 MB: its viewer had the blob after ~40 s, measured).
+ */
+export const readMs = (kind: MuseKind, seconds: number | undefined): number => 30_000 + (kind === "video" ? 3_000 * (seconds ?? 10) : 0);
+/** Past `readMs`, a file still coming (bytes arriving, the viewer changing) is waited for until it stalls this long. */
+const STALL_MS = 20_000;
+/** And at most this many times `readMs`. */
+const READ_CAP = 4;
 
 /** How long each kind may take in all, and how long a reply without its file stays quiet before it counts as final. */
 export const TIMES: Record<MuseKind, { totalMs: number; quietMs: number }> = {
@@ -88,6 +129,10 @@ export type MuseRequest = {
     signal?: AbortSignal;
     /** Told what happens, for a progress line. */
     progress?: (step: string) => void;
+    /** A video's length asked, in seconds: how long its file may take to load. */
+    seconds?: number;
+    /** The chat this request was taken in before (`MuseError.thread`): opened again for its file, nothing sent. */
+    resume?: string;
 };
 
 export type MuseMade = { data: Uint8Array; mimeType: string; text: string; label: string; thread: string };
@@ -331,122 +376,249 @@ export class MuseSite {
         }
     }
 
-    /** One request, in a new side chat: Muse's file, and what it said. */
+    /**
+     * One request, in a new side chat: Muse's file, and what it said. With `resume`, the chat Muse took it in before is
+     * opened again and its file read, nothing sent (no new file made). Once Muse took the request, a failure says its
+     * chat (`MuseError.thread`).
+     */
     async make(request: MuseRequest): Promise<MuseMade> {
-        const { kind, signal } = request;
-        const times = this.#options.times?.[kind] ?? TIMES[kind];
+        const { signal } = request;
         const tab = await this.#options.tab();
         const started = this.#now();
+        let snapshot: MuseSnapshot;
+        let before: string[];
 
-        request.progress?.("opening a new Muse chat");
-        await this.#open(tab, NEW_THREAD);
+        if (request.resume !== undefined) {
+            if (!isThread(request.resume)) {
+                throw new MuseError("page", `Not a Muse chat: ${request.resume}.`);
+            }
 
-        let snapshot = await this.#settled(tab, 30_000, signal);
-
-        if (snapshot.step !== "chat") {
-            throw new MuseError("signin", "Muse is signed out in its profile: sign in again (app_action muse.signIn).");
+            request.progress?.("opening the Muse chat it was made in");
+            snapshot = await this.#load(tab, request.resume, request.progress, signal);
+            // Every message of that chat is the request's.
+            before = [];
+        } else {
+            ({ snapshot, before } = await this.#send(tab, request));
         }
 
-        const before = snapshot.messages.map((each) => each.id);
+        return this.#watch(tab, request, snapshot, before, started);
+    }
 
-        if (request.files !== undefined && request.files.length > 0) {
-            await this.#attach(tab, request.files, signal);
-        }
+    /**
+     * Load `url` until its page shows a step other than loading: a page still loading after `LOAD_MS` is loaded again
+     * (Muse's page can sit loading past 30 s, PP-671), `SEND_TRIES` times at most. Signed out is an error.
+     */
+    async #load(tab: MuseTab, url: string, progress: ((step: string) => void) | undefined, signal?: AbortSignal): Promise<MuseSnapshot> {
+        for (let attempt = 1; ; attempt++) {
+            await this.#open(tab, url);
 
-        if (!(await this.#focus(tab, FOCUS_COMPOSER, signal))) {
-            throw new MuseError("page", "Muse's composer could not be focused.");
-        }
+            try {
+                const snapshot = await this.#settled(tab, LOAD_MS, signal);
 
-        await tab.insertText(request.message);
+                if (snapshot.step !== "chat") {
+                    throw new MuseError("signin", "Muse is signed out in its profile: sign in again (app_action muse.signIn).");
+                }
 
-        if ((await tab.evaluate<string>(COMPOSER_VALUE)) === "") {
-            throw new MuseError("page", "Muse's composer did not take the message.");
-        }
+                return snapshot;
+            } catch (error) {
+                if (!(error instanceof MuseError) || error.kind !== "page" || attempt >= SEND_TRIES) {
+                    throw error;
+                }
 
-        await tab.press("Enter");
-
-        // Sent: the request's own message shows.
-        const sentBy = this.#now() + 20_000;
-
-        for (;;) {
-            await this.#sleep(1000, signal);
-            snapshot = await this.#snapshot(tab);
-
-            if (newMessages(snapshot, before).some((each) => each.role === "user")) {
-                break;
+                progress?.("Muse's page did not load: loading it again");
             }
-
-            if (this.#now() > sentBy) {
-                throw new MuseError("page", `Muse did not take the message${snapshot.alert === "" ? "" : `: ${snapshot.alert}`}.`);
-            }
-        }
-
-        request.progress?.("Muse is working");
-
-        let last = "";
-        let since = this.#now();
-
-        for (;;) {
-            const shape = JSON.stringify([snapshot.busy, newMessages(snapshot, before)]);
-
-            if (shape !== last || snapshot.busy) {
-                last = shape;
-                since = this.#now();
-            }
-
-            const state = outcome(snapshot, before, kind, { since, now: this.#now(), quietMs: times.quietMs });
-
-            if (state.state === "said") {
-                throw new MuseError("said", `Muse made no ${kind === "audio" ? "audio" : kind}. It said: "${state.text}"`);
-            }
-
-            if (state.state === "made") {
-                request.progress?.("reading the file out of the page");
-
-                const file = await this.#read(tab, kind, state.message, state.media.index, signal);
-
-                return { ...file, text: state.text, label: state.media.label, thread: snapshot.url };
-            }
-
-            if (this.#now() - started > times.totalMs) {
-                throw new MuseError("timeout", `Muse did not send the ${kind} within ${Math.round(times.totalMs / 60_000)} minutes. It said so far: "${newMessages(snapshot, before).filter((each) => each.role === "assistant").map((each) => each.text).join("\n") || "nothing"}"`);
-            }
-
-            await this.#sleep(this.#poll, signal);
-            snapshot = await this.#snapshot(tab);
         }
     }
 
-    /** Put `files` in the composer, and wait for their upload. */
-    async #attach(tab: MuseTab, files: readonly MuseFile[], signal?: AbortSignal): Promise<void> {
-        const taken = await tab.evaluate<number>(attachFiles(files.map((file) => ({ name: file.name, mimeType: file.mimeType, base64: Buffer.from(file.data).toString("base64") }))));
+    /**
+     * Send the request in a new side chat: its files, its words, Enter, until its message shows. A page that did not take
+     * it (Enter before the page listens, its composer emptied as it got ready) is given it again, and the chat opened
+     * anew, `SEND_TRIES` times at most; once Muse took it (its message shows, or its chat has an address of its own),
+     * never again.
+     */
+    async #send(tab: MuseTab, request: MuseRequest): Promise<{ snapshot: MuseSnapshot; before: string[] }> {
+        const { signal } = request;
 
-        if (taken !== files.length) {
-            throw new MuseError("page", taken < 0 ? "Muse's composer has no file box." : `Muse's composer took ${taken} of ${files.length} files.`);
+        for (let attempt = 1; ; attempt++) {
+            const last = attempt >= SEND_TRIES;
+
+            request.progress?.(attempt === 1 ? "opening a new Muse chat" : "Muse did not take the message: a new Muse chat again");
+
+            const opened = await this.#load(tab, NEW_THREAD, request.progress, signal);
+            const before = opened.messages.map((each) => each.id);
+
+            if (request.files !== undefined && request.files.length > 0) {
+                await this.#attach(tab, request.files, signal);
+            }
+
+            if (!(await this.#focus(tab, FOCUS_COMPOSER, signal))) {
+                if (last) {
+                    throw new MuseError("page", "Muse's composer could not be focused.");
+                }
+
+                continue;
+            }
+
+            await tab.insertText(request.message);
+
+            if ((await tab.evaluate<string>(COMPOSER_VALUE)) === "") {
+                if (last) {
+                    throw new MuseError("page", "Muse's composer did not take the message.");
+                }
+
+                continue;
+            }
+
+            await tab.press("Enter");
+
+            const sent = await this.#sent(tab, request.message, before, signal);
+
+            if (sent.taken) {
+                return { snapshot: sent.snapshot, before };
+            }
+
+            if (last) {
+                throw new MuseError("page", `Muse did not take the message${sent.snapshot.alert === "" ? "" : `: ${sent.snapshot.alert}`}.`);
+            }
+        }
+    }
+
+    /**
+     * After Enter: taken once the request's message shows, or its chat has an address of its own. Until then,
+     * every `NUDGE_MS` with nothing come of it, the words still in the composer get Enter again, and a composer emptied
+     * (the page got ready and dropped them) gets them again. Not taken within `SENT_MS`: the caller opens a new chat.
+     */
+    async #sent(tab: MuseTab, message: string, before: readonly string[], signal?: AbortSignal): Promise<{ taken: boolean; snapshot: MuseSnapshot }> {
+        const until = this.#now() + SENT_MS;
+        let pressed = this.#now();
+
+        for (;;) {
+            await this.#sleep(1000, signal);
+
+            const snapshot = await this.#snapshot(tab).catch(() => undefined);
+
+            if (snapshot !== undefined && (newMessages(snapshot, before).some((each) => each.role === "user") || isThread(snapshot.url))) {
+                return { taken: true, snapshot };
+            }
+
+            if (this.#now() > until) {
+                return { taken: false, snapshot: snapshot ?? (await this.#snapshot(tab)) };
+            }
+
+            if (snapshot === undefined) {
+                continue;
+            }
+
+            if (snapshot.step === "chat" && this.#now() - pressed >= NUDGE_MS) {
+                const value = await tab.evaluate<string>(COMPOSER_VALUE).catch(() => "");
+
+                if (value === "") {
+                    // Emptied: the page may have taken it and be slow to show it, so a longer while first.
+                    if (this.#now() - pressed < RETYPE_MS || !(await this.#focus(tab, FOCUS_COMPOSER, signal))) {
+                        continue;
+                    }
+
+                    await tab.insertText(message);
+                }
+
+                await tab.press("Enter");
+                pressed = this.#now();
+            }
+        }
+    }
+
+    /**
+     * Watch the request's chat until Muse's file is there (read out of the page), or Muse said why not. A failure once
+     * the chat has its own address says it (`MuseError.thread`), for a retry to read the file there.
+     */
+    async #watch(tab: MuseTab, request: MuseRequest, first: MuseSnapshot, before: readonly string[], started: number): Promise<MuseMade> {
+        const { kind, signal } = request;
+        const times = this.#options.times?.[kind] ?? TIMES[kind];
+        let snapshot = first;
+        let last = "";
+        let since = this.#now();
+
+        request.progress?.("Muse is working");
+
+        try {
+            for (;;) {
+                const shape = JSON.stringify([snapshot.busy, newMessages(snapshot, before)]);
+
+                if (shape !== last || snapshot.busy) {
+                    last = shape;
+                    since = this.#now();
+                }
+
+                const state = outcome(snapshot, before, kind, { since, now: this.#now(), quietMs: times.quietMs });
+
+                if (state.state === "said") {
+                    throw new MuseError("said", `Muse made no ${kind === "audio" ? "audio" : kind}. It said: "${state.text}"`);
+                }
+
+                if (state.state === "made") {
+                    request.progress?.("reading the file out of the page");
+
+                    const file = await this.#read(tab, kind, state.message, state.media.index, request.seconds, signal);
+
+                    return { ...file, text: state.text, label: state.media.label, thread: snapshot.url };
+                }
+
+                if (this.#now() - started > times.totalMs) {
+                    throw new MuseError("timeout", `Muse did not send the ${kind} within ${Math.round(times.totalMs / 60_000)} minutes. It said so far: "${newMessages(snapshot, before).filter((each) => each.role === "assistant").map((each) => each.text).join("\n") || "nothing"}"`);
+                }
+
+                await this.#sleep(this.#poll, signal);
+                snapshot = await this.#snapshot(tab);
+            }
+        } catch (error) {
+            if (error instanceof MuseError && error.kind !== "said" && error.kind !== "signin" && isThread(snapshot.url)) {
+                error.thread ??= snapshot.url;
+            }
+
+            throw error;
+        }
+    }
+
+    /**
+     * Put `files` in the composer as a person chooses them (PP-673): a real click on its "Attach file" with the file
+     * chooser caught, the files given to it (its file box itself when no button opens one); then wait until the composer
+     * shows a chip for each, uploaded.
+     */
+    async #attach(tab: MuseTab, files: readonly MuseFile[], signal?: AbortSignal): Promise<void> {
+        const button = await tab.evaluate<{ x: number; y: number } | null>(ATTACH_BUTTON).catch(() => null);
+        const given = await tab.chooseFiles(button, files, FILE_FIELD);
+
+        if (given < 0) {
+            throw new MuseError("page", "Muse's composer has no Attach file button or file box.");
         }
 
         const until = this.#now() + 90_000;
+        let shown = 0;
 
         for (;;) {
             await this.#sleep(1000, signal);
 
             const state = await tab.evaluate<{ busy: boolean; previews: number }>(COMPOSER_UPLOADING);
 
+            shown = state.previews;
+
             if (!state.busy && state.previews >= files.length) {
                 return;
             }
 
             if (this.#now() > until) {
-                throw new MuseError("page", "Muse did not finish taking the attached files within 90 s.");
+                throw new MuseError("page", state.busy ? "Muse did not finish taking the attached files within 90 s." : `Muse's composer took ${shown} of ${files.length} files.`);
             }
         }
     }
 
     /**
      * Read the file of attachment `index` of message `message`: open it (the viewer, or Play) while the tab hears the
-     * page's `blob:` responses, take the biggest of `kind`, and read it out in parts.
+     * page's `blob:` responses, take the biggest of `kind`, and read it out in parts. The page makes the blob only once
+     * the whole file came over Muse's socket (a 30 s video: 89 MB, PP-672), so it is waited for `readMs` (by the length
+     * asked), and past that while it is still coming (bytes arriving, the viewer changing), until it stalls.
      */
-    async #read(tab: MuseTab, kind: MuseKind, message: string, index: number, signal?: AbortSignal): Promise<{ data: Uint8Array; mimeType: string }> {
+    async #read(tab: MuseTab, kind: MuseKind, message: string, index: number, seconds: number | undefined, signal?: AbortSignal): Promise<{ data: Uint8Array; mimeType: string }> {
         const ears = await tab.hearBlobs();
 
         try {
@@ -455,7 +627,11 @@ export class MuseSite {
             }
 
             let url: string | undefined;
-            const until = this.#now() + 30_000;
+            const opened = this.#now();
+            const patience = readMs(kind, seconds);
+            let moved = opened;
+            let bytes = ears.received();
+            let look = "";
 
             for (;;) {
                 await this.#sleep(1000, signal);
@@ -474,7 +650,17 @@ export class MuseSite {
                     break;
                 }
 
-                if (this.#now() > until) {
+                const now = this.#now();
+                const came = ears.received();
+                const shows = await tab.evaluate<string>(VIEWER_STATE).catch(() => look);
+
+                if (came !== bytes || shows !== look) {
+                    bytes = came;
+                    look = shows;
+                    moved = now;
+                }
+
+                if (now - opened > READ_CAP * patience || (now - opened > patience && now - moved > STALL_MS)) {
                     break;
                 }
             }
@@ -485,7 +671,10 @@ export class MuseSite {
             }
 
             if (url === undefined) {
-                throw new MuseError("page", `Muse's ${kind} did not load in the page when opened.`);
+                const waited = Math.round((this.#now() - opened) / 1000);
+                const came = bytes > 0 ? `; ${(bytes / 1_000_000).toFixed(1)} MB came to the page` : "";
+
+                throw new MuseError("timeout", `Muse's ${kind} did not load in the page within ${waited} s of opening it${came}.`);
             }
 
             const blob = await tab.evaluate<{ type: string; size: number }>(loadBlob(url));

@@ -78,6 +78,11 @@ export class Relay {
     /** Requests using it now: it is not stopped under them. */
     #using = 0;
     #starting: Promise<void> | undefined;
+    /**
+     * gcloud stopping the VM now (PP-671): its proxy still answers until the VM is down, so a request that came meanwhile
+     * waits for the stop to end, then starts it again, rather than going through a proxy about to go.
+     */
+    #stopping: Promise<unknown> | undefined;
 
     constructor(options: RelayOptions) {
         this.#options = options;
@@ -167,6 +172,11 @@ export class Relay {
         clearTimeout(this.#timer);
 
         try {
+            if (this.#stopping !== undefined) {
+                progress?.("the relay is stopping: waiting to start it again");
+                await this.#stopping.catch(() => undefined);
+            }
+
             await this.#up(progress);
 
             return await work();
@@ -245,7 +255,20 @@ export class Relay {
             return `The relay ${spec.instance} is in use now: it stops ${spec.idleMinutes} minutes after.`;
         }
 
-        const ran = await this.#options.run(spec.machine, gcloudLine(spec, "stop"), 300);
+        // Kept at once (before any await): a request coming while gcloud stops it sees it.
+        const stopping = this.#options.run(spec.machine, gcloudLine(spec, "stop"), 300);
+
+        this.#stopping = stopping;
+
+        let ran: { code: number; out: string };
+
+        try {
+            ran = await stopping;
+        } finally {
+            if (this.#stopping === stopping) {
+                this.#stopping = undefined;
+            }
+        }
 
         if (ran.code !== 0) {
             // Tried again a minute later, when idle.
