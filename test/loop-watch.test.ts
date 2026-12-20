@@ -227,8 +227,9 @@ while (Date.now() < until) {}`);
     const { line, cpu, of } = stallEnd(out, "GET /s/42");
 
     // Measured from the worker's last probe before the stall (up to a second of idling) to its first after. A shared CI
-    // runner gives a 3.5 s busy wait less than all of a core (build #573: 2.8 s of 4.0).
-    assert.ok(cpu >= 2.5 && cpu >= of * 0.65, line);
+    // runner gives a 3.5 s busy wait less than all of a core (build #573: 2.8 s of 4.0; build #620: 2.5 s of 4.0). A
+    // sleeping thread has next to none (the test below), so half of the window still tells the two apart.
+    assert.ok(cpu >= 2 && cpu >= of * 0.5, line);
     // No call was timed in it (PP-612): a busy loop is not blamed on one.
     assert.match(line, /, state R \d+(, |\s).*; likely synchronous work; sync calls in it: none; no call over 200 ms$/, line);
 });
