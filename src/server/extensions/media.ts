@@ -43,6 +43,8 @@ import { m4aArgs, PART_SECONDS, PCM_RATE, pcmPartArgs, saidAsWritten, SPEAK_MODE
 import { XAI_SPEAK, XAI_SPEAK_CHARS } from "../xai-media.ts";
 import { AGY_NAME } from "../antigravity.ts";
 import { AGY_PCM_RATE, AGY_TRANSCRIBE } from "../antigravity-media.ts";
+import { MUSE_SPEAK } from "../muse/muse.ts";
+import { extensionOf } from "../muse/page.ts";
 import type { Usage } from "@earendil-works/pi-ai";
 
 const FOLDER = "media";
@@ -468,7 +470,7 @@ export default function createMedia(host: PocketHost) {
             first_frame: opt(str({ description: "An image it starts on: a path where this session works" })),
             last_frame: opt(str({ description: "An image it ends on" })),
             references: opt(arr(str(), { maxItems: 4, description: "Images for its look (paths)" })),
-            model: opt(str({ description: "An OpenRouter video model, or xai/grok-imagine-video-1.5, for this call only, instead of the setting video.model" })),
+            model: opt(str({ description: "An OpenRouter video model, xai/grok-imagine-video-1.5, or muse/muse-video (when Muse is on), for this call only, instead of the setting video.model" })),
         }, { open: true }),
         execute: async (args, api, context) => {
             if (args.prompt.trim() === "") {
@@ -570,7 +572,7 @@ export default function createMedia(host: PocketHost) {
             const written = await env.writeFile(path, made.data, context);
 
             if (!written.ok) {
-                return reply(`Could not save ${path}: ${written.error.message} (${model.xai === true ? "xAI's" : "OpenRouter's"} job ${made.job} keeps it a while).`, true);
+                return reply(`Could not save ${path}: ${written.error.message} (${model.muse === true ? "Muse's chat" : model.xai === true ? "xAI's job" : "OpenRouter's job"} ${made.job} keeps it a while).`, true);
             }
 
             // Its size and length, read by the media engine where the session works.
@@ -586,11 +588,13 @@ export default function createMedia(host: PocketHost) {
             // xAI's (PP-666): its price in dollars, on the plan's weekly usage, not counted as money in Spend.
             const xai = model.xai === true;
             const price = made.cost === undefined ? "not reported" : `$${made.cost.toFixed(2)}`;
-            const cost = xai ? `on the xAI plan's weekly usage, xAI's price ${price}` : made.cost === undefined ? "cost not reported" : `cost $${made.cost.toFixed(2)}`;
+            // Muse's (PP-667): on the owner's account, which Muse limits per 24 hours; its words beside the video.
+            const cost = model.muse === true ? "on your Muse account (no charge in money)" : xai ? `on the xAI plan's weekly usage, xAI's price ${price}` : made.cost === undefined ? "cost not reported" : `cost $${made.cost.toFixed(2)}`;
             const usage: Usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: xai ? 0 : (made.cost ?? 0) } };
+            const said = made.said === undefined || made.said === "" ? "" : `\nMuse said: ${made.said.slice(0, 500)}`;
 
             return {
-                output: [{ type: "text" as const, text: `Made a video with ${model.id}, ${cost}:\n- ${path} (${info === undefined ? megabytes(made.data.length) : describe(info)})\nIt shows in the chat.${made.quota === undefined ? "" : `\n${made.quota}.`}` }],
+                output: [{ type: "text" as const, text: `Made a video with ${model.id}, ${cost}:\n- ${path} (${info === undefined ? megabytes(made.data.length) : describe(info)})\nIt shows in the chat.${made.quota === undefined ? "" : `\n${made.quota}.`}${said}` }],
                 details: plain({
                     model: model.id,
                     video: { path, bytes: made.data.length, ...(info?.width === undefined ? {} : { width: info.width, height: info.height }), ...(info?.duration === undefined ? {} : { duration: info.duration }) },
@@ -745,7 +749,7 @@ export default function createMedia(host: PocketHost) {
             voice: opt(str({ description: "A voice of the model" })),
             style: opt(str({ description: "How to read it" })),
             format: opt(union([literal("m4a"), literal("wav")], { description: "m4a (default, AAC) or wav" })),
-            model: opt(union([...SPEAK_MODELS, XAI_SPEAK].map((each) => literal(each)), { description: "The model for this call only" })),
+            model: opt(union([...SPEAK_MODELS, XAI_SPEAK, MUSE_SPEAK].map((each) => literal(each)), { description: "The model for this call only (muse: Muse's voice as style describes it, when Muse is on)" })),
         }, { open: true }),
         execute: async (args, api, context) => {
             if (args.text.trim() === "") {
@@ -767,6 +771,11 @@ export default function createMedia(host: PocketHost) {
 
             if (typeof engine === "string") {
                 return reply(`${engine} (or ask for format: "wav")`, true);
+            }
+
+            // Muse (PP-667): the whole text in one request, its file made the format asked for by the media engine.
+            if (choice.model === MUSE_SPEAK) {
+                return speakMuse(args, cwd, env, context, format);
             }
 
             const folder = await env.absolutePath(AUDIO, context);
@@ -874,6 +883,67 @@ export default function createMedia(host: PocketHost) {
             };
         },
     });
+
+    /** audio_speak by Muse: its mp3 saved, made an m4a (or wav) where the session works, and its length read. */
+    async function speakMuse(args: { text: string; style?: string | undefined }, cwd: string, env: ExecutionEnv, context: Context, format: "m4a" | "wav") {
+        const engine = await engineFor(cwd, env, context);
+
+        if (typeof engine === "string") {
+            return reply(`Muse's voice comes as an mp3, which needs the media engine to make ${format}: ${engine}`, true);
+        }
+
+        let read;
+
+        try {
+            read = await host.audio.speakMuse(args.text, args.style, context.abortSignal);
+        } catch (error) {
+            return reply(error instanceof Error ? error.message : String(error), true);
+        }
+
+        const folder = await env.absolutePath(AUDIO, context);
+        const created = folder.ok ? await env.createDir(folder.value, { recursive: true }, context) : folder;
+
+        if (!folder.ok || !created.ok) {
+            return reply(`Cannot save in ${AUDIO}: ${!created.ok ? created.error.message : ""}`, true);
+        }
+
+        const base = `${folder.value}/${stamp(new Date())}-${slugOf(args.text)}`;
+        const original = `${base}.muse.${extensionOf(read.mimeType)}`;
+        const path = `${base}.${format}`;
+        const written = await env.writeFile(original, read.data, context);
+
+        if (!written.ok) {
+            return reply(`Could not write ${original}: ${written.error.message}`, true);
+        }
+
+        const ran = await output(env, commandOf(engine, "ffmpeg", format === "m4a" ? m4aArgs(original, path) : pcmPartArgs(original, path, 0, 24 * 3600)), context);
+
+        await env.remove(original, { force: true }, context);
+
+        if (ran.code !== 0) {
+            return reply(`Could not make ${path} of Muse's ${read.mimeType}: ${ran.stderr.trim()}`, true);
+        }
+
+        const probed = await output(env, commandOf(engine, "ffprobe", probeArgs(path)), context, 60);
+        const info = probed.code === 0 ? readProbe(probed.stdout) : undefined;
+        const size = await env.fileInfo(path, context);
+        const bytes = size.ok ? size.value.size : read.data.length;
+        const seconds = info?.duration ?? 0;
+
+        return {
+            output: [
+                {
+                    type: "text" as const,
+                    text: [
+                        `Read aloud by Muse (your Muse account, no charge in money)${args.style === undefined ? "" : `, voice: ${args.style}`}: ${path} (${seconds} s, ${megabytes(bytes)}). It plays in the chat.`,
+                        "Not checked against its words (Muse says nothing of what it read).",
+                        ...(read.said === "" ? [] : [`Muse said: ${read.said.slice(0, 500)}`]),
+                    ].join("\n"),
+                },
+            ],
+            details: plain({ model: MUSE_SPEAK, voice: args.style ?? "", audio: { path, bytes, duration: seconds }, parts: 1, tokens: { input: 0, output: 0 } }),
+        };
+    }
 
     return defineExtension({ name: "pocket-media", tools: [media, ask, generate, transcribe, speak] });
 }

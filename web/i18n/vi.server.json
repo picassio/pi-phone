@@ -967,5 +967,13 @@
     "A saved prompt is already named {1}.": "Đã có prompt đã lưu tên {1}.",
     "{1} changed since (now version {2}): read it again.": "{1} đã đổi từ lúc đó (giờ là bản {2}): hãy đọc lại.",
     "{1} has no version {2}.": "{1} không có bản {2}.",
-    "A session's stealth is true (on), false (off), or inherit.": "Ẩn danh của một phiên là true (bật), false (tắt) hoặc inherit."
+    "A session's stealth is true (on), false (off), or inherit.": "Ẩn danh của một phiên là true (bật), false (tắt) hoặc inherit.",
+    "Muse needs a machine for its browser: set muse.machine to one of {1}.": "Muse cần một máy cho trình duyệt của nó: đặt muse.machine là một trong {1}.",
+    "Muse is off: turn on the setting muse.enabled first.": "Muse đang tắt: hãy bật cài đặt muse.enabled trước.",
+    "Give on or off.": "Hãy cho on hoặc off.",
+    "The relay's idle time is 1 to 240 minutes, or none for the default (15).": "Thời gian rảnh của relay là 1 đến 240 phút, hoặc none để dùng mặc định (15).",
+    "No relay is set: muse.relay, muse.relayMachine and muse.proxy.": "Chưa đặt relay: muse.relay, muse.relayMachine và muse.proxy.",
+    "Muse reads in the voice audio_speak's style describes: its voices have no samples here.": "Muse đọc bằng giọng mà style của audio_speak mô tả: giọng của nó không có mẫu ở đây.",
+    "Muse is off (muse.enabled): pick another model in Menu › Audio.": "Muse đang tắt (muse.enabled): chọn mô hình khác trong Menu › Âm thanh.",
+    "Muse picks its voice from the words: describe it in style (a warm female voice, a news anchor…), not voice.": "Muse chọn giọng theo lời mô tả: hãy tả giọng trong style (giọng nữ ấm, phát thanh viên…), không dùng voice."
 }

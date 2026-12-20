@@ -21,6 +21,7 @@ import { AGY_NAME, AGY_PROVIDER } from "../antigravity.ts";
 import { imageType } from "../image-meta.ts";
 import { ASPECTS, type Aspect, CODEX_PROVIDER, type ImageInput, MAX_COUNT, MAX_INPUT_IMAGES } from "../image-gen.ts";
 import { XAI_PROVIDER } from "../xai-media.ts";
+import { MUSE_PROVIDER } from "../muse/muse.ts";
 import { isPng, markUp } from "../markup.ts";
 import { engineWhere, uprightPicture } from "../media.ts";
 
@@ -30,7 +31,7 @@ const MAX_INPUT_BYTES = 20 * 1024 * 1024;
 const FOLDER = "images";
 
 const DESCRIPTION =
-    "Make or edit images with the image model the owner picked (Settings › Images, setting image.model), from a signed-in provider: ChatGPT (gpt-image-2.5), OpenRouter (Nano Banana, google/gemini-*-image, and others), the owner's own provider, or xAI (xai/grok-imagine-image-2.0, only when named; on the plan's weekly usage). " +
+    "Make or edit images with the image model the owner picked (Settings › Images, setting image.model), from a signed-in provider: ChatGPT (gpt-image-2.5), OpenRouter (Nano Banana, google/gemini-*-image, and others), the owner's own provider, xAI (xai/grok-imagine-image-2.0, only when named; on the plan's weekly usage) or Muse (muse/muse-image, when on and named). " +
     `To edit, give up to ${MAX_INPUT_IMAGES} image paths (PNG, JPEG, GIF or WebP) in images. The pictures are saved where this session works, in images/ with a readable name, the first also as images/latest.png, and show in the chat; you get their paths, the model and the cost, not the pictures: read a path to look at one. ` +
     "When the prompt or an image shows a real, identifiable person (a photo of someone, a named person's likeness), say who in person: the owner is asked on a card first. model overrides the setting for this call, one of the models the settings tool lists for image.model.";
 
@@ -219,16 +220,20 @@ export default function createImages(host: PocketHost) {
             const agy = baseProvider(choice.provider) === AGY_PROVIDER;
             // xAI's (PP-666): its price in dollars, drawn from the plan's weekly usage, not counted as money in Spend.
             const xai = choice.provider === XAI_PROVIDER;
+            // Muse's (PP-667): on the owner's Muse account.
+            const muse = choice.provider === MUSE_PROVIDER;
             const cost = codex
                 ? "on the ChatGPT plan (no charge in money)"
                 : agy
                   ? `on the ${AGY_NAME} plan (no charge in money)`
                   : xai
                     ? `on the xAI plan's weekly usage, xAI's price ${made.cost === undefined ? "not reported" : money(made.cost)}`
-                    : made.cost === undefined
-                      ? `cost not reported by ${choice.provider}`
-                      : `cost ${money(made.cost)}`;
-            const usage: Usage | undefined = codex || agy || xai
+                    : muse
+                      ? "on your Muse account (no charge in money)"
+                      : made.cost === undefined
+                        ? `cost not reported by ${choice.provider}`
+                        : `cost ${money(made.cost)}`;
+            const usage: Usage | undefined = codex || agy || xai || muse
                 ? undefined
                 : {
                       input: made.tokens.input,
@@ -242,7 +247,7 @@ export default function createImages(host: PocketHost) {
                 `${paths.length > 0 ? "Edited" : "Made"} ${saved.length === 1 ? "1 image" : `${saved.length} images`} with ${choice.id}, ${cost}:`,
                 ...saved.map((each) => `- ${each.path} (${each.width}×${each.height})`),
                 `The first is also ${folder.value}/latest.png. They show in the chat; read a path to look at one.`,
-                ...(made.text === "" ? [] : [`The model said: ${made.text.slice(0, 500)}`]),
+                ...(made.text === "" ? [] : [`${muse ? "Muse" : "The model"} said: ${made.text.slice(0, 500)}`]),
                 ...(made.quota === undefined ? [] : [`${made.quota}.`]),
             ];
 
@@ -252,7 +257,17 @@ export default function createImages(host: PocketHost) {
                     model: choice.id,
                     images: saved,
                     latest: `${folder.value}/latest.png`,
-                    ...(codex ? { plan: "chatgpt" } : agy ? { plan: "antigravity" } : xai ? { plan: "xai", ...(made.cost === undefined ? {} : { price: made.cost }) } : made.cost === undefined ? {} : { cost: made.cost }),
+                    ...(codex
+                        ? { plan: "chatgpt" }
+                        : agy
+                          ? { plan: "antigravity" }
+                          : xai
+                            ? { plan: "xai", ...(made.cost === undefined ? {} : { price: made.cost }) }
+                            : muse
+                              ? { plan: "muse" }
+                              : made.cost === undefined
+                                ? {}
+                                : { cost: made.cost }),
                     ...(made.quota === undefined ? {} : { quota: made.quota }),
                 },
                 ...(usage === undefined ? {} : { usage }),

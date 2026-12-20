@@ -17,6 +17,9 @@ import { AgyMedia, type AgyMediaOptions } from "./antigravity-media.ts";
 import { CustomProviders, NO_KEY } from "./custom-providers.ts";
 import { DEFAULT_DAILY_LIMIT, SITES, WebAuth } from "./webauth/webauth.ts";
 import { webauthDir } from "./webauth/profiles.ts";
+import type { SignInBrowser } from "./webauth/login.ts";
+import { Muse, MUSE_IMAGE_ID, MUSE_PROVIDER, MUSE_SPEAK, MUSE_VIDEO_ID } from "./muse/muse.ts";
+import { checkGcloud, DEFAULT_IDLE_MINUTES, parseRelay, Relay, type RelaySpec } from "./muse/relay.ts";
 import { CODEX_PROVIDER, ImageGen, type ImageGenOptions } from "./image-gen.ts";
 import { JEV_ID, JevModels } from "./jev.ts";
 import { Videos, type VideosOptions } from "./video-gen.ts";
@@ -89,7 +92,7 @@ import { compactionReader, type ReserveModel } from "./compaction.ts";
 import { CompactionTail } from "./compaction-tail.ts";
 import { QUIET_CHOICES, withQuietLimit } from "./deadline.ts";
 import { readAvatar, removeAvatar, saveAvatar } from "./avatars.ts";
-import { APP_ROOT, APPEARANCE_DEFAULTS, type AppearanceOptions, ConfigStore, type ModelChoice, type User, type WelcomeState } from "./config.ts";
+import { APP_ROOT, APPEARANCE_DEFAULTS, type AppearanceOptions, ConfigStore, type ModelChoice, type MuseSettings, type User, type WelcomeState } from "./config.ts";
 import { upgradedModel, upgradedSpec } from "./model-upgrade.ts";
 import { CODEMODE_MODES, type CodemodeMode, CONTEXT_PARTS, type ContextPart, type ContextPolicy, contextMode, resolveContextPolicy } from "./context-policy.ts";
 import { DEFERRED_EXTENSION, deferredToolsExtension } from "./deferred-tools.ts";
@@ -199,6 +202,7 @@ import { renderInTabs } from "./tab-render.ts";
 import { FilePages } from "./file-pages.ts";
 import {
     BROWSER_DIR,
+    checkProxy,
     CHROME_FEATURES_MAX,
     type ChromeProfile,
     FACTS_FILE,
@@ -690,6 +694,9 @@ export class PocketApp {
      * Browser panel shows (`webauth:<site>#<session>`), none of them in `#browsers` or `TabOwners`.
      */
     #webauth: WebAuth | undefined;
+    /** Muse for images, videos and speech (PP-667), while `muse.enabled` is on; and its relay, Muse on or off. */
+    #muse: Muse | undefined;
+    #museRelay: Relay | undefined;
     readonly #signInBrowsers = new Map<string, PiBrowser>();
     /** Test machines for Pi's browser, if a test gave them. */
     readonly #browserMachinesOption: OpenOptions["browserMachines"];
@@ -1142,6 +1149,8 @@ export class PocketApp {
             },
             askSetting: () => this.config.videoAskModel,
             makeSetting: () => this.config.videoModel,
+            // Muse (PP-667), while it is on.
+            muse: { on: () => this.#muse !== undefined, muse: () => this.museNow() },
             ...options.videos,
         });
         this.agyMedia = new AgyMedia({
@@ -1182,6 +1191,7 @@ export class PocketApp {
             speakSetting: () => this.config.audioChoice("audioSpeakModel"),
             voiceSetting: () => this.config.audioChoice("audioVoice"),
             voice: () => ({ language: this.config.voice.language, words: this.voiceWords() }),
+            muse: { on: () => this.#muse !== undefined, muse: () => this.museNow() },
             ...options.audio,
         });
         this.images = new ImageGen({
@@ -1213,6 +1223,7 @@ export class PocketApp {
             codexMade: (count) => this.spend.codexImagesMade(count),
             agy: this.agyMedia,
             xai: this.xaiMedia,
+            muse: { on: () => this.#muse !== undefined, muse: () => this.museNow() },
             ...options.images,
             now: () => this.now(),
         });
@@ -1616,6 +1627,11 @@ export class PocketApp {
         // Web account providers (PP-632): only when the owner turned them on; off, none of it runs.
         if (this.config.webauthProviders) {
             await this.#startWebAuth().catch((error: unknown) => this.log(`webauth: ${describe(error)}`));
+        }
+        // Muse (PP-667): only when the owner turned it on; its relay in any case, to stop one left running.
+        this.#relayOfMuse();
+        if (this.config.muse.enabled === true) {
+            await this.#startMuse().catch((error: unknown) => this.log(`muse: ${describe(error)}`));
         }
         // And the team's accounts this person may use, on the team server (PP-69): before sessions on them resume too.
         await this.syncTeamAccounts(false);
@@ -4935,6 +4951,7 @@ export class PocketApp {
             ...Object.fromEntries([...this.#attached].map(([session, each]) => [String(session), each.place])),
             // A web account's sign-in shows in its session's panel while it is open (PP-632); its tools browse as before.
             ...(this.#webauth?.signIns.places() ?? {}),
+            ...(this.#muse?.signIns.places() ?? {}),
         };
     }
 
@@ -5487,20 +5504,7 @@ export class PocketApp {
                 unregister: (id) => this.customProviders.unregisterLoopback(id),
             },
             hide: (token) => this.secrets.hidden.add({ value: token, label: "webauth token" }),
-            show: (engine, place, where, session) => {
-                const key = `${place}#${session}`;
-                const browser = this.#makeBrowser(engine, place, where, session, undefined, true);
-
-                this.#signInBrowsers.set(key, browser);
-
-                return {
-                    open: (caller, url) => browser.open(caller, url),
-                    close: async () => {
-                        this.#signInBrowsers.delete(key);
-                        await browser.close();
-                    },
-                };
-            },
+            show: (engine, place, where, session) => this.#showSignIn(engine, place, where, session),
             placesChanged: () => this.#browserPlacesChanged(),
             dailyLimit: () => this.config.webauthDailyLimit ?? DEFAULT_DAILY_LIMIT,
             log: (line) => this.#log(line),
@@ -5508,6 +5512,22 @@ export class PocketApp {
 
         await webauth.start();
         this.#webauth = webauth;
+    }
+
+    /** A web account's sign-in in a session's Browser panel (`webauth:<site>#<session>`), none of it in `#browsers`. */
+    #showSignIn(engine: BrowserEngine, place: string, where: string, session: number): SignInBrowser {
+        const key = `${place}#${session}`;
+        const browser = this.#makeBrowser(engine, place, where, session, undefined, true);
+
+        this.#signInBrowsers.set(key, browser);
+
+        return {
+            open: (caller, url) => browser.open(caller, url),
+            close: async () => {
+                this.#signInBrowsers.delete(key);
+                await browser.close();
+            },
+        };
     }
 
     /** The machine whose Chrome holds the web accounts (`webauth.machine`): none chosen, refused with the machines. */
@@ -5637,6 +5657,267 @@ export class PocketApp {
         }
 
         return `${found.name}'s profile is removed from ${machine.name} (~/${webauthDir(found.id)}): it is signed out there.`;
+    }
+
+    /**
+     * Muse for images, videos and speech (PP-667, `muse/`), while `muse.enabled` is on: the owner's Muse account in a
+     * headless Chrome of its own on `muse.machine` (its profile in `~/.pi/mobile/webauth/muse`, through `muse.proxy`), and
+     * the relay its proxy runs on (`muse.relay`), started for a request and stopped when idle.
+     */
+    async #startMuse(): Promise<void> {
+        if (this.#muse !== undefined) {
+            return;
+        }
+
+        const relay = this.#relayOfMuse();
+
+        this.#muse = new Muse({
+            engine: () => {
+                const machine = this.#museMachine();
+
+                return new MachineEngine(this.#machineAccess(machine.id), {
+                    // Headless: Muse signs in and works in a headless Chrome (measured 2026-12-20).
+                    mode: () => "headless",
+                    ...(machine.platform === undefined ? {} : { platform: machine.platform }),
+                    stealth: () => true,
+                    dir: webauthDir(MUSE_PROVIDER),
+                    proxy: () => this.config.muse.proxy,
+                    label: `Muse's Chrome on ${machine.name}`,
+                    log: (line) => this.#log(line),
+                });
+            },
+            machineName: () => this.#museMachine().name,
+            email: () => this.config.muse.email,
+            otpUrl: async () => {
+                const name = this.config.muse.otpSecret;
+
+                return name === undefined ? undefined : this.secrets.value(name);
+            },
+            relay,
+            show: (engine, place, where, session) => this.#showSignIn(engine, place, where, session),
+            placesChanged: () => this.#browserPlacesChanged(),
+            log: (line) => this.#log(line),
+        });
+    }
+
+    /**
+     * The relay (one for the app's life, Muse on or off): made at the start, so one pi-phone started before a restart
+     * still stops when its idle time is up.
+     */
+    #relayOfMuse(): Relay {
+        this.#museRelay ??= new Relay({
+            spec: () => this.#museRelaySpec(),
+            run: (machine, script, timeout) => this.#machineAccess(this.#browserMachine(machine).id).run(script, timeout),
+            proxyUp: () => this.#museProxyUp(),
+            file: join(this.dataDir, "muse-relay.json"),
+            log: (line) => this.#log(line),
+        });
+
+        return this.#museRelay;
+    }
+
+    /** The relay as set (`muse.relay` and `muse.relayMachine`), with the proxy it serves; undefined unless all are set. */
+    #museRelaySpec(): RelaySpec | undefined {
+        const settings = this.config.muse;
+
+        if (settings.relay === undefined || settings.relayMachine === undefined || settings.proxy === undefined) {
+            return undefined;
+        }
+
+        const machine = this.browserMachines().find((each) => each.id === settings.relayMachine);
+
+        return {
+            machine: machine?.name ?? settings.relayMachine,
+            gcloud: settings.relayGcloud ?? "gcloud",
+            ...parseRelay(settings.relay),
+            idleMinutes: settings.relayIdleMinutes ?? DEFAULT_IDLE_MINUTES,
+        };
+    }
+
+    /** Whether Muse's proxy answers, asked from Muse's machine with curl through it. */
+    async #museProxyUp(): Promise<boolean> {
+        const proxy = this.config.muse.proxy;
+
+        if (proxy === undefined) {
+            return true;
+        }
+
+        const through = proxy.replace(/^socks5:\/\//, "socks5h://");
+        const ran = await this.#machineAccess(this.#museMachine().id).run(`curl -s -m 10 -o /dev/null -w '%{http_code}' --proxy '${through}' https://muse.ai/`, 30);
+
+        return /^[23]\d\d$/.test(ran.out.trim());
+    }
+
+    /** The machine whose Chrome holds Muse (`muse.machine`): none chosen, refused with the machines. */
+    #museMachine(): BrowserMachineInfo {
+        const id = this.config.muse.machine;
+
+        if (id === undefined) {
+            throw new HttpError(409, `Muse needs a machine for its browser: set muse.machine to one of ${this.browserMachines().map((each) => each.name).join(", ") || "your machines (none is added)"}.`);
+        }
+
+        return this.#browserMachine(id);
+    }
+
+    /** Muse while it is on, for its models' requests; off, an error naming the setting. */
+    museNow(): Muse {
+        if (this.#muse === undefined) {
+            throw new HttpError(409, "Muse is off: turn on the setting muse.enabled first.");
+        }
+
+        return this.#muse;
+    }
+
+    get museOn(): boolean {
+        return this.#muse !== undefined;
+    }
+
+    #requireMuse(user: User): Muse {
+        if (user.role !== "owner") {
+            throw new HttpError(403, "Only the owner can do that");
+        }
+
+        return this.museNow();
+    }
+
+    /** Change one of Muse's settings (`muse.<key>`, PP-667): checked, kept, and its Chrome or the whole of it started again as needed. */
+    async setMuse(user: User, key: keyof MuseSettings, value: string): Promise<string> {
+        if (user.role !== "owner") {
+            throw new HttpError(403, "Only the owner can do that");
+        }
+
+        const none = /^(none|off|-|auto|)$/i.test(value.trim());
+        const checked = (check: () => string): string | undefined => {
+            if (none) {
+                return undefined;
+            }
+
+            try {
+                return check();
+            } catch (error) {
+                throw new HttpError(400, error instanceof Error ? error.message : String(error));
+            }
+        };
+
+        if (key === "enabled") {
+            if (!/^(on|off)$/i.test(value.trim())) {
+                throw new HttpError(400, "Give on or off.");
+            }
+
+            const on = value.trim().toLowerCase() === "on";
+
+            if (on === (this.config.muse.enabled === true)) {
+                return "Unchanged.";
+            }
+
+            this.config.setMuse({ enabled: on });
+
+            if (on) {
+                await this.#startMuse();
+
+                return `Muse is on: ${MUSE_IMAGE_ID}, ${MUSE_VIDEO_ID} and audio_speak's model ${MUSE_SPEAK} are listed (never picked by auto). ${this.config.muse.machine === undefined ? "Set muse.machine, then sign in with app_action muse.signIn." : "Sign in with app_action muse.signIn if not done yet."}`;
+            }
+
+            const muse = this.#muse;
+
+            this.#muse = undefined;
+            await muse?.stop();
+            this.#browserPlacesChanged();
+
+            return "Muse is off: its models are gone and its Chrome stopped; its profile stays on the machine. The relay stops when its idle time is up (app_action muse.relayStop stops it now).";
+        }
+
+        if (key === "relayIdleMinutes") {
+            const minutes = none ? undefined : Number(value);
+
+            if (minutes !== undefined && (!Number.isInteger(minutes) || minutes < 1 || minutes > 240)) {
+                throw new HttpError(400, "The relay's idle time is 1 to 240 minutes, or none for the default (15).");
+            }
+
+            this.config.setMuse({ relayIdleMinutes: minutes });
+
+            return `The relay stops after ${minutes ?? DEFAULT_IDLE_MINUTES} minutes unused.`;
+        }
+
+        const next =
+            key === "machine" || key === "relayMachine"
+                ? none
+                    ? undefined
+                    : this.#browserMachine(value).id
+                : key === "proxy"
+                  ? checked(() => checkProxy(value))
+                  : key === "relay"
+                    ? checked(() => {
+                          const relay = parseRelay(value);
+
+                          return `${relay.project}/${relay.zone}/${relay.instance}`;
+                      })
+                    : key === "relayGcloud"
+                      ? checked(() => (checkGcloud(value), value.trim()))
+                      : key === "email"
+                        ? checked(() => {
+                              if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim())) {
+                                  throw new Error(`Not an email: ${value}.`);
+                              }
+
+                              return value.trim();
+                          })
+                        : checked(() => {
+                              if (!this.secrets.has(value.trim())) {
+                                  throw new Error(`There is no secret ${value.trim()}: save the OTP inbox's address as a secret first (Settings › Secrets).`);
+                              }
+
+                              return value.trim();
+                          });
+
+        if (next === this.config.muse[key]) {
+            return "Unchanged.";
+        }
+
+        // Its Chrome on the old machine, or with the old proxy, stops (its profile stays); the next request starts it so.
+        if ((key === "machine" || key === "proxy") && this.#muse !== undefined) {
+            await this.#muse.signIns.cancelAll();
+            await this.#muse.profiles.close([MUSE_PROVIDER]).catch((error: unknown) => this.#log(`muse: ${describe(error)}`));
+        }
+
+        this.config.setMuse({ [key]: next });
+
+        return `muse.${key} is ${next ?? "none"}.`;
+    }
+
+    async museSignIn(user: User, session: number | undefined): Promise<string> {
+        const muse = this.#requireMuse(user);
+
+        if (session !== undefined && (!Number.isInteger(session) || session <= 0 || this.sessionMeta(session as unknown as ConversationId) === undefined)) {
+            throw new HttpError(404, `There is no session ${session}: give the number of the session whose Browser panel shows the sign-in.`);
+        }
+
+        return muse.signIn(session);
+    }
+
+    async museSignInDone(user: User): Promise<string> {
+        const state = await this.#requireMuse(user).signInDone();
+
+        return state.signedIn ? "Muse is signed in: its sign-in tab closed, and the profile keeps it." : `Muse is not signed in yet: ${state.why} Its sign-in tab stays open.`;
+    }
+
+    async museStatus(user: User): Promise<string> {
+        return this.#requireMuse(user).status();
+    }
+
+    /** Stop the relay now (it stops by itself when idle). */
+    async museRelayStop(user: User): Promise<string> {
+        if (user.role !== "owner") {
+            throw new HttpError(403, "Only the owner can do that");
+        }
+
+        const spec = this.#museRelaySpec();
+
+        if (spec === undefined) {
+            throw new HttpError(409, "No relay is set: muse.relay, muse.relayMachine and muse.proxy.");
+        }
+
+        return this.#relayOfMuse().stop("asked");
     }
 
     /**
@@ -9047,6 +9328,12 @@ export class PocketApp {
 
         const language = resolveLanguage(user.language, this.config.voice.language === "auto" ? undefined : this.config.voice.language);
         const { model, account } = this.audio.speakChoice({ voice });
+
+        // Muse (PP-667) reads in the voice audio_speak's style describes: OpenAI's voices have no sample of it.
+        if (model === MUSE_SPEAK) {
+            throw new HttpError(409, "Muse reads in the voice audio_speak's style describes: its voices have no samples here.");
+        }
+
         const file = join(this.dataDir, "audio-samples", `${model}-${voice}-${language}.m4a`);
 
         if (existsSync(file)) {
@@ -10278,6 +10565,9 @@ export class PocketApp {
             clearTimeout(this.#wakeTimer);
             // Web accounts' server and providers stop; their Chromes run on, as Pi's browser's do (PP-632).
             await this.#webauth?.stop({ browsers: false }).catch(() => {});
+            // Muse's Chrome runs on too; its relay's timer goes (the kept times stop it after a restart).
+            await this.#muse?.stop({ browsers: false }).catch(() => {});
+            this.#museRelay?.close();
             this.#antigravity.close();
             // First: a look at idle sessions that fired while the rest closes read a closed storage ("Session is closed").
             this.paraCapture.stop();

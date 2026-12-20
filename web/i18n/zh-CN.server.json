@@ -968,5 +968,13 @@
     "A saved prompt is already named {1}.": "已有名为 {1} 的保存提示词。",
     "{1} changed since (now version {2}): read it again.": "{1} 已更改（现为第 {2} 版）：请重新读取。",
     "{1} has no version {2}.": "{1} 没有第 {2} 版。",
-    "A session's stealth is true (on), false (off), or inherit.": "会话的隐身为 true（开）、false（关）或 inherit。"
+    "A session's stealth is true (on), false (off), or inherit.": "会话的隐身为 true（开）、false（关）或 inherit。",
+    "Muse needs a machine for its browser: set muse.machine to one of {1}.": "Muse 需要一台机器运行它的浏览器：把 muse.machine 设为 {1} 之一。",
+    "Muse is off: turn on the setting muse.enabled first.": "Muse 已关闭：请先打开设置 muse.enabled。",
+    "Give on or off.": "请给出 on 或 off。",
+    "The relay's idle time is 1 to 240 minutes, or none for the default (15).": "中继的空闲时间为 1 到 240 分钟，或 none 使用默认值（15）。",
+    "No relay is set: muse.relay, muse.relayMachine and muse.proxy.": "未设置中继：muse.relay、muse.relayMachine 和 muse.proxy。",
+    "Muse reads in the voice audio_speak's style describes: its voices have no samples here.": "Muse 用 audio_speak 的 style 所描述的声音朗读：这里没有它的声音样本。",
+    "Muse is off (muse.enabled): pick another model in Menu › Audio.": "Muse 已关闭（muse.enabled）：请在 菜单 › 音频 中选择其他模型。",
+    "Muse picks its voice from the words: describe it in style (a warm female voice, a news anchor…), not voice.": "Muse 根据描述选择声音：请在 style 中描述（温暖的女声、新闻主播……），而不是用 voice。"
 }

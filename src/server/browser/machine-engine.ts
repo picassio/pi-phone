@@ -79,6 +79,8 @@ export type WindowOptions = {
      * `.pi/mobile/webauth/<site>`): a Chrome of its own on a profile of its own, which Pi's browser's never touches.
      */
     dir?: string;
+    /** A proxy for every request of its Chrome (PP-667: Muse's `muse.proxy`), as `checkProxy` takes it; none by default. */
+    proxy?: () => string | undefined;
     /** Its label, for messages ("Chrome on devbox" by default). */
     label?: string;
 };
@@ -164,7 +166,7 @@ export function stopScript(dir: string = BROWSER_DIR): string {
     return [
         `P="$HOME/${checkBrowserDir(dir)}"`,
         ...stopLines(dir),
-        'rm -f "$P/mode" "$P/features" "$P/stealth" "$P/copied" "$P/binary" "$P/agent" "$P/facts.json" "$P/local-state.json"',
+        'rm -f "$P/mode" "$P/features" "$P/stealth" "$P/proxy" "$P/copied" "$P/binary" "$P/agent" "$P/facts.json" "$P/local-state.json"',
         `rm -rf "$P/${USER_COPY}" 2>/dev/null`,
         "true",
     ].join("\n");
@@ -453,7 +455,27 @@ export type LaunchOptions = {
     ports?: readonly number[];
     /** The browser's folder under the home: `BROWSER_DIR`, or a web account's (PP-632), with a profile of its own. */
     dir?: string;
+    /**
+     * A proxy every request of this Chrome goes through (PP-667, a web account's own: Muse's `muse.proxy`), as
+     * `--proxy-server` takes it (`checkProxy`): names too are resolved there with socks5. A Chrome running with another
+     * (or none) starts again. Not for your Chrome, which takes no flag.
+     */
+    proxy?: string;
 };
+
+/**
+ * A proxy for `--proxy-server` (PP-667): `socks5://host:port`, `socks4://`, `http://` or `https://`, a host of letters,
+ * digits, dots and dashes (or an IPv4 address) and a port; anything else is refused, as it goes into a shell line.
+ */
+export function checkProxy(proxy: string): string {
+    const match = /^(socks5|socks4|http|https):\/\/([A-Za-z0-9.-]+):(\d{1,5})$/.exec(proxy.trim());
+
+    if (match === null || Number(match[3]) < 1 || Number(match[3]) > 65535) {
+        throw new Error(`Not a proxy Chrome takes: ${proxy}. Give socks5://host:port (or socks4://, http://, https://).`);
+    }
+
+    return proxy.trim();
+}
 
 /** A shell word: the text in single quotes. */
 const word = (text: string) => `'${text.replace(/'/g, `'\\''`)}'`;
@@ -466,10 +488,15 @@ export const FACTS_FILE = `${BROWSER_DIR}/facts.json`;
  * its last line is `port <n>`, or it exits 5 with `nochrome` when the machine has none, or 6 with the end of Chrome's
  * log; in window mode, with one of `LAUNCH_EXIT` when it cannot show a window.
  */
-export function launchScript({ mode = "headless", windows = false, prepare = "", features = [], stealth = false, agent, source, profile, ports = [], dir: browserDir = BROWSER_DIR }: LaunchOptions = {}): string {
+export function launchScript({ mode = "headless", windows = false, prepare = "", features = [], stealth = false, agent, source, profile, ports = [], dir: browserDir = BROWSER_DIR, proxy }: LaunchOptions = {}): string {
     // User mode (PP-621) is a window too: your Chrome, on its copy, with no flag but DevTools' port and the copy.
     const user = mode === "user";
     const window = mode !== "headless";
+    const through = proxy === undefined ? "" : checkProxy(proxy);
+
+    if (user && through !== "") {
+        throw new Error("Your Chrome starts with no flag but DevTools' port and its copy: no proxy.");
+    }
 
     if (user && (source === undefined || profile === undefined)) {
         throw new Error("Your Chrome starts on a copy of its profile: the launch script needs where it is and which (chromeProfileScript).");
@@ -484,7 +511,7 @@ export function launchScript({ mode = "headless", windows = false, prepare = "",
     }
 
     // With stealth (PP-619): its flags, and no --disable-gpu (it makes WebGL software, which no person's Chrome has).
-    const flag = `${featuresFlag(features)}${stealth && !user ? ` ${shellFlags(STEALTH_FLAGS)}` : ""}`;
+    const flag = `${featuresFlag(features)}${stealth && !user ? ` ${shellFlags(STEALTH_FLAGS)}` : ""}${through === "" ? "" : ` --proxy-server=${through}`}`;
     const gpu = stealth ? "" : " --disable-gpu";
     // A headless one's screen too, for every frame (PP-630).
     const headless = stealth ? ` ${shellFlags(HEADLESS_STEALTH_FLAGS)}` : "";
@@ -521,6 +548,7 @@ export function launchScript({ mode = "headless", windows = false, prepare = "",
         `MODE=${mode}`,
         `FEATURES="${features.join(",")}"`,
         `STEALTH=${stealth ? STEALTH_MARK : "off"}`,
+        `PROXY="${through}"`,
         // Your Chrome: the profile folder its copy is of; another chosen, it starts again on that one's copy.
         `COPIED=${word(user ? (profile ?? "") : "")}`,
         agent === undefined ? 'AGENT_MODE=keep; AGENT=""' : `AGENT_MODE=set; AGENT=${word(agent)}`,
@@ -541,7 +569,7 @@ export function launchScript({ mode = "headless", windows = false, prepare = "",
         // Running in the other mode, or with other features (a setting changed while pi-phone was away): stopped, and
         // started as they are now.
         // With stealth, also with another user agent than the one asked for (one asked for at all).
-        'if alive && [ "$(cat "$P/mode" 2>/dev/null || echo headless)" = "$MODE" ] && [ "$(cat "$P/features" 2>/dev/null)" = "$FEATURES" ] && [ "$(cat "$P/stealth" 2>/dev/null || echo off)" = "$STEALTH" ] && [ "$(cat "$P/copied" 2>/dev/null)" = "$COPIED" ] && { [ "$AGENT_MODE" = keep ] || [ "$(cat "$P/agent" 2>/dev/null)" = "$AGENT" ]; }; then',
+        'if alive && [ "$(cat "$P/mode" 2>/dev/null || echo headless)" = "$MODE" ] && [ "$(cat "$P/features" 2>/dev/null)" = "$FEATURES" ] && [ "$(cat "$P/stealth" 2>/dev/null || echo off)" = "$STEALTH" ] && [ "$(cat "$P/proxy" 2>/dev/null)" = "$PROXY" ] && [ "$(cat "$P/copied" 2>/dev/null)" = "$COPIED" ] && { [ "$AGENT_MODE" = keep ] || [ "$(cat "$P/agent" 2>/dev/null)" = "$AGENT" ]; }; then',
         '  echo "binary $(cat "$P/binary" 2>/dev/null)"',
         '  if [ -s "$P/facts.json" ] && [ -s "$P/agent" ]; then echo "facts $(base64 <"$P/facts.json" | tr -d "\\n\\r")"; fi',
         '  echo "port $D"; exit 0',
@@ -549,7 +577,7 @@ export function launchScript({ mode = "headless", windows = false, prepare = "",
         // A Chrome still holding this profile whose DevTools do not answer (its port file lost, or stuck) is stopped: a new
         // one could not take the profile.
         ...stopLines(browserDir),
-        'rm -f "$P/mode" "$P/features" "$P/stealth" "$P/copied" "$P/binary" "$P/agent" "$P/facts.json"',
+        'rm -f "$P/mode" "$P/features" "$P/stealth" "$P/proxy" "$P/copied" "$P/binary" "$P/agent" "$P/facts.json"',
         // A copy of your Chrome's profile goes with the Chrome that used it (user mode makes a new one below).
         `rm -rf "$P/${USER_COPY}" 2>/dev/null`,
         // Uploads a day old go.
@@ -646,6 +674,7 @@ export function launchScript({ mode = "headless", windows = false, prepare = "",
         'echo "$MODE" >"$P/mode"',
         'echo "$FEATURES" >"$P/features"',
         'echo "$STEALTH" >"$P/stealth"',
+        'echo "$PROXY" >"$P/proxy"',
         'printf "%s\\n" "$COPIED" >"$P/copied"',
         'printf "%s" "$AGENT" >"$P/agent"',
         'echo "$C" >"$P/binary"',
@@ -897,6 +926,7 @@ export class MachineEngine implements BrowserEngine {
                     features,
                     stealth,
                     dir: this.#dir,
+                    ...(this.#window.proxy?.() === undefined ? {} : { proxy: this.#window.proxy()! }),
                     ...(agent === undefined ? {} : { agent }),
                     ...(yours ?? {}),
                     // Your Chrome: a fixed DevTools port (`LaunchOptions.ports`), the first of these free there.

@@ -1784,6 +1784,40 @@ so Pi changes them through the settings tools; "the last session" is the one the
   chip and the models tool see it too) and the answer says `xAI weekly usage: 9% before, 14% after (…)`, an error
   too; `usage.cost_in_usd_ticks` (1e10 a dollar) is shown as xAI's price, in dollars, in the answer and `details.price`,
   and not counted as money in Spend, since the plan pays it.
+- **Media on the owner's Muse account** (PP-667; `src/server/muse/`, wired into `image-gen.ts`, `video-gen.ts`,
+  `audio.ts` and the tools; the settings `muse.*`, `muse.enabled` off by default: off, no Chrome, no model, no relay
+  call). Media only, never a chat provider. **Its Chrome:** `MachineEngine` on `muse.machine`, headless (Muse signs in
+  and works headless, measured), stealth on, `dir` `webauthDir("muse")`, and `muse.proxy` as `--proxy-server` (the new
+  `LaunchOptions.proxy`, `checkProxy`: a scheme, a host of letters, digits, dots and dashes, a port; a Chrome running
+  with another proxy, kept in `$P/proxy`, starts again; your Chrome takes none). Its work tab is `WebAuthProfiles`'
+  (`CdpTab`, now with `insertText`, `press`, a real mouse `click` and `hearBlobs`), none of it in `TabOwners`.
+  **A request** (`site.ts`, the page's scripts and their readers in `page.ts`, read live 2026-12-20): `muse.ai/thread/new`
+  (a new side chat), the request in words (`museMessage`: "Create an image: … Aspect ratio 16:9. Send me the image
+  file only.", a video's length, aspect and sound, speech's text and voice), files first in the composer's file box
+  (a `DataTransfer` of `File`s and a change event: an image to edit, a first frame), `Input.insertText`, Enter. Then
+  the thread's `[data-message-item]`s after the request's own are read every 2 s: Muse works while its Stop button shows
+  or a message is `aria-busy`; done with an attachment `[data-testid=hatch-chat-attachment-presentation-<image|video|
+  audio>]`, or `said` when it stays quiet without one for 45 s (4 minutes for a video: Muse may answer first and send
+  it when made), which fails with Muse's words verbatim (a refusal, its rolling 24-hour video limit). 5 minutes in all
+  (12 for a video). **The file:** Muse's files reach the page over its own encrypted socket (`hatch.metaaivm.com`),
+  never as a URL; the page makes them `blob:` URLs when the viewer opens ("Open generated image …", "Open animated
+  video ….mp4") or Play is pressed. So the tab hears `Network.responseReceived` for `blob:` while it opens the
+  attachment, takes the biggest of its kind (the preview is a 498×280 webp), `fetch`es it in its own world and reads it
+  out in 2 MB base64 parts; the viewer's biggest `<img>`/`<video>` if no response was heard. Measured: a 2048×1152
+  webp of ~1 MB in 27 s, a 5.0 s 1280×720 h264+aac mp4 of 5.6 MB in 59 s, an mp3 (24 kHz) in 24 s. **One at a time:**
+  `Muse`'s lane per account; a stop while waiting leaves it. **Sign-in** (`muse.signIn`): with `muse.email` and the
+  secret `muse.otpSecret` (an https address answering `{ otp, receivedAt }`), the email in the page's box, then the
+  code (`otp.ts`: only six digits received after the ask, less 30 s, polled every 3 s for 2 minutes) typed in the code
+  box: never logged or shown. A profile that tried before shows "Log into Muse" with the account: its Log in needs a
+  real click (a script's does nothing, measured). Without the inbox, Muse's page opens in a session's Browser panel
+  (`SignIns`, place `webauth:muse`) and `muse.signInDone` checks. **The relay** (`relay.ts`, `muse.relay`
+  `project/zone/instance`, `muse.relayMachine`, `muse.relayGcloud`, `muse.relayIdleMinutes` 15): one for the app's
+  life; before a request, when the proxy does not answer (curl through it from Muse's machine to muse.ai), `gcloud
+  compute instances describe|start` there, then the proxy waited for (4 minutes at most); `idleMinutes` after the last
+  use, `stop`; when it was started and last used is kept in `muse-relay.json`, so a restart still stops it. Names and
+  gcloud's command are checked before they go into a shell line. **Models:** `muse/muse-image`, `muse/muse-video` (4-30
+  s, 720p, aspects of the tool, first frame only), audio_speak `muse` (`style` is the voice; `voice` refused; Muse's mp3
+  made the m4a or wav asked for); listed only while on, never auto, "on your Muse account (no charge in money)".
 - **Menu › Audio and the chat** (PP-307; `web/sheets/audio.js`, `web/audio-results.js`): three `Choice` dropdowns (the
   owner's call) for `audio.transcribeModel`, `audio.speakModel`, `audio.voice` (`config.audioChoice`, null for the
   default; `GET /api/audio`, `PUT /api/audio/<transcribe-model|speak-model|voice>` with `{ value }`, and the settings

@@ -20,6 +20,10 @@
  *   its own `aspect_ratio`. Drawn on the plan's weekly usage; xAI's price comes as `cost_in_usd_ticks`, shown in
  *   dollars beside the usage before and after, not counted in Spend's money.
  *
+ * - **Muse** (PP-667, `muse/`, while `muse.enabled` is on): `muse/muse-image`, one request per picture in a new chat of the
+ *   owner's Muse account (an edit with the images attached), the aspect in its words; the full picture Muse makes
+ *   (2048×1152 webp, measured). On the account, not in money. Never the default: used when the owner or Pi names it.
+ *
  * The default, when the owner picked none, is the Codex model when the ChatGPT sign-in is there, else OpenRouter's first
  * image model, else Antigravity's first, else none: then the tool fails, saying to set up a provider. xAI's is never the
  * default: it is used when the owner or Pi names it.
@@ -29,6 +33,7 @@ import { AGY_NAME, AGY_PROVIDER } from "./antigravity.ts";
 import type { AgyMedia } from "./antigravity-media.ts";
 import { HttpError } from "./errors.ts";
 import { imageType } from "./image-meta.ts";
+import { MUSE_IMAGE_MODEL, MUSE_PROVIDER, type Muse } from "./muse/muse.ts";
 import { chatgptAccount } from "./voice.ts";
 import { XAI_IMAGE_MODEL, XAI_PROVIDER, type XaiMedia } from "./xai-media.ts";
 
@@ -114,6 +119,8 @@ export type ImageGenOptions = {
     agy?: Pick<AgyMedia, "accounts" | "imageModels" | "makeImage">;
     /** xAI's image model on the xAI sign-in (PP-666), listed while it is signed in. */
     xai?: Pick<XaiMedia, "signedIn" | "image">;
+    /** Muse (PP-667): listed while `muse.enabled` is on (`on`), its requests made by `muse`. */
+    muse?: { on(): boolean; muse(): Pick<Muse, "image"> };
     endpoints?: { codex?: string; openRouter?: string };
     fetch?: typeof fetch;
     now?: () => number;
@@ -289,6 +296,10 @@ export class ImageGen {
             models.push({ id: `${XAI_PROVIDER}/${XAI_IMAGE_MODEL}`, provider: XAI_PROVIDER, model: XAI_IMAGE_MODEL, name: "Grok Imagine Image 2.0 (xAI)", text: false });
         }
 
+        if (this.#options.muse?.on() === true) {
+            models.push({ id: `${MUSE_PROVIDER}/${MUSE_IMAGE_MODEL}`, provider: MUSE_PROVIDER, model: MUSE_IMAGE_MODEL, name: "Muse (Meta), your Muse account", text: true });
+        }
+
         for (const provider of this.#options.custom()) {
             for (const model of provider.models) {
                 models.push({ id: `${provider.id}/${model}`, provider: provider.id, model, name: `${model} (${provider.name})`, text: true });
@@ -383,11 +394,18 @@ export class ImageGen {
             return this.#xai(choice, request);
         }
 
-        const plan = isCodex(choice.provider) || isAgy(choice.provider);
+        const muse = choice.provider === MUSE_PROVIDER;
+        const plan = isCodex(choice.provider) || isAgy(choice.provider) || muse;
         const made: MadeImages = { choice, images: [], cost: plan ? undefined : 0, tokens: { input: 0, output: 0 }, text: "" };
 
         for (let index = 0; index < request.count; index++) {
-            const one = isCodex(choice.provider) ? await this.#codex(choice.provider, request) : isAgy(choice.provider) ? await this.#agy(choice, request) : await this.#chat(choice, request);
+            const one = isCodex(choice.provider)
+                ? await this.#codex(choice.provider, request)
+                : isAgy(choice.provider)
+                  ? await this.#agy(choice, request)
+                  : muse
+                    ? await this.#muse(request)
+                    : await this.#chat(choice, request);
 
             made.images.push(...one.images);
             made.tokens.input += one.tokens.input;
@@ -427,6 +445,23 @@ export class ImageGen {
         }
 
         return { choice, images: made.images, cost: made.cost, tokens: made.tokens, text: "", ...(made.quota === undefined ? {} : { quota: made.quota }) };
+    }
+
+    /** One picture from Muse (PP-667), in a new chat of the owner's account: Muse's own words beside it, as it wrote them. */
+    async #muse(request: { prompt: string; inputs: ImageInput[]; aspect?: Aspect; signal?: AbortSignal }) {
+        if (this.#options.muse?.on() !== true) {
+            throw new Error(`Muse is off (muse.enabled). Pick another image model in ${SETTING_HINT}.`);
+        }
+
+        const made = await this.#options.muse.muse().image({
+            prompt: request.prompt,
+            inputs: request.inputs,
+            ...(request.aspect === undefined ? {} : { aspect: request.aspect }),
+            ...(request.signal === undefined ? {} : { signal: request.signal }),
+        });
+        const mimeType = imageType(made.data) ?? made.mimeType;
+
+        return { images: [{ mimeType, data: made.data }], cost: undefined, tokens: { input: 0, output: 0 }, text: made.text };
     }
 
     /** One picture from Google Antigravity, as agy's image tool asks for it. */
