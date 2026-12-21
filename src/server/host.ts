@@ -207,7 +207,9 @@ export interface ApprovalRequest {
         /** Pi changes the owner's MCP servers (`set_mcp_server`, PP-527): the whole entry, its diff, the owner's to approve. */
         | McpServerForm
         /** Pi sets a session's own system prompt (PP-560): the text whole and its diff, the owner's to approve. */
-        | SystemPromptForm;
+        | SystemPromptForm
+        /** Site tools (PP-670, `sites/`): a pack or a tool saved, turned on, undone or removed, or a QR code to sign in. */
+        | SiteForm;
     createdAt: number;
     /** Who Pi was working for when the call asked: set by `Approvals`, not by the asker. */
     requestedBy?: string;
@@ -233,6 +235,33 @@ export type LibraryForm = {
     pin?: PinView & { pinned: boolean };
     pins: PinView[];
     versions?: number;
+    note?: string;
+};
+
+/**
+ * A site tools card (PP-670), the owner's alone to approve: `pack` a site pack saved (`text` whole, `diff` for an edit,
+ * `terms`), `pack-remove` one removed with its tools; `tool` a tool saved (`text` whole, what it `requests`, its
+ * `effect`, `diff` and `from` for a new version, `sample` from a try), `on`, `undo` (`from` → `to`), `remove`; `qr` a
+ * QR code to scan with the site's app (`image`, a data URL, for `seconds`), which the site's answer closes by itself.
+ * `where`: where the site's browser runs, in words.
+ */
+export type SiteForm = {
+    type: "site";
+    action: "pack" | "pack-remove" | "tool" | "on" | "undo" | "remove" | "qr";
+    site: string;
+    siteName: string;
+    tool?: string;
+    text?: string;
+    diff?: string;
+    requests?: string[];
+    effect?: string;
+    from?: number;
+    to?: number;
+    sample?: string;
+    image?: string;
+    seconds?: number;
+    terms?: string;
+    where?: string;
     note?: string;
 };
 

@@ -117,6 +117,13 @@ export const DEFERRED_TOOLS: readonly string[] = [
     // The owner's MCP servers (PP-527): listed and changed rarely, each by a card. Their tools wait too (mcp__*).
     "list_mcp_servers",
     "set_mcp_server",
+    // Site tools (PP-670): learnt and changed rarely, each by a card. Their own tools wait too (site_<site>_<name>).
+    "site_list",
+    "site_pack_save",
+    "site_learn",
+    "site_tool_save",
+    "site_tool_set",
+    "site_sign_in",
     // A board's rarer work.
     "project_create",
     "project_update",

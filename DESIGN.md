@@ -1256,6 +1256,46 @@ so Pi changes them through the settings tools; "the last session" is the one the
   model's error (502, `webauth_model`) differ. Tool calls are read from the model's text (`<tool_call>` lines,
   `prompt.ts`), a call that cannot be read being a `webauth_format` error. Gemini first (`providers/gemini.ts`:
   `SNlM0e`/`cfb2h` from the page's scripts, `StreamGenerate` with `f.req` and `at`); ChatGPT and Claude next.
+- **Site tools** (PP-669, PP-670; `src/server/sites/`, the setting `sites.enabled`, off by default): a site the owner
+  uses often becomes tools Pi replays without a model or a read of the page. A general feature, apart from Muse and
+  the web account providers (which are their own kind), though it reuses their parts: `WebAuthProfiles` and
+  `SignIns` for its Chrome and its sign-in in the Browser panel (key `site-<id>`, place `webauth:site-<id>`).
+  **Pack** (`types.ts`, `spec.ts`, `presets.ts`): data, saved on the owner's card (`site_pack_save`): id, name,
+  origins, home, sign-in (`signIn.qr`: generate, poll, the status codes; `signIn.page`), a signed-in check, how it
+  answers (`answer`: its code path, ok codes, signed-out codes), signers. Never where it runs: that is the owner's
+  settings per site, `sites.<id>.machine` (none by default: no machine is ever picked), `.proxy`, `.mode`
+  (headless | window), `.stealth`, `.minSeconds`, `.perHour` (`config.sites`), read by `MachineEngine` with `dir`
+  `.pi/mobile/sites/<id>`. **Learn** (`learn.ts`): a run in the site's work tab with PP-635's `NetworkRecorder` on its
+  DevTools connection (Network on only while a run is open); after each move (open, click or type by role and name,
+  press, wait) it lists the page's controls and the site's JSON XHR/fetch requests on its origins, with the answer's
+  shape, the run's example inputs found in the address, and the signer whose names it carries. The address is the
+  recorder's masked one, so no credential reaches a tool: a masked or cut value it would need is refused by name
+  (drop, set, or a signer). **Tool** (`site_tool_save`): API mode (first choice) from one request (inputs become
+  `{param}`s, a signer's names dropped for the signer), with `output` (a path, fields by path, `a[].b`, a limit,
+  `text: plain`); UI mode from the run's steps (typed inputs as `{param}`s) and a `read` of selectors. `parseTool`
+  checks it whole: every address on the origins, every `{name}` a parameter, the signer the pack's, and an effect
+  that fits (`read` never for a request other than GET, a paying address, or a click on a control `riskyWord`
+  names). The card (`form.type: "site"`, `web/site-card.js`) shows it whole, what it asks the site, a try's sample,
+  and the diff for a new version. **Store** (`store.ts`): `<data>/sites/packs/<id>.json`,
+  `<data>/sites/tools/<site>/<name>.json` (on or off, current version, 50 versions kept); a new tool is off, an edit
+  keeps its state, undo and restore move the current version. **Replay** (`replay.ts`): API mode is the site's own
+  request made in the page's isolated world (`fetch` with `credentials: include`: its cookies, its origin), the tab
+  first loaded at `home` only when it is off the site; signed again at each call (`signers.ts`: Bilibili's WBI,
+  `wts` and `w_rid` from the `nav` answer's image keys, kept 30 minutes, forgotten after a refusal). UI mode finds each
+  control by role and name (exact before contained), clicks with DevTools' mouse, types with `Input.insertText`,
+  reads with selectors. The site's refusal (its code not ok, an HTTP error) is `said`, its words and its answer's start
+  verbatim (Bilibili's -352/-412); its signed-out code is `signin`; what no longer matches (404, a path or every
+  item's field missing, a control gone) is `broken` with its step. **Repair**: a broken API tool's error names the
+  page it was learnt on, filled with the call's arguments, to learn again; a broken UI tool leaves the tab at the step
+  and opens a run seeded with the steps before it, so the model goes on from there; either way `site_tool_save` with
+  the same name is a new version on the owner's card. **Safety** (`sites.ts`): one request at a time per site (a lane;
+  a stop while waiting leaves it), `minSeconds` between calls (waited for) and `perHour` (refused, naming when the
+  next may go); a tool whose effect is send, pay, book or delete asks the owner each call (the `risky` card); only the
+  owner's sessions use any of it. **Tools** (`tools.ts`, extension `pocket-sites`, installed again on each change):
+  `site_list`, `site_pack_save`, `site_learn`, `site_tool_save`, `site_tool_set`, `site_sign_in` and each tool that
+  is on as `site_<site>_<name>`, all deferred; the section `site_tools` names the tools that are on, and is absent
+  (the prompt as before) while none is. QR sign-in: the site's link drawn by `qrcode` as a data URL on the card,
+  polled every 2 s in the site's lane; the site's done answers the card itself (`approvals.answer`).
 - **Extension points for people's values** (from pi-pocket 0.22.0, PP-167; `hidden.ts`, `extension-points.ts`):
   `host.hide`, `host.commandEnv` and `host.ask`, with pi-pocket's names and signatures, beside Secrets rather than in
   its place. **One redaction:** `Secrets` holds the app's `HiddenValues`; given a session, `redact`, `longest` and

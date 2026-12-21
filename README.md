@@ -720,6 +720,20 @@ No Termux, no laptop, no cloud VM.
   `muse.email` and the code from your OTP inbox (`muse.otpSecret`), or opens the sign-in in a Browser panel for you.
   Muse's words when it makes nothing (a refusal, its 24-hour video limit) come back word for word. *Automatic* never
   picks Muse. Muse's terms do not allow automated use and Meta may lock the account: on is your choice.
+- **Site tools: a site you use often becomes tools Pi calls again (off by default).** With `sites.enabled` on, Pi
+  adds a site (`site_pack_save`, on your card; `preset: bilibili` for Bilibili), and the site gets a Chrome and a
+  profile of its own on the machine you choose for it (`sites.<id>.machine`; `sites.<id>.proxy`, `sites.<id>.mode`
+  headless or window, `sites.<id>.stealth`), apart from Pi's browser. Pi learns a tool once: it does the task in that
+  Chrome with the network recorder on (`site_learn`), and writes the tool from the site's own request (API mode, first
+  choice) or from its steps on the page by role and name (UI mode) (`site_tool_save`). The card shows the whole tool
+  and what it asks the site, tried once; it is installed off, has versions and undo (`site_tool_set`). Turned on, it is
+  `site_<site>_<name>`: each call replays it with no model and no read of the page, signed again where the site signs
+  its requests (Bilibili's WBI). One request at a time per site, at most one every `sites.<id>.minSeconds` (3) and
+  `sites.<id>.perHour` (120) an hour; a tool that sends, pays, books or deletes asks you at each call. The site's own
+  refusals (Bilibili's -352 and -412) come back word for word; when a step no longer matches, the call says which and
+  Pi repairs it from there as a new version on your card. Signing in: the site's QR code on a card for its app to scan
+  (`site_sign_in way=qr`), or its sign-in page in the Browser panel. A site's terms may forbid automated use: on is your
+  choice.
 - **Media.** Pi's `media` tool works on images and video with ffmpeg where the session runs. On the phone it uses the
   slim build the app carries; in the server edition, the image's; on a machine, its ffmpeg tool (Menu › Machines ›
   Install tools) or its own. It can say what a file is (size, length, width and height, codecs); fit, crop, turn, flip,

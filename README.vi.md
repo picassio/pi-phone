@@ -685,6 +685,19 @@ dự án thật.</sub>
   khung Trình duyệt cho bạn tự làm. Khi Muse không tạo gì (từ chối, hết lượt video trong 24 giờ), lời của Muse được giữ
   nguyên văn. *Tự động* không bao giờ chọn Muse. Điều khoản của Muse không cho dùng tự động và Meta có thể khoá tài
   khoản: bật là lựa chọn của bạn.
+- **Site tools: một trang web bạn hay dùng thành công cụ Pi gọi lại (mặc định tắt).** Bật `sites.enabled` thì Pi
+  thêm một trang (`site_pack_save`, trên card của bạn; `preset: bilibili` cho Bilibili), và trang đó có Chrome và
+  profile riêng trên máy bạn chọn cho nó (`sites.<id>.machine`; `sites.<id>.proxy`, `sites.<id>.mode` headless hay cửa
+  sổ, `sites.<id>.stealth`), tách khỏi trình duyệt của Pi. Pi học một tool một lần: làm việc đó trong Chrome ấy với bộ
+  ghi mạng bật (`site_learn`), rồi ghi tool từ chính request của trang (chế độ API, ưu tiên) hoặc từ các bước trên trang
+  theo role và tên (chế độ UI) (`site_tool_save`). Card hiện cả tool và những gì nó gửi tới trang, đã chạy thử một lần;
+  tool được cài ở trạng thái tắt, có version và undo (`site_tool_set`). Khi bật, nó là `site_<site>_<tên>`: mỗi lần gọi
+  chạy lại không cần model và không đọc lại trang, ký lại nếu trang ký request của nó (WBI của Bilibili). Mỗi trang một
+  request một lúc, tối đa một lần mỗi `sites.<id>.minSeconds` (3) giây và `sites.<id>.perHour` (120) lần một giờ; tool
+  nào gửi, trả tiền, đặt chỗ hay xoá thì hỏi bạn mỗi lần. Lời từ chối của trang (-352, -412 của Bilibili) được giữ
+  nguyên văn; khi một bước không còn khớp, lần gọi nói bước nào và Pi sửa từ đó thành version mới trên card của bạn.
+  Đăng nhập: mã QR của trang trên card để quét bằng app của nó (`site_sign_in way=qr`), hoặc trang đăng nhập trong khung
+  Trình duyệt. Điều khoản của trang có thể cấm dùng tự động: bật là lựa chọn của bạn.
 - **Media.** Công cụ `media` của Pi xử lý hình ảnh và video bằng ffmpeg ở nơi phiên chạy. Trên điện thoại nó dùng bản
   gọn mà ứng dụng mang theo; trong bản máy chủ, bản của image; trên máy tính, công cụ ffmpeg của máy (Menu › Máy tính ›
   Cài công cụ) hoặc ffmpeg sẵn có. Nó cho biết một tệp là gì (dung lượng, độ dài, kích thước, codec); thu nhỏ vừa khung,

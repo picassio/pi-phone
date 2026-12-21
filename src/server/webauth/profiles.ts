@@ -124,9 +124,14 @@ export class CdpTab implements SiteTab {
         await this.#cdp.send("Input.insertText", { text });
     }
 
+    /** Its DevTools connection: the network recorder of a site tool's learning run listens on it (PP-670). */
+    get network(): Cdp {
+        return this.#cdp;
+    }
+
     /** Press a key where the page's focus is. */
-    async press(key: "Enter" | "Escape"): Promise<void> {
-        const code = key === "Enter" ? 13 : 27;
+    async press(key: "Enter" | "Escape" | "Tab"): Promise<void> {
+        const code = key === "Enter" ? 13 : key === "Tab" ? 9 : 27;
 
         await this.#cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key, code: key, windowsVirtualKeyCode: code, ...(key === "Enter" ? { text: "\r" } : {}) });
         await this.#cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key, code: key, windowsVirtualKeyCode: code });

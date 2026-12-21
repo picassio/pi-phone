@@ -976,5 +976,12 @@
     "No relay is set: muse.relay, muse.relayMachine and muse.proxy.": "未设置中继：muse.relay、muse.relayMachine 和 muse.proxy。",
     "Muse reads in the voice audio_speak's style describes: its voices have no samples here.": "Muse 用 audio_speak 的 style 所描述的声音朗读：这里没有它的声音样本。",
     "Muse is off (muse.enabled): pick another model in Menu › Audio.": "Muse 已关闭（muse.enabled）：请在 菜单 › 音频 中选择其他模型。",
-    "Muse picks its voice from the words: describe it in style (a warm female voice, a news anchor…), not voice.": "Muse 根据描述选择声音：请在 style 中描述（温暖的女声、新闻主播……），而不是用 voice。"
+    "Muse picks its voice from the words: describe it in style (a warm female voice, a news anchor…), not voice.": "Muse 根据描述选择声音：请在 style 中描述（温暖的女声、新闻主播……），而不是用 voice。",
+    "Site tools are off: turn on the setting sites.enabled first.": "站点工具已关闭：请先打开设置 sites.enabled。",
+    "The site {1} needs a machine for its browser: set sites.{2}.machine to one of {3}.": "网站 {1} 需要一台机器运行它的浏览器：把 sites.{2}.machine 设为 {3} 之一。",
+    "A site's browser runs headless or as a window.": "网站的浏览器以无头或窗口方式运行。",
+    "Stealth is on or off.": "隐身为 on 或 off。",
+    "A site's {1} is a whole number from {2} to {3}, or none for the default.": "网站的 {1} 是 {2} 到 {3} 的整数，或用 none 取默认值。",
+    "Site tools use the owner's own accounts: only the owner approves them.": "站点工具使用所有者自己的账号：只有所有者能批准。",
+    "Site tools are on or off.": "站点工具为 on 或 off。"
 }

@@ -975,5 +975,12 @@
     "No relay is set: muse.relay, muse.relayMachine and muse.proxy.": "Chưa đặt relay: muse.relay, muse.relayMachine và muse.proxy.",
     "Muse reads in the voice audio_speak's style describes: its voices have no samples here.": "Muse đọc bằng giọng mà style của audio_speak mô tả: giọng của nó không có mẫu ở đây.",
     "Muse is off (muse.enabled): pick another model in Menu › Audio.": "Muse đang tắt (muse.enabled): chọn mô hình khác trong Menu › Âm thanh.",
-    "Muse picks its voice from the words: describe it in style (a warm female voice, a news anchor…), not voice.": "Muse chọn giọng theo lời mô tả: hãy tả giọng trong style (giọng nữ ấm, phát thanh viên…), không dùng voice."
+    "Muse picks its voice from the words: describe it in style (a warm female voice, a news anchor…), not voice.": "Muse chọn giọng theo lời mô tả: hãy tả giọng trong style (giọng nữ ấm, phát thanh viên…), không dùng voice.",
+    "Site tools are off: turn on the setting sites.enabled first.": "Site tool đang tắt: hãy bật cài đặt sites.enabled trước.",
+    "The site {1} needs a machine for its browser: set sites.{2}.machine to one of {3}.": "Trang {1} cần một máy cho trình duyệt của nó: đặt sites.{2}.machine là một trong {3}.",
+    "A site's browser runs headless or as a window.": "Trình duyệt của một trang chạy headless hoặc dạng cửa sổ.",
+    "Stealth is on or off.": "Ẩn danh là on hoặc off.",
+    "A site's {1} is a whole number from {2} to {3}, or none for the default.": "{1} của một trang là số nguyên từ {2} đến {3}, hoặc none để dùng mặc định.",
+    "Site tools use the owner's own accounts: only the owner approves them.": "Site tool dùng chính tài khoản của chủ: chỉ chủ duyệt chúng.",
+    "Site tools are on or off.": "Site tool là on hoặc off."
 }

@@ -20,6 +20,10 @@ import { webauthDir } from "./webauth/profiles.ts";
 import type { SignInBrowser } from "./webauth/login.ts";
 import { Muse, MUSE_IMAGE_ID, MUSE_PROVIDER, MUSE_SPEAK, MUSE_VIDEO_ID } from "./muse/muse.ts";
 import { checkGcloud, DEFAULT_IDLE_MINUTES, parseRelay, Relay, type RelaySpec } from "./muse/relay.ts";
+import { DEFAULT_MIN_SECONDS, DEFAULT_PER_HOUR, siteDir, Sites } from "./sites/sites.ts";
+import { SiteStore } from "./sites/store.ts";
+import { makeSigners, type Signer } from "./sites/signers.ts";
+import { sitesExtension } from "./sites/tools.ts";
 import { CODEX_PROVIDER, ImageGen, type ImageGenOptions } from "./image-gen.ts";
 import { JEV_ID, JevModels } from "./jev.ts";
 import { Videos, type VideosOptions } from "./video-gen.ts";
@@ -912,6 +916,11 @@ export class PocketApp {
     readonly mcpServers: McpServers;
     readonly mcp: McpManager;
     readonly mcpTools: McpToolCache;
+    /** Site tools (PP-670): the packs and tools kept, whatever `sites.enabled` is; the sites' browsers only while it is on. */
+    readonly siteStore: SiteStore;
+    readonly #signers: Map<string, Signer> = makeSigners();
+    #sites: Sites | undefined;
+    #installSites: (() => void) | undefined;
     readonly mcpOAuth: McpOAuth;
     /** Ports of machines opened here (`forwards.ts`). */
     readonly forwards: Forwards;
@@ -1086,6 +1095,7 @@ export class PocketApp {
             log: (line) => this.log(line),
         });
         this.mcpTools = new McpToolCache(options.dataDir, this.mcpServers, this.mcp, (line) => this.log(line));
+        this.siteStore = new SiteStore(options.dataDir, () => [...this.#signers.keys()]);
         this.mcpOAuth = new McpOAuth({
             dataDir: options.dataDir,
             servers: this.mcpServers,
@@ -1749,6 +1759,25 @@ export class PocketApp {
         installMcp();
         this.mcpServers.onChange(installMcp);
         this.mcpTools.onChange(installMcp);
+        // Site tools (PP-670), deferred: installed again as packs, tools or `sites.enabled` change.
+        const installSites = () =>
+            registry.install(
+                sitesExtension({
+                    host: {
+                        approvals: this.approvals,
+                        requesterOf: (id) => this.attribution.requesterOf(id),
+                        people: () => this.config.users.map((user) => ({ id: user.id, name: user.name, role: user.role })),
+                    },
+                    on: () => this.config.sitesEnabled,
+                    sites: () => this.sitesNow(),
+                    where: (site) => this.#siteWhere(site),
+                    signerIds: () => [...this.#signers.keys()],
+                }),
+            );
+
+        installSites();
+        this.siteStore.onChange(installSites);
+        this.#installSites = installSites;
         // Durable work of the app itself, whatever extension modules are on.
         registry.install(
             defineExtension({
@@ -4952,6 +4981,7 @@ export class PocketApp {
             // A web account's sign-in shows in its session's panel while it is open (PP-632); its tools browse as before.
             ...(this.#webauth?.signIns.places() ?? {}),
             ...(this.#muse?.signIns.places() ?? {}),
+            ...(this.#sites?.signIns.places() ?? {}),
         };
     }
 
@@ -5770,6 +5800,153 @@ export class PocketApp {
 
     get museOn(): boolean {
         return this.#muse !== undefined;
+    }
+
+    /**
+     * Site tools (PP-670, `sites/`): each site's Chrome on the machine `sites.<id>.machine` names (in
+     * `~/.pi/mobile/sites/<id>` there), through `sites.<id>.proxy`, headless or a window (`sites.<id>.mode`), with
+     * stealth unless `sites.<id>.stealth` is off. Made on first use; nothing runs until a site tool is used.
+     */
+    sitesNow(): Sites {
+        if (!this.config.sitesEnabled) {
+            throw new HttpError(409, "Site tools are off: turn on the setting sites.enabled first.");
+        }
+
+        this.#sites ??= new Sites({
+            store: this.siteStore,
+            signers: this.#signers,
+            engine: (site) => {
+                const machine = this.#siteMachine(site);
+                const name = this.siteStore.pack(site)?.name ?? site;
+
+                return new MachineEngine(this.#machineAccess(machine.id), {
+                    mode: () => this.config.site(site).mode ?? "headless",
+                    ...(machine.platform === undefined ? {} : { platform: machine.platform }),
+                    // A window needs the machine's desktop (computer control's setup line).
+                    prepare: () => this.computerControl.prepareOf(machine.id),
+                    stealth: () => this.config.site(site).stealth ?? true,
+                    dir: siteDir(site),
+                    proxy: () => this.config.site(site).proxy,
+                    label: `${name}'s Chrome on ${machine.name}`,
+                    log: (line) => this.#log(line),
+                });
+            },
+            limits: (site) => ({ minSeconds: this.config.site(site).minSeconds ?? DEFAULT_MIN_SECONDS, perHour: this.config.site(site).perHour ?? DEFAULT_PER_HOUR }),
+            machineName: (site) => this.#siteMachine(site).name,
+            show: (engine, place, where, session) => this.#showSignIn(engine, place, where, session),
+            placesChanged: () => this.#browserPlacesChanged(),
+            hide: (text) => this.secrets.redact(text),
+            log: (line) => this.#log(line),
+        });
+
+        return this.#sites;
+    }
+
+    /** The machine whose Chrome holds a site (`sites.<id>.machine`): none chosen, refused with the machines. */
+    #siteMachine(site: string): BrowserMachineInfo {
+        const id = this.config.site(site).machine;
+
+        if (id === undefined) {
+            throw new HttpError(409, `The site ${site} needs a machine for its browser: set sites.${site}.machine to one of ${this.browserMachines().map((each) => each.name).join(", ") || "your machines (none is added)"}.`);
+        }
+
+        return this.#browserMachine(id);
+    }
+
+    /** Where a site's browser runs, in words, for its cards and site_list. */
+    #siteWhere(site: string): string {
+        const settings = this.config.site(site);
+        const machine = settings.machine === undefined ? undefined : this.browserMachines().find((each) => each.id === settings.machine);
+        const limits = `at most one call every ${settings.minSeconds ?? DEFAULT_MIN_SECONDS} s and ${settings.perHour ?? DEFAULT_PER_HOUR} an hour`;
+
+        if (settings.machine === undefined) {
+            return `no machine chosen yet (sites.${site}.machine), ${limits}`;
+        }
+
+        return `its Chrome on ${machine?.name ?? settings.machine} (${settings.mode ?? "headless"}, stealth ${settings.stealth === false ? "off" : "on"}, ${settings.proxy === undefined ? "no proxy" : `proxy ${settings.proxy}`}), profile ~/${siteDir(site)}/profile there, ${limits}`;
+    }
+
+    /** Turn site tools on or off (`sites.enabled`, PP-670). Off stops every site's browser; profiles, packs and tools stay. */
+    async setSitesEnabled(user: User, on: boolean): Promise<string> {
+        if (user.role !== "owner") {
+            throw new HttpError(403, "Only the owner can do that");
+        }
+
+        if (on === this.config.sitesEnabled) {
+            return "Unchanged.";
+        }
+
+        this.config.sitesEnabled = on;
+
+        if (!on) {
+            const sites = this.#sites;
+
+            this.#sites = undefined;
+            await sites?.stop();
+            this.#browserPlacesChanged();
+        }
+
+        this.#installSites?.();
+
+        return on
+            ? `Site tools are on. ${this.siteStore.packs().length === 0 ? "Add a site with site_pack_save (preset bilibili), set its machine (sites.<id>.machine), then learn a tool with site_learn." : `Sites: ${this.siteStore.packs().map((each) => each.id).join(", ")}.`}`
+            : "Site tools are off: their tools are gone and the sites' Chromes stopped; their profiles, packs and tools stay.";
+    }
+
+    /** Change one of a site's settings (`sites.<id>.<key>`, PP-670): checked, kept, and its Chrome stopped to start again with it. */
+    async setSiteSetting(user: User, site: string, key: "machine" | "proxy" | "mode" | "stealth" | "minSeconds" | "perHour", value: string): Promise<string> {
+        if (user.role !== "owner") {
+            throw new HttpError(403, "Only the owner can do that");
+        }
+
+        this.siteStore.need(site);
+
+        const none = /^(none|null|-|)$/i.test(value.trim());
+        let next: string | number | boolean | undefined;
+
+        if (none) {
+            next = undefined;
+        } else if (key === "machine") {
+            next = this.#browserMachine(value.trim()).id;
+        } else if (key === "proxy") {
+            next = checkProxy(value.trim());
+        } else if (key === "mode") {
+            if (value.trim() !== "headless" && value.trim() !== "window") {
+                throw new HttpError(400, "A site's browser runs headless or as a window.");
+            }
+
+            next = value.trim();
+        } else if (key === "stealth") {
+            if (!/^(on|off)$/i.test(value.trim())) {
+                throw new HttpError(400, "Stealth is on or off.");
+            }
+
+            next = /^on$/i.test(value.trim()) ? undefined : false;
+        } else {
+            const number = Number(value.trim());
+            const [low, high] = key === "minSeconds" ? [0, 3600] : [1, 10_000];
+
+            if (!Number.isInteger(number) || number < low || number > high) {
+                throw new HttpError(400, `A site's ${key} is a whole number from ${low} to ${high}, or none for the default.`);
+            }
+
+            next = number;
+        }
+
+        if (next === this.config.site(site)[key]) {
+            return "Unchanged.";
+        }
+
+        this.config.setSite(site, { [key]: next });
+
+        // Where and how its Chrome runs: it stops, and starts again with the new setting at the next use.
+        if (key === "machine" || key === "proxy" || key === "mode" || key === "stealth") {
+            await this.#sites?.close(site);
+        }
+
+        this.#installSites?.();
+
+        return `sites.${site}.${key} is ${next === undefined ? "its default" : String(key === "machine" ? this.#browserMachine(String(next)).name : next)}; ${this.#siteWhere(site)}.`;
     }
 
     #requireMuse(user: User): Muse {
@@ -7771,6 +7948,11 @@ export class PocketApp {
             throw new HttpError(403, "The MCP servers are the owner's.");
         }
 
+        // Site tools (PP-670): a site's pack, its tools and its sign-in are the owner's account.
+        if (allow && request.form?.type === "site" && user.role !== "owner") {
+            throw new HttpError(403, "Site tools use the owner's own accounts: only the owner approves them.");
+        }
+
         // Pi sets a session's own system prompt (PP-560): the owner's alone.
         if (allow && request.form?.type === "system-prompt" && user.role !== "owner") {
             throw new HttpError(403, "A session's system prompt is the owner's.");
@@ -7802,6 +7984,7 @@ export class PocketApp {
             request.form.type !== "library" &&
             request.form.type !== "mcp-server" &&
             request.form.type !== "system-prompt" &&
+            request.form.type !== "site" &&
             request.form.type !== "run-model" &&
             request.form.type !== "relay-profile" &&
             request.form.type !== "phone" &&
@@ -10568,6 +10751,8 @@ export class PocketApp {
             // Muse's Chrome runs on too; its relay's timer goes (the kept times stop it after a restart).
             await this.#muse?.stop({ browsers: false }).catch(() => {});
             this.#museRelay?.close();
+            // The sites' Chromes run on too (PP-670); their learning runs and sign-ins go.
+            await this.#sites?.stop({ browsers: false }).catch(() => {});
             this.#antigravity.close();
             // First: a look at idle sessions that fired while the rest closes read a closed storage ("Session is closed").
             this.paraCapture.stop();
