@@ -21,11 +21,11 @@
  */
 import { generateUnifiedPatch } from "@earendil-works/pi-coding-agent";
 import { defineExtension, defineTool, type Extension, type ToolRegistration } from "@earendil-works/pi-durable";
-import { bool, int, obj, opt, str, union, unknown } from "@earendil-works/pi-schema";
+import { arr, bool, int, obj, opt, str, union } from "@earendil-works/pi-schema";
 import QRCode from "qrcode";
 import type { ApprovalRequest, PocketHost, SiteForm } from "../host.ts";
 import { ownerCard, riskyWord } from "../risky.ts";
-import { literal } from "../tool-schema.ts";
+import { anyObject, jsonText, literal } from "../tool-schema.ts";
 import type { Sites, ToolDraft } from "./sites.ts";
 import { packText, parsePack, parseTool, toolRequests, toolSchema } from "./spec.ts";
 import { SIGNER_MS, SiteError, type SitePack, type SiteTool, toolName, type UiStep } from "./types.ts";
@@ -164,12 +164,12 @@ export function sitesExtension(options: SitesExtensionOptions): Extension {
                 "Add, change, undo or remove a site's pack for site tools, after the owner approves a card. A pack is the owner's own data (no site comes with pi-phone), kept in versions: its id, name, origins, home page, sign-in (a QR code its app scans, or its sign-in page), signed-in check, how it answers, and signers: scripts the pack carries that sign a request as the site's page does (shown whole on the card, run in the site's page at each call, never in the app). tools brings the pack's tools in with it (installed off). Where its browser runs is the owner's settings (sites.<id>.machine and others), never the pack.",
             parameters: obj({
                 pack: opt(
-                    unknown({
+                    anyObject({
                         description:
                             "The pack: {id, name, origins, home, signIn?: {page?, qr?}, signedIn?: {url, path, equals}, answer?: {code, message?, ok, signedOut?}, signers?: [{id, adds: [query names it writes], script, ms?}], terms?}. A signer's script is the body of async (request, site) => {...}: request {url, method, params (the query by name, without its names), now (ms), state (kept between calls, emptied when the site refuses)}, site {json(url): a GET of the site with its cookies, md5(text), sha256(text)}; it returns the values to set: {name: value}",
                     }),
                 ),
-                tools: opt(unknown({ description: "With pack: its tools, each whole as site_list whole=true gives it ({name, description, params, required, effect, mode, request | steps and read, output?, page?}), saved with it, a new one off" })),
+                tools: opt(arr(anyObject(), { description: "With pack: its tools, each whole as site_list whole=true gives it ({name, description, params, required, effect, mode, request | steps and read, output?, page?}), saved with it, a new one off" })),
                 note: opt(str({ description: "What changed, for its version" })),
                 remove: opt(str({ description: "Remove this site, with all its tools" })),
                 undo: opt(str({ description: "This site's pack goes back to the version before (a card)" })),
@@ -177,6 +177,7 @@ export function sitesExtension(options: SitesExtensionOptions): Extension {
                 version: opt(int({ description: "restore: the version" })),
                 versions: opt(str({ description: "This site's pack versions" })),
             }),
+            prepareArguments: jsonText("site_pack_save", { pack: "object", tools: "objects" }),
             execute: (args, api, context) =>
                 guard(async () => {
                     const sites = ready(api);
@@ -317,7 +318,7 @@ export function sitesExtension(options: SitesExtensionOptions): Extension {
                 site: str({ description: "The site's id" }),
                 op: union([literal("open"), literal("here"), literal("act"), literal("view"), literal("body"), literal("code"), literal("stop")], { description: "open, here, act, view, body, code, or stop" }),
                 url: opt(str({ description: "open: a page of the site" })),
-                inputs: opt(unknown({ description: "open, here: the example values the run uses, by the tool parameter's name: {\"keyword\": \"原神\"}" })),
+                inputs: opt(anyObject({ description: "open, here: the example values the run uses, by the tool parameter's name: {\"keyword\": \"原神\"}" })),
                 do: opt(union([literal("click"), literal("type"), literal("press"), literal("wait")], { description: "act: what to do" })),
                 role: opt(str({ description: "act: the control's role (button, link, textbox, searchbox, …)" })),
                 name: opt(str({ description: "act: the control's name as the page shows it" })),
@@ -327,6 +328,7 @@ export function sitesExtension(options: SitesExtensionOptions): Extension {
                 ms: opt(int({ description: "act wait: how long at most" })),
                 seq: opt(int({ description: "body: the request's number" })),
             }),
+            prepareArguments: jsonText("site_learn", { inputs: "object" }),
             execute: (args, api, context) =>
                 guard(async () => {
                     const sites = ready(api);
@@ -422,8 +424,8 @@ export function sitesExtension(options: SitesExtensionOptions): Extension {
                     site: str({ description: "The site's id" }),
                     name: str({ description: "Lower case and underscores: the tool is site_<site>_<name>" }),
                     description: str({ description: "What it does and gives back, for Pi" }),
-                    params: opt(unknown({ description: "Its parameters by name: {type: string|integer|number|boolean, description, enum?, default?}; the run's inputs must be among them" })),
-                    required: opt(unknown({ description: "The parameters it needs" })),
+                    params: opt(anyObject({ description: "Its parameters by name: {type: string|integer|number|boolean, description, enum?, default?}; the run's inputs must be among them" })),
+                    required: opt(arr(str(), { description: "The parameters it needs" })),
                     effect: union([literal("read"), literal("send"), literal("pay"), literal("book"), literal("delete")], { description: "read runs by itself; send, pay, book, delete ask the owner at each call" }),
                     mode: union([literal("api"), literal("ui")], { description: "api or ui" }),
                     from: opt(int({ description: "api: the run's request number" })),
@@ -432,16 +434,17 @@ export function sitesExtension(options: SitesExtensionOptions): Extension {
                     body: opt(str({ description: "api: a body template, for a request that sent one" })),
                     content_type: opt(str({ description: "api: the body's content type" })),
                     signer: opt(str({ description: "api: the id of a signer of the pack's, when the run did not show it" })),
-                    set: opt(unknown({ description: "api: query names given a value or {param}: {\"page\": \"{page}\"}" })),
-                    drop: opt(unknown({ description: "api: query names left out" })),
-                    output: opt(unknown({ description: "api: {path?, fields?: {name: path}, limit?, text?: \"plain\"}; paths like data.result, a[].b for a list" })),
-                    steps: opt(unknown({ description: "ui: the steps, else the run's own: [{do: open|click|type|press|wait, …}]" })),
-                    read: opt(unknown({ description: "ui: {list: css, fields: {name: \"css\" | \"css@attr\" | \"@attr\" | \"\"}, limit?, allowEmpty?}" })),
-                    try: opt(unknown({ description: "Arguments to run it once before the card, to show what it gives" })),
+                    set: opt(anyObject({ description: "api: query names given a value or {param}: {\"page\": \"{page}\"}" })),
+                    drop: opt(arr(str(), { description: "api: query names left out" })),
+                    output: opt(anyObject({ description: "api: {path?, fields?: {name: path}, limit?, text?: \"plain\"}; paths like data.result, a[].b for a list" })),
+                    steps: opt(arr(anyObject(), { description: "ui: the steps, else the run's own: [{do: open|click|type|press|wait, …}]" })),
+                    read: opt(anyObject({ description: "ui: {list: css, fields: {name: \"css\" | \"css@attr\" | \"@attr\" | \"\"}, limit?, allowEmpty?}" })),
+                    try: opt(anyObject({ description: "Arguments to run it once before the card, to show what it gives" })),
                     note: opt(str({ description: "What changed, for its version" })),
                 },
                 { open: true },
             ),
+            prepareArguments: jsonText("site_tool_save", { params: "object", required: "array", set: "object", drop: "array", output: "object", steps: "objects", read: "object", try: "object" }),
             execute: (args, api, context) =>
                 guard(async () => {
                     const sites = ready(api);
