@@ -3,11 +3,30 @@
 import { type App, cleanUp, fakeTab, newSession, openApp, owner, say, until } from "./helpers.ts";
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import { DEFAULT_COMPACTION_POLICY, type ConversationId } from "@earendil-works/pi-durable";
 import { fauxAssistantMessage, fauxProvider, fauxText } from "@earendil-works/pi-ai/providers/faux";
 import { checkCompactAt } from "../src/server/auto-compact.ts";
+import { summaryReserve } from "../src/server/compaction.ts";
+import { projectStats } from "../src/server/projection.ts";
 
-/** faux-1 has a window of 100,000 tokens: Pi's prompt and tools with a few answers fill about a quarter of it. */
-const faux = fauxProvider({ tokensPerSecond: 100_000, models: [{ id: "faux-1", contextWindow: 100_000 }, { id: "faux-2" }] });
+/**
+ * faux-1 has a window of 200,000 tokens: Pi's prompt and tools with a few answers fill about a quarter of it (47k in
+ * December 2026). With 100,000 they came within 300 tokens of Pi Durable's own background compaction (100,000 − 20,480
+ * − 32,768 = 46,752): on CI's runner the third run crossed it, Pi Durable compacted the session itself, and auto-compact
+ * rightly read an estimate of 1,759 tokens and did nothing (build #630).
+ */
+const WINDOW = 200_000;
+const faux = fauxProvider({ tokensPerSecond: 100_000, models: [{ id: "faux-1", contextWindow: WINDOW }, { id: "faux-2" }] });
+/** Where Pi Durable compacts by itself in the background (`thresholdCompaction`): this test stays well below it. */
+const OWN_COMPACTION = WINDOW - summaryReserve({ provider: "faux", id: "faux-1", contextWindow: WINDOW, maxTokens: 16_384 }) - DEFAULT_COMPACTION_POLICY.backgroundTokens;
+
+/** The context the session's last answer measured, as auto-compact reads it. */
+async function measured(id: ConversationId): Promise<{ contextTokens?: number; contextEstimated?: boolean }> {
+    const view = await (await app.harness.conversation(id, BACKGROUND_CONTEXT))!.context(BACKGROUND_CONTEXT);
+
+    return projectStats(undefined, view.entries);
+}
 
 faux.setResponses(Array.from({ length: 200 }, () => fauxAssistantMessage([fauxText("word ".repeat(300))])));
 
@@ -70,6 +89,14 @@ test("a run that ends past the session's percentage compacts it; below it, or at
         await say(app, id, "again");
         await new Promise((resolve) => setTimeout(resolve, 300));
         assert.ok(!notices().some((text) => /auto-compact/.test(text)), `below: nothing (${notices().join(" | ")})`);
+
+        // What the rest stands on: a measured context past 10% and below 95%, a run's answer (5,000 tokens) away from
+        // where Pi Durable would compact the session by itself.
+        const before = await measured(id);
+
+        assert.equal(before.contextEstimated, undefined, "measured by an answer, not estimated after a compaction");
+        assert.ok(before.contextTokens! > WINDOW * 0.1 && before.contextTokens! < WINDOW * 0.95, `${before.contextTokens} tokens`);
+        assert.ok(before.contextTokens! < OWN_COMPACTION - 5_000, `${before.contextTokens} tokens: too near Pi Durable's own compaction at ${OWN_COMPACTION}; give faux-1 a wider window`);
 
         // 10%: past it, so it compacts as the run ends.
         await app.setSessionCompactAt(id, me, 10);
