@@ -80,6 +80,9 @@ for (const [width, viewport] of [
         // The layout check the screenshot tool runs: nothing of it on the row.
         await page.evaluate(`document.querySelector('[data-part="session-stealth"]').scrollIntoView({ block: "center" }); return "true";`);
         await new Promise((resolve) => setTimeout(resolve, 300));
+        // Measured at rest (PP-682): 300 ms in, the menu still rises (sheet-up, 410 ms), and its fractional translate
+        // made the 44 px row measure 43.99997 or 44.00003 (30 of 105 frames), CI's build #633.
+        await page.still('[data-part="session-stealth"]');
 
         const report = parseLayout(await page.evaluate(`return ${layoutCheck(width)}`), width);
         const box = await inPage<{ x: number; y: number; w: number; h: number }>(

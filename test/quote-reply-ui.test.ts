@@ -269,7 +269,9 @@ test("on a phone, Reply again stacks another quote: each has its ×, a reload ke
     await until(async () => await inPage<boolean>(`return JSON.stringify(document.querySelector('[data-part="quote-reply-button"]') === null)`), "the button goes");
     assert.equal((await strips()).length, 3, "no second copy");
 
-    // A thumb's × on each: one line each, 8 px apart, so their 40 px touch areas do not overlap.
+    // A thumb's × on each: one line each, 8 px apart, so their 40 px touch areas do not overlap. Measured at rest, as
+    // PP-682's row.
+    await page.still('[data-part="quote-strips"]');
     const layout = await inPage<{ rows: { top: number; bottom: number }[]; lines: number[]; overflow: number }>(`
         const rows = [...document.querySelectorAll('[data-part="quote-strip"]')].map((each) => each.getBoundingClientRect());
         const lines = [...document.querySelectorAll('[data-part="quote-strip"] .quote-strip-text')].map((each) => Math.round(each.getBoundingClientRect().height));

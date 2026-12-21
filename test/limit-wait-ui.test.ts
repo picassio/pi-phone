@@ -213,7 +213,9 @@ test("the live line, the limited square, the account card with every account, an
     await page.navigate(`${base}/s/${id}`);
     await until(async () => /Retry now/.test(await text(".live-line")) && (await picked()) !== null, "the phone's view");
     assert.equal(await fits([".live-retry", ".live-line .stop", ".limit-card", ".limit-card-move .choice", ".limit-card-move .button", ".limit-card-actions .button"]), true, "inside the column, no sideways scroll");
-    // The dropdown and Move are touch-sized, and Wait is as wide as the card.
+    // The dropdown and Move are touch-sized, and Wait is as wide as the card: measured at rest, past the card's pop
+    // (scale 0.98, 350 ms), as PP-682's row.
+    await page.still(".limit-card");
     const heights = await inPage<number[]>(`return JSON.stringify([".limit-card-move .choice", ".limit-card-move .button"].map((selector) => Math.round(document.querySelector(selector).getBoundingClientRect().height)))`);
 
     assert.ok(heights.every((height) => height >= 44), JSON.stringify(heights));

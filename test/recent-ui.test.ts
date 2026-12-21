@@ -178,7 +178,8 @@ test("Recent lists sessions at work first, then the rest by last update, and its
     assert.match(times[n(ids.week)]!, /^[A-Z][a-z]{2} \d{1,2}(, \d{4})?$/);
     assert.match(times[n(ids.old)]!, /^[A-Z][a-z]{2} \d{1,2}(, \d{4})?$/);
 
-    // Each span's chip is a 40 px target on a phone.
+    // Each span's chip is a 40 px target on a phone: measured at rest, as PP-682's row.
+    await page.still(`${LIST} [data-part="session-recent-spans"]`);
     const chips = await inPage<{ text: string; height: number; pressed: string }[]>(
         `return JSON.stringify([...document.querySelectorAll('${LIST} [data-part="session-recent-spans"] button')].map((chip) => ({ text: chip.textContent.trim(), height: chip.getBoundingClientRect().height, pressed: chip.getAttribute("aria-pressed") })))`,
     );
