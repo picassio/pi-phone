@@ -1,10 +1,13 @@
-// Site tools (PP-669, PP-670, PP-679): a made-up site, Vidhub, played in a fake work tab (linkedom pages, scripts run in
+// Site tools (PP-669, PP-670, PP-679, PP-683): a made-up site, Vidhub, played in a fake work tab (linkedom pages, scripts run in
 // a vm as the tab's own world would, its requests heard by the network recorder over a fake DevTools connection). No
 // site comes with the app: the pack is the test's own, and its signer (a made-up signature: an MD5 of the sorted query
 // and a salt the site gives) is a script the pack carries, run only in the tab. A tool is learnt from a run, saved in
 // versions, replayed without the page, signed again, refused in the site's own words, and repaired from the step that
-// broke; Pi writes the pack's signer from the page's own code when a request looks signed. No network, no Chrome.
+// broke; Pi writes the pack's signer from the page's own code when a request looks signed. The tools are also called as
+// the model calls them (repaired, checked against their schema, then run), with objects or JSON text. No network, no Chrome.
 import { type App, cleanUp, openApp, owner, scriptedModel } from "./helpers.ts";
+import { validateToolArguments } from "@earendil-works/pi-ai";
+import type { ToolRegistration } from "@earendil-works/pi-durable";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
@@ -942,6 +945,169 @@ test("site_tool_save shows the whole tool on a card, tried once; Approve saves i
     cards.at(-1)!.resolve({ allow: true, by: "Tuan" });
     assert.match(text(await turning), /is on/);
     assert.equal(r.store.needTool("vidhub", "search").enabled, true);
+});
+
+/**
+ * A tool called as the model calls it, as pi-durable's harness does: its arguments repaired (`prepareArguments`), then
+ * validated and coerced against its schema (pi-ai's `validateToolArguments`), then executed. A call the harness refuses
+ * answers its error, as the model reads it.
+ */
+async function asModel(tool: ToolRegistration, args: Record<string, unknown>): Promise<unknown> {
+    let checked: unknown;
+
+    try {
+        const prepared = tool.prepareArguments === undefined ? args : tool.prepareArguments(args);
+
+        checked = validateToolArguments(tool as never, { type: "toolCall", id: "c1", name: tool.name, arguments: prepared as never });
+    } catch (error) {
+        return { output: [{ type: "text", text: `invalid arguments: ${error instanceof Error ? error.message : String(error)}` }], isError: true };
+    }
+
+    return tool.execute(checked as never, call as never, {} as never);
+}
+
+const propertyOf = (tool: ToolRegistration, name: string) => (tool.parameters as { properties: Record<string, { type?: string; items?: { type?: string } }> }).properties[name]!;
+
+test("site_pack_save as the model calls it: pack and tools as objects or as JSON text both save; text that does not parse or has the wrong shape says what is wrong (PP-683)", async () => {
+    const search = { name: "search", description: "Search", params: { keyword: { type: "string", description: "Words" } }, required: ["keyword"], effect: "read", mode: "api", request: { method: "GET", url: "https://api.vidhub.example/x/s/search?keyword={keyword}&type=video", signer: "vh-sig" }, output: { path: "data.result", fields: { title: "title" }, text: "plain" } };
+    const forms: [string, Record<string, unknown>][] = [
+        ["objects", { pack: VIDHUB, tools: [search] }],
+        ["JSON text", { pack: JSON.stringify(VIDHUB), tools: JSON.stringify([search]) }],
+        ["JSON text, pretty", { pack: JSON.stringify(VIDHUB, null, 2), tools: `\n${JSON.stringify([search], null, 2)}\n` }],
+        ["a list of tools as JSON text each", { pack: VIDHUB, tools: [JSON.stringify(search)] }],
+    ];
+
+    for (const [form, args] of forms) {
+        const r = rig(undefined, BARE);
+        const { cards, host } = fakeHost();
+        const save = (sitesExtension({ host, on: () => true, sites: () => r.sites, where: () => "its Chrome on devbox" }).tools ?? []).find((each) => each.name === "site_pack_save")!;
+
+        assert.equal(propertyOf(save, "pack").type, "object", "pack is declared an object");
+        assert.equal(propertyOf(save, "tools").type, "array", "tools is declared a list");
+        assert.equal(propertyOf(save, "tools").items?.type, "object", "of objects");
+
+        const saving = asModel(save, { ...args, note: form });
+
+        await settle();
+        assert.equal(cards.at(-1)?.form?.action, "pack", `${form}: ${text(await Promise.race([saving, settle().then(() => ({ output: [{ text: "(no answer yet)" }] }))]))}`);
+        cards.at(-1)!.resolve({ allow: true, by: "Tuan" });
+        assert.match(text(await saving), /Saved Vidhub \(vidhub\), pack version 2\. its Chrome on devbox\. Tools: site_vidhub_search v1 \(off\)/, form);
+        assert.deepEqual(r.store.need("vidhub").signers, VIDHUB.signers, form);
+        assert.equal((r.store.needTool("vidhub", "search").tool as { request?: { signer?: string } }).request?.signer, "vh-sig", form);
+    }
+
+    const r = rig(undefined, BARE);
+    const { cards, host } = fakeHost();
+    const save = (sitesExtension({ host, on: () => true, sites: () => r.sites, where: () => "" }).tools ?? []).find((each) => each.name === "site_pack_save")!;
+    const broken = JSON.stringify(VIDHUB).replace('"name":"Vidhub"', '"name":');
+
+    assert.match(text(await asModel(save, { pack: broken })), /site_pack_save: pack is JSON text that does not parse \(Unexpected token ',', [^\n]*"name":,[^\n]*\): give pack as an object \{…\}, not as text\./);
+    assert.match(text(await asModel(save, { pack: "[1, 2]" })), /site_pack_save: pack must be an object \{…\}, not a list/);
+    assert.match(text(await asModel(save, { pack: VIDHUB, tools: JSON.stringify(search) })), /site_pack_save: tools must be a list \[…\], not an object/);
+    assert.match(text(await asModel(save, { pack: VIDHUB, tools: ["{\"name\": \"search\","] })), /site_pack_save: tools\.0 is JSON text that does not parse/);
+    assert.match(text(await asModel(save, { pack: JSON.stringify({ ...VIDHUB, origins: "vidhub.example" }) })), /origins is a list of host names/, "parsed, then checked whole as before");
+    assert.equal(cards.length, 0, "no card for a call that is wrong");
+    assert.equal(r.store.packVersions("vidhub").current, 1, "nothing saved");
+});
+
+test("site_tool_save and site_learn as the model calls them: params, required, set, drop, output, steps, read, try and inputs as objects or as JSON text (PP-683)", async () => {
+    const declared: [string, string, string?][] = [
+        ["params", "object"],
+        ["required", "array", "string"],
+        ["set", "object"],
+        ["drop", "array", "string"],
+        ["output", "object"],
+        ["steps", "array", "object"],
+        ["read", "object"],
+        ["try", "object"],
+    ];
+    const UI_STEPS = [
+        { do: "open", url: "https://www.vidhub.example/ui-search" },
+        { do: "type", role: "textbox", name: "输入关键字", text: "{keyword}" },
+        { do: "click", role: "button", name: "搜索" },
+    ];
+    const UI_READ = { list: "li.video-card", fields: { title: "a.title" } };
+    const values = {
+        params: { keyword: { type: "string", description: "Words" } },
+        required: ["keyword"],
+        output: { path: "data.result", fields: { title: "title" }, text: "plain" },
+        try: { keyword: "试" },
+    };
+
+    for (const form of ["objects", "JSON text"]) {
+        const r = rig();
+        const { cards, host } = fakeHost();
+        const tools = sitesExtension({ host, on: () => true, sites: () => r.sites, where: () => "its Chrome on devbox" }).tools ?? [];
+        const named = (name: string) => tools.find((each) => each.name === name)!;
+
+        for (const [name, type, items] of declared) {
+            assert.equal(propertyOf(named("site_tool_save"), name).type, type, `${name} is declared ${type}`);
+            assert.equal(propertyOf(named("site_tool_save"), name).items?.type, items, `${name}'s items`);
+        }
+
+        assert.equal(propertyOf(named("site_learn"), "inputs").type, "object");
+
+        const encode = (value: unknown) => (form === "objects" ? value : JSON.stringify(value));
+        const learnt = text(await asModel(named("site_learn"), { site: "vidhub", op: "open", url: SEARCH_PAGE, inputs: encode({ keyword: "原神" }) }));
+
+        assert.ok(searchSeq(learnt) > 0, `${form}: ${learnt}`);
+
+        const saving = asModel(named("site_tool_save"), {
+            site: "vidhub",
+            name: "search",
+            description: "Search videos",
+            effect: "read",
+            mode: "api",
+            from: searchSeq(learnt),
+            drop: encode(["page"]),
+            set: encode({ platform: "web" }),
+            ...Object.fromEntries(Object.entries(values).map(([key, value]) => [key, encode(value)])),
+        });
+
+        await settle();
+
+        const card = cards.at(-1) as (Card & { form: { sample?: string } }) | undefined;
+
+        assert.equal(card?.form.action, "tool", `${form}: ${text(await Promise.race([saving, settle().then(() => ({ output: [{ text: "(no answer yet)" }] }))]))}`);
+        assert.match(card!.form.sample!, /试 第1集/, `${form}: tried with try`);
+        assert.match(card!.form.requests![0]!, /^GET https:\/\/api\.vidhub\.example\/x\/s\/search\?keyword=\{keyword\}&type=video\S*&platform=web /, `${form}: set`);
+        assert.doesNotMatch(card!.form.requests![0]!, /page=/, `${form}: drop`);
+        card!.resolve({ allow: true, by: "Tuan" });
+        assert.match(text(await saving), /Saved site_vidhub_search as version 1, off/, form);
+        assert.deepEqual(r.store.needTool("vidhub", "search").tool.required, ["keyword"], form);
+        assert.deepEqual((r.store.needTool("vidhub", "search").tool as { output?: unknown }).output, values.output, form);
+
+        // UI mode: steps and read as JSON text too.
+        const ui = asModel(named("site_tool_save"), {
+            site: "vidhub",
+            name: "search_page",
+            description: "Search on the page",
+            effect: "read",
+            mode: "ui",
+            params: encode(values.params),
+            required: encode(["keyword"]),
+            steps: encode(UI_STEPS),
+            read: encode(UI_READ),
+        });
+
+        await settle();
+        assert.equal(cards.at(-1)?.form?.action, "tool", `${form} ui: ${text(await Promise.race([ui, settle().then(() => ({ output: [{ text: "(no answer yet)" }] }))]))}`);
+        cards.at(-1)!.resolve({ allow: true, by: "Tuan" });
+        assert.match(text(await ui), /Saved site_vidhub_search_page as version 1, off/, `${form} ui`);
+        assert.deepEqual((r.store.needTool("vidhub", "search_page").tool as { read?: unknown }).read, UI_READ, `${form} ui`);
+        assert.deepEqual((r.store.needTool("vidhub", "search_page").tool as { steps?: unknown }).steps, UI_STEPS, `${form} ui`);
+    }
+
+    const r = rig();
+    const { cards, host } = fakeHost();
+    const save = (sitesExtension({ host, on: () => true, sites: () => r.sites, where: () => "" }).tools ?? []).find((each) => each.name === "site_tool_save")!;
+    const base = { site: "vidhub", name: "x", description: "X", effect: "read", mode: "api", url: "https://api.vidhub.example/x?q={q}" };
+
+    assert.match(text(await asModel(save, { ...base, output: '{"path": "data.result" "text": "plain"}' })), /site_tool_save: output is JSON text that does not parse \(Expected ',' or '\}' after property value in JSON at position 23 \(line 1 column 24\)\), near «\{"path": "data\.result" "text": "plain"\}»: give output as an object \{…\}, not as text\./);
+    assert.match(text(await asModel(save, { ...base, params: '["q"]' })), /site_tool_save: params must be an object \{…\}, not a list/);
+    assert.match(text(await asModel(save, { ...base, steps: '{"do": "open"}' })), /site_tool_save: steps must be a list \[…\], not an object/);
+    assert.match(text(await asModel(save, { ...base, try: '"q"' })), /site_tool_save: try must be an object \{…\}, not a text/);
+    assert.equal(cards.length, 0, "no card for a call that is wrong");
 });
 
 test("site_sign_in qr: the site's code on a card as a picture, polled until the site says signed in, then checked", async () => {
