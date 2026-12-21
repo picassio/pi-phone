@@ -118,6 +118,18 @@ Each line links to its part of [docs/features.md](docs/features.md), which has t
 Updates come through the app afterwards; uninstalling deletes its sessions and logins. To run it on a Linux server,
 for one owner or a team, see [deploy/README.md](deploy/README.md).
 
+### Keys for memory and search
+
+A model sign-in is enough to start. Two more keys turn on the wiki's full search and web search:
+
+| Key | Where it goes | What it turns on | Without it |
+|---|---|---|---|
+| **OpenRouter** | ⋯ › App › Providers › OpenRouter: sign in, or an API key from [openrouter.ai/keys](https://openrouter.ai/keys) | The wiki's and documents' search by meaning (`wiki.embeddingModel`), Jev ranking of the wiki's results (`wiki.rerankModel`), Jev for `browser_run`, and OpenRouter's models for images, video and `video_ask` | The wiki is searched by keyword only, in its own order |
+| **DeepSeek API** | A key from [platform.deepseek.com/api_keys](https://platform.deepseek.com/api_keys) in ⋯ › App › Providers › DeepSeek, then ⋯ › App › Web access › DeepSeek | `web_search` through DeepSeek's Search API (about $0.75 per 1,000 searches); the same key also gives the DeepSeek models | `web_search` needs another provider; DuckDuckGo and SearXNG need no key |
+
+The model that writes the wiki's captures of idle sessions (`wiki.captureModel`) can be any model you are signed in to.
+Search by meaning and Jev's ranking cost a fraction of a cent each time, counted in Spend.
+
 ## First steps
 
 1. The welcome asks for the app's language, a model sign-in and the phone's permissions. Each step can be skipped.

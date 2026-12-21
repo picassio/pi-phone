@@ -625,8 +625,10 @@ You watch it live in the Browser panel (beside the conversation on wide screens,
   on is your choice.
 
 ### Web access, X search and documents
-- **Web access.** `web_search` through the provider you pick (37 of them, DeepSeek included), and `fetch_content` for
-  pages, PDFs and Office files, GitHub repositories, issues, and pull requests.
+- **Web access.** `web_search` through the provider you pick (37 of them), and `fetch_content` for pages, PDFs and
+  Office files, GitHub repositories, issues, and pull requests. DeepSeek's Search API uses the DeepSeek API key you
+  give in Settings › Providers › DeepSeek (a key from [platform.deepseek.com/api_keys](https://platform.deepseek.com/api_keys),
+  about $0.75 per 1,000 searches); DuckDuckGo and SearXNG need no key; the others take theirs in Web access or Secrets.
 - **X search.** Signed in to xAI in Settings › Providers, Pi has `x_search` in every session, on any model: posts,
   people and threads on X through xAI's X Search, with Grok's answer and the x.com posts it cites. It keeps to handles
   or leaves them out, takes a date range, and can look at the posts' images and videos. Not signed in, Pi does not
@@ -1431,7 +1433,7 @@ and the new one. Ask "what can you change?" and Pi lists every setting with its 
 | Default model for new sessions | **Default model** | "Set the default model to anthropic/claude-opus-… high" |
 | Waiting for a provider's limit | **Providers › Wait for a limit**: the longest wait, and the notice of a long one; a waiting session's **Retry now**, **Stop**, and its account card | "Wait at most 12 hours for limits", "Retry session 12 now", "Move session 12 to the Work account" |
 | GitHub for Pi's `git` and `gh` | **GitHub**: a device code | No for signing in. Yes for signing out |
-| **OpenRouter** (needed for Jev, the wiki's search by meaning, and OpenRouter web search) | **Providers › OpenRouter**: sign in, or **API key** | No, signing in is yours |
+| **OpenRouter** (needed for Jev, the wiki's and documents' search by meaning, and OpenRouter web search) | **Providers › OpenRouter**: sign in, or **API key** | No, signing in is yours |
 | **Jev** as the model for `browser_run` | **Pi's browser › Run model**: pick a Jev model OpenRouter offers (such as *TypeSafe: Jev 1.14*) from the list, for every session or only this one (*The session's own model* uses each session's own model); *Test* asks it one decision | "Use Jev for browser runs" (or "…in this session only") |
 | Scripts that read the page in Pi's browser (`browser_eval`) | **Pi's browser › Scripts**: *On* (the default) or *Off* | "Turn off browser scripts" |
 | The network recorder in Pi's browser (`browser_network`, the panel's Network view) | **Pi's browser › Network**: *Off* (the default) or *On* | "Turn on the network recorder" |
@@ -1443,7 +1445,7 @@ and the new one. Ask "what can you change?" and Pi lists every setting with its 
 | **Wiki** search by meaning | **Wiki** (or *Wiki settings* from the search launcher) **› Search by meaning**: pick an OpenRouter embedding model, such as `openai/text-embedding-3-small`. Off means keyword search only | "Set the wiki embedding model to openai/text-embedding-3-small" |
 | **Wiki** search ranked by Jev | **Wiki › Rank with Jev**: a Jev model OpenRouter offers (`typesafe/jev-1.14` by default when OpenRouter is signed in), or *Off* for the search's own order | "Rank the wiki search with jev-1.13", "turn off Jev ranking for the wiki" |
 | Wiki capture and prompt context | **Wiki**: minutes idle before a session is captured, the model that writes captures (picked as a session's model is: every account with its plan figures, so one at its limit shows before you pick it, and *The default model for new sessions*), tokens of wiki in each prompt, lint options | "Capture idle sessions after 30 minutes", "use claude-haiku for wiki captures" |
-| Web search | **Web access**: a provider, and its key (typed there or kept in Secrets) | "Switch web search to exa". The key itself is yours to type |
+| Web search | **Web access**: a provider, and its key (typed there or kept in Secrets; DeepSeek's is the DeepSeek API key in **Providers › DeepSeek**) | "Switch web search to exa". The key itself is yours to type |
 | The design system Pi designs with | **Design system**: search, pick one, or *None* | "Design in the Stripe style from now on", "No default design system" |
 | The model `image_generate` makes images with | **Images**: *Automatic*, *ChatGPT Images* (ChatGPT picks the model and quality), an OpenRouter image model (with its price), or your provider's model marked *Makes images* | "Make images with Nano Banana from now on", "Use ChatGPT Images for this one" |
 | API keys and tokens | **Secrets**. Pi asks for a missing one with a hidden field on a card, never in the chat | Pi can ask for one, change a secret's flags, or delete one. You type the value |
