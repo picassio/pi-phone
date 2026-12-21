@@ -28,6 +28,13 @@ const chrome = ["google-chrome", "google-chrome-stable", "chromium", "chromium-b
 const skip = chrome === undefined ? "no Chrome on this machine (CI runs it)" : false;
 
 /** The pages, by path; `PORT` is the server's port (a frame's address names it). */
+/**
+ * The PIN the person's card types into the other site's frame. Pi's reads hide it wherever it shows, a frame's name too:
+ * with letters it is never part of `pay.test:<port>` (build #629: "4321" in port 44321 read `pay.test:4[typed by the
+ * person]`).
+ */
+const PIN = "qzKx";
+
 const PAGES: Record<string, string> = {
     // A shop's checkout: the card fields in a frame of the payment site (another process), a note field in a frame of the
     // page's own, and a web component whose controls are in its open shadow root.
@@ -130,7 +137,7 @@ const PAGES: Record<string, string> = {
         <script>setTimeout(() => { const end = Date.now() + 8000; while (Date.now() < end); }, 300);</script>`,
     "/card": `<!doctype html><title>Card</title><meta name="viewport" content="width=device-width">
         <label>Card number <input id="card"></label><br><label>PIN <input id="pin" type="password"></label><br>
-        <button onclick="out.textContent = 'Paid with ' + card.value + (pin.value === '4321' ? ' and the PIN' : ' without the PIN')">Pay</button>
+        <button onclick="out.textContent = 'Paid with ' + card.value + (pin.value === 'PIN_VALUE' ? ' and the PIN' : ' without the PIN')">Pay</button>
         <p id="out">Not paid</p>`,
 };
 
@@ -173,7 +180,7 @@ before(async () => {
         const page = PAGES[path];
 
         response.writeHead(page === undefined ? 404 : 200, { "content-type": "text/html; charset=utf-8" });
-        response.end((page ?? "not here").replaceAll("PORT", String(port)));
+        response.end((page ?? "not here").replaceAll("PORT", String(port)).replaceAll("PIN_VALUE", PIN));
     });
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     port = (server.address() as { port: number }).port;
@@ -220,7 +227,7 @@ test("with Chrome: controls in a frame of another site, a frame of the page's ow
 
         // The person's card fills it (a password, and a username-like value in the card field), hidden from Pi there too.
         await browser.fillFields(1, [
-            { index: number(typed, /\[(\d+)\] password "PIN"/), value: "4321", hide: true },
+            { index: number(typed, /\[(\d+)\] password "PIN"/), value: PIN, hide: true },
             { index: number(typed, /\[(\d+)\] textbox "Card number"/), value: "4000-1234-5678", hide: "[card for pay.test]" },
         ]);
 

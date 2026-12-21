@@ -201,6 +201,9 @@ for (const [viewport, label] of [[VIEWPORTS.mobile, "390"], [VIEWPORTS.desktop, 
         await page.navigate(`${base}/s/${Number(session)}`);
         await present("[data-site] img.site-qr-image", "the QR code");
         assert.match(await text(), /^Sign in to Vidhub: scan this code with its app Confirm in the app\. This card closes by itself once Vidhub says you are signed in \(the code lasts 180 s\)\.[^]*Cancel$/);
+        // Its size as it stays: the window's popin (from 87%) and the card's pop (98%) still scale it a moment after it
+        // shows (build #629: 226.7 px of 240 on a busy runner).
+        await page.still("[data-site] img.site-qr-image");
         const size = await inPage<{ css: string; shown: number }>(`const img = document.querySelector("[data-site] img.site-qr-image"); return JSON.stringify({ css: getComputedStyle(img).width, shown: img.getBoundingClientRect().width })`);
 
         assert.equal(size.css, "240px", "a size a phone's camera reads");
