@@ -239,21 +239,23 @@ export type LibraryForm = {
 };
 
 /**
- * A site tools card (PP-670), the owner's alone to approve: `pack` a site pack saved (`text` whole, `diff` for an edit,
- * `terms`), `pack-remove` one removed with its tools; `tool` a tool saved (`text` whole, what it `requests`, its
+ * A site tools card (PP-670, PP-679), the owner's alone to approve: `pack` a site pack saved (`text` whole with each
+ * signer's script, `signers` in a line each, `requests` of the tools it brings, `diff` for an edit, `terms`),
+ * `pack-undo` its version made current (`from` → `to`, `diff`), `pack-remove` one removed with its tools; `tool` a tool saved (`text` whole, what it `requests`, its
  * `effect`, `diff` and `from` for a new version, `sample` from a try), `on`, `undo` (`from` → `to`), `remove`; `qr` a
  * QR code to scan with the site's app (`image`, a data URL, for `seconds`), which the site's answer closes by itself.
  * `where`: where the site's browser runs, in words.
  */
 export type SiteForm = {
     type: "site";
-    action: "pack" | "pack-remove" | "tool" | "on" | "undo" | "remove" | "qr";
+    action: "pack" | "pack-undo" | "pack-remove" | "tool" | "on" | "undo" | "remove" | "qr";
     site: string;
     siteName: string;
     tool?: string;
     text?: string;
     diff?: string;
     requests?: string[];
+    signers?: string[];
     effect?: string;
     from?: number;
     to?: number;

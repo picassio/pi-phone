@@ -1,7 +1,7 @@
 /**
  * A site tool's call (PP-670): the tool's own steps, run again in the site's work tab with no model and no read of the
- * page. API mode makes the site's own request in the page's world (its cookies, its origin), signed again when its
- * signer says so, and gives what `output` reads of the JSON; UI mode does its steps on controls found by role and name
+ * page. API mode makes the site's own request in the page's world (its cookies, its origin), signed again by its
+ * pack's signer (a script of the pack's, run in that world) when it names one, and gives what `output` reads of the JSON; UI mode does its steps on controls found by role and name
  * and reads the result with its selectors.
  *
  * What the site answers when it refuses (a code that is not ok, an HTTP error) comes back in its own words (`said`);
@@ -10,13 +10,14 @@
  */
 import { fetchScript, type Fetched, findScript, readScript, waitScript } from "./page.ts";
 import { callArgs, fillBody, fillText, fillUrl, onOrigins, project, readPath } from "./spec.ts";
-import type { Signer, SignerPage } from "./signers.ts";
+import { signUrl } from "./signers.ts";
 import { type ApiTool, SiteError, type SitePack, type SiteTab, type SiteTool, type UiTool } from "./types.ts";
 
 export type ReplayDeps = {
     tab: SiteTab;
     pack: SitePack;
-    signers: ReadonlyMap<string, Signer>;
+    /** Each signer's state between calls, by `<site>/<signer>`: emptied when the site refuses a signed call. */
+    signerStates: Map<string, Record<string, unknown>>;
     now: () => number;
     sleep: (ms: number, signal?: AbortSignal) => Promise<void>;
     signal?: AbortSignal;
@@ -107,30 +108,25 @@ export async function siteJson(tab: SiteTab, pack: SitePack, request: { method: 
     return json;
 }
 
-/**
- * The page's JSON for a signer (its keys), as a GET of the site: without the pack's code check, as the answer a signer
- * reads may say signed out and still hold its keys (Bilibili's `nav` answers -101 with `wbi_img`, measured).
- */
-const signerPage = (tab: SiteTab, pack: SitePack): SignerPage => {
-    const { answer: _answer, ...plain } = pack;
-
-    return { json: (url) => siteJson(tab, plain, { method: "GET", url }, 1) };
-};
-
 async function replayApi(tool: ApiTool, args: Record<string, string | number | boolean>, deps: ReplayDeps): Promise<unknown> {
     const { tab, pack } = deps;
     let url = new URL(fillUrl(tool.request.url, args));
 
     await onSite(tab, pack);
 
-    const signer = tool.request.signer === undefined ? undefined : deps.signers.get(tool.request.signer);
+    const signer = tool.request.signer === undefined ? undefined : (pack.signers ?? []).find((each) => each.id === tool.request.signer);
 
     if (tool.request.signer !== undefined && signer === undefined) {
-        throw new SiteError("setup", `pi-phone has no signer ${tool.request.signer}.`);
+        throw new SiteError("setup", `${pack.name}'s pack has no signer ${tool.request.signer} (undone, or changed?): site_pack_save gives it one, or save the tool with another.`);
     }
 
+    const key = `${pack.id}/${signer?.id ?? ""}`;
+
     if (signer !== undefined) {
-        url = await signer.sign(url, signerPage(tab, pack), deps.now());
+        const state = deps.signerStates.get(key) ?? {};
+
+        deps.signerStates.set(key, state);
+        url = await signUrl(tab, pack, signer, url, tool.request.method, state, deps.now());
     }
 
     let json: unknown;
@@ -148,9 +144,9 @@ async function replayApi(tool: ApiTool, args: Record<string, string | number | b
             1,
         );
     } catch (error) {
-        // A refused signature may be stale keys: asked again next time.
-        if (error instanceof SiteError && error.kind === "said" && signer !== undefined && "forget" in signer && typeof signer.forget === "function") {
-            (signer.forget as () => void)();
+        // A refused signature may be stale keys: the signer starts again from nothing next time.
+        if (error instanceof SiteError && error.kind === "said" && signer !== undefined) {
+            deps.signerStates.delete(key);
         }
 
         throw error;

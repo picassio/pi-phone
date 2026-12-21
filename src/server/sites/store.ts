@@ -1,8 +1,9 @@
 /**
- * Where site packs and their tools are kept (PP-670): `<data>/sites/packs/<id>.json` (a pack), and
- * `<data>/sites/tools/<site>/<name>.json` (a tool: on or off, the version that is current, and its versions, each with
- * its time, note and spec). Every save is a new version made current; undo makes the one before it current, restore any
- * kept one; `SITE_KEEP_VERSIONS` are kept, never the current one. A new tool is off until the owner turns it on.
+ * Where site packs and their tools are kept (PP-670, PP-679): the owner's own data, no site comes with the app.
+ * `<data>/sites/packs/<id>.json` (a pack: the version that is current, and its versions, each with its time, note and
+ * pack, signers' scripts and all), and `<data>/sites/tools/<site>/<name>.json` (a tool: on or off, the version that is
+ * current, and its versions). Every save is a new version made current; undo makes the one before it current, restore
+ * any kept one; `SITE_KEEP_VERSIONS` are kept, never the current one. A new tool is off until the owner turns it on.
  *
  * Files are read again at each change (one change ends before the next: all synchronous), and written whole (`.tmp`,
  * then renamed). A file that does not read as a pack or a tool is not used and is named in `problems`.
@@ -16,6 +17,9 @@ export const SITE_KEEP_VERSIONS = 50;
 
 export type ToolVersion = { n: number; at: number; note: string; tool: SiteTool };
 type ToolFile = { enabled: boolean; current: number; versions: ToolVersion[] };
+export type PackVersion = { n: number; at: number; note: string; pack: SitePack };
+type PackFile = { current: number; versions: PackVersion[] };
+export type VersionList = { current: number; versions: { n: number; at: number; note: string }[] };
 export type StoredTool = { site: string; name: string; enabled: boolean; current: number; versions: number; tool: SiteTool; updatedAt: number };
 
 const write = (file: string, value: unknown) => {
@@ -25,13 +29,11 @@ const write = (file: string, value: unknown) => {
 
 export class SiteStore {
     readonly #dir: string;
-    readonly #signers: () => readonly string[];
     readonly #now: () => number;
     readonly #listeners = new Set<() => void>();
 
-    constructor(dataDir: string, signers: () => readonly string[], now: () => number = Date.now) {
+    constructor(dataDir: string, now: () => number = Date.now) {
         this.#dir = join(dataDir, "sites");
-        this.#signers = signers;
         this.#now = now;
     }
 
@@ -78,7 +80,19 @@ export class SiteStore {
             .sort()
             .flatMap((file) => {
                 try {
-                    const pack = parsePack(JSON.parse(readFileSync(join(this.#packs, file), "utf8")), this.#signers());
+                    const kept = JSON.parse(readFileSync(join(this.#packs, file), "utf8")) as Partial<PackFile>;
+
+                    if (!Array.isArray(kept.versions)) {
+                        throw new Error("it is no versioned pack (one saved before PP-679): add the site again with site_pack_save");
+                    }
+
+                    const version = kept.versions.find((each) => each.n === kept.current);
+
+                    if (version === undefined) {
+                        throw new Error(`its current version ${String(kept.current)} is not kept`);
+                    }
+
+                    const pack = parsePack(version.pack);
 
                     if (`${pack.id}.json` !== file) {
                         throw new Error(`its id is ${pack.id}`);
@@ -111,12 +125,73 @@ export class SiteStore {
         return pack;
     }
 
-    savePack(pack: SitePack): void {
-        const checked = parsePack(pack, this.#signers());
+    #packFile(id: string): PackFile | undefined {
+        const path = join(this.#packs, `${id}.json`);
+
+        if (!existsSync(path)) {
+            return undefined;
+        }
+
+        const kept = JSON.parse(readFileSync(path, "utf8")) as Partial<PackFile>;
+
+        return Array.isArray(kept.versions) && typeof kept.current === "number" ? (kept as PackFile) : undefined;
+    }
+
+    /** Save a pack as a new version, made current. */
+    savePack(pack: SitePack, note = ""): { current: number; versions: number } {
+        const checked = parsePack(pack);
+        const kept = this.#packFile(checked.id) ?? { current: 0, versions: [] };
+        const n = Math.max(0, ...kept.versions.map((each) => each.n)) + 1;
+        const versions = [...kept.versions, { n, at: this.#now(), note: note.slice(0, 200), pack: checked }];
+
+        while (versions.length > SITE_KEEP_VERSIONS) {
+            versions.splice(versions.findIndex((each) => each.n !== n), 1);
+        }
 
         mkdirSync(this.#packs, { recursive: true, mode: 0o700 });
-        write(join(this.#packs, `${checked.id}.json`), checked);
+        write(join(this.#packs, `${checked.id}.json`), { current: n, versions });
         this.#changed();
+
+        return { current: n, versions: versions.length };
+    }
+
+    packVersions(id: string): VersionList {
+        this.need(id);
+
+        const kept = this.#packFile(id)!;
+
+        return { current: kept.current, versions: kept.versions.map((each) => ({ n: each.n, at: each.at, note: each.note })) };
+    }
+
+    packVersion(id: string, n: number): SitePack {
+        this.need(id);
+
+        const version = this.#packFile(id)!.versions.find((each) => each.n === n);
+
+        if (version === undefined) {
+            throw new SiteError("setup", `The site ${id} has no pack version ${n}.`);
+        }
+
+        return parsePack(version.pack);
+    }
+
+    /** Make version `n` of a pack current (undo: the one before the current one); every version stays. */
+    restorePack(id: string, n: number): SitePack {
+        const pack = this.packVersion(id, n);
+        const kept = this.#packFile(id)!;
+
+        kept.current = n;
+        write(join(this.#packs, `${id}.json`), kept);
+        this.#changed();
+
+        return pack;
+    }
+
+    /** The version before the current one, if any. */
+    packBefore(id: string): number | undefined {
+        const kept = this.packVersions(id);
+
+        return kept.versions.filter((each) => each.n < kept.current).sort((a, b) => b.n - a.n)[0]?.n;
     }
 
     /** A pack and every tool of it go. */
@@ -188,7 +263,7 @@ export class SiteStore {
         return tool;
     }
 
-    versions(site: string, name: string): { current: number; versions: { n: number; at: number; note: string }[] } {
+    versions(site: string, name: string): VersionList {
         const kept = this.#file(site, name);
 
         if (kept === undefined) {

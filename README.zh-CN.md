@@ -69,8 +69,8 @@ pi-phone 把 [Pi](https://github.com/earendil-works/pi) 编程智能体装进一
 - 可选的网络记录器列出页面发出的请求（默认关闭）。[网络记录器](docs/features.md#the-network-recorder)
 - 在其他机器上：无头 Chrome、带窗口的 Chrome、Chrome 配置文件的副本，或通过 Chrome 中继使用你自己的 Chrome（支持多个配置文件）。
   隐身默认开启，可以按会话设置。[机器上的浏览器](docs/features.md#pis-browser-on-a-machine)
-- 站点工具，默认关闭（`sites.enabled`）：在你自己添加的站点上，Pi 用该站点独立的 Chrome 配置文件、机器和代理（`sites.<id>.*`）
-  学一次操作，之后无需模型即可再次调用。[站点工具](docs/features.md#site-tools)
+- 站点工具，默认关闭（`sites.enabled`）：通用功能，app 不自带任何站点；Pi 在你自己添加的站点上学一次操作，
+  之后无需模型即可再次调用。[站点工具](docs/features.md#site-tools)
 
 ### 网页、文档和设计
 - `web_search`（37 个提供方）、`fetch_content`、基于 xAI 登录的 `x_search`，以及读取 PDF 和 Office 文件的 `file_to_markdown`。

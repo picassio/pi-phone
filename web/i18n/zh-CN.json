@@ -4413,5 +4413,8 @@
     "Asks the site": "向网站发出",
     "Tried once, it gave:": "试运行一次，得到：",
     "Whole after the change": "修改后的完整内容",
-    "Site tools use the owner's accounts: only they approve this. You can deny it.": "站点工具使用所有者的账号：只有所有者能批准。你可以拒绝。"
+    "Site tools use the owner's accounts: only they approve this. You can deny it.": "站点工具使用所有者的账号：只有所有者能批准。你可以拒绝。",
+    "Make version {to} of {site}'s pack current?": "把 {site} 的站点包切回第 {to} 版？",
+    "Signers": "签名脚本",
+    "Each is a script of the pack's, shown whole below. It runs in the site's page at each call, never in the app.": "每个都是站点包自带的脚本，完整内容见下方。每次调用时它在站点的页面中运行，绝不在 app 中运行。"
 }

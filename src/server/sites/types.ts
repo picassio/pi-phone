@@ -3,10 +3,11 @@
  * reading its page. What the parts share: a site's pack (who the site is, how it signs in, how it answers), a tool's
  * spec (what it asks the site, and what it gives back), and why a call failed.
  *
- * A pack is data, made by Pi on the owner's card (`site_pack_save`, or a preset such as bilibili); where the site's
- * browser runs (machine, proxy, headless or a window, stealth) and how often it may be asked are the owner's settings
- * (`sites.<id>.*`), never in the pack. A tool is data too, learnt from one run of the site with the network recorder on
- * (`learn.ts`), kept in versions (`store.ts`), and replayed (`replay.ts`).
+ * No site comes with the app (PP-679): a pack is the owner's own data, made by Pi on the owner's card
+ * (`site_pack_save`) and kept in versions with undo (`store.ts`), with its signers (scripts it carries, run in the
+ * site's page) and its tools. Where the site's browser runs (machine, proxy, headless or a window, stealth) and how
+ * often it may be asked are the owner's settings (`sites.<id>.*`), never in the pack. A tool is learnt from one run of
+ * the site with the network recorder on (`learn.ts`), kept in versions (`store.ts`), and replayed (`replay.ts`).
  */
 
 /** What a tool does to the site: only `read` runs without asking; the others ask the owner on a card at each call. */
@@ -17,7 +18,7 @@ export type SiteEffect = (typeof SITE_EFFECTS)[number];
 export type JsonCheck = { url: string; path: string; equals: string | number | boolean };
 
 /**
- * A sign-in by a QR code the site's own app scans (Bilibili's): `generate` answers the code's link at `link` and its key
+ * A sign-in by a QR code the site's own app scans: `generate` answers the code's link at `link` and its key
  * at `key`; `poll` (with `{key}`) answers a status at `status`: one of `done` (signed in: the answer set the cookies),
  * one of `waiting` (not yet, or scanned and not confirmed), anything else ends it (expired), with the site's words at
  * `message`. `seconds`: how long the code lasts.
@@ -34,20 +35,44 @@ export type QrSignIn = {
     seconds?: number;
 };
 
-/** How a site says how a request went in its JSON (Bilibili: `code` 0 and `message`): not ok is its words verbatim. */
+/** How a site says how a request went in its JSON (such as `code` 0 and `message`): not ok is its words verbatim. */
 export type SiteAnswer = {
     code: string;
     message?: string;
     ok: (number | string)[];
-    /** Codes that say the profile is signed out (Bilibili: -101). */
+    /** Codes that say the profile is signed out. */
     signedOut?: (number | string)[];
+};
+
+/** The longest a signer's script may run at a call, in milliseconds, and the time it has when its pack gives none. */
+export const SIGNER_MS_MAX = 15_000;
+export const SIGNER_MS = 3000;
+
+/**
+ * A signer a pack carries (PP-679): what a site's page computes at each request (a signature of its query, the time),
+ * as a small script of the pack's, shown whole on the owner's card. It runs at each call in the site page's own world
+ * (`SiteTab.evaluate`: the page's DOM, cookies and origin; never Node, never the app's rights), within `ms`.
+ *
+ * `script` is the body of `async (request, site) => …`: `request` is `{url, method, params, now, state}` (the query
+ * without the names it adds, by name; the time in ms; `state`, an object kept between calls, emptied when the site
+ * refuses a call), `site` is `{json(url), md5(text), sha256(text)}` (a GET of the site with its cookies, answered as
+ * JSON; hex digests of UTF-8 text). It returns the query values to set, by name: names it adds, or names already in
+ * the query (a value it rewrites).
+ */
+export type PackSigner = {
+    /** Lower case letters, digits and dashes: a tool's `request.signer`. */
+    id: string;
+    /** The query names it writes: learning sees them in a request, and a call writes them again. */
+    adds: string[];
+    script: string;
+    ms?: number;
 };
 
 export type SitePack = {
     /** Lower case letters and digits (and dashes inside): tools are `site_<id>_<name>`, its profile `~/.pi/mobile/sites/<id>`. */
     id: string;
     name: string;
-    /** Host names the site's requests and pages are on; `bilibili.com` covers its sub-domains too. */
+    /** Host names the site's requests and pages are on; `example.com` covers its sub-domains too. */
     origins: string[];
     /** A page of the site the work tab stands on, so its requests carry the site's cookies and origin. */
     home: string;
@@ -55,8 +80,8 @@ export type SitePack = {
     /** Whether the profile is signed in: a JSON request and the value it must have. */
     signedIn?: JsonCheck;
     answer?: SiteAnswer;
-    /** Signers its requests need (`signers.ts`), by id. */
-    signers?: string[];
+    /** Signers its requests need, each a script of the pack's (`signers.ts` runs them). */
+    signers?: PackSigner[];
     /** The site's terms, in a line, for the owner. */
     terms?: string;
 };
@@ -69,7 +94,7 @@ export type SiteParam = {
     default?: string | number | boolean;
 };
 
-/** One request of an API tool: a template (`{name}` for a parameter), signed again at each call when `signer` is set. */
+/** One request of an API tool: a template (`{name}` for a parameter), signed again at each call by its pack's signer `signer`. */
 export type ApiRequest = {
     method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
     url: string;
@@ -110,7 +135,7 @@ export type SiteTool = ApiTool | UiTool;
 
 /**
  * Why a site call failed: `setup` (a setting or the pack), `signin` (sign in again), `said` (the site answered not ok:
- * its words verbatim, such as Bilibili's -352 or -412), `broken` (a step or the answer no longer matches the tool: repair
+ * its words verbatim, such as a bot check's code), `broken` (a step or the answer no longer matches the tool: repair
  * it), `limit` (the owner's rate limit), `refused` (the owner said no on the card).
  */
 export type SiteErrorKind = "setup" | "signin" | "said" | "broken" | "limit" | "refused";

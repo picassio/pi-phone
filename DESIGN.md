@@ -1256,19 +1256,29 @@ so Pi changes them through the settings tools; "the last session" is the one the
   model's error (502, `webauth_model`) differ. Tool calls are read from the model's text (`<tool_call>` lines,
   `prompt.ts`), a call that cannot be read being a `webauth_format` error. Gemini first (`providers/gemini.ts`:
   `SNlM0e`/`cfb2h` from the page's scripts, `StreamGenerate` with `f.req` and `at`); ChatGPT and Claude next.
-- **Site tools** (PP-669, PP-670; `src/server/sites/`, the setting `sites.enabled`, off by default): a site the owner
-  uses often becomes tools Pi replays without a model or a read of the page. A general feature, apart from Muse and
+- **Site tools** (PP-669, PP-670, PP-679; `src/server/sites/`, the setting `sites.enabled`, off by default): a site the
+  owner uses often becomes tools Pi replays without a model or a read of the page. No site comes with the app: no
+  preset, no site's signer or name in `src/` (`test/sites-no-site.test.ts`); each pack is the owner's own data, and the
+  tests play a made-up site with a made-up signature. A general feature, apart from Muse and
   the web account providers (which are their own kind), though it reuses their parts: `WebAuthProfiles` and
   `SignIns` for its Chrome and its sign-in in the Browser panel (key `site-<id>`, place `webauth:site-<id>`).
-  **Pack** (`types.ts`, `spec.ts`, `presets.ts`): data, saved on the owner's card (`site_pack_save`): id, name,
-  origins, home, sign-in (`signIn.qr`: generate, poll, the status codes; `signIn.page`), a signed-in check, how it
-  answers (`answer`: its code path, ok codes, signed-out codes), signers. Never where it runs: that is the owner's
+  **Pack** (`types.ts`, `spec.ts`): data, saved on the owner's card (`site_pack_save`, which can bring its tools in
+  with it, a new one off): id, name, origins, home, sign-in (`signIn.qr`: generate, poll, the status codes;
+  `signIn.page`), a signed-in check, how it answers (`answer`: its code path, ok codes, signed-out codes), and
+  signers: `{id, adds, script, ms?}`, scripts the pack carries. The card shows the pack as `packText` (its JSON with
+  each script out, then each script whole as code) and the diff of that; `site_list whole=true` gives a pack and its
+  tools back whole. Never where it runs: that is the owner's
   settings per site, `sites.<id>.machine` (none by default: no machine is ever picked), `.proxy`, `.mode`
   (headless | window), `.stealth`, `.minSeconds`, `.perHour` (`config.sites`), read by `MachineEngine` with `dir`
   `.pi/mobile/sites/<id>`. **Learn** (`learn.ts`): a run in the site's work tab with PP-635's `NetworkRecorder` on its
   DevTools connection (Network on only while a run is open); after each move (open, click or type by role and name,
   press, wait) it lists the page's controls and the site's JSON XHR/fetch requests on its origins, with the answer's
-  shape, the run's example inputs found in the address, and the signer whose names it carries. The address is the
+  shape, the run's example inputs found in the address, and the pack's signer whose names it carries, or, with none,
+  the names that look like a signature (`looksSigned`: a sign-like name whose value is masked or a hex digest, with a
+  time beside it); a tool from such a request is refused until the pack has a signer for it or they are dropped.
+  `op=code` finds a text in the page's own scripts (DevTools' Debugger, pauses skipped, `scriptParsed`,
+  `searchInContent`, `getScriptSource`; a stretch around each place, 8000 characters at most, `hide` applied) for Pi
+  to write the signer as the page computes it. The address is the
   recorder's masked one, so no credential reaches a tool: a masked or cut value it would need is refused by name
   (drop, set, or a signer). **Tool** (`site_tool_save`): API mode (first choice) from one request (inputs become
   `{param}`s, a signer's names dropped for the signer), with `output` (a path, fields by path, `a[].b`, a limit,
@@ -1278,13 +1288,20 @@ so Pi changes them through the settings tools; "the last session" is the one the
   names). The card (`form.type: "site"`, `web/site-card.js`) shows it whole, what it asks the site, a try's sample,
   and the diff for a new version. **Store** (`store.ts`): `<data>/sites/packs/<id>.json`,
   `<data>/sites/tools/<site>/<name>.json` (on or off, current version, 50 versions kept); a new tool is off, an edit
-  keeps its state, undo and restore move the current version. **Replay** (`replay.ts`): API mode is the site's own
+  keeps its state, undo and restore move the current version; a pack file holds its versions the same way (50 kept,
+  undo and restore on a card, `pack-undo`), and a pack file of PP-670's (no versions) is not read and says to add the
+  site again. **Replay** (`replay.ts`): API mode is the site's own
   request made in the page's isolated world (`fetch` with `credentials: include`: its cookies, its origin), the tab
-  first loaded at `home` only when it is off the site; signed again at each call (`signers.ts`: Bilibili's WBI,
-  `wts` and `w_rid` from the `nav` answer's image keys, kept 30 minutes, forgotten after a refusal). UI mode finds each
+  first loaded at `home` only when it is off the site; signed again at each call by the pack's signer
+  (`signers.ts`): its script run as the body of `async (request, site)` in the page's isolated world only
+  (`SiteTab.evaluate`, never Node), given the query without its names, the time and its `state` (kept in memory per
+  site and signer, emptied after a refusal or a pack change), with `site.json` (a GET with the cookies, no code check:
+  a signed-out answer may still hold keys), `site.md5` (page code: Web Crypto has none) and `site.sha256`; raced
+  against its `ms` (3000, at most 15000) in the page and that plus 2 s in the app; it may set only the names it adds
+  or the query has. A signer that fails is `setup`, naming how to fix it in the pack. UI mode finds each
   control by role and name (exact before contained), clicks with DevTools' mouse, types with `Input.insertText`,
   reads with selectors. The site's refusal (its code not ok, an HTTP error) is `said`, its words and its answer's start
-  verbatim (Bilibili's -352/-412); its signed-out code is `signin`; what no longer matches (404, a path or every
+  verbatim (a bot check's code, say); its signed-out code is `signin`; what no longer matches (404, a path or every
   item's field missing, a control gone) is `broken` with its step. **Repair**: a broken API tool's error names the
   page it was learnt on, filled with the call's arguments, to learn again; a broken UI tool leaves the tab at the step
   and opens a run seeded with the steps before it, so the model goes on from there; either way `site_tool_save` with
