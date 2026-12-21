@@ -1,5 +1,6 @@
-// Site tools' cards (PP-670, src/server/sites/tools.ts, `form: { type: "site" }`): a site's pack or a tool saved whole
-// (with its diff for an edit, what it asks the site, its effect, a try's sample), turned on, undone or removed; and the
+// Site tools' cards (PP-670, PP-679, src/server/sites/tools.ts, `form: { type: "site" }`): a site's pack (the owner's
+// own, with its signers' scripts whole and the tools it brings) or a tool saved whole (with its diff for an edit, what
+// it asks the site, its effect, a try's sample), turned on, undone or removed; and the
 // QR code a site's app scans to sign in, which the site's answer closes by itself. Approve is the owner's alone; anyone
 // who can steer may deny.
 import { useState } from "preact/hooks";
@@ -15,6 +16,8 @@ function asked(form) {
             return form.diff === undefined ? t("Add the site {site}?", { site: form.siteName }) : t("Change the site {site}?", { site: form.siteName });
         case "pack-remove":
             return t("Remove the site {site} and its tools?", { site: form.siteName });
+        case "pack-undo":
+            return t("Make version {to} of {site}'s pack current?", { to: form.to, site: form.siteName });
         case "tool":
             return form.diff === undefined ? t("Add the site tool {tool}?", { tool: form.tool }) : t("Save a new version of {tool}?", { tool: form.tool });
         case "on":
@@ -33,6 +36,8 @@ function reason(form) {
             return t("Pi learns and calls its tools in a Chrome and profile of its own for this site. Nothing runs until then.");
         case "pack-remove":
             return t("Its tools and their versions go. Its profile stays on the machine.");
+        case "pack-undo":
+            return t("Only which version is current changes.");
         case "tool":
             return form.diff === undefined ? t("It replays these requests without a model. It is installed off.") : t("The old version is kept: undo goes back to it.");
         case "on":
@@ -44,7 +49,7 @@ function reason(form) {
     }
 }
 
-const ICON = { pack: "globe", "pack-remove": "trash", tool: "plus", on: "play", undo: "undo", remove: "trash" };
+const ICON = { pack: "globe", "pack-undo": "undo", "pack-remove": "trash", tool: "plus", on: "play", undo: "undo", remove: "trash" };
 
 function SiteQrCard({ approval }) {
     const form = approval.form;
@@ -83,7 +88,7 @@ export function SiteCard({ approval }) {
         setBusy(true);
         attempt(() => actions.approve(approval.id, allow)).finally(() => setBusy(false));
     };
-    const approve = { pack: form.diff === undefined ? t("Add") : t("Change"), "pack-remove": t("Remove"), tool: t("Save"), on: t("Turn on"), undo: t("Go back"), remove: t("Remove") }[form.action];
+    const approve = { pack: form.diff === undefined ? t("Add") : t("Change"), "pack-undo": t("Go back"), "pack-remove": t("Remove"), tool: t("Save"), on: t("Turn on"), undo: t("Go back"), remove: t("Remove") }[form.action];
     const edit = form.diff !== undefined;
 
     return html`<div class="approval library-card" data-part="approval" data-site=${form.action}>
@@ -97,6 +102,7 @@ export function SiteCard({ approval }) {
         <dl class="machine-add-facts">
             <dt>${t("Runs")}</dt>
             <dd>${form.where}</dd>
+            ${form.signers?.length > 0 && html`<dt>${t("Signers")}</dt><dd>${form.signers.map((line) => html`<div class="mono small">${line}</div>`)}<div class="muted small">${t("Each is a script of the pack's, shown whole below. It runs in the site's page at each call, never in the app.")}</div></dd>`}
             ${form.effect && html`<dt>${t("Effect")}</dt><dd>${form.effect === "read" ? t("Reads only") : t("Asks you at each call ({effect})", { effect: form.effect })}</dd>`}
             ${form.requests?.length > 0 && html`<dt>${t("Asks the site")}</dt><dd>${form.requests.map((line) => html`<div class="mono small">${line}</div>`)}</dd>`}
             ${form.note && html`<dt>${t("Note")}</dt><dd>${form.note}</dd>`}

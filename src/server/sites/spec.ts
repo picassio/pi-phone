@@ -4,7 +4,7 @@
  * A spec that does not check is refused, naming what is wrong: nothing is guessed or left out silently.
  */
 import { riskyAddress, riskyWord } from "../risky.ts";
-import { type ApiRequest, type JsonCheck, type QrSignIn, SITE_EFFECTS, type SiteAnswer, type SiteEffect, SiteError, type SiteOutput, type SitePack, type SiteParam, type SiteTool, type UiRead, type UiStep } from "./types.ts";
+import { type ApiRequest, type JsonCheck, type PackSigner, type QrSignIn, SIGNER_MS_MAX, SITE_EFFECTS, type SiteAnswer, type SiteEffect, SiteError, type SiteOutput, type SitePack, type SiteParam, type SiteTool, type UiRead, type UiStep } from "./types.ts";
 
 export const SITE_ID = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
 export const SITE_ID_MAX = 24;
@@ -69,7 +69,7 @@ function httpsUrl(value: unknown, what: string): string {
     return raw;
 }
 
-/** Whether `host` is one of the pack's: an origin covers its sub-domains (`bilibili.com`, `*.bilibili.com`). */
+/** Whether `host` is one of the pack's: an origin covers its sub-domains (`example.com`, `*.example.com`). */
 export function onOrigins(host: string, origins: readonly string[]): boolean {
     const name = host.toLowerCase();
 
@@ -152,8 +152,39 @@ function answer(value: unknown): SiteAnswer {
     };
 }
 
-/** A pack as given (by Pi, or read back), checked whole; `signers` must be ones pi-phone has. */
-export function parsePack(value: unknown, knownSigners: readonly string[]): SitePack {
+const SIGNER_ID = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
+export const SIGNER_SCRIPT_MAX = 20_000;
+const QUERY_NAME = /^[A-Za-z0-9_.\-[\]]{1,60}$/;
+
+/** A pack's signer: an id, the query names it writes, its script (shown whole on the card) and its time limit. */
+function signer(value: unknown, index: number): PackSigner {
+    const what = `signers[${index}]`;
+
+    if (!isObject(value)) {
+        return bad(`${what} is {id, adds, script, ms?}: a script the pack carries, run in the site's page at each call.`);
+    }
+
+    const id = text(value.id, `${what}.id`, 40);
+
+    if (!SIGNER_ID.test(id)) {
+        bad(`${what}.id ${id}: lower case letters and digits, dashes inside.`);
+    }
+
+    if (!Array.isArray(value.adds) || value.adds.length === 0 || value.adds.length > 8 || !value.adds.every((each) => typeof each === "string" && QUERY_NAME.test(each))) {
+        bad(`${what}.adds is a list of the query names it writes (1 to 8), such as ["sig", "ts"].`);
+    }
+
+    const ms = value.ms;
+
+    if (ms !== undefined && (typeof ms !== "number" || !Number.isInteger(ms) || ms < 100 || ms > SIGNER_MS_MAX)) {
+        bad(`${what}.ms is a whole number of milliseconds from 100 to ${SIGNER_MS_MAX}.`);
+    }
+
+    return { id, adds: [...new Set(value.adds as string[])], script: text(value.script, `${what}.script`, SIGNER_SCRIPT_MAX), ...(ms === undefined ? {} : { ms: ms as number }) };
+}
+
+/** A pack as given (by Pi, or read back), checked whole; its signers are scripts it carries. */
+export function parsePack(value: unknown): SitePack {
     if (!isObject(value)) {
         return bad("A site pack is an object: {id, name, origins, home, signIn?, signedIn?, answer?, signers?, terms?}.");
     }
@@ -165,7 +196,7 @@ export function parsePack(value: unknown, knownSigners: readonly string[]): Site
     }
 
     if (!Array.isArray(value.origins) || value.origins.length === 0 || !value.origins.every((each) => typeof each === "string" && HOST.test(each.toLowerCase()))) {
-        bad("origins is a list of host names (bilibili.com covers its sub-domains).");
+        bad("origins is a list of host names (example.com covers its sub-domains).");
     }
 
     const origins = (value.origins as string[]).map((each) => each.toLowerCase());
@@ -201,17 +232,21 @@ export function parsePack(value: unknown, knownSigners: readonly string[]): Site
     }
 
     if (value.signers !== undefined) {
-        if (!Array.isArray(value.signers) || !value.signers.every((each) => typeof each === "string")) {
-            bad("signers is a list of signer ids.");
+        if (!Array.isArray(value.signers) || value.signers.length > 4) {
+            bad("signers is a list of at most 4 signers: [{id, adds, script, ms?}].");
         }
 
-        const unknown = (value.signers as string[]).filter((each) => !knownSigners.includes(each));
+        const signers = (value.signers as unknown[]).map((each, index) => signer(each, index));
+        const ids = signers.map((each) => each.id);
+        const twice = ids.filter((id, index) => ids.indexOf(id) !== index);
 
-        if (unknown.length > 0) {
-            bad(`No signer ${unknown.join(", ")}: pi-phone has ${knownSigners.join(", ") || "none"}.`);
+        if (twice.length > 0) {
+            bad(`Two signers are called ${twice[0]}.`);
         }
 
-        pack.signers = [...(value.signers as string[])];
+        if (signers.length > 0) {
+            pack.signers = signers;
+        }
     }
 
     const terms = optionalText(value.terms, "terms", 400);
@@ -452,8 +487,8 @@ export function parseTool(value: unknown, pack: SitePack): SiteTool {
         if (given.signer !== undefined) {
             const signer = text(given.signer, "request.signer", 60);
 
-            if (!(pack.signers ?? []).includes(signer)) {
-                bad(`request.signer ${signer} is not one of ${pack.name}'s signers (${(pack.signers ?? []).join(", ") || "none"}).`);
+            if (!(pack.signers ?? []).some((each) => each.id === signer)) {
+                bad(`request.signer ${signer} is not one of ${pack.name}'s signers (${(pack.signers ?? []).map((each) => each.id).join(", ") || "none: add one to the pack with site_pack_save"}).`);
             }
 
             request.signer = signer;
@@ -715,10 +750,21 @@ export function project(json: unknown, output: SiteOutput | undefined, step: num
     return pick(at);
 }
 
+/**
+ * A pack as the owner reads it on a card and in a diff: its JSON with each signer's script out, then each script whole
+ * under a line naming it (a script in JSON is one long line).
+ */
+export function packText(pack: SitePack): string {
+    const signers = pack.signers ?? [];
+    const shown = signers.length === 0 ? pack : { ...pack, signers: signers.map(({ script: _script, ...rest }) => ({ ...rest, script: "(below)" })) };
+
+    return [JSON.stringify(shown, null, 2), ...signers.map((each) => `\n// signer ${each.id}: writes ${each.adds.join(", ")}; runs in ${pack.name}'s page\n${each.script}`)].join("\n");
+}
+
 /** What a tool asks the site, in a line each, for the owner's card. */
 export function toolRequests(tool: SiteTool): string[] {
     if (tool.mode === "api") {
-        return [`${tool.request.method} ${tool.request.url}${tool.request.signer === undefined ? "" : ` (signed again by ${tool.request.signer} at each call)`}${tool.request.body === undefined ? "" : ` with body ${tool.request.body}`}`];
+        return [`${tool.request.method} ${tool.request.url}${tool.request.signer === undefined ? "" : ` (signed again by the pack's signer ${tool.request.signer} at each call)`}${tool.request.body === undefined ? "" : ` with body ${tool.request.body}`}`];
     }
 
     return tool.steps.map((each, index) => {

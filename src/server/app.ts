@@ -22,7 +22,6 @@ import { Muse, MUSE_IMAGE_ID, MUSE_PROVIDER, MUSE_SPEAK, MUSE_VIDEO_ID } from ".
 import { checkGcloud, DEFAULT_IDLE_MINUTES, parseRelay, Relay, type RelaySpec } from "./muse/relay.ts";
 import { DEFAULT_MIN_SECONDS, DEFAULT_PER_HOUR, siteDir, Sites } from "./sites/sites.ts";
 import { SiteStore } from "./sites/store.ts";
-import { makeSigners, type Signer } from "./sites/signers.ts";
 import { sitesExtension } from "./sites/tools.ts";
 import { CODEX_PROVIDER, ImageGen, type ImageGenOptions } from "./image-gen.ts";
 import { JEV_ID, JevModels } from "./jev.ts";
@@ -918,7 +917,6 @@ export class PocketApp {
     readonly mcpTools: McpToolCache;
     /** Site tools (PP-670): the packs and tools kept, whatever `sites.enabled` is; the sites' browsers only while it is on. */
     readonly siteStore: SiteStore;
-    readonly #signers: Map<string, Signer> = makeSigners();
     #sites: Sites | undefined;
     #installSites: (() => void) | undefined;
     readonly mcpOAuth: McpOAuth;
@@ -1095,7 +1093,7 @@ export class PocketApp {
             log: (line) => this.log(line),
         });
         this.mcpTools = new McpToolCache(options.dataDir, this.mcpServers, this.mcp, (line) => this.log(line));
-        this.siteStore = new SiteStore(options.dataDir, () => [...this.#signers.keys()]);
+        this.siteStore = new SiteStore(options.dataDir);
         this.mcpOAuth = new McpOAuth({
             dataDir: options.dataDir,
             servers: this.mcpServers,
@@ -1771,7 +1769,6 @@ export class PocketApp {
                     on: () => this.config.sitesEnabled,
                     sites: () => this.sitesNow(),
                     where: (site) => this.#siteWhere(site),
-                    signerIds: () => [...this.#signers.keys()],
                 }),
             );
 
@@ -5814,7 +5811,6 @@ export class PocketApp {
 
         this.#sites ??= new Sites({
             store: this.siteStore,
-            signers: this.#signers,
             engine: (site) => {
                 const machine = this.#siteMachine(site);
                 const name = this.siteStore.pack(site)?.name ?? site;
@@ -5889,7 +5885,7 @@ export class PocketApp {
         this.#installSites?.();
 
         return on
-            ? `Site tools are on. ${this.siteStore.packs().length === 0 ? "Add a site with site_pack_save (preset bilibili), set its machine (sites.<id>.machine), then learn a tool with site_learn." : `Sites: ${this.siteStore.packs().map((each) => each.id).join(", ")}.`}`
+            ? `Site tools are on. ${this.siteStore.packs().length === 0 ? "Add a site with site_pack_save (the owner's own pack: none comes with the app), set its machine (sites.<id>.machine), then learn a tool with site_learn." : `Sites: ${this.siteStore.packs().map((each) => each.id).join(", ")}.`}`
             : "Site tools are off: their tools are gone and the sites' Chromes stopped; their profiles, packs and tools stay.";
     }
 

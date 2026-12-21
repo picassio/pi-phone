@@ -80,8 +80,8 @@ Mỗi dòng dẫn tới mục tương ứng trong [docs/features.md](docs/featur
 - Trên máy khác: Chrome headless, Chrome có cửa sổ, bản sao profile Chrome, hoặc chính Chrome đang dùng qua Chrome relay
   (nhiều profile). Ẩn danh bật mặc định và chỉnh được cho từng phiên.
   [Trình duyệt trên máy khác](docs/features.md#pis-browser-on-a-machine)
-- Site tool, tắt mặc định (`sites.enabled`): Pi học một thao tác một lần trên site do người dùng tự thêm, trong profile
-  Chrome, máy và proxy riêng của site đó (`sites.<id>.*`), rồi gọi lại không cần mô hình. [Site tool](docs/features.md#site-tools)
+- Site tool, tắt mặc định (`sites.enabled`): tính năng chung, app không kèm sẵn site nào; Pi học một thao tác một lần
+  trên site bạn tự thêm, rồi gọi lại không cần mô hình. [Site tool](docs/features.md#site-tools)
 
 ### Web, tài liệu và thiết kế
 - `web_search` qua 37 nhà cung cấp, `fetch_content`, `x_search` trên đăng nhập xAI, và `file_to_markdown` cho PDF và

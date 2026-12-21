@@ -5,7 +5,8 @@
  * - A run opens a page of the site (an example of what the tool will ask, such as a search for "原神") and may act on its
  *   controls by role and name. After each move it says what the page shows (its controls) and the site's own API
  *   requests so far: each XHR or fetch on the site's origins that answered JSON, with the shape of its answer, the
- *   run's example inputs found in it, and the signer whose names it carries.
+ *   run's example inputs found in it, and the pack's signer whose names it carries; or, when none does, the names that
+ *   look like a signature (a hash, a time), for Pi to write the pack a signer from the page's own code (`code`).
  * - API mode is written from one of those requests: its address as the recorder kept it (sensitive values masked, so
  *   no credential reaches a tool), each example input in it made a parameter, a signer's names left for the signer to
  *   write at each call. A masked or cut value the tool would need is refused, by name: drop it or set it.
@@ -15,9 +16,8 @@
  */
 import { API_TYPES, BODY_MAX, NetworkRecorder, type NetworkEntry } from "../browser/network-recorder.ts";
 import { controlsScript, findScript, waitScript } from "./page.ts";
-import type { Signer } from "./signers.ts";
 import { onOrigins, placeholders, requireOnSite } from "./spec.ts";
-import { SiteError, type SitePack, type SiteTab, type UiStep } from "./types.ts";
+import { type PackSigner, SiteError, type SitePack, type SiteTab, type UiStep } from "./types.ts";
 
 /** Quiet this long (no new request), a page counts as settled after a move. */
 export const QUIET_MS = 1500;
@@ -38,8 +38,14 @@ export type Candidate = {
     /** The run's example inputs found in its address, by name. */
     inputs: string[];
     signer?: string;
+    /** With no signer of the pack's: the names that look like a signature, and the time it was made at. */
+    signed?: string[];
     postData?: boolean;
 };
+
+/** The most of the page's code `code` gives, in characters, and around each place it finds. */
+export const CODE_MAX = 8000;
+const CODE_AROUND = 360;
 
 export type LearnDeps = {
     now: () => number;
@@ -101,6 +107,26 @@ function queryPairs(url: string): [string, string][] {
 
 const unusable = (raw: string) => raw === "[masked]" || raw.endsWith("…");
 
+const SIGNATURE_NAME = /sign|^sig$|^_?sig_|rid$|^hash$|^hmac$|bogus|^mstoken$|checksum|^nonce$/i;
+const TIME_NAME = /^(?:w?ts|_?t|_|timestamp|time|stamp)$/i;
+
+/**
+ * The query names of a recorded address that look like a signature the page made for this request: a name such
+ * sites sign with whose value is masked or a hex digest, and with one, a name holding the time (10 or 13 digits).
+ */
+export function looksSigned(url: string): string[] {
+    const pairs = queryPairs(url);
+    const hashes = pairs.filter(([name, raw]) => SIGNATURE_NAME.test(name) && (raw === "[masked]" || /^[0-9a-f]{16,64}$/i.test(decode(raw)))).map(([name]) => name);
+
+    if (hashes.length === 0) {
+        return [];
+    }
+
+    const times = pairs.filter(([name, raw]) => TIME_NAME.test(name) && /^\d{10}(?:\d{3})?$/.test(decode(raw))).map(([name]) => name);
+
+    return [...hashes, ...times];
+}
+
 /** Which of `inputs` (example values by name) a recorded address holds: a whole query value or a path part. */
 export function inputsIn(url: string, inputs: Record<string, string>): string[] {
     const values = queryPairs(url).map(([, raw]) => decode(raw).toLowerCase());
@@ -116,7 +142,7 @@ export function inputsIn(url: string, inputs: Record<string, string>): string[] 
  * writes them at each call), `set` names given their template, `drop` names left out. A masked or cut value still in it
  * is refused, by name.
  */
-export function templateOf(url: string, inputs: Record<string, string>, options: { signer?: Signer; set?: Record<string, string>; drop?: readonly string[] } = {}): string {
+export function templateOf(url: string, inputs: Record<string, string>, options: { signer?: PackSigner; set?: Record<string, string>; drop?: readonly string[] } = {}): string {
     const [head = ""] = url.split("?");
     const byValue = new Map(Object.entries(inputs).map(([name, example]) => [example.toLowerCase(), name]));
     const path = head
@@ -209,17 +235,15 @@ export class LearnRun {
     page: string | undefined;
     readonly #tab: SiteTab;
     readonly #pack: SitePack;
-    readonly #signers: ReadonlyMap<string, Signer>;
     readonly #deps: LearnDeps;
     readonly #shapes = new Map<number, string>();
 
-    constructor(tab: SiteTab, pack: SitePack, signers: ReadonlyMap<string, Signer>, inputs: Record<string, string>, deps: LearnDeps, done: UiStep[] = []) {
+    constructor(tab: SiteTab, pack: SitePack, inputs: Record<string, string>, deps: LearnDeps, done: UiStep[] = []) {
         this.site = pack.id;
         this.inputs = { ...inputs };
         this.steps = [...done];
         this.#tab = tab;
         this.#pack = pack;
-        this.#signers = signers;
         this.#deps = deps;
         this.startedAt = deps.now();
         this.recorder = new NetworkRecorder(tab.network, { ...(deps.hide === undefined ? {} : { hide: deps.hide }), idleMs: 30 * 60_000 });
@@ -304,7 +328,8 @@ export class LearnRun {
         const out: Candidate[] = [];
 
         for (const entry of entries) {
-            const signer = (this.#pack.signers ?? []).map((id) => this.#signers.get(id)).find((each) => each !== undefined && each.adds.every((name) => queryPairs(entry.url).some(([key]) => key === name)));
+            const signer = signerOf(this.#pack, entry.url);
+            const signed = signer === undefined ? looksSigned(entry.url) : [];
 
             out.push({
                 seq: entry.seq,
@@ -315,6 +340,7 @@ export class LearnRun {
                 shape: await this.#shape(entry),
                 inputs: inputsIn(entry.url, this.inputs),
                 ...(signer === undefined ? {} : { signer: signer.id }),
+                ...(signed.length === 0 ? {} : { signed }),
                 ...(entry.postData === true ? { postData: true } : {}),
             });
         }
@@ -363,6 +389,67 @@ export class LearnRun {
         return this.recorder.entry(seq);
     }
 
+    /**
+     * Where the page's own code holds `text` (a signature's name, say): each script the page loaded (DevTools' Debugger,
+     * its pauses skipped so the page runs on), a stretch around each place, at most `CODE_MAX` in all. For Pi to write
+     * a pack's signer as the page computes it.
+     */
+    async code(text: string): Promise<string> {
+        const cdp = this.#tab.network;
+        const scripts: { id: string; url: string }[] = [];
+        const offs = [
+            cdp.on("Debugger.scriptParsed", (params) => scripts.push({ id: String(params.scriptId), url: typeof params.url === "string" ? params.url : "" })),
+            cdp.on("Debugger.paused", () => void cdp.send("Debugger.resume").catch(() => undefined)),
+        ];
+        const parts: string[] = [];
+        let size = 0;
+        let places = 0;
+
+        try {
+            await cdp.send("Debugger.enable", {});
+            await cdp.send("Debugger.setSkipAllPauses", { skip: true });
+            await this.#deps.sleep(300);
+
+            for (const script of scripts) {
+                if (size >= CODE_MAX) {
+                    break;
+                }
+
+                const found = await cdp.send<{ result?: unknown[] }>("Debugger.searchInContent", { scriptId: script.id, query: text }).catch(() => ({ result: [] }));
+
+                if ((found.result ?? []).length === 0) {
+                    continue;
+                }
+
+                const source = (await cdp.send<{ scriptSource?: string }>("Debugger.getScriptSource", { scriptId: script.id }).catch(() => ({ scriptSource: "" }))).scriptSource ?? "";
+                let from = source.indexOf(text);
+
+                while (from !== -1 && size < CODE_MAX) {
+                    const start = Math.max(0, from - CODE_AROUND);
+                    const end = Math.min(source.length, from + text.length + CODE_AROUND);
+                    const piece = (this.#deps.hide ?? ((each: string) => each))(source.slice(start, end));
+
+                    places++;
+                    parts.push(`[${places}] ${script.url || "(a script in the page)"} at ${from}:\n${start > 0 ? "…" : ""}${piece}${end < source.length ? "…" : ""}`);
+                    size += piece.length;
+                    from = source.indexOf(text, end);
+                }
+            }
+        } finally {
+            for (const off of offs) {
+                off();
+            }
+
+            await cdp.send("Debugger.disable").catch(() => undefined);
+        }
+
+        if (parts.length === 0) {
+            return `None of the page's ${scripts.length} scripts holds "${text}": try a part of it, or the name of a value it uses.`;
+        }
+
+        return `"${text}" in the page's code (${places} place${places === 1 ? "" : "s"}${size >= CODE_MAX ? `, cut at ${CODE_MAX} characters` : ""}):\n\n${parts.join("\n\n")}`;
+    }
+
     /** What the page shows now: its address, title, controls (role and name) and the start of its text. */
     async view(): Promise<PageView> {
         return this.#tab.evaluate<PageView>(controlsScript(CONTROLS_MAX));
@@ -389,6 +476,13 @@ function shapeFromText(text: string, cut: boolean): string {
     }
 }
 
+/** The pack's signer whose names a recorded address carries. */
+export function signerOf(pack: SitePack, url: string): PackSigner | undefined {
+    const names = new Set(queryPairs(url).map(([name]) => name));
+
+    return (pack.signers ?? []).find((each) => each.adds.every((name) => names.has(name)));
+}
+
 /** A run's state in words for the model: the page, its controls, and the API requests with their numbers. */
 export async function runWords(run: LearnRun): Promise<string> {
     const view = await run.view().catch((error: unknown) => ({ url: "", title: `(the page could not be read: ${error instanceof Error ? error.message : String(error)})`, controls: [], text: "" }));
@@ -404,7 +498,7 @@ export async function runWords(run: LearnRun): Promise<string> {
             : `API requests (use one's number as from in site_tool_save; inputs found become parameters):\n${candidates
                   .map(
                       (each) =>
-                          `[${each.seq}] ${each.method} ${each.url} → ${each.status}, ${each.size} B${each.inputs.length === 0 ? "" : `; inputs: ${each.inputs.join(", ")}`}${each.signer === undefined ? "" : `; signed by ${each.signer}`}${each.postData === true ? "; has a body (give it as body)" : ""}\n    ${each.shape}`,
+                          `[${each.seq}] ${each.method} ${each.url} → ${each.status}, ${each.size} B${each.inputs.length === 0 ? "" : `; inputs: ${each.inputs.join(", ")}`}${each.signer === undefined ? "" : `; signed by the pack's signer ${each.signer}`}${each.signed === undefined ? "" : `; looks signed (${each.signed.join(", ")}) and the pack has no signer for it: write one (site_learn op=code text=${each.signed[0]})`}${each.postData === true ? "; has a body (give it as body)" : ""}\n    ${each.shape}`,
                   )
                   .join("\n")}`,
     ];

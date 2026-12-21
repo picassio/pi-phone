@@ -5,8 +5,11 @@
  *
  * - `site_list`: the sites, where each one's browser runs, its tools (on or off, version, mode, effect), and its open
  *   learning run; with check, whether each is signed in.
- * - `site_pack_save`: add, change or remove a site's pack (a preset such as bilibili, or one Pi writes), on a card.
- * - `site_learn`: one run of the site with the network recorder on, a move at a time (open, act, view, body, stop).
+ * - `site_pack_save`: add, change, undo or remove a site's pack, on a card: the owner's own data (no site comes with
+ *   the app), in versions; with its signers (scripts shown whole on the card, run in the site's page) and, to bring a
+ *   pack in whole, its tools (installed off).
+ * - `site_learn`: one run of the site with the network recorder on, a move at a time (open, act, view, body, code,
+ *   stop); code finds where the page's own scripts compute a signature, for Pi to write the pack's signer.
  * - `site_tool_save`: write a tool from that run (API mode from one of its requests; UI mode from its steps), shown on a
  *   card whole with what it asks the site, tried once when `try` gives arguments; a new tool is installed off, an edit
  *   is a new version (its diff on the card).
@@ -23,10 +26,9 @@ import QRCode from "qrcode";
 import type { ApprovalRequest, PocketHost, SiteForm } from "../host.ts";
 import { ownerCard, riskyWord } from "../risky.ts";
 import { literal } from "../tool-schema.ts";
-import { PRESETS } from "./presets.ts";
 import type { Sites, ToolDraft } from "./sites.ts";
-import { parsePack, toolRequests, toolSchema } from "./spec.ts";
-import { SiteError, type SitePack, type SiteTool, toolName, type UiStep } from "./types.ts";
+import { packText, parsePack, parseTool, toolRequests, toolSchema } from "./spec.ts";
+import { SIGNER_MS, SiteError, type SitePack, type SiteTool, toolName, type UiStep } from "./types.ts";
 
 export const SITES_EXTENSION = "pocket-sites";
 export const SITE_TOOLS = ["site_list", "site_pack_save", "site_learn", "site_tool_save", "site_tool_set", "site_sign_in"] as const;
@@ -44,7 +46,6 @@ export type SitesExtensionOptions = {
     sites: () => Sites;
     /** Where a site's browser runs, in words (its machine, proxy, mode), or why it cannot run. */
     where: (site: string) => string;
-    signerIds: () => string[];
     now?: () => number;
     sleep?: (ms: number) => Promise<void>;
 };
@@ -103,20 +104,23 @@ export function sitesExtension(options: SitesExtensionOptions): Extension {
         }
     };
 
-    const listWords = (sites: Sites, site: string | undefined, checks: Map<string, string>): string => {
+    const listWords = (sites: Sites, site: string | undefined, checks: Map<string, string>, whole = false): string => {
         const packs = site === undefined ? sites.store.packs() : [sites.store.need(site)];
 
         if (packs.length === 0) {
-            return "No site is added yet: site_pack_save adds one (preset bilibili, or a pack you write).";
+            return "No site is added yet: site_pack_save adds one (a pack you write for the owner's site; none comes with the app).";
         }
 
         const lines = packs.map((pack) => {
             const tools = sites.store.tools(pack.id);
             const toolLines = tools.map((each) => `  - ${toolName(pack.id, each.name)} (${each.enabled ? "on" : "off"}, v${each.current} of ${each.versions}, ${each.tool.mode}, ${each.tool.effect}): ${each.tool.description}`);
 
+            const signers = (pack.signers ?? []).map((each) => `${each.id} (writes ${each.adds.join(", ")})`);
+
             return [
-                `${pack.name} (${pack.id}): ${pack.origins.join(", ")}; ${options.where(pack.id)}${checks.has(pack.id) ? `; ${checks.get(pack.id)}` : ""}${sites.learning(pack.id) ? "; a learning run is open" : ""}`,
+                `${pack.name} (${pack.id}, pack v${sites.store.packVersions(pack.id).current}): ${pack.origins.join(", ")}; ${options.where(pack.id)}${signers.length === 0 ? "" : `; signers ${signers.join(", ")}`}${checks.has(pack.id) ? `; ${checks.get(pack.id)}` : ""}${sites.learning(pack.id) ? "; a learning run is open" : ""}`,
                 ...(toolLines.length === 0 ? ["  no tools yet: learn one with site_learn"] : toolLines),
+                ...(whole ? [`  pack whole: ${JSON.stringify(pack)}`, ...tools.map((each) => `  ${toolName(pack.id, each.name)} whole: ${JSON.stringify(each.tool)}`)] : []),
             ].join("\n");
         });
         const problems = sites.store.problems();
@@ -129,7 +133,11 @@ export function sitesExtension(options: SitesExtensionOptions): Extension {
             name: "site_list",
             description:
                 "Site tools: the sites the owner added (each with a Chrome and profile of its own on the machine its settings name), their tools (site_<site>_<name>, on or off, version, API or UI mode, effect), and learning runs. check: whether each is signed in (one request each).",
-            parameters: obj({ site: opt(str({ description: "Only this site's id" })), check: opt(bool({ description: "Ask each site whether its profile is signed in" })) }),
+            parameters: obj({
+                site: opt(str({ description: "Only this site's id" })),
+                check: opt(bool({ description: "Ask each site whether its profile is signed in" })),
+                whole: opt(bool({ description: "Each pack and tool whole, as JSON (to change one, or keep a copy)" })),
+            }),
             execute: (args, api, context) =>
                 guard(async () => {
                     const sites = ready(api);
@@ -147,17 +155,27 @@ export function sitesExtension(options: SitesExtensionOptions): Extension {
                         }
                     }
 
-                    return reply(listWords(sites, args.site, checks));
+                    return reply(listWords(sites, args.site, checks, args.whole === true));
                 }),
         }),
         defineTool({
             name: "site_pack_save",
             description:
-                "Add, change or remove a site's pack for site tools, after the owner approves a card: its id, name, origins, home page, sign-in (a QR code its app scans, or its sign-in page), signed-in check, how it answers, signers. preset fills one pi-phone knows (bilibili). Where its browser runs is the owner's settings (sites.<id>.machine and others), never the pack.",
+                "Add, change, undo or remove a site's pack for site tools, after the owner approves a card. A pack is the owner's own data (no site comes with pi-phone), kept in versions: its id, name, origins, home page, sign-in (a QR code its app scans, or its sign-in page), signed-in check, how it answers, and signers: scripts the pack carries that sign a request as the site's page does (shown whole on the card, run in the site's page at each call, never in the app). tools brings the pack's tools in with it (installed off). Where its browser runs is the owner's settings (sites.<id>.machine and others), never the pack.",
             parameters: obj({
-                preset: opt(str({ description: "A pack pi-phone knows: bilibili" })),
-                pack: opt(unknown({ description: "The pack: {id, name, origins, home, signIn?: {page?, qr?}, signedIn?: {url, path, equals}, answer?: {code, message?, ok, signedOut?}, signers?, terms?}" })),
+                pack: opt(
+                    unknown({
+                        description:
+                            "The pack: {id, name, origins, home, signIn?: {page?, qr?}, signedIn?: {url, path, equals}, answer?: {code, message?, ok, signedOut?}, signers?: [{id, adds: [query names it writes], script, ms?}], terms?}. A signer's script is the body of async (request, site) => {...}: request {url, method, params (the query by name, without its names), now (ms), state (kept between calls, emptied when the site refuses)}, site {json(url): a GET of the site with its cookies, md5(text), sha256(text)}; it returns the values to set: {name: value}",
+                    }),
+                ),
+                tools: opt(unknown({ description: "With pack: its tools, each whole as site_list whole=true gives it ({name, description, params, required, effect, mode, request | steps and read, output?, page?}), saved with it, a new one off" })),
+                note: opt(str({ description: "What changed, for its version" })),
                 remove: opt(str({ description: "Remove this site, with all its tools" })),
+                undo: opt(str({ description: "This site's pack goes back to the version before (a card)" })),
+                restore: opt(str({ description: "This site's pack goes to version (a card)" })),
+                version: opt(int({ description: "restore: the version" })),
+                versions: opt(str({ description: "This site's pack versions" })),
             }),
             execute: (args, api, context) =>
                 guard(async () => {
@@ -185,57 +203,125 @@ export function sitesExtension(options: SitesExtensionOptions): Extension {
                         return reply(`Removed ${pack.name} and its tools.`);
                     }
 
-                    const given = args.preset === undefined ? args.pack : PRESETS.get(args.preset);
+                    if (args.versions !== undefined) {
+                        const kept = sites.store.packVersions(args.versions);
 
-                    if (args.preset !== undefined && given === undefined) {
-                        throw new SiteError("setup", `No preset ${args.preset}: pi-phone knows ${[...PRESETS.keys()].join(", ")}.`);
+                        return reply(`${args.versions}'s pack: version ${kept.current} is current.\n${kept.versions.map((each) => `v${each.n} ${new Date(each.at).toISOString()}${each.note === "" ? "" : `: ${each.note}`}`).join("\n")}`);
                     }
 
-                    if (given === undefined) {
-                        throw new SiteError("setup", "Give a preset, a pack, or remove.");
+                    if (args.undo !== undefined || args.restore !== undefined) {
+                        const id = (args.undo ?? args.restore)!;
+                        const pack = sites.store.need(id);
+                        const kept = sites.store.packVersions(id);
+                        const to = args.undo !== undefined ? sites.store.packBefore(id) : args.version;
+
+                        if (to === undefined) {
+                            throw new SiteError("setup", args.undo !== undefined ? `${pack.name}'s pack has no version before ${kept.current}.` : "restore needs version.");
+                        }
+
+                        const target = sites.store.packVersion(id, to);
+                        const answer = await ask(api, context, "pack-undo", `${pack.name}'s pack: version ${kept.current} → ${to}`, "Only which version is current changes; every version stays.", {
+                            type: "site",
+                            action: "pack-undo",
+                            site: pack.id,
+                            siteName: pack.name,
+                            from: kept.current,
+                            to,
+                            diff: generateUnifiedPatch(`${pack.id}.pack`, packText(pack), packText(target), 3),
+                            where: options.where(pack.id),
+                        });
+
+                        if (!answer.allow) {
+                            return declined(answer.by, "nothing changed.");
+                        }
+
+                        sites.store.restorePack(id, to);
+                        sites.packChanged(id);
+
+                        const unread = sites.store.problems().filter((each) => each.startsWith(`sites/tools/${id}/`));
+
+                        return reply(`${pack.name}'s pack is at version ${to}.${unread.length === 0 ? "" : ` Tools it no longer fits are not read: ${unread.join("; ")}`}`);
                     }
 
-                    const pack = parsePack(given, options.signerIds());
+                    if (args.pack === undefined) {
+                        throw new SiteError("setup", "Give a pack (with tools, to bring them too), or remove, undo, restore or versions.");
+                    }
+
+                    const pack = parsePack(args.pack);
+
+                    if (args.tools !== undefined && !Array.isArray(args.tools)) {
+                        throw new SiteError("setup", "tools is a list of the pack's tools, each whole.");
+                    }
+
+                    const tools = ((args.tools ?? []) as unknown[]).map((each) => parseTool(typeof each === "object" && each !== null && !Array.isArray(each) ? { site: pack.id, ...each } : each, pack));
                     const before = sites.store.pack(pack.id);
-                    const diff = before === undefined ? undefined : generateUnifiedPatch(`${pack.id}.json`, json(before), json(pack), 3);
+                    const same = before !== undefined && packText(before) === packText(pack);
+                    const diff = before === undefined || same ? undefined : generateUnifiedPatch(`${pack.id}.pack`, packText(before), packText(pack), 3);
 
-                    if (diff === "") {
+                    if (same && tools.length === 0) {
                         throw new SiteError("setup", `${pack.name}'s pack is already like this.`);
                     }
 
+                    const signers = (pack.signers ?? []).map((each) => `${each.id}: writes ${each.adds.join(", ")} at each call, in ${pack.name}'s page, ${each.ms ?? SIGNER_MS} ms at most`);
                     const answer = await ask(
                         api,
                         context,
                         "pack",
                         before === undefined ? `Add the site ${pack.name}` : `Change the site ${pack.name}`,
-                        `Site tools for ${pack.origins.join(", ")}, in a Chrome and profile of its own: ${options.where(pack.id)}. Nothing is learnt or called until you do.`,
-                        { type: "site", action: "pack", site: pack.id, siteName: pack.name, text: json(pack), ...(diff === undefined ? {} : { diff }), ...(pack.terms === undefined ? {} : { terms: pack.terms }), where: options.where(pack.id) },
+                        `Site tools for ${pack.origins.join(", ")}, in a Chrome and profile of its own: ${options.where(pack.id)}. ${tools.length === 0 ? "Nothing is learnt or called until you do." : `Its ${tools.length} tool${tools.length === 1 ? "" : "s"} come with it, a new one off.`}`,
+                        {
+                            type: "site",
+                            action: "pack",
+                            site: pack.id,
+                            siteName: pack.name,
+                            text: tools.length === 0 ? packText(pack) : `${packText(pack)}\n\n// tools (a new one installed off)\n${json(tools)}`,
+                            ...(diff === undefined ? {} : { diff }),
+                            ...(signers.length === 0 ? {} : { signers }),
+                            ...(tools.length === 0 ? {} : { requests: tools.flatMap((each) => toolRequests(each).map((line) => `${toolName(pack.id, each.name)} (${each.effect}): ${line}`)) }),
+                            ...(pack.terms === undefined ? {} : { terms: pack.terms }),
+                            where: options.where(pack.id),
+                            ...(args.note === undefined ? {} : { note: args.note }),
+                        },
                     );
 
                     if (!answer.allow) {
                         return declined(answer.by, "nothing was saved.");
                     }
 
-                    sites.store.savePack(pack);
+                    const saved = same ? undefined : sites.store.savePack(pack, args.note ?? "");
+
+                    sites.packChanged(pack.id);
+
+                    const brought = tools.map((each) => {
+                        const stored = sites.store.tool(pack.id, each.name);
+
+                        if (stored !== undefined && json(stored.tool) === json(each)) {
+                            return `${toolName(pack.id, each.name)} as it was`;
+                        }
+
+                        const kept = sites.store.saveTool(each, args.note ?? "with its pack");
+
+                        return `${toolName(pack.id, each.name)} v${kept.current} (${kept.enabled ? "on" : "off"})`;
+                    });
 
                     return reply(
-                        `Saved ${pack.name} (${pack.id}). ${options.where(pack.id)}. Next: sign in if its tools need it (site_sign_in), then learn a tool: site_learn site=${pack.id} op=open url=<a page that does it> inputs={<name>: <the example on that page>}.`,
+                        `Saved ${pack.name} (${pack.id})${saved === undefined ? "" : `, pack version ${saved.current}`}. ${options.where(pack.id)}.${brought.length === 0 ? "" : ` Tools: ${brought.join(", ")}; turn one on with site_tool_set action=on.`} ${brought.length === 0 ? `Next: sign in if its tools need it (site_sign_in), then learn a tool: site_learn site=${pack.id} op=open url=<a page that does it> inputs={<name>: <the example on that page>}.` : ""}`.trim(),
                     );
                 }),
         }),
         defineTool({
             name: "site_learn",
             description:
-                "Learn a site tool once: a run in the site's own browser with the network recorder on. op open: load url (an example of what the tool does, e.g. a search page for a word) with inputs naming the example values in it; here: start where the tab is (a repair goes on from the step that broke); act: click or type into a control by role and name, press a key, or wait; view: the page and requests again; body: request seq's answer; stop. Each answer lists the site's JSON requests with their numbers, for site_tool_save.",
+                "Learn a site tool once: a run in the site's own browser with the network recorder on. op open: load url (an example of what the tool does, e.g. a search page for a word) with inputs naming the example values in it; here: start where the tab is (a repair goes on from the step that broke); act: click or type into a control by role and name, press a key, or wait; view: the page and requests again; body: request seq's answer; code: where the page's own scripts hold text (a signature's name), to write the pack a signer as the page computes it; stop. Each answer lists the site's JSON requests with their numbers, for site_tool_save, and says when one looks signed and the pack has no signer for it.",
             parameters: obj({
                 site: str({ description: "The site's id" }),
-                op: union([literal("open"), literal("here"), literal("act"), literal("view"), literal("body"), literal("stop")], { description: "open, here, act, view, body, or stop" }),
+                op: union([literal("open"), literal("here"), literal("act"), literal("view"), literal("body"), literal("code"), literal("stop")], { description: "open, here, act, view, body, code, or stop" }),
                 url: opt(str({ description: "open: a page of the site" })),
                 inputs: opt(unknown({ description: "open, here: the example values the run uses, by the tool parameter's name: {\"keyword\": \"原神\"}" })),
                 do: opt(union([literal("click"), literal("type"), literal("press"), literal("wait")], { description: "act: what to do" })),
                 role: opt(str({ description: "act: the control's role (button, link, textbox, searchbox, …)" })),
                 name: opt(str({ description: "act: the control's name as the page shows it" })),
-                text: opt(str({ description: "act type: what to type; act wait: a text to wait for" })),
+                text: opt(str({ description: "act type: what to type; act wait: a text to wait for; code: what to find in the page's scripts" })),
                 key: opt(union([literal("Enter"), literal("Escape"), literal("Tab")], { description: "act press: the key" })),
                 selector: opt(str({ description: "act wait: a CSS selector to wait for" })),
                 ms: opt(int({ description: "act wait: how long at most" })),
@@ -273,6 +359,8 @@ export function sitesExtension(options: SitesExtensionOptions): Extension {
                             }
 
                             return reply(await sites.learnBody(args.site, args.seq, BODY_MAX));
+                        case "code":
+                            return reply(await sites.learnCode(args.site, args.text ?? "", context.abortSignal));
                         case "stop":
                             return reply(sites.learnStop(args.site));
                         default: {
@@ -343,7 +431,7 @@ export function sitesExtension(options: SitesExtensionOptions): Extension {
                     method: opt(str({ description: "api: GET (the default from the run), POST, …" })),
                     body: opt(str({ description: "api: a body template, for a request that sent one" })),
                     content_type: opt(str({ description: "api: the body's content type" })),
-                    signer: opt(str({ description: "api: a signer of the pack's, when the run did not show it" })),
+                    signer: opt(str({ description: "api: the id of a signer of the pack's, when the run did not show it" })),
                     set: opt(unknown({ description: "api: query names given a value or {param}: {\"page\": \"{page}\"}" })),
                     drop: opt(unknown({ description: "api: query names left out" })),
                     output: opt(unknown({ description: "api: {path?, fields?: {name: path}, limit?, text?: \"plain\"}; paths like data.result, a[].b for a list" })),
@@ -381,7 +469,7 @@ export function sitesExtension(options: SitesExtensionOptions): Extension {
                     const stored = sites.store.tool(pack.id, tool.name);
                     const diff = stored === undefined ? undefined : generateUnifiedPatch(`${toolName(pack.id, tool.name)}.json`, json(stored.tool), json(tool), 3);
 
-                    if (diff === "") {
+                    if (stored !== undefined && json(stored.tool) === json(tool)) {
                         throw new SiteError("setup", `${toolName(pack.id, tool.name)} is already like this.`);
                     }
 

@@ -10,16 +10,15 @@
  *   waits for its slot, and one past the hour's count is refused, saying when the next may go.
  * - Signing in: a QR code the site's app scans, on a card (the pack's `signIn.qr`), or its sign-in page in a session's
  *   Browser panel (`signIn.page`), where the owner types; nothing of it goes through Pi.
- * - What the site answers when it refuses (Bilibili's -352, -412) comes back verbatim; what no longer matches the tool
+ * - What the site answers when it refuses (a bot check's code, say) comes back verbatim; what no longer matches the tool
  *   says so with the step, and how the model repairs it from there.
  */
 import type { BrowserEngine } from "../browser/pi-browser.ts";
 import { type ShowSignIn, SignIns } from "../webauth/login.ts";
 import { WebAuthProfiles } from "../webauth/profiles.ts";
 import type { AuthState, WebSite } from "../webauth/types.ts";
-import { LearnRun, runWords, templateOf } from "./learn.ts";
+import { LearnRun, looksSigned, runWords, signerOf, templateOf } from "./learn.ts";
 import { onSite, replay, siteJson } from "./replay.ts";
-import type { Signer } from "./signers.ts";
 import { fillText, fillUrl, parseTool, readPath, requireOnSite } from "./spec.ts";
 import type { SiteStore } from "./store.ts";
 import { type ApiRequest, type SiteEffect, SiteError, type SiteOutput, type SitePack, type SiteParam, type SiteTab, type SiteTool, toolName, type UiRead, type UiStep } from "./types.ts";
@@ -39,7 +38,6 @@ export type SiteLimits = { minSeconds: number; perHour: number };
 
 export type SitesOptions = {
     store: SiteStore;
-    signers: ReadonlyMap<string, Signer>;
     /** The site's Chrome (a machine's, in `siteDir(id)`); throws when `sites.<id>.machine` names none. */
     engine: (site: string) => BrowserEngine;
     limits: (site: string) => SiteLimits;
@@ -124,6 +122,8 @@ export class Sites {
     readonly #lanes = new Map<string, Promise<void>>();
     readonly #calls = new Map<string, number[]>();
     readonly #runs = new Map<string, LearnRun>();
+    /** Each pack signer's state between calls (`<site>/<signer>`), in memory only. */
+    readonly #signerStates = new Map<string, Record<string, unknown>>();
     readonly #now: () => number;
     readonly #sleep: (ms: number, signal?: AbortSignal) => Promise<void>;
 
@@ -238,7 +238,7 @@ export class Sites {
                     const value = await replay(tool, args, {
                         tab,
                         pack,
-                        signers: this.#options.signers,
+                        signerStates: this.#signerStates,
                         now: this.#now,
                         sleep: this.#sleep,
                         ...(signal === undefined ? {} : { signal }),
@@ -274,7 +274,7 @@ export class Sites {
 
             this.#runs.get(pack.id)?.dispose();
 
-            const run = new LearnRun(tab, pack, this.#options.signers, inputs, this.#deps(), done);
+            const run = new LearnRun(tab, pack, inputs, this.#deps(), done);
 
             const recorder = await run.start().then(
                 () => "the recorder on",
@@ -323,7 +323,7 @@ export class Sites {
                 this.#runs.get(site)?.dispose();
                 this.#runs.delete(site);
 
-                const run = new LearnRun(tab, pack, this.#options.signers, inputs, this.#deps());
+                const run = new LearnRun(tab, pack, inputs, this.#deps());
 
                 await run.start();
                 this.#runs.set(site, run);
@@ -370,6 +370,26 @@ export class Sites {
         return this.#run(site).body(seq, max);
     }
 
+    /** Where the run's page's own code holds `text`: for Pi to write the pack a signer as the page computes it. */
+    async learnCode(site: string, text: string, signal?: AbortSignal): Promise<string> {
+        const run = this.#run(site);
+
+        if (text.trim().length < 2) {
+            throw new SiteError("setup", "code needs text: a name or part of the page's code to find (2 characters at least).");
+        }
+
+        return this.#turn(site, () => run.code(text.trim()), signal);
+    }
+
+    /** A pack changed (saved, undone): its signers' states start again. */
+    packChanged(site: string): void {
+        for (const key of [...this.#signerStates.keys()]) {
+            if (key.startsWith(`${site}/`)) {
+                this.#signerStates.delete(key);
+            }
+        }
+    }
+
     learnStop(site: string): string {
         const run = this.#runs.get(site);
 
@@ -411,12 +431,19 @@ export class Sites {
                     throw new SiteError("setup", `The learning run has no request ${draft.from}.`);
                 }
 
-                const signerId = draft.signer ?? (pack.signers ?? []).find((id) => {
-                    const signer = this.#options.signers.get(id);
+                const signer = draft.signer === undefined ? signerOf(pack, entry.url) : (pack.signers ?? []).find((each) => each.id === draft.signer);
+                const signerId = draft.signer ?? signer?.id;
 
-                    return signer !== undefined && signer.adds.every((name) => new RegExp(`[?&]${name}=`).test(entry.url));
-                });
-                const signer = signerId === undefined ? undefined : this.#options.signers.get(signerId);
+                if (signer === undefined && draft.signer === undefined) {
+                    const left = looksSigned(entry.url).filter((name) => !(draft.drop ?? []).includes(name) && !(name in (draft.set ?? {})));
+
+                    if (left.length > 0) {
+                        throw new SiteError(
+                            "setup",
+                            `Request ${draft.from} looks signed (${left.join(", ")}): sent again, its old signature would be refused, and ${pack.name}'s pack has no signer that writes ${left.length === 1 ? "it" : "them"}. Write one as the page computes it: site_learn site=${site} op=code text=${left[0]} shows the page's code; then site_pack_save the pack with signers: [{id, adds: ${JSON.stringify(left)}, script}] (shown whole on the owner's card), and save this tool with signer=<its id>. If the site takes the request without ${left.length === 1 ? "it" : "them"}, drop ${left.length === 1 ? "it" : "them"} (drop).`,
+                        );
+                    }
+                }
 
                 if (entry.postData === true && draft.body === undefined) {
                     throw new SiteError("setup", `Request ${draft.from} sent a body, which the recorder does not keep: give it as body (a template).`);

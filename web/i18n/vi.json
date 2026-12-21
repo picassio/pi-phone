@@ -4393,5 +4393,8 @@
     "Asks the site": "Gửi tới trang",
     "Tried once, it gave:": "Chạy thử một lần, nó trả về:",
     "Whole after the change": "Toàn bộ sau khi đổi",
-    "Site tools use the owner's accounts: only they approve this. You can deny it.": "Site tool dùng tài khoản của chủ: chỉ chủ duyệt việc này. Bạn có thể từ chối."
+    "Site tools use the owner's accounts: only they approve this. You can deny it.": "Site tool dùng tài khoản của chủ: chỉ chủ duyệt việc này. Bạn có thể từ chối.",
+    "Make version {to} of {site}'s pack current?": "Dùng lại version {to} của pack {site}?",
+    "Signers": "Signer",
+    "Each is a script of the pack's, shown whole below. It runs in the site's page at each call, never in the app.": "Mỗi signer là một script của pack, hiện đầy đủ bên dưới. Nó chạy trong trang của site mỗi lần gọi, không bao giờ chạy trong app."
 }

@@ -75,8 +75,8 @@ Each line links to its part of [docs/features.md](docs/features.md), which has t
 - On a machine: headless Chrome, a window, a copy of your Chrome profile, or your own Chrome through the Chrome relay
   (several profiles). Stealth is on by default and can be set per session.
   [Pi's browser on a machine](docs/features.md#pis-browser-on-a-machine)
-- Site tools, off by default (`sites.enabled`): Pi learns a task once on a site you added, in that site's own Chrome
-  profile, machine and proxy (`sites.<id>.*`), then calls it again without a model. [Site tools](docs/features.md#site-tools)
+- Site tools, off by default (`sites.enabled`): a general feature, no site comes with the app; Pi learns a task once on
+  a site you add, then calls it again without a model. [Site tools](docs/features.md#site-tools)
 
 ### Web, documents and design
 - `web_search` over 37 providers, `fetch_content`, `x_search` on your xAI sign-in, and `file_to_markdown` for PDF and

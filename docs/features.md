@@ -595,9 +595,18 @@ You watch it live in the Browser panel (beside the conversation on wide screens,
 
 ### Site tools
 - **A site you use often becomes tools Pi calls again (off by default).** With `sites.enabled` on, Pi learns a
-  task on a site once and then replays it without a model and without reading the page. It learns only the sites you
-  add: Pi adds one with `site_pack_save` after you approve a card with its origins, home page, sign-in and how it
-  answers, and no site is added by itself.
+  task on a site once and then replays it without a model and without reading the page. A general feature: no site
+  comes with the app, and Pi learns only the sites you add.
+- **A pack per site, your own data.** Pi adds a site as a pack with `site_pack_save` after you approve a card with its
+  origins, home page, sign-in and how it answers; no site is added by itself. Each change to a pack is a new version
+  on your card, with undo and restore (`site_pack_save undo`, `restore`). `site_list whole=true` gives a pack and its
+  tools back whole, to keep in a file; `site_pack_save` with `tools` brings them in again on one card, each tool off.
+- **Signers are scripts of the pack.** When a site signs its requests, the pack carries a signer: a small script,
+  shown whole on the card, that writes the signature's names at each call. It runs only in the site's own page, within
+  its time limit (3 s by default, 15 s at most), never in the app, and may set only the names it declares or the ones
+  the request has. When a request Pi learns from looks signed (a hash and a time in its query) and the pack has no
+  signer for it, Pi finds where the page's own code computes it (`site_learn op=code`) and writes the pack a signer,
+  on your card.
 - **A Chrome and profile per site.** Each site runs in a Chrome with a profile of its own, apart from Pi's browser, set
   by its own settings: `sites.<id>.machine` (none by default, and its tools cannot run until one is set),
   `sites.<id>.proxy` (socks5, socks4, http or https; none by default), `sites.<id>.mode` (headless, the default, or a
@@ -610,7 +619,8 @@ You watch it live in the Browser panel (beside the conversation on wide screens,
   is a new version, with undo and restore (`site_tool_set`).
 - **Replayed without a model.** A tool turned on is `site_<site>_<name>`. Calls to one site go one at a time, at least
   `sites.<id>.minSeconds` apart (3 by default) and at most `sites.<id>.perHour` an hour (120 by default). A tool marked
-  as one that sends, pays, books or deletes asks you on a card at each call. When a step no longer matches the site, the
+  as one that sends, pays, books or deletes asks you on a card at each call. The site's own refusals come back word for
+  word, and a signer that fails says how to fix it in the pack. When a step no longer matches the site, the
   call says which, and Pi repairs it as a new version on your card. A site's terms may forbid automated use: turning it
   on is your choice.
 
