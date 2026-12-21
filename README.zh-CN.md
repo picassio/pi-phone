@@ -111,6 +111,18 @@ pi-phone 把 [Pi](https://github.com/earendil-works/pi) 编程智能体装进一
 之后的更新通过应用本身完成；卸载会删除其中的会话和登录信息。要在 Linux 服务器上为个人或团队运行，见
 [deploy/README.md](deploy/README.md)。
 
+### 记忆与搜索所需的密钥
+
+登录一个模型就能开始使用。再加两个密钥，知识库就有完整搜索，Pi 也能搜索网页：
+
+| 密钥 | 填在哪里 | 开启什么 | 没有它时 |
+|---|---|---|---|
+| **OpenRouter** | ⋯ › 应用 › 提供方 › OpenRouter：登录，或填入在 [openrouter.ai/keys](https://openrouter.ai/keys) 获取的 API 密钥 | 知识库和文档的语义搜索（`wiki.embeddingModel`）、Jev 对知识库结果排序（`wiki.rerankModel`）、`browser_run` 使用 Jev，以及 OpenRouter 的图片、视频和 `video_ask` 模型 | 知识库只按关键词搜索，按它自己的顺序 |
+| **DeepSeek API** | 在 [platform.deepseek.com/api_keys](https://platform.deepseek.com/api_keys) 获取密钥，填在 ⋯ › 应用 › 提供方 › DeepSeek，再选 ⋯ › 应用 › 网络访问 › DeepSeek | 通过 DeepSeek 的 Search API 使用 `web_search`（约每 1,000 次搜索 0.75 美元）；同一个密钥也能用 DeepSeek 的模型 | `web_search` 需要其他提供方；DuckDuckGo 和 SearXNG 不需要密钥 |
+
+为空闲会话写知识库记录的模型（`wiki.captureModel`）可以是你已登录的任何模型。
+语义搜索和 Jev 排序每次花费不到一美分，计入花费。
+
 ## 第一步
 
 1. 欢迎页会问应用语言、模型登录和手机权限，每一步都可以跳过。

@@ -124,6 +124,18 @@ Mỗi dòng dẫn tới mục tương ứng trong [docs/features.md](docs/featur
 Các bản cập nhật sau đó đến qua ứng dụng; gỡ ứng dụng sẽ xóa phiên và thông tin đăng nhập. Để chạy trên máy chủ Linux,
 cho một người hoặc cho nhóm, xem [deploy/README.md](deploy/README.md).
 
+### Khóa cho bộ nhớ và tìm kiếm
+
+Chỉ cần đăng nhập một mô hình là dùng được. Thêm hai khóa nữa thì wiki tìm được đầy đủ và Pi tìm được trên web:
+
+| Khóa | Nhập ở đâu | Bật được gì | Nếu không có |
+|---|---|---|---|
+| **OpenRouter** | ⋯ › Ứng dụng › Nhà cung cấp › OpenRouter: đăng nhập, hoặc dán API key lấy ở [openrouter.ai/keys](https://openrouter.ai/keys) | Tìm theo nghĩa trong wiki và tài liệu (`wiki.embeddingModel`), Jev xếp hạng kết quả wiki (`wiki.rerankModel`), Jev cho `browser_run`, và các mô hình của OpenRouter cho ảnh, video, `video_ask` | Wiki chỉ tìm theo từ khóa, theo thứ tự của chính nó |
+| **DeepSeek API** | Khóa lấy ở [platform.deepseek.com/api_keys](https://platform.deepseek.com/api_keys), nhập ở ⋯ › Ứng dụng › Nhà cung cấp › DeepSeek, rồi chọn ⋯ › Ứng dụng › Truy cập web › DeepSeek | `web_search` qua Search API của DeepSeek (khoảng 0,75 USD cho 1.000 lượt tìm); cùng khóa đó cũng dùng được các mô hình DeepSeek | `web_search` cần nhà cung cấp khác; DuckDuckGo và SearXNG không cần khóa |
+
+Mô hình viết bản ghi wiki từ các phiên đang rảnh (`wiki.captureModel`) có thể là bất kỳ mô hình nào bạn đã đăng nhập.
+Mỗi lần tìm theo nghĩa hoặc xếp hạng bằng Jev tốn chưa tới một xu, được tính trong Chi tiêu.
+
 ## Bước đầu
 
 1. Màn hình chào hỏi ngôn ngữ ứng dụng, đăng nhập mô hình và quyền của điện thoại. Bước nào cũng bỏ qua được.
