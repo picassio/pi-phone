@@ -10,7 +10,7 @@
     },
     "scripts": {
         "start": "node src/server/main.ts",
-        "check": "tsc --noEmit -p . && node scripts/check-web-imports.ts && node scripts/i18n-check.ts",
+        "check": "tsc --noEmit -p . && node scripts/check-web-imports.ts && node scripts/i18n-check.ts && node scripts/check-doc-links.ts",
         "test": "node --test --test-concurrency=4 --test-timeout=180000 --test-force-exit test/*.test.ts",
         "upstream": "node scripts/upstream.ts"
     },
