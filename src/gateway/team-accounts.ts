@@ -84,6 +84,8 @@ export class TeamAccounts {
     readonly #dir: string;
     readonly #now: () => number;
     #runtime: ModelRuntime | undefined;
+    /** Whether `open` made the runtime (else a caller gave it, and retires it). */
+    #own = false;
     readonly #flows = new Map<string, Flow>();
     /** Each team account's provider instance, made once. */
     readonly #instances = new Map<string, Provider>();
@@ -128,6 +130,7 @@ export class TeamAccounts {
     /** The gateway's own model runtime, with the team's sign-ins only; each team account registered on it. */
     async open(runtime?: ModelRuntime): Promise<void> {
         mkdirSync(this.#dir, { recursive: true, mode: 0o700 });
+        this.#own = runtime === undefined;
         this.#runtime =
             runtime ??
             // Without the sign-ins Pi's own clients hold for Pi alone (`pi-only-providers.ts`, PP-645).
@@ -171,6 +174,18 @@ export class TeamAccounts {
     /** No more Antigravity reads or telemetry: the gateway closes. */
     close(): void {
         this.#agy?.close();
+    }
+
+    /**
+     * The gateway stops: as `close`, and its own runtime retires (Pi 1.11's `dispose`, PP-684): it starts no OAuth refresh
+     * of the team's sign-ins, and one it started is saved before the process ends, so a rotated token is not lost.
+     */
+    async retire(): Promise<void> {
+        this.close();
+
+        if (this.#own) {
+            await this.#runtime?.dispose();
+        }
     }
 
     get runtime(): ModelRuntime {

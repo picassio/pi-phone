@@ -22,7 +22,7 @@ import { makeBackup } from "./backup.ts";
 import { copyBytes, REMOVABLE_COPIES, sizeWords } from "./storage-cleanup.ts";
 import { DESIGN_MODULE } from "./design-systems.ts";
 import type { KeptPagesView } from "./kept-pages.ts";
-import { type CustomProviderView, idFromName, type KeyChoice } from "./custom-providers.ts";
+import { CLASSIFIER_APIS, type CustomProviderView, IMAGE_APIS, idFromName, type KeyChoice } from "./custom-providers.ts";
 import { type VoiceCheck, VOICES } from "./voice.ts";
 import { CODEX_PROVIDER, ImageGen } from "./image-gen.ts";
 import { DEFAULT_ASK_MODEL, DEFAULT_MAKE_MODEL } from "./video-gen.ts";
@@ -380,7 +380,7 @@ export function appSettings(app: PocketApp): { settings: Setting[]; actions: App
         return value.split(",").map((each) => each.trim()).filter(Boolean);
     };
     const customLine = (provider: CustomProviderView) =>
-        `${provider.id} (${provider.name}, ${provider.baseUrl}, key: ${provider.key.kind === "secret" ? `secret ${provider.key.name}${provider.key.missing ? " (missing)" : ""}` : provider.key.kind === "none" ? "none" : "set by hand"}, ${provider.configured ? "usable" : "not usable: no key"}, models: ${provider.models.map((model) => model.id).join(", ")})`;
+        `${provider.id} (${provider.name}, ${provider.baseUrl}, key: ${provider.key.kind === "secret" ? `secret ${provider.key.name}${provider.key.missing ? " (missing)" : ""}` : provider.key.kind === "none" ? "none" : "set by hand"}, ${provider.configured ? "usable" : "not usable: no key"}, models: ${provider.models.map((model) => (model.type === "chat" ? model.id : `${model.id} (${model.type}, api ${model.api ?? "?"})`)).join(", ")})`;
     const customNow = () => {
         try {
             const list = app.customProviders.list();
@@ -2583,7 +2583,7 @@ export function appSettings(app: PocketApp): { settings: Setting[]; actions: App
             id: "providers.customSave",
             area: "providers",
             title: "Add or change an OpenAI-compatible provider",
-            help: `A server with an OpenAI-compatible API (LM Studio, Ollama, vLLM, OpenRouter, a proxy), as Settings › Providers adds it; its models join the model pickers. models: ids, comma-separated, or a JSON list of {id, contextWindow, maxTokens, images, makesImages, reasoning} (makesImages: it writes images, so image_generate may use it) (find them with providers.customFind). Optional: id (an existing one changes it; a new one is made from the name otherwise), key (the name of a secret holding the API key: ask the person to type it with secret_request first, never type a key yourself; or none for a server without one; left out, an existing provider keeps its key, except at a new baseUrl, where it is given again), headers (a JSON object of extra headers, or none). Now: ${customNow()}.`,
+            help: `A server with an OpenAI-compatible API (LM Studio, Ollama, vLLM, OpenRouter, a proxy), as Settings › Providers adds it; its models join the model pickers. models: ids, comma-separated, or a JSON list of {id, contextWindow, maxTokens, images, makesImages, reasoning} (makesImages: it writes images, so image_generate may use it) (find them with providers.customFind); a decision model is {id, type: "classifier", api: ${CLASSIFIER_APIS.join(" | ")}} and an image model {id, type: "image", api: ${IMAGE_APIS.join(" | ")}} (image_generate lists it); a change lists every model it keeps, those as JSON with their type and api. Optional: id (an existing one changes it; a new one is made from the name otherwise), key (the name of a secret holding the API key: ask the person to type it with secret_request first, never type a key yourself; or none for a server without one; left out, an existing provider keeps its key, except at a new baseUrl, where it is given again), headers (a JSON object of extra headers, or none). Now: ${customNow()}.`,
             owner: true,
             args: { name: "Its name, as the pickers show it", baseUrl: "The API's base URL, http(s), often ending in /v1", models: "Model ids, comma-separated, or a JSON list" },
             describe: (args) => {

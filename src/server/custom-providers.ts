@@ -20,6 +20,7 @@
 import { chmodSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { KnownClassifierApi, KnownImageApi } from "@earendil-works/pi-ai";
 import { getBuiltinProviders } from "@earendil-works/pi-ai/providers/all";
 import { PI_ONLY_PROVIDERS } from "./pi-only-providers.ts";
 import { getAgentDir, ModelRuntime } from "@earendil-works/pi-coding-agent";
@@ -43,8 +44,29 @@ const FIND_MS = 15_000;
 /** The most of a model list read: OpenRouter's whole catalog is about 2 MB. */
 const MAX_LIST_BYTES = 16 * 1024 * 1024;
 
+/**
+ * Pi's APIs for decision and image models (Pi 1.11, PP-684): a `models.json` entry with `"type": "classifier"` or
+ * `"type": "image"` names one of them as its own `api`, as the provider's `api` is for chat models. Records, so an API
+ * Pi adds fails the type check until it is here too.
+ */
+const CLASSIFIER_API_SET: Record<KnownClassifierApi, true> = {
+    "typesafe-system-one": true,
+    "openai-decisions": true,
+    "llama-cpp-classify": true,
+    "cloudflare-workers-ai-system-one": true,
+    "pi-decision": true,
+};
+const IMAGE_API_SET: Record<KnownImageApi, true> = { "openrouter-chat-images": true, "openrouter-images": true, "pi-image": true };
+export const CLASSIFIER_APIS = Object.keys(CLASSIFIER_API_SET) as KnownClassifierApi[];
+export const IMAGE_APIS = Object.keys(IMAGE_API_SET) as KnownImageApi[];
+/** What a model of a provider is: a chat model (no `type` in the file), a decision model, or an image model. */
+export type ModelType = "chat" | "classifier" | "image";
+
 export type CustomModel = {
     id: string;
+    /** A decision model (`classifier`) or an image model (`image`) has its own `api`; a chat model has neither. */
+    type: ModelType;
+    api?: string;
     contextWindow?: number;
     maxTokens?: number;
     images: boolean;
@@ -220,7 +242,34 @@ function flag(given: unknown): boolean {
     return given;
 }
 
-/** The models of a form: 1 to 500, each with an id and what is known of it. */
+/** A model's type and API from a form: a chat model by default; a decision or image model with one of Pi's APIs for it. */
+function typeOf(model: Json, id: string): { type: ModelType; api?: string } {
+    const type = model.type === undefined || model.type === null || model.type === "" ? "chat" : model.type;
+
+    if (type === "chat") {
+        return { type };
+    }
+
+    if (type !== "classifier" && type !== "image") {
+        throw new HttpError(400, `The model ${id}'s type is chat, classifier (a decision model) or image.`);
+    }
+
+    const apis: readonly string[] = type === "classifier" ? CLASSIFIER_APIS : IMAGE_APIS;
+
+    if (typeof model.api !== "string" || !apis.includes(model.api)) {
+        throw new HttpError(
+            400,
+            type === "classifier" ? `The decision model ${id} needs its API, one of: ${apis.join(", ")}.` : `The image model ${id} needs its API, one of: ${apis.join(", ")}.`,
+        );
+    }
+
+    return { type, api: model.api };
+}
+
+/**
+ * The models of a form: 1 to 500, each with an id and what is known of it. An id is once per type: a chat model and a
+ * decision model may share one, as one server serves the same weights for both.
+ */
 export function checkModels(given: unknown): CustomModel[] {
     if (!Array.isArray(given) || given.length === 0) {
         throw new HttpError(400, "Pick or type at least one model.");
@@ -240,17 +289,30 @@ export function checkModels(given: unknown): CustomModel[] {
             throw new HttpError(400, "A model's id is 1 to 200 characters, without spaces.");
         }
 
-        if (seen.has(id)) {
+        const typed = typeOf(model, id);
+
+        if (seen.has(`${typed.type}:${id}`)) {
             throw new HttpError(400, `The model ${id} is listed twice.`);
         }
 
-        seen.add(id);
+        seen.add(`${typed.type}:${id}`);
 
         const contextWindow = count(model.contextWindow, "The context window");
         const maxTokens = count(model.maxTokens, "The most output");
 
+        // Making images and reasoning are a chat model's: an image model makes images by its type.
+        if (typed.type !== "chat" && (flag(model.makesImages) || flag(model.reasoning))) {
+            throw new HttpError(
+                400,
+                typed.type === "classifier"
+                    ? `The decision model ${id} does not make images in its answers or reason: those are a chat model's.`
+                    : `The image model ${id} does not make images in its answers or reason: it makes images by its kind.`,
+            );
+        }
+
         return {
             id,
+            ...typed,
             ...(contextWindow === undefined ? {} : { contextWindow }),
             ...(maxTokens === undefined ? {} : { maxTokens }),
             images: flag(model.images),
@@ -341,6 +403,7 @@ export function modelsOfAnswer(answer: unknown): FoundModel[] {
 
         found.set(each.id.trim(), {
             id: each.id.trim(),
+            type: "chat",
             ...(name === undefined ? {} : { name }),
             ...(contextWindow === undefined ? {} : { contextWindow }),
             ...(maxTokens === undefined ? {} : { maxTokens }),
@@ -457,13 +520,18 @@ export class CustomProviders {
             const contextWindow = firstCount(model.contextWindow);
             const maxTokens = firstCount(model.maxTokens);
 
+            // A decision or image model of Pi 1.11 (`type` and its own `api`); any other entry is a chat model, as Pi reads it.
+            const type: ModelType = model.type === "classifier" || model.type === "image" ? model.type : "chat";
+
             return {
                 id: String(model.id),
+                type,
+                ...(type !== "chat" && typeof model.api === "string" ? { api: model.api } : {}),
                 ...(contextWindow === undefined ? {} : { contextWindow }),
                 ...(maxTokens === undefined ? {} : { maxTokens }),
                 images: words(model.input).includes("image"),
-                makesImages: words(model.output).includes("image"),
-                reasoning: model.reasoning === true,
+                makesImages: type === "chat" && words(model.output).includes("image"),
+                reasoning: type === "chat" && model.reasoning === true,
             };
         });
         let configured = false;
@@ -582,9 +650,31 @@ export class CustomProviders {
 
             const oldModels = (Array.isArray(before?.models) ? before.models : []).filter(isObject);
 
+            /** A model's type as the file says it: none is a chat model. */
+            const typeIn = (each: Json): ModelType => (each.type === "classifier" || each.type === "image" ? each.type : "chat");
+
             entry.models = models.map((model) => {
-                // What else a model had (a name, costs, compat) stays.
-                const next: Json = { ...(oldModels.find((each) => each.id === model.id) ?? {}), id: model.id };
+                // What else a model had (a name, costs, compat) stays: the entry of the same type and id.
+                const old = oldModels.find((each) => each.id === model.id && typeIn(each) === model.type);
+                const next: Json = model.type === "chat" ? { ...(old ?? {}), id: model.id } : { ...(old ?? {}), type: model.type, id: model.id, api: model.api };
+
+                if (model.type !== "chat") {
+                    if (model.images) {
+                        next.input = ["text", "image"];
+                    } else if (words(next.input).includes("image")) {
+                        delete next.input;
+                    }
+
+                    for (const [field, value] of [["contextWindow", model.contextWindow], ["maxTokens", model.maxTokens]] as const) {
+                        if (value === undefined) {
+                            delete next[field];
+                        } else {
+                            next[field] = value;
+                        }
+                    }
+
+                    return next;
+                }
 
                 for (const [field, value] of [["contextWindow", model.contextWindow], ["maxTokens", model.maxTokens]] as const) {
                     if (value === undefined) {
@@ -949,6 +1039,9 @@ export class CustomProviders {
                 refreshOnCreate: false,
             });
             const said = runtime.getError() ?? "";
+
+            // Retired before its folder goes (Pi 1.11's `dispose`, PP-684): nothing of it writes there after.
+            await runtime.dispose();
             const schema = /(?:Invalid models\.json schema|Failed to (?:load|parse) models\.json):?\s*([\s\S]*?)\n\nFile:/.exec(said);
             const composed = id === undefined ? null : new RegExp(`^Provider "${id}": (.+)$`, "m").exec(said);
             const problem = schema !== null ? schema[1]!.replace(/\s+/g, " ").trim() : composed?.[1];

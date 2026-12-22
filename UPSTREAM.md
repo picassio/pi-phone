@@ -231,6 +231,16 @@ is skipped on purpose.
   back up; pi-phone makes its safety copy `pocket.sqlite.before-pi-1.10` when every `pi.live` is older
   (`storage-upgrade.ts`). Pi 1.9's codemode budget of 0 would list no tool in Only mode's section: pi-phone keeps its
   own 3,000 tokens (`extensions/codemode.ts`). Not taken: the CE-01 test (pi-phone has no `context-integrity` test).
+- Pi 1.11.0 (PP-684, Pi's own release of 2026-12-21, before pi-pocket took it): packages to 1.11.0 (pi-env too). Taken:
+  Claude Opus 5.6 and Sonnet 5.6 (pi-ai's catalog), `directCallError`'s words for a tool only scripts reach (in
+  `extensions/codemode.ts`'s `afterTool`, as Pi Durable's `scriptOnlyHint`: pi-phone builds codemode from
+  `createCodemodeTool`, not `createCodemodeExtension`), `models.json`'s decision and image entries (Settings › Providers;
+  image_generate through `ModelRuntime.generateImages`), `ModelRuntime.dispose` (the app's runtime at close, the team
+  server's at its stop, the check runtimes at once). Differs: a rarer tool not loaded keeps pi-phone's tool_search answer
+  in On mode (`deferred-tools.ts`); the wiki's schemas lose TypeBox 1's `"~optional"`. Not taken: Radius as the default
+  model and its `(sub)`/`(payg)` label (Pi's terminal footer), the TUI's rendering, editor and Markdown link changes,
+  Jev on Pi's decision models (pi-phone's Jev is OpenRouter's decisions route with `noul` questions, which Pi's
+  `classify` does not have: the owner's to decide).
 - Compaction keeps the end of long tool results (PP-650, from pi-pocket 0.33.1's #524 by Tanner Middleton, its
   `session-compact.ts`): the summarize call found by its telemetry span (`pi.durable.phase`, `pi.compaction`,
   `summarize`) and the range read again at the checkpoint's `tail`, as upstream; a long result keeps its start and end

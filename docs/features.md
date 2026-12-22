@@ -304,7 +304,10 @@ what Pi changes with `setting_change`, after you approve a card.
 - **Your own OpenAI-compatible server.** Providers › **Add an OpenAI-compatible provider**: a name, a base URL
   (LM Studio, Ollama, vLLM, OpenRouter, a proxy), an API key or none for a local server, and extra headers. **Find
   models** asks the server's `/models` and you tick the ones you want, or type ids; each takes a context window, the
-  most output, image input and reasoning. Its models join every model picker. The key is kept in Secrets: Pi's model
+  most output, image input and reasoning. Its models join every model picker. A model's **Kind** makes it a decision
+  model or an image model instead, with the **API** Pi calls it with (`typesafe-system-one`, `openai-decisions`, …;
+  `openrouter-chat-images`, `openrouter-images`, `pi-image`); the same id may be a chat model and a decision model at
+  once. Its image models join Menu › Images, and image_generate makes their pictures through Pi. The key is kept in Secrets: Pi's model
   configuration only names it. Edit or remove it there later; Pi can too, on a card, but the key is always yours to type.
 - **Web account providers, at your own risk (off by default).** With the setting `webauth.providers` on, Pi gets
   `webauth-gemini/gemini`: Gemini through your own Google account, signed in once in a Chrome of its own on one of your

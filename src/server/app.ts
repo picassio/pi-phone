@@ -1227,6 +1227,56 @@ export class PocketApp {
 
                 return key === undefined || key === "" || key === NO_KEY ? undefined : key;
             },
+            // Their image models (Pi 1.11's `"type": "image"`, PP-684), made through Pi's API for each.
+            piImages: {
+                models: () =>
+                    this.customProviders
+                        .list()
+                        .filter((provider) => provider.configured)
+                        .flatMap((provider) =>
+                            this.models.getModelsOfType("image", provider.id).map((model) => ({
+                                provider: provider.id,
+                                model: model.id,
+                                name: `${model.name} (${provider.name})`,
+                                text: model.output.includes("text"),
+                            })),
+                        ),
+                generate: async (provider, id, request) => {
+                    const model = this.models.getModelOfType("image", provider, id);
+
+                    if (model === undefined) {
+                        throw new Error(`${provider}/${id} is not an image model of Pi's now.`);
+                    }
+
+                    const result = await this.models.generateImages(
+                        model,
+                        {
+                            input: [
+                                { type: "text", text: request.prompt },
+                                ...request.inputs.map((image) => ({ type: "image" as const, mimeType: image.mimeType, data: Buffer.from(image.data).toString("base64") })),
+                            ],
+                        },
+                        { ...(request.aspect === undefined ? {} : { aspectRatio: request.aspect }), ...(request.signal === undefined ? {} : { signal: request.signal }) },
+                    );
+
+                    if (result.stopReason !== "stop") {
+                        throw new Error(`${provider}/${id} made no image: ${result.errorMessage ?? result.stopReason}.`);
+                    }
+
+                    const images = result.output.flatMap((part) => (part.type === "image" ? [{ mimeType: part.mimeType, data: new Uint8Array(Buffer.from(part.data, "base64")) }] : []));
+
+                    if (images.length === 0) {
+                        throw new Error(`${provider}/${id} returned no image.`);
+                    }
+
+                    return {
+                        images,
+                        cost: result.usage?.cost.total,
+                        tokens: { input: result.usage?.input ?? 0, output: result.usage?.output ?? 0 },
+                        text: result.output.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n").trim(),
+                    };
+                },
+            },
             setting: () => this.config.imageModel,
             codexMade: (count) => this.spend.codexImagesMade(count),
             agy: this.agyMedia,
@@ -10820,6 +10870,10 @@ export class PocketApp {
                 }
 
                 storageClosed = true;
+                // Pi's model runtime, one for every session, retires last (Pi 1.11's `dispose`, PP-684): it starts no new
+                // OAuth refresh, and close waits for the credential writes under way, so a refresh token rotated as the
+                // server stops is saved, not lost with the process (Pi's #11692).
+                await this.models?.dispose();
                 this.forwards.closeAll();
                 await this.para.close();
                 await this.mcp.close();

@@ -185,8 +185,8 @@ test("add a provider with Find models, see its models in the pickers, edit it an
     assert.match(await text(".custom-providers .sheet-list"), /LM Studio\s*Ready[\s\S]*127\.0\.0\.1[\s\S]*no key · 2 models/);
     // In the order ticked: the found list is by id, so qwen3 (second) first, then gemma with the typed window.
     assert.deepEqual(app.customProviders.get("lm-studio").models, [
-        { id: "qwen3-coder-30b-a3b-instruct", contextWindow: 262144, images: false, makesImages: false, reasoning: true },
-        { id: "gemma-3-27b-it", contextWindow: 131072, images: true, makesImages: false, reasoning: false },
+        { id: "qwen3-coder-30b-a3b-instruct", type: "chat", contextWindow: 262144, images: false, makesImages: false, reasoning: true },
+        { id: "gemma-3-27b-it", type: "chat", contextWindow: 131072, images: true, makesImages: false, reasoning: false },
     ]);
     // The tab's model list (every picker's) has them.
     await until(
@@ -233,4 +233,48 @@ test("add a provider with Find models, see its models in the pickers, edit it an
     await until(async () => (await count(".custom-providers .sheet-list")) === 0, "the provider gone");
     assert.equal(app.customProviders.list().length, 0);
     assert.equal(app.models.getModel("lm-studio", "gemma-3-27b-it"), undefined);
+});
+
+/** Pick `value` in the select `selector`, as a person's choice does (its change event). */
+const choose = (selector: string, value: string) =>
+    inPage<boolean>(`const found = document.querySelector(${JSON.stringify(selector)}); if (found) { found.value = ${JSON.stringify(value)}; found.dispatchEvent(new Event("change", { bubbles: true })); } return JSON.stringify(found !== null)`);
+
+// Pi 1.11 (PP-684): a model's kind, chat, decision or image, and a decision or image model's API, Pi's own for its kind.
+test("a model typed by hand made a decision model with its API, and the same id kept as a chat model too", real, async () => {
+    await page.setViewport(VIEWPORTS.mobile);
+    assert.ok(await press(".custom-providers", "Add an OpenAI-compatible provider"));
+    await until(async () => (await count(".cp-form")) === 1, "the form");
+    await typeInto('.cp-form input[aria-label="Provider\'s name"]', "Judge box");
+    await typeInto('.cp-form input[aria-label="Base URL"]', api);
+    assert.ok(await press(".cp-form .segmented", "No key"));
+    await typeInto('.cp-form input[aria-label="A model\'s id"]', "gemma4");
+    assert.ok(await press(".cp-typed", "Add"));
+    await until(async () => (await count(".cp-model")) === 1, "the typed model");
+    // A chat model has no API to pick; a decision model has, and no reasoning or making images.
+    assert.equal(await count('.cp-model select[aria-label="API of gemma4"]'), 0);
+    assert.ok(await choose('.cp-model select[aria-label="Kind of gemma4"]', "classifier"));
+    await until(async () => (await count('.cp-model select[aria-label="API of gemma4"]')) === 1, "the API picker");
+    assert.doesNotMatch(await text(".cp-form .cp-models"), /Makes images|Reasoning/);
+    assert.ok(await choose('.cp-model select[aria-label="API of gemma4"]', "openai-decisions"));
+    // Pi wants a decision model's context window on this API.
+    await typeInto('.cp-model:nth-child(2) input[aria-label="Context window"]', "32768");
+    // The same id again, as a chat model: both are kept.
+    await typeInto('.cp-form input[aria-label="A model\'s id"]', "gemma4");
+    assert.ok(await press(".cp-typed", "Add"));
+    await until(async () => (await count(".cp-model")) === 2, "the chat model beside it");
+    assert.deepEqual(await outside(), [], "the form stays inside the phone's screen");
+    await shot("provider-custom-kinds-390", ".cp-models");
+    await page.setViewport(VIEWPORTS.desktop);
+    await shot("provider-custom-kinds-1280", ".cp-models");
+    assert.ok(await press(".cp-form .sheet-actions", "Save"));
+    await until(async () => (await count(".cp-form")) === 0, "saved");
+    assert.deepEqual(
+        app.customProviders.get("judge-box").models.map((model) => [model.type, model.id, model.api, model.contextWindow]),
+        [
+            ["classifier", "gemma4", "openai-decisions", 32768],
+            ["chat", "gemma4", undefined, undefined],
+        ],
+    );
+    assert.equal(app.models.getModelOfType("classifier", "judge-box", "gemma4")?.api, "openai-decisions");
+    await app.customProviders.remove("judge-box");
 });

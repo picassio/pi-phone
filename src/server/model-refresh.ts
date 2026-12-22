@@ -240,6 +240,13 @@ export class ModelRefresh {
         // Pi treats an invalid models.json as empty. Check through its public API before reloading the live runtime,
         // so a typo does not remove working custom providers. No credentials, cache restoration or network here.
         const checked = await this.#bounded(() => ModelRuntime.create({ refreshOnCreate: false }));
+        // Only its error is read: the check retires it at once (Pi 1.11's `dispose`, PP-684), so a runtime that reads the
+        // same sign-ins as the app's own starts no OAuth refresh of them, and one it started is saved before it goes.
+        const invalid = "value" in checked && /Failed to (?:load|parse) models.json|Invalid models.json schema/.test(checked.value.getError() ?? "");
+
+        if ("value" in checked) {
+            await checked.value.dispose();
+        }
 
         if (this.#closed) {
             return result();
@@ -251,11 +258,7 @@ export class ModelRefresh {
             return result();
         }
 
-        if (
-            /Failed to (?:load|parse) models.json|Invalid models.json schema/.test(
-                checked.value.getError() ?? "",
-            )
-        ) {
+        if (invalid) {
             errors.set(
                 "models.json",
                 "Could not load model configuration. Check models.json and try again.",

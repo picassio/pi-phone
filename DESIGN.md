@@ -8,8 +8,20 @@ Built from two upstreams, cut down to what this app needs:
 - https://github.com/badlogic/pi-termux-mobile: the Android shell (plain Gradle, Java, no NDK), the embedded
   Termux runtime, and the APK workflow.
 - https://github.com/TannerMidd/pi-pocket (MIT): the server and the web UI, written against pi-durable 1.1.0; we run
-  it on the pi packages 1.10.0 (pi-durable, pi-ai, pi-coding-agent, pi-codemode, chord, pi-schema, pi-mcp), which
-  `@earendil-works/pi-env` needs for remote machines. 1.10.0 (PP-645, as pi-pocket 0.34.0's #589): the schema stays 3,
+  it on the pi packages 1.11.0 (pi-durable, pi-ai, pi-coding-agent, pi-codemode, chord, pi-schema, pi-mcp), which
+  `@earendil-works/pi-env` needs for remote machines. 1.11.0 (PP-684): no storage change (schema 3, `pi.live` 4, the same
+  document and task versions), so no safety copy; a codemode script now parks while it waits only on parked calls (an
+  approval), which a 1.10 would not resume. Claude Opus 5.6 and Sonnet 5.6 come with pi-ai's catalog (effort low to max),
+  and refuse a strict tool whose schema holds a word outside JSON Schema: pi-phone's tools are sent non-strict (Pi
+  Durable sets no `constrainedSampling`), and the wiki's lose the `"~optional"` TypeBox 1 put in them
+  (`extensions/para.ts`, `jsonSchemaOnly`). A direct call of a tool only scripts reach says how to reach it
+  (`extensions/codemode.ts`, `directCallError`, as Pi 1.11's `ToolDefinition.directCallError`, whose agent session
+  pi-phone does not use). `models.json`'s decision and image models (`"type": "classifier" | "image"` with their own
+  `api`) are kept and made in Settings › Providers (`custom-providers.ts`); image_generate makes a provider's image
+  models through `ModelRuntime.generateImages`. The app's model runtime, one for every session and never replaced,
+  retires last in `close` (`ModelRuntime.dispose`), so an OAuth refresh under way as the server stops is saved; so do the
+  team server's own and the check runtimes (`model-refresh.ts`, `custom-providers.ts`). File tools keep a leading `@`
+  and Unicode spaces, and an image read names its file (Pi Durable's own tools). 1.10.0 (PP-645, as pi-pocket 0.34.0's #589): the schema stays 3,
   but Pi Durable stores each conversation's `pi.live` at version 4 (a retry's `from`) the next time it writes it, and
   `pi.tool` at 5; Pi 1.8 refuses a version 4 document ("has newer version 4 than 3"), so the safety copy
   `pocket.sqlite.before-pi-1.10` comes first when every `pi.live` is older (`storage-upgrade.ts`, `newestLiveVersion`);
