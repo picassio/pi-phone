@@ -209,10 +209,10 @@ test("Find models asks the server's /models with the key, and reads what it says
     const found = await app.customProviders.findModels({ baseUrl: base, key: { kind: "keep" }, id: "lm-studio" });
 
     assert.deepEqual(found, [
-        { id: "draw-1", images: false, makesImages: true, reasoning: false },
-        { id: "plain", images: false, makesImages: false, reasoning: false },
-        { id: "qwen3-coder", contextWindow: 262144, maxTokens: 65536, images: false, makesImages: false, reasoning: true },
-        { id: "vision-1", images: true, makesImages: false, reasoning: false },
+        { id: "draw-1", type: "chat", images: false, makesImages: true, reasoning: false },
+        { id: "plain", type: "chat", images: false, makesImages: false, reasoning: false },
+        { id: "qwen3-coder", type: "chat", contextWindow: 262144, maxTokens: 65536, images: false, makesImages: false, reasoning: true },
+        { id: "vision-1", type: "chat", images: true, makesImages: false, reasoning: false },
     ]);
     assert.equal(seen.at(-1)?.path, "/v1/models");
     assert.equal(seen.at(-1)?.authorization, `Bearer ${KEY}`);
@@ -284,6 +284,83 @@ test("a model marked as making images is written as Pi's image models say it, an
     assert.deepEqual(read().providers["draw-box"]?.models, [{ id: "draw-1" }]);
     assert.ok(!(await app.images.models()).models.some((model) => model.provider === "draw-box"));
     await app.customProviders.remove("draw-box");
+});
+
+// Pi 1.11 (PP-684): a provider declares decision models (`"type": "classifier"`) and image models (`"type": "image"`), each
+// with its own API; a chat model and a decision model may share an id.
+test("decision and image models are saved as Pi 1.11's typed entries with their API, kept by a save, and Pi lists them by type", async () => {
+    await app.customProviders.save(
+        "home-box",
+        {
+            name: "Home box",
+            baseUrl: base,
+            key: { kind: "none" },
+            models: [
+                { id: "gemma4" },
+                { id: "gemma4", type: "classifier", api: "typesafe-system-one", contextWindow: 32768 },
+                { id: "draw-2", type: "image", api: "openrouter-chat-images", images: true },
+            ],
+        },
+        true,
+    );
+
+    assert.deepEqual(read().providers["home-box"]?.models, [
+        { id: "gemma4" },
+        { type: "classifier", id: "gemma4", api: "typesafe-system-one", contextWindow: 32768 },
+        { type: "image", id: "draw-2", api: "openrouter-chat-images", input: ["text", "image"] },
+    ]);
+
+    const listed = app.customProviders.get("home-box").models;
+
+    assert.deepEqual(
+        listed.map((model) => [model.type, model.id, model.api]),
+        [
+            ["chat", "gemma4", undefined],
+            ["classifier", "gemma4", "typesafe-system-one"],
+            ["image", "draw-2", "openrouter-chat-images"],
+        ],
+    );
+    assert.ok(usable("home-box", "gemma4"), "the chat model");
+    assert.equal(app.models.getModelOfType("classifier", "home-box", "gemma4")?.api, "typesafe-system-one");
+    assert.equal(app.models.getModelOfType("image", "home-box", "draw-2")?.api, "openrouter-chat-images");
+    assert.equal(app.models.getModel("home-box", "draw-2"), undefined, "an image model is no chat model");
+
+    // The form sends back what it was given (the Providers sheet, a tool): the file stays as it was, a name added by hand too.
+    const file = read();
+
+    (file.providers["home-box"]!.models as Record<string, unknown>[])[1]!.name = "Gemma judge";
+    writeFileSync(join(root, "agent", "models.json"), JSON.stringify(file, null, 2));
+    await app.customProviders.save("home-box", { name: "Home box", baseUrl: base, key: { kind: "keep" }, models: app.customProviders.get("home-box").models }, false);
+    assert.deepEqual((read().providers["home-box"]?.models as Record<string, unknown>[])[1], { type: "classifier", id: "gemma4", api: "typesafe-system-one", contextWindow: 32768, name: "Gemma judge" });
+    assert.equal((read().providers["home-box"]?.models as unknown[]).length, 3);
+
+    // A decision or image model needs one of Pi's APIs for its type; nothing changes otherwise.
+    const before = readFileSync(join(root, "agent", "models.json"), "utf8");
+
+    await assert.rejects(
+        app.customProviders.save("home-box", { name: "Home box", baseUrl: base, key: { kind: "keep" }, models: [{ id: "judge", type: "classifier" }] }, false),
+        /decision model judge needs its API, one of: typesafe-system-one/,
+    );
+    await assert.rejects(
+        app.customProviders.save("home-box", { name: "Home box", baseUrl: base, key: { kind: "keep" }, models: [{ id: "judge", type: "image", api: "typesafe-system-one" }] }, false),
+        /image model judge needs its API, one of: openrouter-chat-images/,
+    );
+    assert.equal(readFileSync(join(root, "agent", "models.json"), "utf8"), before);
+});
+
+test("image_generate lists a provider's image model and makes its picture through Pi's API for it", async () => {
+    const choice = (await app.images.models()).models.find((model) => model.id === "home-box/draw-2");
+
+    assert.ok(choice, (await app.images.models()).models.map((model) => model.id).join(", "));
+    assert.ok(!(await app.images.models()).models.some((model) => model.id === "home-box/gemma4"), "its chat and decision models are not");
+
+    const made = await app.images.generate(choice, { prompt: "A sphere", inputs: [], aspect: "16:9", count: 1 });
+
+    assert.equal(made.images.length, 1);
+    assert.equal(made.images[0]!.mimeType, "image/png");
+    assert.equal(imageAsks.at(-1)?.model, "draw-2");
+    assert.deepEqual(imageAsks.at(-1)?.image_config, { aspect_ratio: "16:9" }, "the aspect as Pi's API sends it");
+    await app.customProviders.remove("home-box");
 });
 
 test("remove takes the provider out, keeps the rest of the file and its secret", async () => {

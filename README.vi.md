@@ -50,8 +50,8 @@ Mỗi dòng dẫn tới mục tương ứng trong [docs/features.md](docs/featur
   và mức dùng tuần của đăng nhập xAI. [Chi tiêu và mức dùng](docs/features.md#models-providers-and-spend)
 
 ### Mô hình và công cụ
-- Claude Pro/Max, Codex, Copilot, OpenRouter, khóa API, nhiều tài khoản cho mỗi nhà cung cấp, và máy chủ tương thích
-  OpenAI tự dựng. Lượt chạy chạm hạn mức gói thì chờ tới lúc reset hoặc chuyển sang tài khoản khác.
+- Claude Pro/Max (có Opus 5.6 và Sonnet 5.6), Codex, Copilot, OpenRouter, khóa API, nhiều tài khoản cho mỗi nhà cung
+  cấp, và máy chủ tương thích OpenAI tự dựng, cả mô hình ra quyết định và mô hình tạo ảnh của nó. Lượt chạy chạm hạn mức gói thì chờ tới lúc reset hoặc chuyển sang tài khoản khác.
   [Nhà cung cấp](docs/features.md#models-providers-and-spend)
 - Tự chịu rủi ro: Google Antigravity (không gửi gì cho tới khi đăng nhập), và Gemini qua tài khoản Google riêng (tắt
   mặc định, `webauth.providers`). [Antigravity và tài khoản web](docs/features.md#models-providers-and-spend)

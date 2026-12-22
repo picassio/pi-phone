@@ -52,7 +52,7 @@ export function explainXSearch(messages: readonly Message[], signedIn: boolean):
         }
 
         const content = message.content.map((part) =>
-            part.type === "text" && part.text.includes(plain) && !part.text.includes(why) ? { ...part, text: part.text.replace(plain, `${plain}.${why}`) } : part,
+            part.type === "text" && part.text.includes(plain) && !part.text.includes(why) && !part.text.includes(`${plain} as a direct tool call`) ? { ...part, text: part.text.replace(plain, `${plain}.${why}`) } : part,
         );
 
         if (content.every((part, index) => part === message.content[index])) {

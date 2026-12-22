@@ -166,7 +166,8 @@ export function explainNotLoaded(messages: readonly Message[]): readonly Message
         }
 
         const plain = `Tool ${message.toolName} is not available`;
-        const content = message.content.map((part) => (part.type === "text" && part.text.includes(plain) && !part.text.includes("tool_search") ? { ...part, text: part.text.replace(plain, `${plain}.${notLoaded(message.toolName)}`) } : part));
+        // A call codemode's answer already says how to make (`extensions/codemode.ts`, `directCallError`) stays as it is.
+        const content = message.content.map((part) => (part.type === "text" && part.text.includes(plain) && !part.text.includes("tool_search") && !part.text.includes(`${plain} as a direct tool call`) ? { ...part, text: part.text.replace(plain, `${plain}.${notLoaded(message.toolName)}`) } : part));
 
         if (content.every((part, index) => part === message.content[index])) {
             return message;

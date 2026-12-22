@@ -15,7 +15,8 @@
  *   image tool asks (`antigravity-media.ts`), up to three images to edit, the aspect as its own setting. On the
  *   Antigravity plan, not in money.
  * - **OpenAI-compatible providers** (Settings › Providers, PP-248): only a model marked "makes images" there, through the
- *   same chat-completions shape as OpenRouter, the aspect in the prompt.
+ *   same chat-completions shape as OpenRouter, the aspect in the prompt. And their image models (Pi 1.11's `"type": "image"`
+ *   entries, PP-684), through Pi's own API the entry names (`ModelRuntime.generateImages`), the aspect as Pi sends it.
  * - **xAI sign-in** (PP-666): `xai/grok-imagine-image-2.0` through `xai-media.ts`, all `n` in one request, the aspect as
  *   its own `aspect_ratio`. Drawn on the plan's weekly usage; xAI's price comes as `cost_in_usd_ticks`, shown in
  *   dollars beside the usage before and after, not counted in Spend's money.
@@ -75,6 +76,17 @@ export type ImageModelChoice = {
     text: boolean;
     /** The name of the account it is made on, for one more account of a provider (`accounts.ts`). */
     account?: string;
+    /** One of Pi's image models (a provider's `"type": "image"` entry): made through Pi's API for it. */
+    pi?: true;
+};
+
+/** What one request for pictures gives. */
+type OnePicture = { images: { mimeType: string; data: Uint8Array }[]; cost: number | undefined; tokens: { input: number; output: number }; text: string };
+
+/** Pi's image models of the owner's own providers (PP-684), and a request to one through Pi. */
+export type PiImages = {
+    models(): { provider: string; model: string; name: string; text: boolean }[];
+    generate(provider: string, model: string, request: { prompt: string; inputs: ImageInput[]; aspect?: Aspect; signal?: AbortSignal }): Promise<OnePicture>;
 };
 
 /** Whether a provider id is Google Antigravity's, the original account or one more. */
@@ -121,6 +133,8 @@ export type ImageGenOptions = {
     xai?: Pick<XaiMedia, "signedIn" | "image">;
     /** Muse (PP-667): listed while `muse.enabled` is on (`on`), its requests made by `muse`. */
     muse?: { on(): boolean; muse(): Pick<Muse, "image"> };
+    /** Pi's image models of the owner's providers that Pi can use now (PP-684). */
+    piImages?: PiImages;
     endpoints?: { codex?: string; openRouter?: string };
     fetch?: typeof fetch;
     now?: () => number;
@@ -306,6 +320,10 @@ export class ImageGen {
             }
         }
 
+        for (const each of this.#options.piImages?.models() ?? []) {
+            models.push({ id: `${each.provider}/${each.model}`, provider: each.provider, model: each.model, name: each.name, text: each.text, pi: true });
+        }
+
         return { models, problems };
     }
 
@@ -399,7 +417,9 @@ export class ImageGen {
         const made: MadeImages = { choice, images: [], cost: plan ? undefined : 0, tokens: { input: 0, output: 0 }, text: "" };
 
         for (let index = 0; index < request.count; index++) {
-            const one = isCodex(choice.provider)
+            const one: OnePicture = choice.pi === true
+                ? await this.#pi(choice, request)
+                : isCodex(choice.provider)
                 ? await this.#codex(choice.provider, request)
                 : isAgy(choice.provider)
                   ? await this.#agy(choice, request)
@@ -422,6 +442,19 @@ export class ImageGen {
         }
 
         return made;
+    }
+
+    /** One request to one of Pi's image models, through Pi's API for it. */
+    async #pi(choice: ImageModelChoice, request: { prompt: string; inputs: ImageInput[]; aspect?: Aspect; signal?: AbortSignal }): Promise<OnePicture> {
+        if (this.#options.piImages === undefined) {
+            throw new Error(`Pi's image models are not set up here. Pick another image model in ${SETTING_HINT}.`);
+        }
+
+        try {
+            return await this.#options.piImages.generate(choice.provider, choice.model, request);
+        } catch (error) {
+            throw new Error(`${error instanceof Error ? error.message : String(error)} Another image model: ${SETTING_HINT}.`);
+        }
     }
 
     /** Every picture asked for from xAI in one request (`n`), on the xAI sign-in. */

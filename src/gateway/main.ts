@@ -122,5 +122,6 @@ server.listen(Number(process.env.PP_GATEWAY_PORT ?? 8080), "0.0.0.0", () => {
 });
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
-    process.on(signal, () => server.close(() => process.exit(0)));
+    // The team's sign-ins: an OAuth refresh under way is saved before the process ends (PP-684).
+    process.on(signal, () => server.close(() => void teamAccounts.retire().finally(() => process.exit(0))));
 }

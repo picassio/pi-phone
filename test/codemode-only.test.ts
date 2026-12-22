@@ -39,6 +39,15 @@ const model = scriptedModel(
             return call("codemode", { code: 'const r = await tools.bash({ command: "echo hi; exit 3" }); return typeof r + " " + Object.keys(r).sort().join(",") + " " + r.exitCode + " " + r.output.trim();' });
         }
 
+        // A direct call of a tool Only mode keeps for scripts, and of a rarer one not loaded (PP-684).
+        if (role === "user" && text.includes("call bash directly")) {
+            return call("bash", { command: "echo hi" });
+        }
+
+        if (role === "user" && text.includes("archive directly")) {
+            return call("session_archive", { session: 1, archived: true });
+        }
+
         if (role === "user" && text.includes("spawn a helper")) {
             return call("subagent", { action: "spawn", name: "kid", message: "Brief", tools: ["read"] });
         }
@@ -116,6 +125,30 @@ test("a script's tools.bash gives what both modes' sections say: { output, exitC
 
     assert.ok(BASH_RESULT.includes("{ output, exitCode, truncated }"));
     assert.ok(ON_GUIDE.includes(BASH_RESULT) && ONLY_GUIDE.includes(BASH_RESULT));
+});
+
+// Pi 1.11's directCallError (PP-684): a direct call of a tool only scripts reach says how to reach it, not only that it
+// is not available; in Only mode tool_search is for scripts too, so a rarer tool's answer is a script as well.
+const SCRIPT_ONLY = (name: string) => `Tool ${name} is not available as a direct tool call: call it from a codemode script, as \`await tools.${name}(args)\``;
+
+test("in Only mode, a direct call of a tool kept for scripts says to call it from a codemode script", async () => {
+    await mode("only");
+    await say(app, await newSession(app), "call bash directly");
+    assert.ok(result.includes(SCRIPT_ONLY("bash")), result);
+});
+
+test("in Only mode, a direct call of a rarer tool not loaded says to call it from a script, not to load it with tool_search", async () => {
+    await mode("only");
+    await say(app, await newSession(app), "archive directly");
+    assert.ok(result.includes(SCRIPT_ONLY("session_archive")), result);
+    assert.doesNotMatch(result, /tool_search/);
+});
+
+test("in On mode, a direct call of a rarer tool not loaded still says to load it with tool_search", async () => {
+    await mode("on");
+    await say(app, await newSession(app), "archive directly");
+    assert.match(result, /Tool session_archive is not available\. session_archive is one of the rarer tools, offered once loaded: call tool_search with its name \("session_archive"\) first, then call it again\./);
+    assert.doesNotMatch(result, /as a direct tool call/);
 });
 
 test("in Only mode, a subagent given a tool that only scripts call also gets codemode", async () => {

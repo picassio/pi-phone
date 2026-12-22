@@ -46,8 +46,9 @@ Each line links to its part of [docs/features.md](docs/features.md), which has t
   and an xAI sign-in's weekly usage. [Spend and usage](docs/features.md#models-providers-and-spend)
 
 ### Models and tools
-- Claude Pro/Max, Codex, Copilot, OpenRouter, API keys, several accounts per provider, and your own OpenAI-compatible
-  server. A run that hits a plan limit waits for the reset or moves to another account.
+- Claude Pro/Max (Opus 5.6 and Sonnet 5.6 among its models), Codex, Copilot, OpenRouter, API keys, several accounts per
+  provider, and your own OpenAI-compatible server, its decision and image models too. A run that hits a plan limit waits
+  for the reset or moves to another account.
   [Providers](docs/features.md#models-providers-and-spend)
 - At your own risk: Google Antigravity (it sends nothing until you sign in), and Gemini through your own Google
   account (off by default, `webauth.providers`). [Antigravity and web accounts](docs/features.md#models-providers-and-spend)

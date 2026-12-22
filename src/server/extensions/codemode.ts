@@ -19,8 +19,20 @@
  * script's nested call `<the codemode call's id>/c<n>`), so a script replayed after a restart counts the same; the
  * approvals as each asks, while the script runs (`Approvals.gate`).
  */
-import { CodemodeSandbox } from "@earendil-works/pi-codemode";
-import { defineExtension, hook, type PromptSection, section, type ToolRegistration, ToolTask, type Wrap } from "@earendil-works/pi-durable";
+import type { Context } from "@earendil-works/chord/context";
+import { CodemodeSandbox, toCodemodeIdentifier } from "@earendil-works/pi-codemode";
+import {
+    defineExtension,
+    hook,
+    type HookApi,
+    type PromptSection,
+    section,
+    type ToolExecutionResult,
+    type ToolHookCall,
+    type ToolRegistration,
+    ToolTask,
+    type Wrap,
+} from "@earendil-works/pi-durable";
 import { CODEMODE_TOOL_NAME, createCodemodeTool } from "@earendil-works/pi-durable/codemode";
 import { TOOL_SEARCH_TOOL_NAME } from "@earendil-works/pi-durable/tool-search";
 import type { PocketHost } from "../host.ts";
@@ -83,6 +95,42 @@ export const ONLY_GUIDE =
 
 /** The section in On mode: the model sees its tools already. */
 export const ON_GUIDE = `Use codemode to batch independent tool calls (Promise.allSettled), chain them, or filter large output. ${BASH_RESULT}`;
+
+/** What a direct call of a tool only scripts reach answers (Pi 1.11's `directCallError` of its codemode tool). */
+export const scriptOnly = (name: string) =>
+    `Tool ${name} is not available as a direct tool call: call it from a ${CODEMODE_TOOL} script, as \`await tools.${toCodemodeIdentifier(name)}(args)\``;
+
+/**
+ * The model called a tool it is not offered, which its scripts may call (PP-684, as Pi 1.11's `directCallError` and Pi
+ * Durable's `scriptOnlyHint`, whose extension pi-phone does not use): its result says to call it from a script, where
+ * Pi Durable said only "Tool X is not available" and the model tried again blind. In Only mode every tool but the
+ * declared ones, the rarer ones too, as tool_search is not the model's there. A rarer tool not loaded while tool_search
+ * is offered is left as it is: `deferred-tools.ts` says to load it, the way the prompt's note gives. In both cases the
+ * model is offered codemode and not the tool, which a script may call.
+ */
+export async function directCallError(call: ToolHookCall, result: ToolExecutionResult, api: HookApi, context: Context): Promise<ToolExecutionResult | undefined> {
+    if (call.parent !== undefined) {
+        return undefined;
+    }
+
+    const diagnostics = result.diagnostics ?? [];
+    const at = diagnostics.findLastIndex((diagnostic) => diagnostic.code === "tool_unavailable");
+
+    if (at === -1) {
+        return undefined;
+    }
+
+    // In an abort's hooks the agent may not resolve: the result stays as it is.
+    const agent = await api.agent(context).catch(() => undefined);
+    const offered = (name: string) => agent?.tools.some((tool) => tool.name === name) === true;
+    const callable = agent?.callable.find((tool) => tool.name === call.name);
+
+    if (agent === undefined || callable === undefined || !offered(CODEMODE_TOOL) || offered(call.name) || (callable.deferred === true && offered(TOOL_SEARCH_TOOL_NAME))) {
+        return undefined;
+    }
+
+    return { ...result, diagnostics: diagnostics.with(at, { ...diagnostics[at]!, message: scriptOnly(call.name) }) };
+}
 
 /** The Only section: each tool for scripts with its parameters, smallest first within the budget, then the names. */
 export function onlyListing(tools: readonly ToolRegistration[]): string {
@@ -174,6 +222,7 @@ export default function createCodemode(host: PocketHost) {
 
                     return n !== undefined && n > MAX_SCRIPT_CALLS ? { block: TOO_MANY_CALLS } : undefined;
                 },
+                afterTool: directCallError,
             }),
         ],
         get wraps(): Wrap[] {

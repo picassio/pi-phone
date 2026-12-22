@@ -99,6 +99,24 @@ export function fenceIngestSource(text: string): string {
     return `${text.slice(0, start)}${INGEST_NOTE}\n${SOURCE_OPEN}${defang(inner)}${text.slice(end)}`;
 }
 
+/**
+ * pi-para's parameter schemas as JSON Schema alone (PP-684): TypeBox 1 marks a property made with `Type.Optional` of a
+ * schema it did not make (pi-ai's `StringEnum`) with `"~optional": true`, a word outside JSON Schema, which went to the
+ * model with every wiki tool. Claude 5.6 refuses such a word in a strict tool, and other providers read it as noise. Its
+ * keys starting with `~` go (TypeBox's own); `required` already says which properties are optional.
+ */
+export function jsonSchemaOnly<T>(schema: T): T {
+    if (Array.isArray(schema)) {
+        return schema.map((each: unknown) => jsonSchemaOnly(each)) as T;
+    }
+
+    if (typeof schema !== "object" || schema === null) {
+        return schema;
+    }
+
+    return Object.fromEntries(Object.entries(schema).filter(([key]) => !key.startsWith("~")).map(([key, value]) => [key, jsonSchemaOnly(value)])) as T;
+}
+
 /** A page's slug as pi-para's wiki_write makes it from what Pi wrote (`tools/write.ts`). */
 export function wikiSlug(slug: string): string {
     return slug
@@ -173,7 +191,7 @@ export default function createPara(host: PocketHost, web: ExtensionWeb) {
         defineTool({
             name,
             description: WIKI_TOOL_DESCRIPTIONS[name],
-            parameters: parameters as never,
+            parameters: jsonSchemaOnly(parameters) as never,
             execute: async (args, api, context) => {
                 const cwd = (await api.agent(context)).cwd!;
                 const wiki: Wiki = { ...(await para.open()), scope: await para.scope(cwd), markDirty: () => para.markDirty() };
@@ -266,7 +284,7 @@ export default function createPara(host: PocketHost, web: ExtensionWeb) {
     const query = defineTool({
         name: "wiki_query",
         description: WIKI_TOOL_DESCRIPTIONS.wiki_query,
-        parameters: WikiQueryParams as never,
+        parameters: jsonSchemaOnly(WikiQueryParams) as never,
         execute: async (args, api, context) => {
             const cwd = (await api.agent(context)).cwd!;
             const { config } = await para.open();

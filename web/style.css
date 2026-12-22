@@ -9651,6 +9651,11 @@ pre.diff .del {
     width: 7.5rem;
 }
 
+/* A model's kind and API (PP-684): a whole tap target, as the fields beside them. */
+.cp-tokens select {
+    min-height: 40px;
+}
+
 /* Shared refresh feedback stays visible after a request and wraps provider messages as plain text. */
 .model-refresh {
     margin-block: 0.5rem;

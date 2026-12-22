@@ -9,6 +9,18 @@ import { html, Icon, Loader, StateTag } from "../ui.js";
 /** Found models past this many get a box to find them by. */
 const FIND_AT = 8;
 
+/**
+ * Pi's APIs for decision and image models (Pi 1.11, PP-684), as the server takes them (`CLASSIFIER_APIS`, `IMAGE_APIS`):
+ * such a model names one as its own; a chat model has the provider's.
+ */
+const APIS = {
+    classifier: ["typesafe-system-one", "openai-decisions", "llama-cpp-classify", "cloudflare-workers-ai-system-one", "pi-decision"],
+    image: ["openrouter-chat-images", "openrouter-images", "pi-image"],
+};
+
+/** A model of the form by its type and id: a chat model and a decision model may share an id. */
+const modelKey = (model) => `${model.type ?? "chat"}:${model.id}`;
+
 /** A provider's id from its name, as the server makes it: lower case, ASCII, words joined by `-`. */
 function idFromName(name) {
     return name
@@ -102,15 +114,25 @@ function ProviderForm({ provider, secrets, onDone }) {
               ? { kind: "secret", name: keySecret }
               : { kind: keyKind };
     const keyOk = keyKind === "new" ? keyValue.trim().length >= 8 : keyKind === "secret" ? keySecret !== "" : true;
-    const has = (modelId) => models.some((model) => model.id === modelId);
-    const change = (modelId, patch) => setModels((list) => list.map((model) => (model.id === modelId ? { ...model, ...patch } : model)));
+    const has = (key) => models.some((model) => modelKey(model) === key);
+    const change = (key, patch) => setModels((list) => list.map((model) => (modelKey(model) === key ? { ...model, ...patch } : model)));
+    // A found model is a chat model; its type may be changed below.
     const toggle = (model, on) =>
-        setModels((list) => (on ? (list.some((each) => each.id === model.id) ? list : [...list, { id: model.id, contextWindow: model.contextWindow, maxTokens: model.maxTokens, images: model.images, makesImages: model.makesImages, reasoning: model.reasoning }]) : list.filter((each) => each.id !== model.id)));
+        setModels((list) =>
+            on
+                ? list.some((each) => modelKey(each) === modelKey(model))
+                    ? list
+                    : [...list, { id: model.id, type: model.type ?? "chat", api: model.api, contextWindow: model.contextWindow, maxTokens: model.maxTokens, images: model.images, makesImages: model.makesImages, reasoning: model.reasoning }]
+                : list.filter((each) => modelKey(each) !== modelKey(model)),
+        );
+    /** A model made a decision or image model takes the first API of its type, and is no chat model's flags. */
+    const retype = (model, type) =>
+        change(modelKey(model), type === "chat" ? { type, api: undefined } : { type, api: APIS[type][0], makesImages: false, reasoning: false });
     const addTyped = () => {
         const typed = typedModel.trim();
 
-        if (typed !== "" && !/\s/.test(typed) && !has(typed)) {
-            setModels((list) => [...list, { id: typed, images: false, makesImages: false, reasoning: false }]);
+        if (typed !== "" && !/\s/.test(typed) && !has(`chat:${typed}`)) {
+            setModels((list) => [...list, { id: typed, type: "chat", images: false, makesImages: false, reasoning: false }]);
         }
 
         setTypedModel("");
@@ -284,7 +306,7 @@ function ProviderForm({ provider, secrets, onDone }) {
                         ${found.length > 0 && shown.length === 0 && html`<p class="muted small">${t("No model matches.")}</p>`}
                         ${shown.map(
                             (model) => html`<label class="subagent-model" key=${model.id}>
-                                <input type="checkbox" checked=${has(model.id)} onChange=${(event) => toggle(model, event.currentTarget.checked)} />
+                                <input type="checkbox" checked=${has(`chat:${model.id}`)} onChange=${(event) => toggle(model, event.currentTarget.checked)} />
                                 <span>
                                     ${model.name ?? model.id}
                                     <span class="muted small">
@@ -311,7 +333,7 @@ function ProviderForm({ provider, secrets, onDone }) {
                 html`<div class="cp-models">
                     <div class="muted small">${tn(models.length, "{n} model chosen", "{n} models chosen")}</div>
                     ${models.map(
-                        (model) => html`<div class="cp-model" key=${model.id}>
+                        (model) => html`<div class="cp-model" key=${modelKey(model)}>
                             <div class="cp-model-head">
                                 <span class="mono">${model.id}</span>
                                 <button class="icon-button" aria-label=${t("Remove {model}", { model: model.id })} onClick=${() => toggle(model, false)}>
@@ -319,20 +341,43 @@ function ProviderForm({ provider, secrets, onDone }) {
                                 </button>
                             </div>
                             <div class="cp-model-fields">
-                                <${TokensField} label=${t("Context window")} value=${model.contextWindow} onChange=${(value) => change(model.id, { contextWindow: value })} />
-                                <${TokensField} label=${t("Most output")} value=${model.maxTokens} onChange=${(value) => change(model.id, { maxTokens: value })} />
+                                <label class="cp-tokens">
+                                    <span class="muted small">${t("Kind")}</span>
+                                    <select aria-label=${t("Kind of {model}", { model: model.id })} value=${model.type ?? "chat"} onChange=${(event) => retype(model, event.currentTarget.value)}>
+                                        <option value="chat">${t("Chat")}</option>
+                                        <option value="classifier">${t("Decision")}</option>
+                                        <option value="image">${t("Image")}</option>
+                                    </select>
+                                </label>
+                                ${
+                                    (model.type ?? "chat") !== "chat" &&
+                                    html`<label class="cp-tokens" title=${t("The API Pi calls this model with")}>
+                                        <span class="muted small">${t("API")}</span>
+                                        <select aria-label=${t("API of {model}", { model: model.id })} value=${model.api ?? ""} onChange=${(event) => change(modelKey(model), { api: event.currentTarget.value })}>
+                                            ${APIS[model.type].map((each) => html`<option value=${each}>${each}</option>`)}
+                                        </select>
+                                    </label>`
+                                }
+                                ${
+                                    model.type !== "image" &&
+                                    html`<${TokensField} label=${t("Context window")} value=${model.contextWindow} onChange=${(value) => change(modelKey(model), { contextWindow: value })} />`
+                                }
+                                ${(model.type ?? "chat") === "chat" && html`<${TokensField} label=${t("Most output")} value=${model.maxTokens} onChange=${(value) => change(modelKey(model), { maxTokens: value })} />`}
                                 <label class="check">
-                                    <input type="checkbox" checked=${model.images} onChange=${(event) => change(model.id, { images: event.currentTarget.checked })} />
+                                    <input type="checkbox" checked=${model.images} onChange=${(event) => change(modelKey(model), { images: event.currentTarget.checked })} />
                                     ${t("Image input")}
                                 </label>
-                                <label class="check" title=${t("It writes images in its answers, so Pi's image_generate may use it (Menu › Images)")}>
-                                    <input type="checkbox" checked=${model.makesImages === true} onChange=${(event) => change(model.id, { makesImages: event.currentTarget.checked })} />
-                                    ${t("Makes images")}
-                                </label>
-                                <label class="check">
-                                    <input type="checkbox" checked=${model.reasoning} onChange=${(event) => change(model.id, { reasoning: event.currentTarget.checked })} />
-                                    ${t("Reasoning")}
-                                </label>
+                                ${
+                                    (model.type ?? "chat") === "chat" &&
+                                    html`<label class="check" title=${t("It writes images in its answers, so Pi's image_generate may use it (Menu › Images)")}>
+                                            <input type="checkbox" checked=${model.makesImages === true} onChange=${(event) => change(modelKey(model), { makesImages: event.currentTarget.checked })} />
+                                            ${t("Makes images")}
+                                        </label>
+                                        <label class="check">
+                                            <input type="checkbox" checked=${model.reasoning} onChange=${(event) => change(modelKey(model), { reasoning: event.currentTarget.checked })} />
+                                            ${t("Reasoning")}
+                                        </label>`
+                                }
                             </div>
                         </div>`,
                     )}

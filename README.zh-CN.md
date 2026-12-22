@@ -45,7 +45,8 @@ pi-phone 把 [Pi](https://github.com/earendil-works/pi) 编程智能体装进一
   [花费与用量](docs/features.md#models-providers-and-spend)
 
 ### 模型和工具
-- Claude Pro/Max、Codex、Copilot、OpenRouter、API 密钥，每个提供方可加多个账号，也可以接自己的 OpenAI 兼容服务器。
+- Claude Pro/Max（含 Opus 5.6 和 Sonnet 5.6）、Codex、Copilot、OpenRouter、API 密钥，每个提供方可加多个账号，也可以接自己的
+  OpenAI 兼容服务器，包括它的决策模型和图片模型。
   碰到套餐限额时，运行会等到重置，或换到另一个账号。[提供方](docs/features.md#models-providers-and-spend)
 - 风险自负：Google Antigravity（登录前不发送任何请求），以及通过自己的 Google 账号使用 Gemini（默认关闭，`webauth.providers`）。
   [Antigravity 与网页账号](docs/features.md#models-providers-and-spend)
