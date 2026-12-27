@@ -3119,7 +3119,8 @@ so Pi changes them through the settings tools; "the last session" is the one the
     pre-release with its `.sha256` after CI's fmt, clippy, tests and the built driver's hello check; its notes name the
     upstream tag (the tag without `-pp.<m>`) and that tag's commit. A weekly workflow (`pi-phone-upstream.yml`) opens or
     updates one issue "Sync upstream" when upstream has commits or a newest driver tag not merged, or merged and not
-    released; it never merges). windows-x64 (and arm64, the x64 build emulated) and darwin (one universal file), each
+    released; it never merges). The macOS build holds up nothing: CI builds it only when run by hand, and it and the
+    macOS release are `continue-on-error`, as GitHub's macOS runners may never come for the fork and there is no Mac yet. windows-x64 (and arm64, the x64 build emulated) and darwin (one universal file), each
     asset with its own tag in `says`; `version` (`pp.1`) names the set and rises when either changes. Fork patch: the
     Windows driver answers `apps`, `tree` and `screenshot` while locked, marked `locked: true`, and refuses acting (the
     owner's decision of 2026-12-27; upstream refuses all but status). `pinnedStart`: the wrapper checks the sha256
