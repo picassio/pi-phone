@@ -4757,6 +4757,28 @@ so Pi changes them through the settings tools; "the last session" is the one the
     editor, 1Password, a ticker whose numbers move, a help viewer opened from the demo) and plays the window on the
     machine; `computer-control.test.ts` and `computer-tools.test.ts` (the tools through the app);
     `computer-control-ui.test.ts` (Chromium: the card, the panel, take over, the sheet).
+  - **Computer-use drivers** (epic PP-688, owner's decision 2026-12-27: ocu goes; badlogic's Windows and macOS drivers
+    and our own Linux one, all on pi-roam-computer-use's protocol 2). `src/server/computer/` (PP-691), after its
+    `protocol.ts`, `driver-process.ts` and `drivers.ts` (MIT, `third_party/pi-roam-computer-use/`):
+    - `protocol.ts`: frames (u32 length, u8 kind with a more-follows bit, u32 id, body), messages over 64 KiB in pieces
+      that may mix, the decoder, the request types.
+    - `driver-client.ts`: `DriverClient` is one driver, started by pi-env's daemon over the machine's connection
+      (`openProcess`, plain pipes; `places.processConnection`), its stderr only its log. It must say hello with protocol
+      2, its version and system within 60 s, or it is refused. Requests go by id, a picture's bytes before its answer; a
+      caller giving up or 45 s without an answer sends `cancel` (the driver does not begin it or stops halfway).
+      `DriverClients` keeps at most one per machine, started at its first use and shared, ended 5 minutes after its last
+      use. While kept (a control session) it hears `ping` every 2 minutes (a driver ends itself after 10 silent
+      minutes), and one that does not answer a ping in 90 s is ended as hung. A driver that ends by itself fails the
+      request in flight with its log's last line, which is never sent again (an action may have been done), and starts
+      again on the next use. Three deaths in 5 minutes pause it until the first is 5 minutes old, with the last reason.
+      A machine without the driver fails with its command's error (no death).
+    - `backend.ts`: `ComputerBackend`, what computer_* tools talk to (PP-692): status, apps, tree, screenshot, act, keep,
+      stop, with typed answers; refusals are `DriverFailure` with the driver's code (`locked`, `in_use`, `ambiguous`
+      with `candidates`, ...). pi-phone's own rules (card, apps, Never list, password guard, asking first) stay in the
+      tools above it.
+    - Tests: `test/support/fake-driver.ts` speaks the protocol with frame code of its own (Notepad and Calculator,
+      a slow, a hung and a dying button, a locked screen, pictures in pieces), run by pi-env's local daemon in
+      `test/driver-client.test.ts`: no Windows in CI.
 - **Terminal** (`src/server/terminal.ts`, `web/terminal.js`): a shell in a pseudo-terminal through pi-env's
   `openTerminal`, on a machine over its connection or on the phone through a local daemon (pi-env's Android build;
   PiService sets `SHELL` to the bundled bash). Owner only, and only from the app's own page (`Origin`), at

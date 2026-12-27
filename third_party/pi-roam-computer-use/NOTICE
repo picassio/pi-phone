@@ -1,0 +1,10 @@
+pi-roam-computer-use
+Copyright (c) 2026 Mario Zechner (https://github.com/badlogic/pi-roam-computer-use), MIT License (LICENSE beside this file).
+
+pi-phone speaks its computer-use drivers' protocol (docs/protocol.md, version 2) to operate desktop apps on the owner's
+machines (PP-688). Ported from commit d4c3ba3 and changed to run on pi-env instead of Pi Roam's API:
+
+- src/server/computer/protocol.ts: from protocol.ts (frames, pieces, the decoder), without the live view's input records
+  and the typebox schemas.
+- src/server/computer/driver-client.ts: from driver-process.ts (one running driver: hello, requests by id, cancel) and
+  drivers.ts (one driver per machine, its idle end, pings while kept).

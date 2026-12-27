@@ -173,6 +173,7 @@ pi-phone 大部分是别人的成果，只是为手机把它们组合在了一�
 - **[pi-codex-imagegen](https://github.com/IgorWarzocha/howaboua-pi-stuff/tree/main/packages/pi-codex-imagegen)**，作者 Igor Warzocha（MIT，Copyright (c) 2026 Igor Warzocha）：`image_generate` 的 ChatGPT（Codex）路线、其图片端点、请求和请求头，移植到 `src/server/image-gen.ts`；见 `third_party/pi-codex-imagegen/`。
 - **[sim-use](https://github.com/lycorp-jp/sim-use)**，作者 LY Corporation（Apache-2.0，Copyright 2026 LY Corporation）：手机控制的屏幕大纲（`src/server/phone-outline.ts`，来自它的 `AndroidOutlineRenderer` 和分类器）与无障碍服务（`PiAccessibility.java`、`PhoneControl.java`，来自它的设备桥的树、手势、输入和截屏处理），经移植并修改；见 `third_party/sim-use/`（其许可证和 NOTICE）。
 - **[jev-ultrafast](https://github.com/browser-use/jev-ultrafast)**，作者 Browser Use（MIT，Copyright (c) 2026 Browser Use）：Pi 的浏览器用它的 `snapshot.js` 读取页面（改编为 `src/server/browser/snapshot.js`），并采用它的操作前检查（元素与观察时一致、在视野内、未被遮挡）。另有部分思路来自 [jev-ra](https://github.com/brnyxx/jev-ra)（MIT）和 [browser-use](https://github.com/browser-use/browser-use)（MIT）；浏览器面板的设计参考了 [Kuvo Code](https://github.com/serhatandic/kuvo-code)（只借鉴思路，未使用代码）。
+- **[pi-roam-computer-use](https://github.com/badlogic/pi-roam-computer-use)**，作者 Mario Zechner（badlogic）（MIT，Copyright (c) 2026 Mario Zechner）：computer use 驱动程序的协议，以及按它的 `protocol.ts`、`driver-process.ts`、`drivers.ts` 写的驱动客户端（`src/server/computer/`）；见 `third_party/pi-roam-computer-use/`。
 
 ### 贡献
 
