@@ -14,7 +14,7 @@ const reply = (text: string) => ({ output: [{ type: "text" as const, text }] });
 
 const GUIDE = `You can reach this app's other sessions with the sessions tools, as the person you work for, with their rights: sessions (list), session_read, session_start, session_send, session_wait, session_stop, session_settle, session_archive, approvals.
 - A session stuck on something in its context (every request fails): session_compact, session_new_context, or session_fork (a new session before the message that stopped it). Each asks your person on a card; read the session first and say why.
-- These work on other sessions only, never this one; but session_fork forks this one too (a new session from before one of your person's messages, this one going on as it is; then give the fork its task with session_send). Without message it keeps all to the end, and makes a subagent (id from session_facts) a session of its own.
+- These work on other sessions only, never this one; but session_fork forks this one too (a new session from before one of your person's messages, this one going on as it is; then give the fork its task with session_send); without message it keeps all, and makes a subagent a session.
 - Folder groups in your person's session list are theirs too: session_groups lists them; session_group_create, _rename, _pin, _fold, _order and _move change them when asked; session_group_delete asks them on a card.
 - Use them when your person asks you to look after, test through, or hand work to other sessions; not on your own initiative.
 - Read a session (session_read) before you message or stop it, and do only what it needs.
