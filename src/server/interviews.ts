@@ -330,23 +330,87 @@ export function formatAnswers(responses: readonly ResponseItem[], questions: rea
     return `${lines.join("\n")}\n\nStructured response data:\n\n\`\`\`json\n${JSON.stringify(items.map((each) => each.item), null, 2)}\n\`\`\``;
 }
 
-/** What Pi is told when an interview ends, in pi-interview's words. */
+/**
+ * The draft a form starts with: what Pi recommends, pre-selected, unless it is unsure (`conviction: "slight"`). Kept
+ * apart from what the person picks, so a form they did not send never turns Pi's pre-selections into their answers
+ * (PP-696).
+ */
+export function prefillOf(questions: QuestionsFile): ResponseItem[] {
+    return questions.questions.flatMap((question) =>
+        question.recommended === undefined || question.conviction === "slight"
+            ? []
+            : [
+                  {
+                      id: question.id,
+                      value: Array.isArray(question.recommended)
+                          ? question.recommended.map((option) => ({ option }))
+                          : { option: question.recommended },
+                  },
+              ],
+    );
+}
+
+/** Whether an answer is still exactly what Pi pre-selected: the same options, no note, no files. */
+function asPrefilled(response: ResponseItem, prefill: ResponseItem | undefined): boolean {
+    if (prefill === undefined || (response.attachments?.length ?? 0) > 0) {
+        return false;
+    }
+
+    const options = (value: ResponseItem["value"]) => {
+        const items = (Array.isArray(value) ? value : [value]) as (string | Choice)[];
+
+        return items.every((item) => isChoice(item) && !item.note?.trim()) ? items.map((item) => (item as Choice).option).sort() : undefined;
+    };
+    const mine = options(response.value);
+    const pre = options(prefill.value);
+
+    return mine !== undefined && pre !== undefined && mine.length === pre.length && mine.every((option, index) => option === pre[index]);
+}
+
+/** The lines of answers, one each, as formatAnswers writes them; "" when there are none. */
+function answerLines(responses: readonly ResponseItem[], questions: readonly Question[]): string {
+    const text = formatAnswers(responses, questions);
+
+    return text === "(none)" ? "" : text.slice(0, text.indexOf("\n\nStructured response data:"));
+}
+
+/**
+ * What Pi is told when an interview ends. A sent form gives the answers in pi-interview's words. A form the person
+ * cancelled, or that timed out, decides nothing: what they had picked is a hint, and Pi's own pre-selections they left
+ * as they were are named as such, never as their answers (PP-696: Pi went on with a plan the person had not chosen).
+ */
 export function outcomeText(interview: Interview, timeoutSeconds?: number): string {
-    const answers = formatAnswers(interview.draft, interview.questions.questions);
+    const questions = interview.questions.questions;
 
     if (interview.status === "completed") {
-        return `User completed the interview form.\n\nAnswered responses:\n${answers}`;
+        return `User completed the interview form.\n\nAnswered responses:\n${formatAnswers(interview.draft, questions)}`;
     }
+
+    const prefill = new Map(prefillOf(interview.questions).map((item) => [item.id, item]));
+    const left = interview.draft.filter((response) => asPrefilled(response, prefill.get(response.id)));
+    const picked = answerLines(interview.draft.filter((response) => !left.includes(response)), questions);
+    const untouched = answerLines(left, questions);
+    const parts = (pickedTitle: string) =>
+        [
+            picked === "" ? "" : `${pickedTitle}:\n${picked}`,
+            untouched === "" ? "" : `Your pre-selected recommendations, left as they were (not the person's answers):\n${untouched}`,
+        ].filter((part) => part !== "");
 
     if (interview.status === "timeout") {
-        return answers === "(none)"
-            ? `Interview form timed out after ${timeoutSeconds} seconds, without answers. Proceed with your best judgment.`
-            : `Interview form timed out after ${timeoutSeconds} seconds.\n\nAnswered responses before timeout:\n${answers}\n\nProceed with these inputs and use your best judgment for unanswered questions.`;
+        const more = parts("Answered by the person before the timeout");
+        const head = `Interview form timed out after ${timeoutSeconds} seconds${picked === "" ? ", without answers from the person" : ""}.`;
+
+        return [head, ...more, "Proceed with your best judgment; say which choices you made yourself."].join("\n\n");
     }
 
-    return answers === "(none)"
-        ? "User skipped the interview without providing answers. Proceed with your best judgment - use recommended options where specified, make reasonable choices elsewhere. Don't ask for clarification unless absolutely necessary."
-        : `User cancelled the interview with partial responses.\n\nAnswered responses:\n${answers}\n\nProceed with these inputs and use your best judgment for unanswered questions.`;
+    if (picked === "" && untouched === "") {
+        return "User closed the interview without answering. Nothing is decided: Do not act as if anything was chosen. Ask in chat if you still need an answer, or go on only with what does not depend on it.";
+    }
+
+    return [
+        "User cancelled the interview. Nothing in it is their decision: Do not act on any of it. Ask in chat if you still need an answer, or go on only with what does not depend on it.",
+        ...parts("What they had picked before cancelling (not confirmed)"),
+    ].join("\n\n");
 }
 
 /** A draft from the page, checked against the questions: only their ids, with values of their kind. */

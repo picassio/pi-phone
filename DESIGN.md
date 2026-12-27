@@ -1482,6 +1482,10 @@ so Pi changes them through the settings tools; "the last session" is the one the
   and Skip, which is a deny. The phone notification says "Pi has N questions: title". The sheet saves the draft 600 ms
   after each change (`POST /api/c/<id>/interviews/<callId>` with `action: save`), and `submit` or `cancel` ends it
   and answers the approval. A plain Allow is refused. An optional `timeout` ends it as pi-interview's timeout does.
+  Only a sent form gives Pi answers in pi-interview's words. A cancelled or skipped one decides nothing (PP-696): Pi
+  is told not to act on it and to ask in chat; what the person changed is listed as "picked before cancelling (not
+  confirmed)", and pre-selections left as they were (`prefillOf`, compared answer by answer) as "your pre-selected
+  recommendations, not the person's answers". A timeout lists them the same way, then Pi goes on with its judgment.
   Media: images (paths through `fileUrl`, data: or https URLs), tables, Mermaid (pele), HTML (`HtmlPreview`).
   Chart.js charts are not drawn: the tool's description points to Mermaid pie and xychart. Image answers upload to
   the session's upload folder and reach Pi as paths; in a session on a machine, each is copied there as the draft is

@@ -14,7 +14,7 @@ import { bool, num, obj, opt, str } from "@earendil-works/pi-schema";
 import { type ConversationId, defineExtension, defineTask, defineTool, section, type TaskId } from "@earendil-works/pi-durable";
 import { sendFollowUp } from "../deliver.ts";
 import type { PocketHost } from "../host.ts";
-import { type Interview, InterviewsDoc, outcomeText, parseQuestions, type QuestionsFile, validateQuestions } from "../interviews.ts";
+import { type Interview, InterviewsDoc, outcomeText, parseQuestions, prefillOf, type QuestionsFile, validateQuestions } from "../interviews.ts";
 
 const reply = (text: string, details?: Record<string, string>, isError = false) => ({
     output: [{ type: "text" as const, text }],
@@ -217,18 +217,7 @@ export default function createInterview(host: PocketHost) {
 
             const callId = api.callId;
             // The draft starts with what Pi recommends, pre-selected, unless it is unsure.
-            const prefill = questions.questions.flatMap((question) =>
-                question.recommended === undefined || question.conviction === "slight"
-                    ? []
-                    : [
-                          {
-                              id: question.id,
-                              value: Array.isArray(question.recommended)
-                                  ? question.recommended.map((option) => ({ option }))
-                                  : { option: question.recommended },
-                          },
-                      ],
-            );
+            const prefill = prefillOf(questions);
             const timeout = args.timeout !== undefined && args.timeout > 0 ? args.timeout : undefined;
 
             if (args.async === true) {
