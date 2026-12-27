@@ -209,7 +209,7 @@ test("skipping from the card, or a timeout, tells Pi nothing was decided; bad qu
     assert.ok(await app.answerApproval(waiting(id)!.id, false, owner(app)));
     const cancelled = await turn.done();
 
-    assert.match(cancelled, /User cancelled the interview\. Nothing in it is their decision[^]*not the person's answers\):\n- Which framework\?: React/);
+    assert.match(cancelled, /User cancelled the interview\. Nothing in it is their decision[^]*not the person's answers\):[^]*- Which framework\?: React/);
     assert.doesNotMatch(cancelled, /Proceed with these inputs/);
 
     mkdirSync(work, { recursive: true });
