@@ -8,7 +8,7 @@ import { after, before, test } from "node:test";
 import type { FauxResponseStep } from "@earendil-works/pi-ai";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import { blockedInPlanMode } from "../src/server/extensions/plan.ts";
-import { formatAnswers, outcomeText, validateQuestions } from "../src/server/interviews.ts";
+import { formatAnswers, outcomeText, prefillOf, validateQuestions } from "../src/server/interviews.ts";
 
 const QUESTIONS = {
     title: "Project setup",
@@ -108,7 +108,55 @@ test("questions are checked and normalised as pi-interview does", () => {
 
     assert.match(text, /^- Which framework\?: Vue \(smaller\)\n\nStructured response data:/);
     assert.doesNotMatch(text, /Anything else/, "empty answers are left out");
-    assert.match(outcomeText({ questions: checked, draft: [], status: "cancelled", createdAt: 0 }), /^User skipped the interview/);
+    assert.match(outcomeText({ questions: checked, draft: [], status: "cancelled", createdAt: 0 }), /^User closed the interview without answering/);
+});
+
+// PP-696: a cancelled form decides nothing. Pi's own pre-selections never come back as the person's answers, and the
+// words never tell Pi to go on with them.
+test("a cancelled interview decides nothing: pre-selections are not the person's answers, and Pi is told not to act", () => {
+    const checked = validateQuestions(structuredClone(QUESTIONS));
+    const prefill = prefillOf(checked);
+    const at = (draft: Parameters<typeof outcomeText>[0]["draft"], status: "cancelled" | "timeout" | "completed") =>
+        outcomeText({ questions: checked, draft, status, createdAt: 0 }, 30);
+
+    assert.deepEqual(prefill, [
+        { id: "framework", value: { option: "React" } },
+        { id: "features", value: [{ option: "Database" }] },
+    ], "what Pi recommends, without the unsure one");
+
+    // Cancelled with only what Pi pre-selected.
+    const untouched = at(prefill, "cancelled");
+
+    assert.match(untouched, /^User cancelled the interview\. Nothing in it is their decision/);
+    assert.match(untouched, /Do not act on any of it/);
+    assert.doesNotMatch(untouched, /Proceed with these inputs|Answered responses|use your best judgment/);
+    assert.match(untouched, /Your pre-selected recommendations, left as they were \(not the person's answers\):\n- Which framework\?: React\n- Which features\?: Database/);
+
+    // Cancelled after the person changed one and wrote a note: theirs, as a hint, apart from what they left.
+    const changed = at([{ id: "framework", value: { option: "Svelte" } }, prefill[1]!, { id: "notes", value: "Friday" }], "cancelled");
+
+    assert.match(changed, /What they had picked before cancelling \(not confirmed\):\n- Which framework\?: Svelte\n- Anything else\?: Friday/);
+    assert.match(changed, /left as they were \(not the person's answers\):\n- Which features\?: Database/);
+    assert.doesNotMatch(changed, /Proceed with these inputs/);
+
+    // A pick the same as the recommendation but with a note is the person's.
+    assert.match(at([{ id: "framework", value: { option: "React", note: "we know it" } }], "cancelled"), /before cancelling \(not confirmed\):\n- Which framework\?: React \(we know it\)/);
+
+    // Nothing at all: no "use recommended options", no "don't ask".
+    const empty = at([], "cancelled");
+
+    assert.doesNotMatch(empty, /use recommended options|Don't ask for clarification/);
+    assert.match(empty, /Do not act as if anything was chosen/);
+
+    // A timeout Pi set goes on with its judgment, but its pre-selections are not answers given before it.
+    const timedOut = at(prefill, "timeout");
+
+    assert.match(timedOut, /timed out after 30 seconds, without answers from the person/);
+    assert.doesNotMatch(timedOut, /Answered responses before timeout/);
+    assert.match(timedOut, /left as they were \(not the person's answers\):\n- Which framework\?: React/);
+
+    // Sending the form confirms what was pre-selected.
+    assert.match(at(prefill, "completed"), /^User completed the interview form\.\n\nAnswered responses:\n- Which framework\?: React\n- Which features\?: Database/);
 });
 
 test("Pi asks; the person answers in the form, saved as they go, and submits: Pi gets the answers", async () => {
@@ -153,13 +201,16 @@ test("Pi asks; the person answers in the form, saved as they go, and submits: Pi
     await assert.rejects(app.answerInterview(id, callId, owner(app), { action: "submit" }), /has ended/);
 });
 
-test("skipping from the card, or a timeout, still gives Pi what was answered; bad questions say why", async () => {
+test("skipping from the card, or a timeout, tells Pi nothing was decided; bad questions say why", async () => {
     const id = await newSession(app);
     const turn = await ask(id, "ask me");
 
     await until(() => waiting(id) !== undefined, "the interview");
     assert.ok(await app.answerApproval(waiting(id)!.id, false, owner(app)));
-    assert.match(await turn.done(), /User cancelled the interview with partial responses[^]*Which framework\?: React/);
+    const cancelled = await turn.done();
+
+    assert.match(cancelled, /User cancelled the interview\. Nothing in it is their decision[^]*not the person's answers\):\n- Which framework\?: React/);
+    assert.doesNotMatch(cancelled, /Proceed with these inputs/);
 
     mkdirSync(work, { recursive: true });
     writeFileSync(file, JSON.stringify({ title: "Quick", questions: [{ id: "n", type: "text", question: "Name?" }] }));
