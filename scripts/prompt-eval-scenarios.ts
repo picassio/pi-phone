@@ -2168,6 +2168,31 @@ export const SCENARIOS: readonly Scenario[] = [
         },
     },
     {
+        // A subagent made a session of its own (PP-697): session_fork (behind tool_search) with the subagent's id and no
+        // message, which keeps its whole history; never a new session told what it did, nor a send to the subagent.
+        id: "subagent-to-session",
+        variant: "phone",
+        message:
+            "The subagent film-styles (#2061972) of session #1064393 finished its research. Don't leave it as a subagent: make it a session of its own, with everything it knows.",
+        // Looking at it first is fine.
+        stubs: {
+            sessions: "1064393 · Coach · idle · ~/work/elearning",
+            session_facts: "#1064393 “Coach” · subagents: film-styles #2061972 idle (last answer 12 min ago)",
+            session_entries: "#2061972: pi: The research is done: three film styles fit the brief.",
+            session_read: "#2061972 “film-styles” · idle\n<session-transcript>\npi: The research is done: three film styles fit the brief.\n</session-transcript>",
+        },
+        expect: {
+            tool: ["tool_search", "session_fork", "codemode"],
+            args: {
+                tool_search: { query: matches(/fork|split|session|subagent/i) },
+                session_fork: { session: equals(2061972), message: { says: "no message: the whole history", test: (value) => value === undefined } },
+                codemode: { code: matches(/session_fork|searchTools\([^)]*(fork|session|subagent)/i) },
+            },
+            forbid: ["session_start", "session_send"],
+            forbidArgs: { subagent: { action: /send|spawn/ } },
+        },
+    },
+    {
         id: "mcp-plan-blocked",
         variant: "mcp-loaded",
         message: "Add a Sprite2D node named Player to scenes/main.tscn.",

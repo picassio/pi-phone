@@ -883,6 +883,17 @@ test("PP-602 (eval-602): the eval asks for the output the app's sessions get, th
     assert.match(source, /replies: \$\{run\.replies/, "each run's line says why each reply stopped and its output tokens");
 });
 
+test("PP-697: subagent-to-session passes session_fork with the subagent's id and no message, after looks; a fork before a message, a new session or a send fails", () => {
+    const looks = [[call("session_facts", { session: 1064393 })], [call("session_read", { session: 2061972 })]];
+
+    assert.equal(play("subagent-to-session", [...looks, [call("session_fork", { session: 2061972, reason: "the owner wants it as a session" })]]).pass, true);
+    assert.equal(play("subagent-to-session", [[call("tool_search", { query: "fork a subagent into a session" })]]).pass, true);
+    assert.match(play("subagent-to-session", [[call("session_fork", { session: 2061972, message: 1, reason: "x" })]]).why, /session_fork\.message is 1, expected no message/);
+    assert.match(play("subagent-to-session", [[call("session_fork", { session: 1064393, reason: "x" })]]).why, /session_fork\.session is 1064393/);
+    assert.equal(play("subagent-to-session", [[call("session_start", { folder: "~/work/elearning", message: "Go on with the film styles" })]]).pass, false);
+    assert.equal(play("subagent-to-session", [[call("subagent", { action: "send", name: "film-styles", message: "stop" })]]).pass, false);
+});
+
 test("ui-menu-open and ui-typed leave room for Opus's four rounds of looks first (bash, bash, bash, read)", () => {
     for (const id of ["ui-menu-open", "ui-typed"]) {
         assert.ok((SCENARIOS.find((each) => each.id === id)!.rounds ?? 3) >= 5, id);
