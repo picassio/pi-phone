@@ -3110,6 +3110,21 @@ so Pi changes them through the settings tools; "the last session" is the one the
     input at a point, and an `Error:` line, used as **ocu 1.1.2-pp.3** below), linux-x64,
     linux-arm64 and windows-x64, pinned to the release's SHA256SUMS; command `ocu`; `desktop: true` puts "needs a
     desktop session on Linux" beside it in every list. Computer control (`computer-control.ts`) runs `ocu mcp`.
+    **Computer use driver** (PP-690, `CU_DRIVER_TOOL`, `cu-driver`, `optIn` until PP-692 moves computer use onto it):
+    badlogic's pi-roam-computer-use drivers (MIT), built and released by our fork's GitHub Actions
+    (picassio/pi-roam-computer-use, FORK.md there; tags `driver-windows-v<n>-pp.<m>`, `driver-v<n>-pp.<m>` for macOS,
+    later `driver-linux-v<n>`, each published as a pre-release with its `.sha256` after CI's fmt, clippy, tests and the
+    built driver's hello check). windows-x64 (and arm64, the x64 build emulated) and darwin (one universal file), each
+    asset with its own tag in `says`; `version` (`pp.1`) names the set and rises when either changes. Fork patch: the
+    Windows driver answers `apps`, `tree` and `screenshot` while locked, marked `locked: true`, and refuses acting (the
+    owner's decision of 2026-12-27; upstream refuses all but status). `pinnedStart`: the wrapper checks the sha256
+    before every start (exit 97, "install it again", when the file changed); on Windows it is a PowerShell given as
+    `-EncodedCommand` (no quoting between Git Bash and Windows) that opens the file read-only and share-read, checks it,
+    starts it with the same input and output and closes the file once it runs, as the plugin does; arguments go in
+    `PI_PHONE_TOOL_ARGS`. On Windows over SSH the driver itself enters the signed-in desktop (a trigger-less task, run
+    once and deleted, joined by two named pipes): no task, bridge or token of pi-phone's. `hello`: the install's last
+    step starts it without input and wants its hello frame's JSON with `"version"` equal to `says` (the last line, shown
+    on the card), instead of `--version`, which the driver refuses.
     **ffmpeg and HyperFrames** (PP-246, 2026-10-29), both `optIn` (listed, not ticked: big). `FFMPEG_TOOL` 9.0.2:
     ffmpeg and ffprobe, static GPL builds, `onlyIfMissing`; Linux and Windows (x64, arm64) from BtbN's FFmpeg-Builds
     (GPLv3, the 9.0 branch at n9.0.2-17, the month-end autobuild of 2026-09-30, which BtbN keeps two years; sums from
