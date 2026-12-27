@@ -976,7 +976,13 @@ You watch it live in the Browser panel (beside the conversation on wide screens,
   `hyperframes render <folder> -o film.mp4` and checks the file with ffprobe; HyperFrames' telemetry, update checks and
   self-installs are always off. **TLC** (Linux, macOS, Windows x64; unticked, about 165 MB): Temurin's Java 21 and the
   TLA+ model checker, for Formal checks; sessions on that machine get `TLA2TOOLS` and `JAVA`, and the statechart skill
-  goes with it. Pi does it too with `machine_tools`: it shows each machine's tools (installed version, current version,
+  goes with it. **Computer use driver** (`cu-driver`; Windows x64 and macOS; unticked, about 1 MB): badlogic's
+  computer-use drivers (MIT), built and released by pi-phone's fork, pinned by tag and SHA-256 for each system. Its
+  wrapper checks the SHA-256 again before every start and starts nothing if the file changed; on Windows, started over
+  SSH, the driver brings itself into your signed-in desktop by a task of its own that runs once and is deleted, so no
+  task or bridge stays. The install ends by starting it, and shows the hello it says (protocol and version). The
+  Windows build still reads apps, elements and window pictures while the screen is locked, and does nothing there.
+  Computer use still runs on ocu until it moves to this driver. Pi does it too with `machine_tools`: it shows each machine's tools (installed version, current version,
   size), and installs, updates or removes them after you approve one card with the machine and each tool's version from
   and to and its size, the same install as Install tools; it says each tool's version line, or the step that failed,
   and offers an update when a tool is behind (those behind when the session started: a later install does not rewrite
@@ -1452,7 +1458,7 @@ and the new one. Ask "what can you change?" and Pi lists every setting with its 
 | The design system Pi designs with | **Design system**: search, pick one, or *None* | "Design in the Stripe style from now on", "No default design system" |
 | The model `image_generate` makes images with | **Images**: *Automatic*, *ChatGPT Images* (ChatGPT picks the model and quality), an OpenRouter image model (with its price), or your provider's model marked *Makes images* | "Make images with Nano Banana from now on", "Use ChatGPT Images for this one" |
 | API keys and tokens | **Secrets**. Pi asks for a missing one with a hidden field on a card, never in the chat | Pi can ask for one, change a secret's flags, or delete one. You type the value |
-| Other computers | **SSH keys**, then **Machines** (**Install tools** there adds OfficeCLI, ripgrep, fd, Chrome, Computer use, ffmpeg, HyperFrames, TLC) | Yes for renaming, installing tools, ports, or removing; replacing a changed host key on a card (`machine_rekey`). Accepting a new machine's host key is yours |
+| Other computers | **SSH keys**, then **Machines** (**Install tools** there adds OfficeCLI, ripgrep, fd, Chrome, Computer use, Computer use driver, ffmpeg, HyperFrames, TLC) | Yes for renaming, installing tools, ports, or removing; replacing a changed host key on a card (`machine_rekey`). Accepting a new machine's host key is yours |
 | Extensions (Projects, Wiki, Pi's browser, Design & video, Formal checks, Extension builder, …) | **Extensions** | "Turn on Projects", "Turn off Design & video" |
 | Spend and limits | **Spend** | "Limit this session to $5" |
 | When sessions compact by themselves | **Menu › Compact context**, for this session or every session | "Compact this session at 60%" |

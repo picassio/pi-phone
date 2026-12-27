@@ -44,7 +44,12 @@ type Download = { url: string; sha256: string };
  * programs of the tool, each with a wrapper of its own (ffprobe beside ffmpeg), a member of this download or of their own
  * (`from`).
  */
-type Asset = Download & { member?: string; more?: readonly { command: string; member: string; from?: Download }[] };
+type Asset = Download & {
+    member?: string;
+    more?: readonly { command: string; member: string; from?: Download }[];
+    /** The version the program says in its hello (`ToolSpec.hello`): a computer-use driver's release tag. */
+    says?: string;
+};
 
 export type ToolSpec = {
     id: string;
@@ -102,6 +107,17 @@ export type ToolSpec = {
      * `-cp {dir}/tla2tools.jar tlc2.TLC` for its Java).
      */
     args?: readonly string[];
+    /**
+     * The wrapper checks the program against its pinned sha256 before every start, and refuses to start one that changed
+     * (the computer-use driver, PP-690): it lies in the user's own folder, where what they run could change it. On Windows
+     * a PowerShell holds the file open from the check until the program has started, so nothing changes it in between.
+     */
+    pinnedStart?: boolean;
+    /**
+     * The install's last step starts the program without input and wants the computer-use protocol's first frame, its
+     * hello, saying the asset's version (`Asset.says`), instead of `--version`.
+     */
+    hello?: boolean;
     /** Files of every platform, each downloaded and checked, kept as `<version>/<name>` (TLC's tla2tools.jar). */
     files?: readonly (Download & { name: string })[];
     /**
@@ -189,6 +205,40 @@ export const OCU_TOOL: ToolSpec = {
         "linux-x64": { url: `${OCU}/open-computer-use-linux-x64`, sha256: "fcadd7212dab95dab3f825ad5a78cc4b2caf328dee6468dfd60095d91410c0bf" },
         "linux-arm64": { url: `${OCU}/open-computer-use-linux-arm64`, sha256: "a385a5d38586a73f4a0d53a825b9eefedfa0cb7830c493ff2887b7a388891370" },
         "windows-x64": { url: `${OCU}/open-computer-use-windows-x64.exe`, sha256: "d36fe1017a79ed2226ddf5bdf09ab51a91e31f1398933eb44f3a3be5a6ecf42f" },
+    },
+};
+
+const CU = "https://github.com/picassio/pi-roam-computer-use/releases/download";
+const CU_WINDOWS = "driver-windows-v2-pp.1";
+const CU_MACOS = "driver-v7-pp.1";
+
+/**
+ * The computer-use drivers (PP-688, PP-690): badlogic's pi-roam-computer-use (MIT), built and released by our fork's
+ * GitHub Actions (`picassio/pi-roam-computer-use`, a GitHub fork of badlogic's; PI-PHONE.md there lists our patches and how to take upstream): Windows' in Rust (reads while locked, the owner's
+ * decision of 2026-12-27), macOS' in Swift (one file for both kinds of Mac). pi-phone speaks their protocol
+ * (`docs/protocol.md` there) over the machine's connection. Each OS has its driver's own release tag (`says`); `version`
+ * names the set pi-phone takes, raised whenever either changes. The wrapper checks the sha256 before every start; on
+ * Windows the driver, started over SSH, brings itself into the signed-in desktop by a scheduled task of its own that runs
+ * once and is deleted (no task or bridge of pi-phone's stays). Opt-in until computer use runs on it (PP-692).
+ */
+export const CU_DRIVER_TOOL: ToolSpec = {
+    id: "cu-driver",
+    name: "Computer use driver",
+    command: "cu-driver",
+    version: "pp.1",
+    description: `The computer-use drivers of badlogic's pi-roam-computer-use (MIT), built by pi-phone's fork: ${CU_WINDOWS} on Windows, ${CU_MACOS} on macOS. Checked before every start.`,
+    size: "about 1 MB",
+    optIn: true,
+    pinnedStart: true,
+    hello: true,
+    // The releases' own .sha256 files.
+    assets: {
+        "windows-x64": { url: `${CU}/${CU_WINDOWS}/computer-use-driver-windows.exe`, sha256: "b4f4d38ad12efa28e3389194c816d8a0d2681e8d6fb23296113938d98f177d99", says: CU_WINDOWS },
+        // Windows on Arm runs the x64 build emulated.
+        "windows-arm64": { url: `${CU}/${CU_WINDOWS}/computer-use-driver-windows.exe`, sha256: "b4f4d38ad12efa28e3389194c816d8a0d2681e8d6fb23296113938d98f177d99", says: CU_WINDOWS },
+        // One file for both kinds of Mac; untried on a Mac of the owner's (none yet).
+        "darwin-arm64": { url: `${CU}/${CU_MACOS}/computer-use-driver-macos`, sha256: "de58d07a310fa1a145310f858c66f062e2967fbcfb5db9eebcf3443d510ac999", says: CU_MACOS },
+        "darwin-x64": { url: `${CU}/${CU_MACOS}/computer-use-driver-macos`, sha256: "de58d07a310fa1a145310f858c66f062e2967fbcfb5db9eebcf3443d510ac999", says: CU_MACOS },
     },
 };
 
@@ -447,6 +497,7 @@ export const TOOLS: readonly ToolSpec[] = [
     },
     CHROME_TOOL,
     OCU_TOOL,
+    CU_DRIVER_TOOL,
     // After Chrome and ffmpeg, which it needs.
     FFMPEG_TOOL,
     HYPERFRAMES_TOOL,
@@ -550,7 +601,19 @@ export function statusScript(catalog: readonly ToolSpec[]): string {
  * The wrapper bash runs as the tool's command: its marker names the tool and version (`statusScript`). It runs `binary`
  * with `args` first (an npm app's script, for its Node), and sets `envCommands` to wrappers in the tools' bin under `home`.
  */
-export function wrapperOf(tool: ToolSpec, binary: string, home: string, args: readonly string[] = []): string {
+export function wrapperOf(tool: ToolSpec, binary: string, home: string, args: readonly string[] = [], pin?: { sha256: string; windows: boolean }): string {
+    if (tool.pinnedStart === true) {
+        if (pin === undefined || !/^[0-9a-f]{64}$/.test(pin.sha256)) {
+            throw new Error(`${tool.name} starts only checked: its wrapper needs the download's sha256.`);
+        }
+
+        if (args.length > 0) {
+            throw new Error(`${tool.name} starts only checked: its wrapper puts no arguments before the caller's.`);
+        }
+
+        return pinnedWrapper(tool, binary, pin.sha256, pin.windows);
+    }
+
     return [
         "#!/bin/sh",
         `# pi-phone-tool ${tool.id} ${tool.version}`,
@@ -561,6 +624,95 @@ export function wrapperOf(tool: ToolSpec, binary: string, home: string, args: re
         `exec ${[binary, ...args].map(q).join(" ")} "$@"`,
         "",
     ].join("\n");
+}
+
+/** What a wrapper that checks says when the program changed since it was installed (`ToolSpec.pinnedStart`). */
+const changedSaid = (tool: ToolSpec) => `${tool.command}: its file changed on this machine since it was installed: nothing was started. Install it again in Settings > Machines > Install tools.`;
+
+/**
+ * The wrapper of a tool that starts only checked (`ToolSpec.pinnedStart`): the program's sha256 against `sha256`, then
+ * the program, with the caller's arguments. On Windows a PowerShell (as an encoded command: no quoting between Git Bash
+ * and Windows) opens the file so that nobody may write it, checks it, starts it with its own input and output, closes
+ * the file once it runs, and ends with it; the arguments go to it in `PI_PHONE_TOOL_ARGS`. The exit code 97 says it
+ * changed. As badlogic's plugin starts its driver (`systems.ts` there).
+ */
+function pinnedWrapper(tool: ToolSpec, binary: string, sha256: string, windows: boolean): string {
+    const head = ["#!/bin/sh", `# pi-phone-tool ${tool.id} ${tool.version}`, ...Object.entries(tool.env ?? {}).map(([name, value]) => `export ${name}=${q(value)}`)];
+
+    if (!windows) {
+        return [
+            ...head,
+            `f=${q(binary)}`,
+            'if command -v sha256sum >/dev/null 2>&1; then got=$(sha256sum "$f" | cut -d" " -f1); else got=$(shasum -a 256 "$f" | cut -d" " -f1); fi',
+            `if [ "$got" != ${q(sha256)} ]; then echo ${q(changedSaid(tool))} >&2; exit 97; fi`,
+            'exec "$f" "$@"',
+            "",
+        ].join("\n");
+    }
+
+    return [
+        ...head,
+        'export PI_PHONE_TOOL_ARGS="$*"',
+        `exec ${pinnedPowerShell(tool, binary, sha256).join(" ")}`,
+        "",
+    ].join("\n");
+}
+
+/**
+ * The PowerShell command line that starts a checked program on Windows (`pinnedWrapper`, `cuDriverStart`), its script
+ * encoded (UTF-16LE base64), so no shell between quotes any of it. Its arguments come in `PI_PHONE_TOOL_ARGS`.
+ */
+function pinnedPowerShell(tool: ToolSpec, binary: string, sha256: string): string[] {
+    const ps = (value: string) => `'${value.replaceAll("'", "''")}'`;
+    const script = [
+        "$ErrorActionPreference = 'Stop'",
+        "$ProgressPreference = 'SilentlyContinue'",
+        `$path = ${ps(binary)}`,
+        "$file = [IO.File]::Open($path, 'Open', 'Read', 'Read')",
+        "$hash = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($file)).Replace('-', '').ToLower()",
+        `if ($hash -ne ${ps(sha256)}) { [Console]::Error.WriteLine(${ps(changedSaid(tool))}); exit 97 }`,
+        "$start = New-Object Diagnostics.ProcessStartInfo $path",
+        "$start.Arguments = [string]$env:PI_PHONE_TOOL_ARGS",
+        "$start.UseShellExecute = $false",
+        "$program = [Diagnostics.Process]::Start($start)",
+        "$file.Close()",
+        "$program.WaitForExit()",
+        "exit $program.ExitCode",
+    ].join("\n");
+
+    // -InputFormat None: else PowerShell reads the input that is the program's.
+    return ["powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive", "-InputFormat", "None", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")];
+}
+
+/**
+ * How pi-phone starts the computer-use driver on a machine (PP-691's driver client, over pi-env's processes): the
+ * command, which checks the driver's sha256 before it starts it, as its wrapper does. On Windows the PowerShell itself
+ * (a process starts no sh script there); elsewhere sh with the wrapper. Its arguments, if any, go in
+ * `PI_PHONE_TOOL_ARGS` on Windows. A machine without the driver at the current version is refused, naming where to
+ * install it.
+ */
+export function cuDriverStart(machine: Pick<Machine, "name" | "remote" | "tools">): readonly string[] {
+    const tool = CU_DRIVER_TOOL;
+    const target = targetOf(machine as Machine);
+    const asset = target === undefined ? undefined : tool.assets[target];
+
+    if (asset === undefined) {
+        throw new Error(`${tool.name} has no build for ${machine.name}${machine.remote === undefined ? " (not connected)" : ` (${machine.remote.platform} ${machine.remote.arch})`}.`);
+    }
+
+    const installed = machine.tools?.[tool.id];
+
+    if (installed !== tool.version) {
+        throw new Error(
+            `${installed === undefined ? `${tool.name} is not installed on ${machine.name}` : `${tool.name} ${installed} on ${machine.name} is not ${tool.version}`}: install it in Settings › Machines › ${machine.name} › Install tools (or machine_tools).`,
+        );
+    }
+
+    const base = `${machine.remote!.home}/${TOOLS_DIR}`;
+
+    return machine.remote!.platform === "windows"
+        ? pinnedPowerShell(tool, `${base}/${tool.id}/${tool.version}/${tool.command}.exe`, asset.sha256)
+        : ["/bin/sh", `${base}/bin/${tool.command}`];
 }
 
 /** How a downloaded archive unpacks, by its url: tar's flag for a .tar.gz or .tar.xz, "zip", or none (the program). */
@@ -590,6 +742,15 @@ export function installScript(tool: ToolSpec, asset: Asset, home: string, window
 
     if (tool.script !== undefined && (!whole || !/(\/bin\/node|\/node\.exe)$/.test(asset.member!))) {
         throw new Error(`${tool.name} is a Node program: its download must be Node's, unpacked whole, with its node as its member.`);
+    }
+
+    // Checked before every start: the program is the download itself, whose sha256 the wrapper knows.
+    if (tool.pinnedStart === true && (asset.member !== undefined || asset.more !== undefined || tool.whole === true || npm !== undefined || tool.script !== undefined)) {
+        throw new Error(`${tool.name} starts only checked: its download must be the program itself.`);
+    }
+
+    if (tool.hello === true && (asset.says === undefined || !/^[A-Za-z0-9._-]+$/.test(asset.says))) {
+        throw new Error(`${tool.name} says hello: its download must name the version it says.`);
     }
 
     // Each download once, by its url: the asset's, and those of further programs that have their own.
@@ -655,6 +816,7 @@ export function installScript(tool: ToolSpec, asset: Asset, home: string, window
                 `${base}/${program}`,
                 home,
                 npm !== undefined ? [`${base}/app/${npm.bin}`] : tool.script !== undefined ? [`${base}/app/${tool.script.main}`] : (tool.args ?? []).map((arg) => arg.replaceAll("{dir}", base)),
+                tool.pinnedStart === true ? { sha256: asset.sha256, windows } : undefined,
             ),
         },
         ...(asset.more ?? []).map((more) => ({ command: more.command, text: wrapperOf(tool, `${base}/${fileOf(more.command)}`, home) })),
@@ -739,9 +901,26 @@ export function installScript(tool: ToolSpec, asset: Asset, home: string, window
         // Older versions of it go.
         step("removing its older versions"),
         `for old in "$T/${tool.id}"/*; do [ "$old" = "$T/${tool.id}/${tool.version}" ] || rm -rf "$old"; done`,
-        step(`running ${tool.command} ${tool.versionArg ?? "--version"}`),
-        `"$T/bin/${tool.command}" ${tool.versionArg ?? "--version"} | head -n 1`,
+        ...(tool.hello === true
+            ? helloCheck(tool, asset.says!)
+            : [step(`running ${tool.command} ${tool.versionArg ?? "--version"}`), `"$T/bin/${tool.command}" ${tool.versionArg ?? "--version"} | head -n 1`]),
     ].join("\n");
+}
+
+/**
+ * The install's last step for a computer-use driver (`ToolSpec.hello`): its wrapper (which checks the sha256 again)
+ * starts it without input; its first frame (4 bytes of length, a kind, 4 of id, then JSON) is the hello, whose JSON must
+ * name the protocol and say `version`. The hello is the last line. Without input the driver ends by itself; on Windows,
+ * over SSH, it says hello before it brings itself into the signed-in desktop, and leaves no task there.
+ */
+function helloCheck(tool: ToolSpec, version: string): string[] {
+    return [
+        `step=${q(`starting ${tool.command} for its hello`)}`,
+        `hello=$("$T/bin/${tool.command}" </dev/null | head -c 4096 | LC_ALL=C tr -c '[:print:]' '\\n' | grep -o '{.*"protocol".*}' | head -n 1)`,
+        `if [ -z "$hello" ]; then echo ${q(`${tool.command} started but said no hello.`)} >&2; exit 6; fi`,
+        `if ! printf '%s' "$hello" | grep -Eq ${q(`"version": ?"${version.replaceAll(".", "\\.")}"`)}; then echo "${tool.command} said $hello, not version ${version}: it is not the driver pinned." >&2; exit 6; fi`,
+        'echo "$hello"',
+    ];
 }
 
 /** Every command a tool puts in the tools' bin, on any system: its own and its further programs' (ffprobe). */
