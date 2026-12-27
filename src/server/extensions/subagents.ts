@@ -50,13 +50,13 @@ import type { ResolvedSubagentDefaults } from "../subagent-defaults.ts";
 import { levelAtMost, sameModel, THINKING_LEVELS } from "../models.ts";
 import { requestFor } from "../requests.ts";
 import { diffLines, githubReview, parseReviewResult, prepareReview, quote, type ReviewTarget, reviewGuidelines, reviewPrompt } from "../review.ts";
-import { whyUnanswered } from "../subagent-runs.ts";
+import { AGENT_TEAMS_EXTENSION, STEP_TOOL, SUBAGENT_TOOLS_EXTENSION, whyUnanswered } from "../subagent-runs.ts";
 import { type BetterOutcome, BetterTask, BRIEF_MARK } from "../better.ts";
 import type { ColdOutcome, ColdPlan, FinishPlan, SubagentFigures } from "../cold-subagent.ts";
 import { retiredText } from "../subagent-retire.ts";
 
 // Exclude Agent Teams by name even while it is off; enabling it later must not give nested agents delegation.
-const AgentTeams = defineExtension({ name: "pocket-agent-teams" });
+const AgentTeams = defineExtension({ name: AGENT_TEAMS_EXTENSION });
 
 /**
  * pi-phone's options on a tool definition, beside Pi Durable's own (PP-579, pi-pocket 0.29's #296 by @vitalNohj):
@@ -1246,8 +1246,8 @@ async function worktreeFor(host: Pick<PocketHost, "run">, cwd: string, label: st
 const CHANGED_MS = 60 * 60_000;
 const MAX_CHANGES = 2000;
 
-/** The subagents' own tool (PP-600): only a subagent is offered it, from its spawn on. */
-export const STEP_TOOL = "subagent_step";
+/** The subagents' own tool (PP-600): only a subagent is offered it, from its spawn on (`subagent-runs.ts`). */
+export { STEP_TOOL };
 /** A step's line, in characters, and its minutes left, at most (pi-pocket 0.33's `MAX_STEP` and `MAX_ETA_MINUTES`). */
 const MAX_STEP = 80;
 const MAX_ETA = 24 * 60;
@@ -2213,7 +2213,7 @@ export default function createSubagents(host: PocketHost) {
     });
 
     const SubagentTools: Extension = defineExtension({
-        name: "pocket-subagents",
+        name: SUBAGENT_TOOLS_EXTENSION,
         tasks: [Anchor, Reporter, Courier, StallWatch],
         tools: [subagent, models, review],
         // Fixed: the settings and the allowed models change without sending it again (the models tool reads them).

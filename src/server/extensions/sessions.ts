@@ -302,24 +302,35 @@ export default function createSessions(host: PocketHost) {
     const fork = defineTool({
         name: "session_fork",
         description:
-            "Fork a session, this one too: a new session whose history ends just before one of the person's messages there, as editing that message does, sending nothing (asks your person on a card first); the session forked goes on as it is. For a session stuck on a message: the fork goes on without it. For this one: a branch of the work, given its task with session_send.",
+            "Fork a session, this one too, or make a subagent a session of its own (asks your person on a card first); the one forked goes on as it is. " +
+            "Without message: a new session with its whole history to its end, last answer kept; for a subagent, an ordinary session in its folder, on its model, with its tools, reporting to nobody. Not while it works. " +
+            "With message: the history ends just before that message of the person's, as editing it does, sending nothing: for a session stuck on a message, or a branch of this one's work. Give the fork its task with session_send.",
         parameters: obj({
-            session,
-            message: num({ description: "Which of the person's messages there, counted from the newest: 1 is the latest, 2 the one before" }),
+            session: num({ description: "A session's id, or a subagent's (without message)" }),
+            message: opt(num({ description: "Which of the person's messages there, counted from the newest: 1 is the latest, 2 the one before. Leave out to keep everything" })),
+            title: opt(str({ description: "The new session's title" })),
             reason: why,
         }, { open: true }),
         execute: async (args, api, context) => {
-            const line = await host.sessions.checkRescue(api.conversationId, args.session, false, true);
-            const answer = await asked(api, context, "session_fork", `Fork ${line} before the person's message ${args.message === 1 ? "(the latest)" : `${args.message} from the end`}`, args.reason);
+            const line = host.sessions.checkFork(api.conversationId, args.session, args.message);
+            const subject =
+                args.message === undefined
+                    ? line.startsWith("the subagent ")
+                        ? `Make ${line} a session of its own, with its whole history`
+                        : `Fork ${line} to its end, with its whole history`
+                    : `Fork ${line} before the person's message ${args.message === 1 ? "(the latest)" : `${args.message} from the end`}`;
+            const answer = await asked(api, context, "session_fork", subject, args.reason);
 
             if (!answer.allow) {
                 return reply(`${answer.by} said no: nothing was forked.`);
             }
 
             stopped(context);
-            const made = await host.sessions.fork(api.conversationId, args.session, args.message);
+            const made = await host.sessions.fork(api.conversationId, args.session, args.message, args.title);
 
-            return reply(`Forked #${args.session} as #${made.id}: [it](/s/${made.id}). It ends just before that message; send it what to do with session_send.`);
+            return reply(
+                `Forked #${args.session} as #${made.id}: [it](/s/${made.id}). ${args.message === undefined ? "It has the whole history, to its end" : "It ends just before that message"}; send it what to do with session_send.`,
+            );
         },
     });
     const newContext = defineTool({

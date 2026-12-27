@@ -7277,6 +7277,15 @@ export class PocketApp {
         return `Conversation ${String(id)}`;
     }
 
+    /** Where a session was forked from; a subagent (PP-697) with its name and the session it is of. */
+    #forkSource(from: { id: number; entryId?: number }): { id: number; entryId?: number; subagent?: string; session?: number } {
+        const id = from.id as unknown as ConversationId;
+        const parent = this.sessionMeta(id) === undefined ? this.parentOf(id) : undefined;
+        const name = parent === undefined ? undefined : this.subagentsOf(parent).findLast((each) => each.conversationId === id)?.name;
+
+        return name === undefined ? from : { ...from, subagent: name, session: Number(this.rootOf(id)) };
+    }
+
     conversationInfo(room: Room) {
         const meta = this.#sessions[String(room.id)];
         const agent = (room.value?.docs["pi.agent"] ?? {}) as AgentState;
@@ -7305,7 +7314,7 @@ export class PocketApp {
             ...(room.parent === undefined ? {} : { parent: room.parent }),
             ...(room.subagentName === undefined ? {} : { subagentName: room.subagentName }),
             // Each browser finds the source's title in its own session list, so only people who can open it get a link.
-            ...(forkedFrom === undefined ? {} : { forkedFrom }),
+            ...(forkedFrom === undefined ? {} : { forkedFrom: this.#forkSource(forkedFrom) }),
             // The session's spend with its subagents', and its limit, with what counts against it.
             spend: {
                 spent: subagent

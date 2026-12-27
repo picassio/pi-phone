@@ -118,11 +118,12 @@ export class SessionControl implements SessionsApi {
         return { user, root: this.#app.rootOf(caller) };
     }
 
-    #target(caller: ConversationId, id: number, acting: boolean): { user: User; root: ConversationId; target: ConversationId } {
+    /** A session the person may see, or with `subagents` a subagent of one (PP-697): not this one when `acting`. */
+    #target(caller: ConversationId, id: number, acting: boolean, subagents = false): { user: User; root: ConversationId; target: ConversationId } {
         const { user, root } = this.#caller(caller);
         const target = id as unknown as ConversationId;
 
-        if (this.#app.sessionMeta(target) === undefined) {
+        if (this.#app.sessionMeta(target) === undefined && !(subagents && this.#app.parentOf(target) !== undefined)) {
             throw new Error(`There is no session #${id}.`);
         }
 
@@ -516,14 +517,49 @@ export class SessionControl implements SessionsApi {
     }
 
     /**
-     * A new session with the history before one of the person messages there (1: the latest), as the person (PP-99).
+     * Before session_fork's card: what it forks, in a line, or why not at once. Without `message` (to its end, PP-697) a
+     * subagent of a session the person sees too, and nothing that is working now: this session is, on this very call.
+     */
+    checkFork(caller: ConversationId, id: number, message: number | undefined): string {
+        const { target } = this.#target(caller, id, false, true);
+        const app = this.#app;
+        const subagent = app.sessionMeta(target) === undefined;
+
+        if (subagent && message !== undefined) {
+            throw new Error("A subagent is forked to its end only: leave message out.");
+        }
+
+        if (message === undefined && app.isBusy(target)) {
+            throw new Error(
+                target === caller || target === app.rootOf(caller)
+                    ? "This session is working, on this very call: fork it before one of the person's messages (message), or to its end from another session once it is idle."
+                    : `#${id} is working: wait until it is idle, or stop it, then fork it.`,
+            );
+        }
+
+        if (!subagent) {
+            return this.status(caller, id);
+        }
+
+        const parent = app.parentOf(target)!;
+        const name = app.subagentsOf(parent).findLast((each) => each.conversationId === target)?.name ?? "subagent";
+        const root = app.rootOf(target);
+
+        return `the subagent ${quoted(name, 60)} #${id} of #${String(root)} ${quoted(app.sessionMeta(root)?.title ?? "New session", 60)} · ${app.isBusy(target) ? "working" : "idle"} · ${app.cwdOf(target)}`;
+    }
+
+    /**
+     * A new session with the history before one of the person messages there (1: the latest), as the person (PP-99);
+     * without `message`, all of it to its end, and then a subagent too, which becomes a session of its own (PP-697).
      * This session too (the owner, 2026-10-26): a fork leaves the session it came from as it is, so Pi may branch off
      * its own work, and hand the fork its task with session_send.
      */
-    async fork(caller: ConversationId, id: number, message: number): Promise<{ id: number }> {
-        const { user, target } = this.#target(caller, id, false);
+    async fork(caller: ConversationId, id: number, message: number | undefined, title?: string): Promise<{ id: number }> {
+        const { user, target } = this.#target(caller, id, false, message === undefined);
+        const commands = this.#app.commands;
+        const made = message === undefined ? await commands.forkToEnd(target, user, { title }) : await commands.forkBefore(target, user, message, title);
 
-        return { id: Number((await this.#app.commands.forkBefore(target, user, message)).id) };
+        return { id: Number(made.id) };
     }
 
     /** The menu's New context, as the person: Pi there no longer sees what came before; everyone still can. */

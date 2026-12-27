@@ -90,7 +90,7 @@ import { expandCreatorCommand } from "./creator-commands.ts";
 import { BUILDER_EXTENSION } from "./extension-builder.ts";
 import { clientKey, ownRequest, requestFor, requestPerson } from "./requests.ts";
 import { type Resend, resendContent, resendRequest, ResendTask, userContent } from "./resend.ts";
-import { whyUnanswered } from "./subagent-runs.ts";
+import { asSessionAgent, whyUnanswered } from "./subagent-runs.ts";
 import { wantsTitle, writeTitle } from "./titles.ts";
 import {
     createWorktree,
@@ -2490,7 +2490,7 @@ export class Commands {
      * latest), as an edit's fork does, but sending nothing: for `session_fork`, to get a session past a message that
      * stopped it (PP-99).
      */
-    async forkBefore(id: ConversationId, user: User, nth: number): Promise<{ id: ConversationId }> {
+    async forkBefore(id: ConversationId, user: User, nth: number, title?: string): Promise<{ id: ConversationId }> {
         this.#requireForkable(id, user);
 
         if (!Number.isInteger(nth) || nth < 1) {
@@ -2514,8 +2514,123 @@ export class Commands {
         ).items[0];
 
         return {
-            id: await this.#branch(id, user, { at: previous?.id as unknown as number | undefined, label: "fork", worktree: false }),
+            id: await this.#branch(id, user, {
+                at: previous?.id as unknown as number | undefined,
+                label: "fork",
+                worktree: false,
+                ...(title === undefined || title.trim() === "" ? {} : { title: title.trim().slice(0, MAX_TITLE) }),
+            }),
         };
+    }
+
+    /**
+     * A new session with the whole history of a session or a subagent, to its end (PP-697): nothing is lost, its last
+     * answer included; `title` names it. Refused while it works (the owner's decision: no settled point is guessed), as
+     * its run goes on there and its newest entry may be a call still waiting for its result. A subagent becomes an
+     * ordinary session (`#split`); a session's fork is as `fork`'s. The original stays as it is.
+     */
+    async forkToEnd(id: ConversationId, user: User, request: { title?: unknown }): Promise<{ id: ConversationId }> {
+        const app = this.#app;
+        const subagent = this.#requireForkable(id, user, true);
+        const title = optionalText(request.title, "title")?.trim().slice(0, MAX_TITLE) || undefined;
+
+        if (app.isBusy(id) && subagent === undefined) {
+            throw new HttpError(409, "The session is working: wait until it is idle, or stop it, then fork it.");
+        }
+
+        if (app.isBusy(id)) {
+            throw new HttpError(409, `The subagent ${subagent!.name} is working: wait until it is idle, or stop it, then fork it.`);
+        }
+
+        const last = (await (await app.conversation(id)).entries({}, 1, undefined, context)).items[0];
+        const at = last === undefined ? undefined : Number(last.id);
+
+        if (subagent === undefined) {
+            // The agent as it is now: a fork rewinds it to its entry, before a model picked since.
+            const source = await app.agentState(id);
+            const agent: AgentChange = {
+                ...(source?.model === undefined ? {} : { model: source.model }),
+                ...(source?.thinkingLevel === undefined ? {} : { thinkingLevel: source.thinkingLevel }),
+            };
+
+            return { id: await this.#branch(id, user, { at, label: "fork", agent, worktree: false, ...(title === undefined ? {} : { title }) }) };
+        }
+
+        if (at === undefined) {
+            throw new HttpError(400, `The subagent ${subagent.name} has no history yet.`);
+        }
+
+        return { id: await this.#split(id, user, subagent.name, at, title) };
+    }
+
+    /**
+     * A subagent made a session of its own (PP-697): a fork of its conversation through `at`, listed as a session, in its
+     * folder (a machine's, its own worktree), on its model and thinking level, with its tools, its full context (a
+     * compaction's summary too), the library items it had pinned to it, and its session's own system prompt. Its agent
+     * loses what makes it a subagent (`asSessionAgent`): it runs with its session's Instructions for Pi, and reports to
+     * nobody. The subagent stays its session's, as it was.
+     */
+    async #split(id: ConversationId, user: User, name: string, at: number, title: string | undefined): Promise<ConversationId> {
+        const app = this.#app;
+        const root = app.rootOf(id);
+        const rootTitle = app.sessionMeta(root)?.title ?? "New session";
+        const named = title ?? `${rootTitle} · ${name}`.slice(0, MAX_TITLE);
+        const cwd = app.cwdOf(id);
+        const instructions = (await app.agentState(root))?.instructions;
+        // Its agent as it is now: a fork rewinds it to its entry, before a model or level set since.
+        const current = structuredClone((await app.harness.snapshot(AgentDoc, id, context)) ?? {}) as Record<string, unknown>;
+        const prompt = await app.harness.snapshot(SystemPromptDoc, root, context);
+        const now = Date.now();
+        const forked = await (
+            await app.conversation(id)
+        ).fork(
+            at as unknown as EntryId,
+            {
+                ownership: { kind: "ownerless" },
+                init: async (tx, made) => {
+                    const sessions = await tx.doc(SessionsDoc);
+
+                    sessions.items[String(made)] = {
+                        cwd,
+                        title: named,
+                        createdAt: now,
+                        updatedAt: now,
+                        createdBy: user.id,
+                        forkedFrom: { id: Number(id), entryId: at },
+                    };
+                    const agent = await tx.doc(AgentDoc, made);
+                    const fields = agent as Record<string, unknown>;
+
+                    for (const key of Object.keys(fields)) {
+                        if (!Object.hasOwn(current, key)) {
+                            delete fields[key];
+                        }
+                    }
+
+                    Object.assign(fields, current);
+                    asSessionAgent(agent, instructions);
+                    // Its chat is the subagent's conversation's, not this one's.
+                    (await tx.doc(ChatDoc, made)).messages.splice(0);
+
+                    if (prompt !== undefined && Object.keys(prompt).length > 0) {
+                        Object.assign(await tx.doc(SystemPromptDoc, made), structuredClone(prompt));
+                    }
+                },
+            },
+            context,
+        );
+
+        // The library items it had through its session or board, pinned to the new session itself.
+        for (const item of app.libraryPinned(id)) {
+            if (item.pin.scope !== "all") {
+                app.library.setPin(item.kind, item.name, { scope: "session", target: String(forked.id) }, true);
+            }
+        }
+
+        await app.collab.activity(forked.id, user, `made this a session of its own from the subagent “${name}” of “${rootTitle}”`, false);
+        await app.collab.activity(id, user, `made “${named}” a session of its own from this subagent`, false);
+
+        return forked.id;
     }
 
     /**
@@ -2636,8 +2751,11 @@ export class Commands {
         return { id: forked };
     }
 
-    /** Forks are new sessions: who may start one may fork, from a session they can see. */
-    #requireForkable(id: ConversationId, user: User): void {
+    /**
+     * Forks are new sessions: who may start one may fork, from a session they can see. With `subagents`, a subagent of
+     * such a session too (PP-697): answers its name then.
+     */
+    #requireForkable(id: ConversationId, user: User, subagents = false): { name: string } | undefined {
         const app = this.#app;
 
         app.requireSee(user, id);
@@ -2647,14 +2765,24 @@ export class Commands {
             throw new HttpError(403, "You were invited to one session and cannot start new ones.");
         }
 
-        if (app.sessionMeta(id) === undefined) {
-            throw new HttpError(400, "Only sessions can be forked");
-        }
-
         // A fork would carry PiP's tools and none of PiP: they act as PiP's person, which a fork is not.
-        if (app.sessionMeta(id)?.pip !== undefined) {
+        if (app.sessionMeta(app.rootOf(id))?.pip !== undefined) {
             throw new HttpError(400, "PiP's conversation cannot be forked. Start fresh instead.");
         }
+
+        if (app.sessionMeta(id) !== undefined) {
+            return undefined;
+        }
+
+        const parent = app.parentOf(id);
+        // A subagent, retired ones too; not a `/better` helper, which is no subagent.
+        const found = !subagents || parent === undefined ? undefined : app.subagentsOf(parent).findLast((each) => each.conversationId === id);
+
+        if (found === undefined) {
+            throw new HttpError(400, subagents ? "Only sessions and subagents can be forked" : "Only sessions can be forked");
+        }
+
+        return { name: found.name };
     }
 
     /**
@@ -2670,13 +2798,15 @@ export class Commands {
             agent?: AgentChange;
             worktree: boolean;
             resend?: Resend;
+            /** Its title, in place of the source's with `label`. */
+            title?: string;
         },
     ): Promise<ConversationId> {
         const app = this.#app;
         const meta = app.sessionMeta(id)!;
         const source = await app.agentState(id);
         const sourceTitle = meta.title ?? "New session";
-        const title = `${sourceTitle} · ${branch.label}`.slice(0, MAX_TITLE);
+        const title = branch.title ?? `${sourceTitle} · ${branch.label}`.slice(0, MAX_TITLE);
 
         return this.#inPlace(source?.cwd ?? meta.cwd, branch.worktree, title, (place) =>
             this.#fork(id, user, { ...branch, title, sourceTitle, place }),

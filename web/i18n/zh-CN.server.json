@@ -988,5 +988,9 @@
     "Stealth is on or off.": "隐身为 on 或 off。",
     "A site's {1} is a whole number from {2} to {3}, or none for the default.": "网站的 {1} 是 {2} 到 {3} 的整数，或用 none 取默认值。",
     "Site tools use the owner's own accounts: only the owner approves them.": "站点工具使用所有者自己的账号：只有所有者能批准。",
-    "Site tools are on or off.": "站点工具为 on 或 off。"
+    "Site tools are on or off.": "站点工具为 on 或 off。",
+    "The session is working: wait until it is idle, or stop it, then fork it.": "会话正在工作：请等它空闲，或先停止它，再分叉。",
+    "The subagent {1} is working: wait until it is idle, or stop it, then fork it.": "子代理 {1} 正在工作：请等它空闲，或先停止它，再分叉。",
+    "The subagent {1} has no history yet.": "子代理 {1} 还没有历史。",
+    "Only sessions and subagents can be forked": "只有会话和子代理可以分叉"
 }

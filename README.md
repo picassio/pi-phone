@@ -40,6 +40,8 @@ Each line links to its part of [docs/features.md](docs/features.md), which has t
 ### Subagents, context and cost
 - Subagents run on the model you pick, report their step and minutes left, and can work in a git worktree of their own.
   [Subagents](docs/features.md#subagents-compaction-and-the-prompt-cache)
+- A subagent can become a session of its own, with its whole history (its menu's **Make it a session**, or Pi's
+  `session_fork`). [Other sessions](docs/features.md#plan-mode-schedules-and-other-sessions)
 - Compaction at a share of the context you set; `compact_self` before a long wait; a 1-hour prompt cache; a keeper that
   holds the 5-minute cache warm during long tool calls. [Compaction and cache](docs/features.md#subagents-compaction-and-the-prompt-cache)
 - Spend by person and session, with limits. Plan usage for Claude, Codex, Copilot and Google Antigravity accounts,

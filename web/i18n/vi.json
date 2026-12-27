@@ -4401,5 +4401,10 @@
     "Site tools use the owner's accounts: only they approve this. You can deny it.": "Site tool dùng tài khoản của chủ: chỉ chủ duyệt việc này. Bạn có thể từ chối.",
     "Make version {to} of {site}'s pack current?": "Dùng lại version {to} của pack {site}?",
     "Signers": "Signer",
-    "Each is a script of the pack's, shown whole below. It runs in the site's page at each call, never in the app.": "Mỗi signer là một script của pack, hiện đầy đủ bên dưới. Nó chạy trong trang của site mỗi lần gọi, không bao giờ chạy trong app."
+    "Each is a script of the pack's, shown whole below. It runs in the site's page at each call, never in the app.": "Mỗi signer là một script của pack, hiện đầy đủ bên dưới. Nó chạy trong trang của site mỗi lần gọi, không bao giờ chạy trong app.",
+    "Make it a session": "Tách thành phiên riêng",
+    "with its whole history": "giữ toàn bộ lịch sử",
+    "A new session with this subagent's whole history, in its folder, on its model, with its tools. It no longer reports to the session it worked for; the subagent stays as it is. Not while it works: wait, or stop it.": "Một phiên mới với toàn bộ lịch sử của subagent này, trong thư mục của nó, cùng mô hình và công cụ. Phiên mới không còn báo cáo cho phiên mà subagent làm việc cho; subagent vẫn giữ nguyên. Không làm được khi nó đang chạy: hãy chờ, hoặc dừng nó.",
+    "Opened the new session. The subagent is unchanged.": "Đã mở phiên mới. Subagent giữ nguyên.",
+    "From the subagent {name} of {title}": "Từ subagent {name} của {title}"
 }

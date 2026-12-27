@@ -268,7 +268,12 @@ export class SessionSearch {
             grew = false;
 
             for (const [key, meta] of catalogue) {
-                if (meta.forkedFrom !== undefined && roots.has(meta.forkedFrom.id) && !roots.has(Number(key))) {
+                // A fork of one of its subagents (PP-697) is the session's too.
+                if (
+                    meta.forkedFrom !== undefined &&
+                    roots.has(Number(this.#app.rootOf(meta.forkedFrom.id as unknown as ConversationId))) &&
+                    !roots.has(Number(key))
+                ) {
                     roots.add(Number(key));
                     grew = true;
                 }

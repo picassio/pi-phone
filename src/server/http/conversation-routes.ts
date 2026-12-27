@@ -524,6 +524,11 @@ export async function conversationRoutes(
         return json(response, 200, await app.commands.fork(id, user, await readJson(request)));
     }
 
+    // The whole history to its end, as a new session; a subagent's: "Make it a session" (PP-697).
+    if (third === "fork-end" && method === "POST") {
+        return json(response, 200, await app.commands.forkToEnd(id, user, await readJson(request)));
+    }
+
     if (third === "resend" && method === "POST") {
         return json(response, 200, await app.commands.resend(id, user, await readJson(request)));
     }

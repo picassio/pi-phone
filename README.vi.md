@@ -44,6 +44,8 @@ Mỗi dòng dẫn tới mục tương ứng trong [docs/features.md](docs/featur
 ### Subagent, ngữ cảnh và chi phí
 - Subagent chạy trên mô hình được chọn, báo bước đang làm và số phút còn lại, và có thể làm trong git worktree riêng.
   [Subagent](docs/features.md#subagents-compaction-and-the-prompt-cache)
+- Một subagent có thể tách thành phiên riêng, giữ toàn bộ lịch sử (menu của nó › **Tách thành phiên riêng**, hoặc
+  `session_fork` của Pi). [Các phiên khác](docs/features.md#plan-mode-schedules-and-other-sessions)
 - Nén ngữ cảnh ở mức phần trăm tự đặt; `compact_self` trước khi chờ lâu; prompt cache 1 giờ; giữ cache 5 phút còn
   ấm trong lúc công cụ chạy lâu. [Nén và cache](docs/features.md#subagents-compaction-and-the-prompt-cache)
 - Chi tiêu theo người và theo phiên, có hạn mức. Mức dùng gói của tài khoản Claude, Codex, Copilot, Google Antigravity,

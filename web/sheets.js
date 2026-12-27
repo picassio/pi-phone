@@ -60,7 +60,7 @@ import { LibrarySessionSheet } from "./library.js";
 import { WorktreeSheet } from "./sheets/worktree.js";
 import { TrustSheet } from "./trust.js";
 import { addLayer, goBack, removeLayer } from "./back.js";
-import { actions, api, signOut, store } from "./store.js";
+import { actions, api, navigate, notify, signOut, store } from "./store.js";
 import { Boundary, html, Icon, SheetBack, SheetInfo, usePresence } from "./ui.js";
 import { t } from "./i18n.js";
 
@@ -430,6 +430,25 @@ function sheetBody(sheet) {
                 button=${t("Start a new context")}
                 submit=${(value) => actions.reset(value)}
             />`;
+            break;
+        // A subagent made a session of its own (PP-697): its whole history, to its end; the subagent stays as it is.
+        case "split-subagent":
+            body =
+                view.conversation?.kind === "subagent"
+                    ? html`<${TextSheet}
+                          title=${t("Make it a session")}
+                          hint=${t("A new session with this subagent's whole history, in its folder, on its model, with its tools. It no longer reports to the session it worked for; the subagent stays as it is. Not while it works: wait, or stop it.")}
+                          label=${t("Title")}
+                          initial=${`${store.state.sessions.find((each) => each.id === view.conversation.parent)?.title ?? t("New session")} · ${view.conversation.subagentName ?? view.conversation.title}`}
+                          button=${t("Make it a session")}
+                          submit=${async (value) => {
+                              const made = await actions.forkEnd(value);
+
+                              navigate(made.id);
+                              notify("info", t("Opened the new session. The subagent is unchanged."));
+                          }}
+                      />`
+                    : null;
             break;
         case "instructions":
             body = html`<${TextSheet}
