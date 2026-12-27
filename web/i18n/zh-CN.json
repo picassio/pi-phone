@@ -4421,5 +4421,10 @@
     "Site tools use the owner's accounts: only they approve this. You can deny it.": "站点工具使用所有者的账号：只有所有者能批准。你可以拒绝。",
     "Make version {to} of {site}'s pack current?": "把 {site} 的站点包切回第 {to} 版？",
     "Signers": "签名脚本",
-    "Each is a script of the pack's, shown whole below. It runs in the site's page at each call, never in the app.": "每个都是站点包自带的脚本，完整内容见下方。每次调用时它在站点的页面中运行，绝不在 app 中运行。"
+    "Each is a script of the pack's, shown whole below. It runs in the site's page at each call, never in the app.": "每个都是站点包自带的脚本，完整内容见下方。每次调用时它在站点的页面中运行，绝不在 app 中运行。",
+    "Make it a session": "拆分为独立会话",
+    "with its whole history": "保留全部历史",
+    "A new session with this subagent's whole history, in its folder, on its model, with its tools. It no longer reports to the session it worked for; the subagent stays as it is. Not while it works: wait, or stop it.": "一个包含此子代理全部历史的新会话，使用它的文件夹、模型和工具。新会话不再向它所服务的会话汇报；子代理保持不变。它工作时不能拆分：请等待，或先停止它。",
+    "Opened the new session. The subagent is unchanged.": "已打开新会话，子代理保持不变。",
+    "From the subagent {name} of {title}": "来自 {title} 的子代理 {name}"
 }

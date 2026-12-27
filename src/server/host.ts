@@ -926,6 +926,7 @@ export interface PocketHost {
         | "update"
         | "groups"
         | "checkRescue"
+        | "checkFork"
         | "fork"
         | "newContext"
         | "compact"

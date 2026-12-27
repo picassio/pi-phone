@@ -421,6 +421,17 @@ export function MenuSheet({ places = true }) {
             }
             ${session && steer && item("Rename", () => openSheet({ type: "rename" }))}
             ${
+                // A subagent made a session of its own, with its whole history (PP-697): who may start a session may.
+                conversation?.kind === "subagent" &&
+                conversation.subagentName &&
+                steer &&
+                !scoped() &&
+                html`<button class="list-item" data-part="split-subagent" onClick=${() => openSheet({ type: "split-subagent" })}>
+                    <span>${t("Make it a session")}</span>
+                    <span class="muted small">${t("with its whole history")}</span>
+                </button>`
+            }
+            ${
                 session &&
                 item(
                     isPinned(conversation.id) ? "Unpin from the top" : "Pin to the top",

@@ -4572,8 +4572,9 @@ export function Transcript() {
     const started = runStart(conversation.id, entries, busy);
     // Only a session this person can see is in their list.
     const { sessions, sessionsLoaded } = store.state;
+    // A subagent made a session of its own (PP-697): the session it was of.
     const source =
-        conversation.forkedFrom && sessions.find((each) => each.id === conversation.forkedFrom.id);
+        conversation.forkedFrom && sessions.find((each) => each.id === (conversation.forkedFrom.session ?? conversation.forkedFrom.id));
     // The last run failed with no answer that says so (its compaction failed, say): the line stays until a run starts
     // (PP-566, from pi-pocket #307). A failed answer after the newest message says it under itself already.
     const said = entries.findLast((entry) => entry?.kind === "assistant" || entry?.kind === "user")?.stopReason === "error";
@@ -4586,7 +4587,11 @@ export function Transcript() {
             ${
                 conversation.forkedFrom &&
                 sessionsLoaded &&
-                (source
+                (source && conversation.forkedFrom.subagent
+                    ? html`<button class="breadcrumb" data-part="split-from" onClick=${() => navigate(conversation.forkedFrom.id)}>
+                        <${Icon} name="fork" size=${16} /> ${t("From the subagent {name} of {title}", { name: conversation.forkedFrom.subagent, title: source.title ?? t("New session") })}
+                    </button>`
+                    : source
                     ? html`<button class="breadcrumb" onClick=${() => navigate(source.id)}>
                         <${Icon} name="fork" size=${16} /> ${t("Forked from {title}", { title: source.title ?? t("New session") })}
                     </button>`

@@ -168,6 +168,23 @@ test("the purge deletes a removed group's every row, its subagents' too, and kee
     database.close();
 });
 
+test("the purge keeps a removed session whose subagent became a session of its own (PP-697): the new session reads the subagent's entries", async (t) => {
+    const database = await schemaThree(folder(t));
+    const gone = conversation(database);
+    const subagent = conversation(database, { ownerTask: task(database, gone) });
+
+    entry(database, subagent, { kind: "pi.user" });
+    // The new session: ownerless, forked from the subagent.
+    const split = conversation(database, { parent: subagent });
+    const result = purgeConversations(database, { [gone]: [gone] });
+
+    assert.deepEqual(result.keptKeys, [String(gone)]);
+    assert.deepEqual(result.purgedKeys, []);
+    assert.equal(count(database, "SELECT count(*) AS n FROM entries WHERE conversation_id = ?", subagent), 1, "the subagent's entries stay");
+    assert.equal(count(database, "SELECT count(*) AS n FROM conversations WHERE id = ?", split), 1);
+    database.close();
+});
+
 test("slimming: tools' images before the newest head become a line naming the tool, the file and the size; nothing else changes", async (t) => {
     const database = await schemaThree(folder(t));
     const session = conversation(database);

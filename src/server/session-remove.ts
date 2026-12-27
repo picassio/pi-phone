@@ -222,10 +222,12 @@ export class SessionRemoval {
         return { path: worktree.path, branch: worktree.branch, state };
     }
 
-    /** Sessions forked from `id` that are still in the app. */
+    /** Sessions forked from `id` or one of its subagents (PP-697) that are still in the app. */
     #forks(id: ConversationId, catalogue: Readonly<Record<string, SessionMeta>>): number[] {
+        const app = this.#app;
+
         return Object.entries(catalogue)
-            .filter(([, meta]) => meta.forkedFrom?.id === Number(id))
+            .filter(([, meta]) => meta.forkedFrom !== undefined && app.rootOf(meta.forkedFrom.id as unknown as ConversationId) === id)
             .map(([key]) => Number(key));
     }
 

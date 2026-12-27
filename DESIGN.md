@@ -3363,6 +3363,23 @@ so Pi changes them through the settings tools; "the last session" is the one the
   first; the session menu's Other sessions sheet); what is read is fenced as data. Why a run failed is read there
   too (PP-499): the model's context leaves failed answers out, so `session_read` and `session_wait` take the newest
   answer's `errorMessage` from the entries when it failed and no message from people came after it. No panel, no follows, no repository watches.
+  - **A subagent made a session, and forks to the end** (PP-697): `session_fork` without `message` forks to the
+    newest entry, nothing lost (`commands.forkToEnd`, also `POST c/:id/fork-end` and a subagent's Menu › Make it a
+    session, on a sheet that names the title); a session forks so as `fork` does, a subagent (one of `subagentsOf` its
+    parent, retired too, not a `/better` helper) through `#split`: an ownerless fork of its conversation, listed with
+    `forkedFrom: { id: subagent, entryId }`, in its folder (its own worktree stays nobody's to remove: no `worktree` in
+    the meta), on its model, thinking level and tool list, with its library items (session or board pins) pinned to
+    the new session and its session's `SystemPromptDoc` copied. `asSessionAgent` (`subagent-runs.ts`) takes what makes
+    it a subagent out of `pi.agent`: "You are the subagent …" becomes the session's Instructions for Pi (or none),
+    `pocket-subagents` and agent teams are no longer left out, `subagent_step` goes. Its `SubagentsDoc` starts empty
+    and no reporter knows it, so it reports to nobody. **While it works it is refused** (the owner's choice between
+    refusing and forking the last settled point): its newest entry may be a call without its result, so the card is
+    never raised (`checkFork`), and this session forking itself to its end, on that very call, is told to fork before a
+    message instead. With `message`, a subagent is refused: it forks to its end only. Who may start a session may do
+    it (a guest invited to one session may not), of a subagent of a session they see. What reads its history follows
+    `forkedFrom` up to the subagent's session: the purge keeps that session's rows (the fork's `parent` is the subagent,
+    owned by it), its removal waits (`stays: "fork"`), the session search counts the new session as its fork, and the
+    new session's banner says "From the subagent … of …". `test/subagent-split.test.ts`, `subagent-split-ui.test.ts`.
   In the list, a session whose linked sessions (`linkedFrom`, at any depth) are at work (a run, a limit wait, working
   subagents) shows the working square with "Its linked sessions are working" (PP-337, from pi-pocket 0.28.0;
   `linkedAtWork` in `web/sessions.js`): it waits for their reports. pi-phone has no Priority tab to move it to Working.
