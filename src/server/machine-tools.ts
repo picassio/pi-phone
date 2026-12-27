@@ -214,7 +214,7 @@ const CU_MACOS = "driver-v7-pp.1";
 
 /**
  * The computer-use drivers (PP-688, PP-690): badlogic's pi-roam-computer-use (MIT), built and released by our fork's
- * GitHub Actions (`picassio/pi-roam-computer-use`, FORK.md there): Windows' in Rust (reads while locked, the owner's
+ * GitHub Actions (`picassio/pi-roam-computer-use`, a GitHub fork of badlogic's; PI-PHONE.md there lists our patches and how to take upstream): Windows' in Rust (reads while locked, the owner's
  * decision of 2026-12-27), macOS' in Swift (one file for both kinds of Mac). pi-phone speaks their protocol
  * (`docs/protocol.md` there) over the machine's connection. Each OS has its driver's own release tag (`says`); `version`
  * names the set pi-phone takes, raised whenever either changes. The wrapper checks the sha256 before every start; on

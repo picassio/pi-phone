@@ -3112,9 +3112,14 @@ so Pi changes them through the settings tools; "the last session" is the one the
     desktop session on Linux" beside it in every list. Computer control (`computer-control.ts`) runs `ocu mcp`.
     **Computer use driver** (PP-690, `CU_DRIVER_TOOL`, `cu-driver`, `optIn` until PP-692 moves computer use onto it):
     badlogic's pi-roam-computer-use drivers (MIT), built and released by our fork's GitHub Actions
-    (picassio/pi-roam-computer-use, FORK.md there; tags `driver-windows-v<n>-pp.<m>`, `driver-v<n>-pp.<m>` for macOS,
-    later `driver-linux-v<n>`, each published as a pre-release with its `.sha256` after CI's fmt, clippy, tests and the
-    built driver's hello check). windows-x64 (and arm64, the x64 build emulated) and darwin (one universal file), each
+    (picassio/pi-roam-computer-use, a GitHub fork of badlogic's: our changes reach `main` by small pull requests and
+    upstream is merged, never rebased on; PI-PHONE.md there lists each patch with its commits, why, and whether it went
+    upstream, and how to take upstream (merge or Sync fork, then raise tags and SHA-256). Tags
+    `driver-windows-v<n>-pp.<m>`, `driver-v<n>-pp.<m>` for macOS, later `driver-linux-v<n>`, each published as a
+    pre-release with its `.sha256` after CI's fmt, clippy, tests and the built driver's hello check; its notes name the
+    upstream tag (the tag without `-pp.<m>`) and that tag's commit. A weekly workflow (`pi-phone-upstream.yml`) opens or
+    updates one issue "Sync upstream" when upstream has commits or a newest driver tag not merged, or merged and not
+    released; it never merges). windows-x64 (and arm64, the x64 build emulated) and darwin (one universal file), each
     asset with its own tag in `says`; `version` (`pp.1`) names the set and rises when either changes. Fork patch: the
     Windows driver answers `apps`, `tree` and `screenshot` while locked, marked `locked: true`, and refuses acting (the
     owner's decision of 2026-12-27; upstream refuses all but status). `pinnedStart`: the wrapper checks the sha256
