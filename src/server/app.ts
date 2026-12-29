@@ -171,6 +171,7 @@ import { SessionFeed } from "./session-feed.ts";
 import { type DropInData, ExtensionData } from "./extension-data.ts";
 import { SessionSearch } from "./session-search.ts";
 import { SessionRemoval } from "./session-remove.ts";
+import { SessionRoutes } from "./session-routes.ts";
 import { maintainAtStart, StorageCleanup } from "./storage-cleanup.ts";
 import { APP_DATABASE, moveAppTables } from "./app-database.ts";
 import { ExtensionSessions } from "./extension-sessions.ts";
@@ -250,7 +251,7 @@ import { InterviewHelpers } from "./interview-helpers.ts";
 import { checkDraft, type Interview, InterviewsDoc } from "./interviews.ts";
 import type { JsonValue } from "@earendil-works/chord/json";
 import { ANSWER_KEY, MAX_ANSWER_STATE_BYTES, MAX_ANSWER_STATES, OpenUiStateDoc } from "./openui.ts";
-import { type ApprovalAnswer, type ApprovalRequest, Approvals, type PocketHost, type RelayProfileForm, type WebAccess } from "./host.ts";
+import { type ApprovalAnswer, type ApprovalRequest, Approvals, type DocumentsProvider, type PocketHost, type RelayProfileForm, type WebAccess } from "./host.ts";
 import { pendingApprovalsFor } from "./pending-approvals.ts";
 import { TurnNotes } from "./turn-notes.ts";
 import { leaveOutRefusedTurn, markRefusals } from "./refusals.ts";
@@ -946,6 +947,8 @@ export class PocketApp {
     readonly sessionSearch: SessionSearch;
     /** Archived sessions removed for good, and the database's cleanup at a start (PP-573). */
     readonly sessionRemoval = new SessionRemoval(this);
+    /** Lines between sessions that carry messages, with answers back along them (PP-702, `session-routes.ts`). */
+    readonly sessionRoutes: SessionRoutes;
     readonly storageCleanup = new StorageCleanup(this);
     /** Ordinary sessions extensions start (`extension-sessions.ts`, PP-380: `host.sessions.start`). */
     readonly extensionSessions = new ExtensionSessions(this);
@@ -1036,6 +1039,7 @@ export class PocketApp {
         this.#clockCheckMs = options.clockCheckMs ?? 30_000;
         this.dataDir = options.dataDir;
         this.#extensionData = new ExtensionData(options.dataDir);
+        this.sessionRoutes = new SessionRoutes(this, options.dataDir);
         this.defaultCwd = options.defaultCwd;
         this.supervised = options.supervised;
         this.gateway = options.gateway === true;
@@ -2080,6 +2084,19 @@ export class PocketApp {
                 choose: (model) => this.setDocsImageModel(this.#person(this.config.users.find((user) => user.role === "owner")!.id), model),
                 describe: (mime, data, prompt) => this.describeImage(mime, data, prompt),
             },
+            documents: {
+                provide: (documents) => {
+                    this.#documents = documents;
+
+                    return () => {
+                        if (this.#documents === documents) {
+                            this.#documents = undefined;
+                        }
+                    };
+                },
+                scopes: async (person) => await this.#documentsFor(person).scopes(),
+                call: async (person, scope, method, args) => await this.#documentsFor(person).call(String(scope), String(method), Array.isArray(args) ? args : []),
+            },
             modelProblem: (ref, fresh) => this.providers.problem(ref, fresh),
             requesterOf: (conversationId) => this.attribution.requesterOf(conversationId),
             roleOf: (personId) => this.config.userById(personId)?.role,
@@ -2472,6 +2489,8 @@ export class PocketApp {
         // The last cleanup's purge, said in `pocket.deleted`; removals a stop cut short, finished (PP-573).
         await this.storageCleanup.syncLast().catch((error: unknown) => this.log(`storage: the last cleanup not recorded: ${describe(error)}`));
         void this.sessionRemoval.resume().catch((error: unknown) => this.log(`storage: removals not finished: ${describe(error)}`));
+        // Messages along lines that wait for their turn or their answer (PP-702).
+        this.sessionRoutes.start();
         // Idle sessions' captures into the wiki, from now on.
         this.paraCapture.start();
         // The session search's index (PP-588): opened now, built in small batches once the app has settled.
@@ -8297,6 +8316,22 @@ export class PocketApp {
         return user;
     }
 
+    /** The documents the Documents extension handed over (`host.documents.provide`), while it is on. */
+    #documents: DocumentsProvider | undefined;
+
+    /** Documents for a drop-in, for a person (PP-702): this pi-phone's person only, as the Documents page has it. */
+    #documentsFor(person: string): DocumentsProvider {
+        if (this.#person(person).role !== "owner") {
+            throw new HttpError(403, "Documents are this pi-phone's person's.");
+        }
+
+        if (this.#documents === undefined) {
+            throw new HttpError(409, "Documents are not running: turn on Documents in Settings › Extensions.");
+        }
+
+        return this.#documents;
+    }
+
     /** Sign one device out: the owner any, others only their own. Its tabs close; the phone's app signs in again. */
     signOutDevice(viewer: User, id: string): void {
         const device = this.config.deviceById(id);
@@ -10862,6 +10897,7 @@ export class PocketApp {
             this.#antigravity.close();
             // First: a look at idle sessions that fired while the rest closes read a closed storage ("Session is closed").
             this.paraCapture.stop();
+            this.sessionRoutes.close();
             // The session search's build stops, its batch that runs ends, before the storage closes (PP-588).
             const searchClosed = this.sessionSearch.close();
             this.mediaSync.close();

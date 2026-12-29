@@ -9,6 +9,7 @@ import type { ConversationId } from "@earendil-works/pi-durable";
 import type { PocketApp, SubagentEntry } from "./app.ts";
 import type { User } from "./config.ts";
 import { parsePlace } from "./places.ts";
+import type { RouteEvent } from "./session-routes.ts";
 
 /** What a session or a subagent is doing, in a word. */
 export type SessionState =
@@ -42,6 +43,8 @@ export type SessionEntry = {
     state: SessionState;
     /** What it waits for: Pi's questions' title, or the call waiting for approval. */
     waitingFor?: string;
+    /** Pi's questions it waits on (PP-702: answered from the Grid): the conversation that asks (it or a subagent) and the call. */
+    interview?: { conversationId: number; callId: string };
     failure?: string;
     /** The step a subagent said it is at, and when it said it. */
     step?: { text: string; at: number; eta?: number };
@@ -88,7 +91,9 @@ export function checkScope(scope: unknown): SessionScope {
 }
 
 type Item = ReturnType<PocketApp["sessions"]>[number];
-type Listener = { person: string; event: "changed" | "removed" | "sent"; run: (value: unknown) => void; scope: SessionScope; last: Map<number, string> };
+/** What a drop-in may hear: entries changed or removed, a message between sessions, the lines that carry messages (PP-702). */
+export type FeedEvent = "changed" | "removed" | "sent" | "routes";
+type Listener = { person: string; event: FeedEvent; run: (value: unknown) => void; scope: SessionScope; last: Map<number, string> };
 
 /** How long a message between sessions is kept, and how many at most. */
 export const SEND_KEEP_MS = 30 * 60_000;
@@ -217,6 +222,17 @@ export class SessionFeed {
                     ? item.archived !== true && !(item.group?.id.startsWith("project:") === true)
                     : item.archived !== true && item.group?.id === `project:${String(scope)}`;
         const chosen = items.filter(wanted);
+        // The oldest of Pi's questions each session waits on, there or in a subagent of it.
+        const interviews = new Map<number, { conversationId: number; callId: string; at: number }>();
+
+        for (const request of app.approvals.all()) {
+            const root = Number(app.rootOf(request.conversationId));
+            const known = interviews.get(root);
+
+            if (request.form?.type === "interview" && (known === undefined || known.at > request.createdAt)) {
+                interviews.set(root, { conversationId: Number(request.conversationId), callId: request.form.callId, at: request.createdAt });
+            }
+        }
         const entries: SessionEntry[] = chosen.map((item) => {
             const { path, machineId } = parsePlace(item.cwd);
             const machine = machineId === undefined ? undefined : app.places.machineOf(item.cwd)?.name;
@@ -241,6 +257,7 @@ export class SessionFeed {
                 ...(startedFrom === undefined ? {} : { startedFrom }),
                 state: sessionState(item, now),
                 ...(item.asks !== undefined ? { waitingFor: item.asks } : item.approval !== undefined ? { waitingFor: `${item.approval.tool} ${item.approval.subject}`.trim() } : {}),
+                ...(interviews.has(item.id) ? { interview: { conversationId: interviews.get(item.id)!.conversationId, callId: interviews.get(item.id)!.callId } } : {}),
                 ...(failure === undefined ? {} : { failure }),
                 ...(line === undefined || line.text === "" ? {} : { lastLine: line.text }),
                 createdAt: item.createdAt,
@@ -350,6 +367,28 @@ export class SessionFeed {
     }
 
     /**
+     * The lines that carry messages changed (`ends` null: each listener hears the lines, cuts and held sessions it sees),
+     * or a message along one did (`ends`: its two sessions; heard by whoever sees both).
+     */
+    routed(event: RouteEvent, ends: readonly [number, number] | number[] | null): void {
+        for (const listener of this.#listeners) {
+            const user = listener.event === "routes" ? this.#app.config.userById(listener.person) : undefined;
+
+            if (user === undefined) {
+                continue;
+            }
+
+            if (ends === null) {
+                const { lines, cuts, held } = this.#app.sessionRoutes.view(user, 1);
+
+                safely(() => listener.run({ kind: "lines", lines, cuts, held }));
+            } else if (ends.every((id) => this.#app.canSee(user, id as unknown as ConversationId))) {
+                safely(() => listener.run(event));
+            }
+        }
+    }
+
+    /**
      * The end of the last answer of each of `ids` (sessions `user` sees), redacted: read from its context the first
      * time, then kept until its next run ends. Up to `LINES_AT_ONCE`, one after the other.
      */
@@ -384,12 +423,13 @@ export class SessionFeed {
     /**
      * Hear changes: `changed` with an entry each time one changes (or comes), `removed` with `{ id }` when one goes from
      * what the person sees (removed, archived out of scope, or no longer theirs to see), `sent` with each message between
-     * sessions they see both ends of. Answers how to stop.
+     * sessions they see both ends of, `routes` with the lines that carry messages as they change and each message along
+     * them (PP-702, `session-routes.ts`), of the sessions they see. Answers how to stop.
      */
-    on(user: User, event: "changed" | "removed" | "sent", run: (value: unknown) => void, scope?: SessionScope): () => void {
+    on(user: User, event: FeedEvent, run: (value: unknown) => void, scope?: SessionScope): () => void {
         const listener: Listener = { person: user.id, event, run, scope, last: new Map() };
 
-        if (event !== "sent") {
+        if (event === "changed" || event === "removed") {
             for (const entry of this.list(user, scope)) {
                 listener.last.set(entry.id, JSON.stringify(entry));
             }
@@ -412,7 +452,7 @@ export class SessionFeed {
         const lists = new Map<string, { entry: SessionEntry; json: string }[]>();
 
         for (const listener of this.#listeners) {
-            if (listener.event === "sent") {
+            if (listener.event === "sent" || listener.event === "routes") {
                 continue;
             }
 
