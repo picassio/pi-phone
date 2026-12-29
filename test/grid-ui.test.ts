@@ -240,12 +240,27 @@ test("large cards as Kurowire's: a head with its part, model and state, the conv
         field.dispatchEvent(new Event("input", { bubbles: true }));
         return "true";
     `);
-    // The keyboard takes the lower half of the screen: the card's message box stays in view above it.
+    // The keyboard takes the lower half of the screen: the card's message box stays in view above it, also once the
+    // stage's own new size has come (it comes a moment after the visual viewport's, and moved the card back down once).
+    const aboveKeyboard = `const box = document.querySelector('[data-card="s${lead}"] [data-part="grid-card-composer"]').getBoundingClientRect(); const stage = document.querySelector(".grid-stage").getBoundingClientRect(); return JSON.stringify(stage.height < 400 && box.bottom <= stage.bottom && box.top >= 0);`;
+
     await page.setViewport({ ...VIEWPORTS.mobile, height: 420 });
-    await see(
-        `const box = document.querySelector('[data-card="s${lead}"] [data-part="grid-card-composer"]').getBoundingClientRect(); return JSON.stringify(box.bottom <= document.querySelector(".grid-stage").getBoundingClientRect().bottom && box.top >= 0);`,
-        "the message box above the keyboard",
-    );
+    await see(aboveKeyboard, "the message box above the keyboard")
+        .then(async () => {
+            // Still there a few frames on: nothing that came after moved it back.
+            await pause(300);
+            assert.equal(await inPage<boolean>(aboveKeyboard), true, "the message box stays above the keyboard");
+        })
+        .catch(async (error: unknown) => {
+            console.log(
+                "keyboard:",
+                await inPage<unknown>(`
+                    const box = document.querySelector('[data-card="s${lead}"] [data-part="grid-card-composer"]')?.getBoundingClientRect();
+                    return JSON.stringify({ box, stage: document.querySelector(".grid-stage").getBoundingClientRect(), active: document.activeElement?.tagName, viewport: [visualViewport.height, innerHeight], camera: document.querySelector(".grid-world").style.transform });
+                `),
+            );
+            throw error;
+        });
     await page.setViewport(VIEWPORTS.mobile);
     await click(`[data-card="s${lead}"] [data-part="grid-card-send"]`);
     await see(
