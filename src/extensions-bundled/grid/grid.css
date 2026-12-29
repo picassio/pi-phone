@@ -1886,8 +1886,13 @@
 }
 
 /* A large card has room for larger letters far out: its title still reads with every card of a big grid in view. */
-.grid-stage[data-far] .grid-card:is(.agent.open, .grid-cell) > .grid-card-far {
+.grid-stage[data-far] .grid-card.agent.open > .grid-card-far {
     font-size: min(calc(var(--grid-unzoom) * 13px), 56px);
+}
+
+/* A cell is shorter and says more ("3 subagents"): a little smaller, so its words keep inside it. */
+.grid-stage[data-far] .grid-card.grid-cell > .grid-card-far {
+    font-size: min(calc(var(--grid-unzoom) * 13px), 40px);
 }
 
 .grid-cell-goal {
