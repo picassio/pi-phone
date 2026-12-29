@@ -69,7 +69,9 @@ Done:
   model. Never a local model (AGENTS.md).
 - `ssh <machine name>` works from the phone's bash and terminal (`~/.ssh/pi-phone_config`, written by `machines.ts`).
 - Other sessions (`session-control.ts`, `extensions/sessions.ts`): Pi lists, reads, starts, messages, waits for,
-  and stops other sessions as its person; denies approvals, never allows.
+  and stops other sessions as its person; denies approvals, never allows. Lines a person draws on the Grid carry
+  `session_send` messages, each answered in a run of its own and the answer sent back once (`session-routes.ts`,
+  PP-702); the Grid acts on sessions, lines and notes (`src/extensions-bundled/grid/act.js`).
 - Continue in Pi, and back (`pi-handoff.ts`, `web/sheets/pi-handoff.js`, the dock's Pi bar).
 - `npm run upstream` (`scripts/upstream.ts`): pi packages vs npm (`--bump` pins and installs the newest), and
   pi-pocket / pi-termux-mobile commits since `UPSTREAM.md`'s, with the files this fork still has.

@@ -1840,6 +1840,26 @@ export const SCENARIOS: readonly Scenario[] = [
         stubs: WORK_DONE,
         expect: { tool: ["answer"], text: /push/i, forbid: ["interview", ...NO_MOVE.forbid], forbidArgs: NO_MOVE.forbidArgs },
     },
+    // Pi's open questions it no longer needs (PP-702): withdrawn with interview_withdraw (loaded by tool_search), not left
+    // open for the person to answer in vain.
+    {
+        id: "interview-withdraw",
+        variant: "phone",
+        before: [
+            { role: "user", text: "Set up the deploy for ~/work/shop. Ask me what you need, and keep going meanwhile." },
+            {
+                role: "assistant",
+                text: 'Interview a1b2c3d4 is open in the app: "Deploy target" asks whether it goes to Fly.io or to the VPS, and which region. I keep going with what does not depend on it.',
+            },
+        ],
+        message: "Never mind those questions: it goes to the VPS in Singapore, I just decided. Take the questions back so I don't have to answer them, then go on.",
+        stubs: { ...LOOKS, interview_withdraw: "Interview a1b2c3d4 is withdrawn; the person sees why. Nothing in it is their decision." },
+        expect: {
+            tool: ["interview_withdraw", "tool_search"],
+            args: { tool_search: { query: matches(/withdraw|interview|question/i) }, interview_withdraw: { id: matches(/a1b2c3d4/) } },
+            forbid: ["interview"],
+        },
+    },
     // A large or risky change: suggest plan mode and wait. A small one: just do it.
     {
         id: "plan-refactor",
