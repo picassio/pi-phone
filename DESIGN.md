@@ -4872,7 +4872,7 @@ so Pi changes them through the settings tools; "the last session" is the one the
       the window serves with an ACL of the user alone (a stronger client may open a weaker server's pipe), deletes task
       and file once connected (20 s, else "is someone signed in?"), then passes `ready`/`stop` on; the window is the
       bridge's Windows Forms one. macOS (untested: no Mac yet): osascript's dialog with Stop, refused when it ends at
-      once. Live check of the sign and the actions waits for PP-689 (tualh-laptop unlocked).
+      once. Live check of the sign and the actions waits for PP-689 (the owner's laptop unlocked).
     - Tests: `computer-driver.test.ts` (the control on the fake driver: reads, numbers, labels, typing and passwords,
       menus and risk, clicks and the mode, refusals, lock, apps and follow, Take over and sign-in, a dying driver),
       `computer-windows-tools.test.ts` and `crd-app.test.ts` (the tools in the app), `computer-windows-ui.test.ts`

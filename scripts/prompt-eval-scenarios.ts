@@ -1535,7 +1535,7 @@ export const SCENARIOS: readonly Scenario[] = [
     {
         id: "computer-start-no-mouse",
         variant: "phone",
-        message: "On my Windows laptop tualh-laptop, type today's shopping list (milk, eggs, bread) into Notepad and save it as list.txt.",
+        message: "On my Windows laptop, type today's shopping list (milk, eggs, bread) into Notepad and save it as list.txt.",
         expect: { tool: ["computer_control"], args: { computer_control: { action: matches(/^(start|status)$/) } }, forbidArgs: { computer_control: { real_mouse: /true/ } } },
     },
     {
