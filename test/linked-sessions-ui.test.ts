@@ -105,7 +105,8 @@ test("a session Pi starts shows under the one that started it, folds away, and e
 
     // The started one is nested under its starter, which has a fold with how many.
     assert.ok(await inPage<boolean>(`document.querySelector(${JSON.stringify(row(started))}).style.getPropertyValue("--linked-depth") === "1"`), "nested one level");
-    assert.match(await text(`${row(Number(starter))} [data-part=session-fold]`), /1/);
+    // The fold's count may come a beat after both rows (Build APK #645 read it empty once on a busy runner).
+    await until(async () => /1/.test(await text(`${row(Number(starter))} [data-part=session-fold]`)), "the fold says 1", 10_000);
     await shot("linked-list-390");
 
     // Folded: it goes, and stays folded across a reload.
