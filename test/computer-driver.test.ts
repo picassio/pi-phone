@@ -38,7 +38,7 @@ after(async () => {
     rmSync(root, { recursive: true, force: true });
 });
 
-const LAPTOP: ComputerMachine = { id: "w1", name: "laptop-01", platform: "windows", connected: true, tools: { "cu-driver": "pp.1" } };
+const LAPTOP: ComputerMachine = { id: "w1", name: "laptop-01", platform: "windows", connected: true, tools: { "cu-driver": "pp.2" } };
 const NOTEPAD = { label: "Untitled - Notepad", name: "Notepad" };
 const CALCULATOR = { label: "Calculator", name: "Calculator" };
 let count = 0;

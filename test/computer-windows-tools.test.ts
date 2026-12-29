@@ -58,7 +58,7 @@ before(async () => {
     });
     app = await openApp(scriptedModel(route), join(root, "computer-windows-data"), undefined, {
         computer: {
-            machines: () => [{ id: "w1", name: "laptop-01", platform: "windows", connected: true, tools: { "cu-driver": "pp.1" }, user: "Picassio" }],
+            machines: () => [{ id: "w1", name: "laptop-01", platform: "windows", connected: true, tools: { "cu-driver": "pp.2" }, user: "Picassio" }],
             launch: windows.launch,
             run: windows.run,
             writeFile: windows.writeFile,
@@ -111,7 +111,7 @@ test("status says what the driver says; an administrator's app is refused; start
         machineName: "laptop-01",
         platform: "windows",
         ocu: "",
-        driver: "pp.1",
+        driver: "pp.2",
         apps: [{ label: "Untitled - Notepad", name: "Notepad" }],
         minutes: 10,
         follow: false,

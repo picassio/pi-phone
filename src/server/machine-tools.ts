@@ -212,25 +212,30 @@ export const OCU_TOOL: ToolSpec = {
 const CU = "https://github.com/picassio/pi-roam-computer-use/releases/download";
 const CU_WINDOWS = "driver-windows-v2-pp.1";
 const CU_MACOS = "driver-v7-pp.1";
+const CU_LINUX = "driver-linux-v1";
 
 /**
  * The computer-use drivers (PP-688, PP-690): badlogic's pi-roam-computer-use (MIT), built and released by our fork's
  * GitHub Actions (`picassio/pi-roam-computer-use`, a GitHub fork of badlogic's; PI-PHONE.md there lists our patches and how to take upstream): Windows' in Rust (reads while locked, the owner's
- * decision of 2026-12-27), macOS' in Swift (one file for both kinds of Mac). pi-phone speaks their protocol
+ * decision of 2026-12-27), macOS' in Swift (one file for both kinds of Mac), and Linux's our own in Rust (PP-693: AT-SPI
+ * and X11, static, one file per architecture; it finds the user's desktop by itself when started over SSH). pi-phone
+ * speaks their protocol
  * (`docs/protocol.md` there) over the machine's connection. Each OS has its driver's own release tag (`says`); `version`
  * names the set pi-phone takes, raised whenever either changes. The wrapper checks the sha256 before every start; on
  * Windows the driver, started over SSH, brings itself into the signed-in desktop by a scheduled task of its own that runs
- * once and is deleted (no task or bridge of pi-phone's stays). Computer control on Windows and macOS runs on it (PP-692).
- * Opt-in: the lists offer it before a machine's system is known, and Linux has no build of it yet (PP-693); computer
- * control names it, and where to install it, when a Windows or Mac machine lacks it.
+ * once and is deleted (no task or bridge of pi-phone's stays). Computer control on Windows and macOS runs on it (PP-692);
+ * Linux's computer control stays on ocu until it moves to this driver. Opt-in: the lists offer it before a machine's
+ * system is known; computer control names it, and where to install it, when a Windows or Mac machine lacks it.
  */
 export const CU_DRIVER_TOOL: ToolSpec = {
     id: "cu-driver",
     name: "Computer use driver",
     command: "cu-driver",
-    version: "pp.1",
-    description: `The computer-use drivers of badlogic's pi-roam-computer-use (MIT), built by pi-phone's fork: ${CU_WINDOWS} on Windows, ${CU_MACOS} on macOS. Checked before every start.`,
-    size: "about 1 MB",
+    version: "pp.2",
+    description: `The computer-use drivers of badlogic's pi-roam-computer-use (MIT), built by pi-phone's fork: ${CU_WINDOWS} on Windows, ${CU_MACOS} on macOS, pi-phone's own ${CU_LINUX} on Linux (X11). Checked before every start.`,
+    size: "about 2 MB",
+    // The Linux driver works in a desktop session (X11 or Xvfb), not on Wayland.
+    desktop: true,
     optIn: true,
     pinnedStart: true,
     hello: true,
@@ -242,6 +247,9 @@ export const CU_DRIVER_TOOL: ToolSpec = {
         // One file for both kinds of Mac; untried on a Mac of the owner's (none yet).
         "darwin-arm64": { url: `${CU}/${CU_MACOS}/computer-use-driver-macos`, sha256: "de58d07a310fa1a145310f858c66f062e2967fbcfb5db9eebcf3443d510ac999", says: CU_MACOS },
         "darwin-x64": { url: `${CU}/${CU_MACOS}/computer-use-driver-macos`, sha256: "de58d07a310fa1a145310f858c66f062e2967fbcfb5db9eebcf3443d510ac999", says: CU_MACOS },
+        // Static (musl): any Linux with X11 and AT-SPI.
+        "linux-x64": { url: `${CU}/${CU_LINUX}/computer-use-driver-linux-x64`, sha256: "8bad6e31ddeed93d1c42d099b34438378b337418e65d385fae5a976b0d591ddc", says: CU_LINUX },
+        "linux-arm64": { url: `${CU}/${CU_LINUX}/computer-use-driver-linux-arm64`, sha256: "c4850ef7868b35482036666559ed33bfd70bb2e07c7f850e6f2c0057d3db5102", says: CU_LINUX },
     },
 };
 

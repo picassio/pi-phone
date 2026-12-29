@@ -3724,19 +3724,22 @@ so Pi changes them through the settings tools; "the last session" is the one the
     input at a point, and an `Error:` line, used as **ocu 1.1.2-pp.3** below), linux-x64,
     linux-arm64 and windows-x64, pinned to the release's SHA256SUMS; command `ocu`; `desktop: true` puts "needs a
     desktop session on Linux" beside it in every list. Computer control (`computer-control.ts`) runs `ocu mcp`.
-    **Computer use driver** (PP-690, `CU_DRIVER_TOOL`, `cu-driver`, `optIn`: no Linux build yet; computer control on
-    Windows and macOS runs on it since PP-692 and names it when missing):
+    **Computer use driver** (PP-690, `CU_DRIVER_TOOL`, `cu-driver`, `optIn`, `desktop`; computer control on Windows and
+    macOS runs on it since PP-692 and names it when missing; Linux's stays on ocu until it moves):
     badlogic's pi-roam-computer-use drivers (MIT), built and released by our fork's GitHub Actions
     (picassio/pi-roam-computer-use, a GitHub fork of badlogic's: our changes reach `main` by small pull requests and
     upstream is merged, never rebased on; PI-PHONE.md there lists each patch with its commits, why, and whether it went
     upstream, and how to take upstream (merge or Sync fork, then raise tags and SHA-256). Tags
-    `driver-windows-v<n>-pp.<m>`, `driver-v<n>-pp.<m>` for macOS, later `driver-linux-v<n>`, each published as a
+    `driver-windows-v<n>-pp.<m>`, `driver-v<n>-pp.<m>` for macOS, `driver-linux-v<n>` (pi-phone's own, no `-pp`), each published as a
     pre-release with its `.sha256` after CI's fmt, clippy, tests and the built driver's hello check; its notes name the
     upstream tag (the tag without `-pp.<m>`) and that tag's commit. A weekly workflow (`pi-phone-upstream.yml`) opens or
     updates one issue "Sync upstream" when upstream has commits or a newest driver tag not merged, or merged and not
     released; it never merges). The macOS build holds up nothing: CI builds it only when run by hand, and it and the
-    macOS release are `continue-on-error`, as GitHub's macOS runners may never come for the fork and there is no Mac yet. windows-x64 (and arm64, the x64 build emulated) and darwin (one universal file), each
-    asset with its own tag in `says`; `version` (`pp.1`) names the set and rises when either changes. Fork patch: the
+    macOS release are `continue-on-error`, as GitHub's macOS runners may never come for the fork and there is no Mac yet. windows-x64 (and arm64, the x64 build emulated), darwin (one universal file),
+    and linux-x64 and linux-arm64 (`driver-linux-v1`, PP-693: our Rust driver, static musl, AT-SPI over D-Bus and X11;
+    started over SSH it finds the user's desktop by the newest process of the same user with a DISPLAY, so ocu's Xvfb
+    sandboxes work as they are; Wayland is refused, saying so), each asset with its own tag in `says`; `version`
+    (`pp.2` since the Linux builds) names the set and rises when any changes, so every machine installs it again. Fork patch: the
     Windows driver answers `apps`, `tree` and `screenshot` while locked, marked `locked: true`, and refuses acting (the
     owner's decision of 2026-12-27; upstream refuses all but status). `pinnedStart`: the wrapper checks the sha256
     before every start (exit 97, "install it again", when the file changed); on Windows it is a PowerShell given as
@@ -5470,7 +5473,8 @@ so Pi changes them through the settings tools; "the last session" is the one the
       a slow, a hung and a dying button, a locked screen, pictures in pieces), run by pi-env's local daemon in
       `test/driver-client.test.ts`: no Windows in CI.
     - **Computer control on the driver** (PP-692): Windows and macOS machines (`engineOf`: `windows`, `darwin`) run
-      their sessions on the driver, Linux stays on ocu until PP-693's driver. A Windows or Mac machine needs `cu-driver`
+      their sessions on the driver; Linux stays on ocu (the owner's decision of 2026-12-29) though `cu-driver` has its
+      Linux builds since PP-693, until its sessions move to it and PP-694 removes ocu. A Windows or Mac machine needs `cu-driver`
       at `CU_DRIVER_TOOL.version` (no fallback to ocu: the error names Install tools). `app.ts` makes one
       `DriverClients` (connection `places.processConnection`, command `cuDriverStart`); `ComputerControlOptions.driver`
       gives a machine's `driverBackend`, `open` starts the sign by pi-env (`openProgram`). A session starts the driver

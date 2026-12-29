@@ -125,7 +125,7 @@ test("a machine must be connected, Linux with ocu, Windows or macOS with the com
     const { control } = make({
         machines: [
             SANDBOX,
-            { id: "m2", name: "laptop", platform: "windows", connected: true, tools: { ocu: "1.1.2-pp.1", "cu-driver": "pp.1" } },
+            { id: "m2", name: "laptop", platform: "windows", connected: true, tools: { ocu: "1.1.2-pp.1", "cu-driver": "pp.2" } },
             { id: "m3", name: "devbox", platform: "linux", connected: true, tools: {} },
             { id: "m4", name: "off", connected: false },
             { id: "m5", name: "mac", platform: "darwin", connected: true, tools: { ocu: "1.1.2-pp.1" } },
@@ -138,7 +138,7 @@ test("a machine must be connected, Linux with ocu, Windows or macOS with the com
     // Windows and macOS on the computer-use driver (PP-692, computer-driver.test.ts); ocu is not asked for there.
     assert.equal(control.machine("laptop").id, "m2");
     assert.throws(() => control.machine("mac"), /The computer-use driver is not installed on mac: install it in Settings › Machines › mac › Install tools \(Computer use driver\)/);
-    assert.throws(() => control.machine("old-laptop"), /The computer-use driver on old-laptop is pp\.0, not pp\.1/);
+    assert.throws(() => control.machine("old-laptop"), /The computer-use driver on old-laptop is pp\.0, not pp\.2/);
     assert.throws(() => control.machine("phone"), /Computer control runs on Linux, Windows and macOS machines; phone is android/);
     assert.throws(() => control.machine("devbox"), /ocu\) is not installed on devbox: install it in Settings › Machines › Install tools/);
     assert.throws(() => control.machine("off"), /off is not connected/);

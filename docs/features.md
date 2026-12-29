@@ -1250,8 +1250,10 @@ You watch it live in the Browser panel (beside the conversation on wide screens,
   `hyperframes render <folder> -o film.mp4` and checks the file with ffprobe; HyperFrames' telemetry, update checks and
   self-installs are always off. **TLC** (Linux, macOS, Windows x64; unticked, about 165 MB): Temurin's Java 21 and the
   TLA+ model checker, for Formal checks; sessions on that machine get `TLA2TOOLS` and `JAVA`, and the statechart skill
-  goes with it. **Computer use driver** (`cu-driver`; Windows x64 and macOS; unticked, about 1 MB): badlogic's
-  computer-use drivers (MIT), built and released by pi-phone's fork, pinned by tag and SHA-256 for each system. Its
+  goes with it. **Computer use driver** (`cu-driver`; Windows x64, macOS, and Linux x64 and arm64 with an X11 or
+  virtual desktop; unticked, about 2 MB): badlogic's computer-use drivers (MIT) and pi-phone's own Linux one, built and
+  released by pi-phone's fork, pinned by tag and SHA-256 for each system. On Linux it finds your desktop by itself when
+  started over SSH; computer control there still runs on Computer use (ocu). Its
   wrapper checks the SHA-256 again before every start and starts nothing if the file changed; on Windows, started over
   SSH, the driver brings itself into your signed-in desktop by a task of its own that runs once and is deleted, so no
   task or bridge stays. The install ends by starting it, and shows the hello it says (protocol and version). The
