@@ -69,7 +69,10 @@ Each line links to its part of [docs/features.md](docs/features.md), which has t
   session's top bar and its Grid card, with ports, output and Stop. [Left running](docs/features.md#plan-mode-schedules-and-other-sessions)
 - The Grid (comes with pi-phone, off until you turn it on): the sessions you put on it as cards on an endless plane,
   with their subagents, one grid per board and one for the rest; Kuro's face says how each does, lines join related
-  sessions and carry the messages between them; pan, pinch, drag to place, tap to open. [The Grid](docs/features.md#the-grid)
+  sessions and carry the messages between them; pan, pinch, drag to place, tap to open. Hold on the empty grid for a new
+  session or a note (a page in Documents); Connect to… draws a line along which a session's messages go and their
+  answers come back once (blue out, green answered; cut it, take a message back); Stop, Archive and Take off name what
+  ends first; the Activity, schedules and Pi's questions on the cards. [The Grid](docs/features.md#the-grid)
 - Project boards (an extension), with a main session per project and task sessions in git worktrees.
   [Projects](docs/features.md#projects)
 

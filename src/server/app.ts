@@ -8322,7 +8322,7 @@ export class PocketApp {
     /** Documents for a drop-in, for a person (PP-702): this pi-phone's person only, as the Documents page has it. */
     #documentsFor(person: string): DocumentsProvider {
         if (this.#person(person).role !== "owner") {
-            throw new HttpError(403, "Documents are this pi-phone's person's.");
+            throw new HttpError(403, "Documents are this pi-phone's person's, not a guest's.");
         }
 
         if (this.#documents === undefined) {

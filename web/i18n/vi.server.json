@@ -240,6 +240,7 @@
     "The CI watch could not tell Pi how {1} ended: {2} sends were withdrawn. {3}": "Theo dõi CI không báo được cho Pi kết quả của {1}: {2} lần gửi đã bị rút lại. {3}",
     "There is no page {1} in {2}: doc_list shows what is there.": "Không có trang {1} trong {2}: doc_list cho biết những gì có ở đó.",
     "Documents are this pi-phone's person's, not a guest's.": "Tài liệu thuộc người dùng của pi-phone này, không phải của khách.",
+    "Documents are not running: turn on Documents in Settings › Extensions.": "Tài liệu chưa chạy: hãy bật Tài liệu trong Cài đặt › Tiện ích.",
     "{1} said no: nothing was done.": "{1} đã từ chối: không làm gì cả.",
     "There is no page {1} in {2}, nor a deleted one.": "Không có trang {1} trong {2}, kể cả trang đã xóa.",
     "Could not read {1}: {2}": "Không đọc được {1}: {2}",

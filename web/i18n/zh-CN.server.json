@@ -451,6 +451,7 @@
     "The CI watch could not tell Pi how {1} ended: {2} sends were withdrawn. {3}": "CI 监视无法告知 Pi {1} 的结果：已撤回 {2} 次发送。{3}",
     "There is no page {1} in {2}: doc_list shows what is there.": "{2} 中没有页面 {1}：可用 doc_list 查看有哪些页面。",
     "Documents are this pi-phone's person's, not a guest's.": "文档属于此 pi-phone 的主人，而非访客。",
+    "Documents are not running: turn on Documents in Settings › Extensions.": "文档未运行：请在 设置 › 扩展 中打开文档。",
     "{1} said no: nothing was done.": "{1} 已拒绝：未做任何操作。",
     "There is no page {1} in {2}, nor a deleted one.": "{2} 中没有页面 {1}，也没有已删除的同名页面。",
     "Could not read {1}: {2}": "无法读取 {1}：{2}",

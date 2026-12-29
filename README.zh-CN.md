@@ -63,7 +63,9 @@ pi-phone 把 [Pi](https://github.com/earendil-works/pi) 编程智能体装进一
 - Pi 能读取、启动其他会话并给它们发消息，还能通过词索引搜索所有旧会话。
   [其他会话](docs/features.md#plan-mode-schedules-and-other-sessions)
 - 网格（pi-phone 自带，打开前保持关闭）：你放上去的会话及其子代理以卡片摆在无限平面上，每个看板一个网格，其余共用一个；
-  Kuro 脸表示状态，连线连接相关会话并承载它们之间的消息；拖动、双指缩放、长按卡片移动、点击打开。[网格](docs/features.md#the-grid)
+  Kuro 脸表示状态，连线连接相关会话并承载它们之间的消息；拖动、双指缩放、长按卡片移动、点击打开。在空白处长按可新建会话或
+  笔记（文档中的一页）；"连接到…"画出一条连线，会话的消息沿它发送、回答只返回一次（蓝色发出，绿色已回答；可剪断、可撤回）；
+  停止、归档和移出网格前会先说明会失去什么；卡片上有活动记录、计划和 Pi 的问题。[网格](docs/features.md#the-grid)
 - 项目看板（一个扩展）：每个项目有一个主会话，任务在各自的 git worktree 里运行。[项目](docs/features.md#projects)
 
 ### Pi 的浏览器
