@@ -1534,6 +1534,7 @@
     "Loading the questions": "正在加载问题",
     "This interview ended ({status}, by {who}).": "此问卷已结束（{status}，由 {who}）。",
     "This interview ended ({status}).": "此问卷已结束（{status}）。",
+    "Pi withdrew these questions: {reason}": "Pi 撤回了这些问题：{reason}",
     "All answered.": "已全部回答。",
     "{n} not answered yet.": "还有 {n} 个未回答。",
     "Saved as you go: close it and come back any time. Submit is at the top.": "随填随存：可以随时关闭再回来。提交按钮在顶部。",

@@ -127,7 +127,7 @@ export default function createInterview(host: PocketHost) {
                     return runtime.commit(() => ({ status: "terminal", outcome: { status: "completed", result: null } }), context);
                 }
 
-                // Answered while the app was away, or now.
+                // Answered while the app was away, or now; withdrawn by Pi (PP-702), which knows already: nothing to tell.
                 const final =
                     item.status === "waiting"
                         ? await waitForPerson(
@@ -149,6 +149,10 @@ export default function createInterview(host: PocketHost) {
                               context,
                           )
                         : item;
+
+                if (final.status === "withdrawn") {
+                    return runtime.commit(() => ({ status: "terminal", outcome: { status: "completed", result: null } }), context);
+                }
 
                 await runtime.commit(
                     () => ({ status: "running", checkpoint: { phase: "report", text: finishedText(callId, final, timeout), attempt: 0 } }),
@@ -271,9 +275,57 @@ export default function createInterview(host: PocketHost) {
         },
     });
 
+    // Pi takes back questions it asked with async: true and no longer needs (PP-702, Kurowire's withdraw): the form closes
+    // in the app saying why, and the person's draft stays to read.
+    const withdraw = defineTool({
+        name: "interview_withdraw",
+        description: "Withdraw an interview you opened with async: true that the person has not answered yet (its id from interview's answer), because you no longer need it: it closes in the app, saying why.",
+        parameters: obj({
+            id: str({ description: "The interview's id" }),
+            reason: str({ description: "Why, for the person, in a sentence" }),
+        }, { open: true }),
+        replay: "safe",
+        execute: async (args, api, context) => {
+            const found = await api.commit(async (tx) => {
+                const items = (await tx.doc(InterviewsDoc, api.conversationId)).items;
+                const entry = Object.entries(items).find(([callId]) => shortId(callId) === args.id.trim());
+
+                if (entry === undefined) {
+                    return { error: `There is no interview ${args.id} in this session.` };
+                }
+
+                const [callId, item] = entry;
+
+                if (item.status !== "waiting") {
+                    return item.status === "withdrawn" ? { callId, already: true } : { error: `Interview ${args.id} ended already (${item.status}): there is nothing to withdraw.` };
+                }
+
+                item.status = "withdrawn";
+                item.by = "pi";
+                item.at = Date.now();
+                item.reason = args.reason.trim().slice(0, 400);
+
+                return { callId, title: item.questions.title ?? "Questions" };
+            }, context);
+
+            if ("error" in found) {
+                return reply(found.error ?? "", undefined, true);
+            }
+
+            // Its card goes: the background task that waits for the person ends, telling nobody.
+            for (const request of host.approvals.forConversation(api.conversationId)) {
+                if (request.form?.type === "interview" && request.form.callId === found.callId) {
+                    host.approvals.answer(request.id, { allow: false, by: "pi" });
+                }
+            }
+
+            return reply(`Interview ${args.id} is withdrawn; the person sees why. Nothing in it is their decision.`);
+        },
+    });
+
     return defineExtension({
         name: "pocket-interview",
-        tools: [interview],
+        tools: [interview, withdraw],
         tasks: [AsyncInterview],
         // A rule, not only the tool's description: the habit of asking in chat is stronger than a description.
         sections: [section("asking", () => ASKING)],

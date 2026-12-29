@@ -62,10 +62,13 @@ export type Interview = {
     questions: QuestionsFile;
     /** The answers so far, saved as the person goes. */
     draft: ResponseItem[];
-    status: "waiting" | "completed" | "cancelled" | "timeout";
+    /** `withdrawn`: Pi took its questions back before they were answered (PP-702, `interview_withdraw`), saying why. */
+    status: "waiting" | "completed" | "cancelled" | "timeout" | "withdrawn";
     /** Who finished it, and when. */
     by?: string;
     at?: number;
+    /** Why Pi withdrew it. */
+    reason?: string;
     createdAt: number;
     /** What the person asked about options, and the model's answers (`interview-helpers.ts`), by "<question id>\n<option>". */
     asked?: Record<string, { q: string; a: string; at: number }[]>;
@@ -381,6 +384,10 @@ function answerLines(responses: readonly ResponseItem[], questions: readonly Que
  */
 export function outcomeText(interview: Interview, timeoutSeconds?: number): string {
     const questions = interview.questions.questions;
+
+    if (interview.status === "withdrawn") {
+        return `You withdrew this interview before the person answered${interview.reason === undefined ? "" : ` (${interview.reason})`}: nothing in it is their decision.`;
+    }
 
     if (interview.status === "completed") {
         return `User completed the interview form.\n\nAnswered responses:\n${formatAnswers(interview.draft, questions)}`;

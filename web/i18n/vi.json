@@ -1294,6 +1294,7 @@
     "Loading the questions": "Đang tải câu hỏi",
     "This interview ended ({status}, by {who}).": "Biểu mẫu này đã kết thúc ({status}, bởi {who}).",
     "This interview ended ({status}).": "Biểu mẫu này đã kết thúc ({status}).",
+    "Pi withdrew these questions: {reason}": "Pi đã rút lại các câu hỏi này: {reason}",
     "All answered.": "Đã trả lời hết.",
     "Saved as you go: close it and come back any time. Submit is at the top.": "Tự lưu khi bạn làm: đóng lại và quay lại lúc nào cũng được. Nút Gửi ở trên cùng.",
     "{n} not answered yet.": "{n} câu chưa trả lời.",
