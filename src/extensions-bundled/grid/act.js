@@ -316,7 +316,24 @@ function NoteCard({ id, x, y, note, lifted, steers, onSave, onMore }) {
         }, 800);
     };
 
-    return html`<div class=${`grid-card grid-note ${lifted ? "lifted" : ""}`} data-card=${id} data-part="grid-note" style=${`transform:translate(${x}px,${y}px)`} aria-label=${t("Note {title}", { title })}>
+    const area = useRef(null);
+
+    // One control as a session's card is (Enter writes in it); its fields and menu are parts of it.
+    return html`<div
+        class=${`grid-card grid-note ${lifted ? "lifted" : ""}`}
+        data-card=${id}
+        data-part="grid-note"
+        style=${`transform:translate(${x}px,${y}px)`}
+        role="button"
+        tabindex="0"
+        aria-label=${t("Note {title}", { title })}
+        onKeyDown=${(event) => {
+            if (event.key === "Enter" && event.target === event.currentTarget) {
+                event.preventDefault();
+                area.current?.focus();
+            }
+        }}
+    >
         <div class="grid-note-head">
             <input
                 class="grid-note-title grid-note-edit"
@@ -336,6 +353,7 @@ function NoteCard({ id, x, y, note, lifted, steers, onSave, onMore }) {
             note.gone
                 ? html`<p class="muted grid-note-gone">${t("Its page is gone from Documents.")}</p>`
                 : html`<textarea
+                      ref=${area}
                       class="grid-note-body grid-note-edit"
                       value=${body}
                       disabled=${!steers}
@@ -380,12 +398,12 @@ function LineLabel({ label, at, onOpen }) {
     return html`<button
         class=${`grid-line-label ${label === null ? "empty" : label.tone}`}
         data-part="grid-line-label"
-        style=${`transform:translate(${at.x}px,${at.y}px) translate(-50%,-50%)`}
+        style=${`transform:translate(${at.x}px,${at.y}px) translate(-50%,-50%) scale(var(--grid-label, 1))`}
         title=${text || t("The line: what went along it, and cut")}
         aria-label=${text || t("The line: what went along it, and cut")}
         onClick=${onOpen}
     >
-        <span class="grid-line-pill">${label === null ? "" : text.length > 28 ? `${text.slice(0, 27)}…` : text}${label?.waiting > 0 ? html`<b>+${label.waiting}</b>` : ""}</span>
+        <span class="grid-line-pill"><span class="grid-line-words">${label === null ? "" : text.length > 28 ? `${text.slice(0, 27)}…` : text}</span>${label?.waiting > 0 ? html`<b>+${label.waiting}</b>` : ""}</span>
     </button>`;
 }
 

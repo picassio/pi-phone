@@ -390,7 +390,7 @@ function GridPage({ close, place: wanted, focus }) {
     /** The part of the grid the small map draws: every card, with room around. */
     const mapFrame = useRef(null);
     /** What the last paint set, so a frame that changes nothing of it sets nothing. */
-    const painted = useRef({ unit: 0, unzoom: "" });
+    const painted = useRef({ unit: 0, unzoom: "", label: "" });
     /** Each card's element as last made, with what it showed (`cardNode`). */
     const cards = useRef(new Map());
 
@@ -722,7 +722,16 @@ function GridPage({ close, place: wanted, focus }) {
         const box = button.getBoundingClientRect();
         const area = stage.current.getBoundingClientRect();
 
-        setMenu({ id, at: { x: Math.min(box.right - area.left, area.width - 8) - 200, y: box.bottom - area.top + 4 } });
+        // Under the button, its right edge by the button's, within the stage (a card at the left edge, a long menu low down).
+        const rows = geometry.current.menuRows?.(id) ?? 3;
+
+        setMenu({
+            id,
+            at: {
+                x: Math.max(8, Math.min(box.right - area.left, area.width - 8) - 200),
+                y: Math.max(8, Math.min(box.bottom - area.top + 4, area.height - 8 - rows * 48 - 8)),
+            },
+        });
     });
     const [onFold] = useState(() => (id) => {
         const session = Number(id.slice(1));
@@ -777,6 +786,17 @@ function GridPage({ close, place: wanted, focus }) {
                 painted.current.unzoom = unzoom;
                 element.style.setProperty("--grid-unzoom", unzoom);
             }
+        }
+
+        // A drawn line's words keep their size on screen when zoomed out (a 40 px tap target, readable), in steps of 5%:
+        // set only as it changes, as the labels' style is worked out again with it.
+        const label = cam.zoom >= 1 ? "1" : Math.exp(Math.round(Math.log(1 / cam.zoom) / Math.log(1.05)) * Math.log(1.05)).toFixed(3);
+
+        if (painted.current.label !== label) {
+            painted.current.label = label;
+            element.style.setProperty("--grid-label", label);
+            // Zoomed out, a line's words would cover the cards: a dot in its colour, its words in its name.
+            element.toggleAttribute("data-small-labels", cam.zoom < 0.8);
         }
 
         if (zoomWords.current !== null) {
@@ -1241,6 +1261,7 @@ function GridPage({ close, place: wanted, focus }) {
 
     geometry.current.undo = undoLast;
     geometry.current.connectTo = connectTo;
+    geometry.current.menuRows = (id) => itemsOf(id).length;
 
     // ─── A message passing travels its line (heard with the view's other events, above) ───
     /**

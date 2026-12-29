@@ -759,11 +759,13 @@
     border-radius: var(--r-row);
     text-align: left;
     font-size: 14px;
+    line-height: 20px;
     color: var(--text);
 }
 
 .grid-menu small {
     font-size: 12px;
+    line-height: 16px;
     color: var(--muted);
 }
 
@@ -990,7 +992,9 @@
     box-shadow: 0 0 14px 5px var(--ok-soft);
 }
 
-/* A drawn line's words at its middle: a 40 px tap target, its pill smaller inside. */
+/* A drawn line's words at its middle: a 40 px tap target, its pill smaller inside; as large on screen when zoomed out
+   (`--grid-label`, the inverse of the zoom under 100%, set by the page), where it is a dot in its colour that fits
+   between two cards (`data-small-labels`): its words are in its name. */
 .grid-line-label {
     position: absolute;
     left: 0;
@@ -1050,16 +1054,37 @@
     font-weight: 600;
 }
 
-.grid-menu {
-    max-height: calc(100% - 24px);
-    overflow-y: auto;
+.grid-stage[data-small-labels] .grid-line-words {
+    display: none;
+}
+
+.grid-stage[data-small-labels] .grid-line-pill {
+    justify-content: center;
+    min-width: 16px;
+    min-height: 16px;
+    padding: 0 4px;
+    border-width: 2px;
+    font-size: 12px;
+    line-height: 16px;
+}
+
+.grid-stage[data-small-labels] .grid-line-label:not(.empty) .grid-line-pill {
+    background: currentColor;
+}
+
+.grid-stage[data-small-labels] .grid-line-pill b {
+    color: var(--raised);
 }
 
 .grid-menu button.danger {
     color: var(--err);
 }
 
-/* What a card waits on or plans: its next schedule, and Answer for Pi's questions. */
+/* What a card waits on or plans: its next schedule, and Answer for Pi's questions; the card keeps its height. */
+.grid-card-near:has(.grid-card-foot) {
+    gap: 4px;
+}
+
 .grid-card:has(.grid-card-foot) .grid-card-last {
     -webkit-line-clamp: 1;
     line-clamp: 1;
@@ -1087,6 +1112,9 @@
 }
 
 .grid-answer {
+    height: 28px;
+    min-height: 28px;
+    padding: 0 12px;
     margin-left: auto;
     border-color: var(--warn-line);
     color: var(--warn);
@@ -1119,15 +1147,16 @@
 
 .grid-note-title {
     flex: 1;
-    height: 28px;
+    height: 40px;
     padding: 0 4px;
     font-size: 14px;
     font-weight: 600;
 }
 
 .grid-note-body {
-    flex: 1;
+    flex: none;
     width: 100%;
+    height: 52px;
     padding: 4px;
     font-size: 12px;
     line-height: 16px;
@@ -1144,6 +1173,7 @@
 .grid-note-gone {
     margin: 0;
     font-size: 12px;
+    line-height: 16px;
     color: var(--muted);
 }
 
@@ -1306,6 +1336,13 @@
     align-items: center;
     gap: 4px 8px;
     font-size: 12px;
+}
+
+.grid-message-head .link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 40px;
+    text-align: left;
 }
 
 .grid-message-state {
