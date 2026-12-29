@@ -178,6 +178,23 @@ export function alongOf(points) {
     });
 }
 
+/** The point halfway along a route (`points`, as `elbowBetween` gives them): where a line's words sit. */
+export function midpointOf(points) {
+    const along = alongOf(points);
+
+    for (let index = 1; index < along.length; index += 1) {
+        const [a, b] = [along[index - 1], along[index]];
+
+        if (b.offset >= 0.5) {
+            const part = b.offset === a.offset ? 0 : (0.5 - a.offset) / (b.offset - a.offset);
+
+            return { x: a.x + (b.x - a.x) * part, y: a.y + (b.y - a.y) * part };
+        }
+    }
+
+    return along[0] === undefined ? { x: 0, y: 0 } : { x: along[0].x, y: along[0].y };
+}
+
 /** Of a box, by an axis: where it begins and how long it is along it, then the same across it. */
 const SPANS = { x: ["x", "w", "y", "h"], y: ["y", "h", "x", "w"] };
 

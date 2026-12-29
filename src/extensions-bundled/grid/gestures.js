@@ -3,8 +3,8 @@
 // up, with the time, and answers what they do, so a test drives it without a browser (`test/grid-gestures.test.ts`).
 //
 // One finger pans; two pinch to zoom about their middle and pan as it moves; a finger held still on a card for a moment
-// lifts it, and then drags it; a short press without a move taps (a card opens). A mouse pans from the background and
-// drags a card at once, as on a desktop.
+// lifts it, and then drags it; held still on the empty grid, it asks what to make there (PP-702); a short press without
+// a move taps (a card opens). A mouse pans from the background and drags a card at once, as on a desktop.
 
 /** How far a press moves, in view pixels, before it is a drag and not a tap. */
 export const SLOP = 8;
@@ -18,8 +18,9 @@ export const LONG_PRESS_MS = 420;
  * - `{ kind: "zoom", factor, at }` the view zooms about `at` (view pixels);
  * - `{ kind: "lift", card }` a card is taken up; `{ kind: "drag", card, dx, dy }` it moves (view pixels since the lift);
  *   `{ kind: "drop", card }` it is let go where it is; `{ kind: "unlift", card }` it goes back (a second finger came);
- * - `{ kind: "tap", card }` a press without a move (`card` null on the background).
- * `due()` says when a held finger would lift its card (a time, or null), for a timer to call `tick` then.
+ * - `{ kind: "tap", card }` a press without a move (`card` null on the background);
+ * - `{ kind: "hold", at }` a finger held still on the empty grid (view pixels), which then does nothing more.
+ * `due()` says when a held finger would lift its card or hold (a time, or null), for a timer to call `tick` then.
  */
 export function createGestures({ slop = SLOP, longPressMs = LONG_PRESS_MS } = {}) {
     /** The pointers down, by id: where each went down, where it is, on which card, and as what. */
@@ -203,17 +204,23 @@ export function createGestures({ slop = SLOP, longPressMs = LONG_PRESS_MS } = {}
             return out;
         },
 
-        /** When a finger held on a card lifts it, or null. */
+        /** When a finger held on a card lifts it, or one held on the empty grid holds, or null. */
         due() {
-            return mode === "pressing" && press !== null && press.card !== null && !press.mouse ? press.t0 + longPressMs : null;
+            return mode === "pressing" && press !== null && !press.mouse ? press.t0 + longPressMs : null;
         },
 
-        /** The time is `t`: a finger held still on a card long enough lifts it. */
+        /** The time is `t`: a finger held still on a card long enough lifts it; on the empty grid, it holds. */
         tick(t) {
             const at = this.due();
 
             if (at === null || t < at) {
                 return [];
+            }
+
+            if (press.card === null) {
+                mode = "held";
+
+                return [{ kind: "hold", at: { x: press.x, y: press.y } }];
             }
 
             mode = "dragging";

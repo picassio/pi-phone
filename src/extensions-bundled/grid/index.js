@@ -1,6 +1,7 @@
 // The Grid's browser part (PP-701): its button on the rail, its page (bare: it draws all of it, edge to edge), "See on
 // the grid" in each session's menu and on each session of Running now, and what moves on the app's clock. Everything of
 // the app's comes through `pocket` (PP-706).
+import { actPartsOf } from "./act.js";
 import { MOVERS } from "./motion.js";
 import { gridPageOf } from "./page.js";
 import { partsOf } from "./parts.js";
@@ -18,7 +19,7 @@ export default function createGrid(pocket) {
 
     pocket.style("grid.css");
 
-    const GridPage = gridPageOf(pocket, say, sayN, partsOf(pocket, say, sayN));
+    const GridPage = gridPageOf(pocket, say, sayN, partsOf(pocket, say, sayN), actPartsOf(pocket, say, sayN));
 
     pocket.page({ id: "main", title: say("Grid"), component: GridPage, bare: true, swipe: false });
     pocket.rail({ id: "grid", title: say("Grid"), iconPath: CANVAS, page: "main" });

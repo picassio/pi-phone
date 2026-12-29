@@ -21,7 +21,7 @@ export type Entry = {
     lastActivityAt: number;
 };
 export type Card = { id: string; entry: Entry; parent?: string };
-export type Line = { id: string; kind: "subagent" | "fork" | "task" | "started" | "send"; from: string; to: string };
+export type Line = { id: string; kind: "route" | "subagent" | "fork" | "task" | "started" | "send" | "note"; from: string; to: string; line?: string; replies?: boolean; session?: number };
 
 export declare const LOOSE: string;
 export declare const PLACE: RegExp;
@@ -33,6 +33,13 @@ export declare function placesOf(entries: readonly Entry[], all?: Spots): { id: 
 export declare function linkedAtWork(entries: readonly Entry[]): Set<number>;
 export declare function moodOf(entry: Entry, options?: { unseen?: boolean; linkedWork?: boolean }): string;
 export declare function cardsOf(entries: readonly Entry[], members: Set<number>, options: { now: number; folded?: Set<number> }): Card[];
-export declare function linesOf(cards: readonly Card[], sends?: readonly { from: number; to: number; at: number }[], now?: number): Line[];
+export declare function linesOf(
+    cards: readonly Card[],
+    sends?: readonly { from: number; to: number; at: number }[],
+    now?: number,
+    routes?: readonly { id: string; a: number; b: number; replies: boolean }[],
+    notes?: readonly { id: string; links: number[] }[],
+): Line[];
+export declare function notesOn(spots?: Record<string, Spot>): string[];
 export declare function applyOps(all: Spots, ops: readonly Op[]): Spots;
 export declare function checkOps(ops: unknown): Op[];

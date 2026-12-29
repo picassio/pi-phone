@@ -253,11 +253,22 @@ test("a finger held still on a card lifts it, then drags it; letting go drops it
     assert.deepEqual(gestures.up({ id: 1, x: 80, y: 70, t: 1600 }), [{ kind: "drop", card: "s2" }]);
     assert.equal(gestures.mode, "idle");
 
-    // On the background, holding still does nothing: no card to lift.
+    // On the background, holding still asks what to make there (PP-702), and then nothing more: no tap, no pan.
     const background = createGestures();
 
     background.down({ id: 1, x: 50, y: 50, t: 0, card: null });
+    assert.equal(background.due(), LONG_PRESS_MS);
+    assert.deepEqual(background.tick(LONG_PRESS_MS), [{ kind: "hold", at: { x: 50, y: 50 } }]);
     assert.equal(background.due(), null);
+    assert.deepEqual(background.move({ id: 1, x: 90, y: 90, t: 600 }), []);
+    assert.deepEqual(background.up({ id: 1, x: 90, y: 90, t: 700 }), []);
+    assert.equal(background.mode, "idle");
+
+    // A mouse holds nothing: its right button asks instead.
+    const mouse = createGestures();
+
+    mouse.down({ id: 1, x: 50, y: 50, t: 0, card: null, mouse: true });
+    assert.equal(mouse.due(), null);
 });
 
 test("two fingers pinch about their middle and pan with it; a second finger puts a lifted card back; the finger left pans on", () => {

@@ -80,9 +80,12 @@ function Card({
     collapsed,
     fold,
     folded,
+    schedule,
+    asks,
     open,
     onMore,
     onFold,
+    onAnswer,
 }) {
     return html`<div
         class=${`grid-card role-${role} ${collapsed ? "collapsed" : ""} ${lifted ? "lifted" : ""}`}
@@ -130,6 +133,17 @@ function Card({
                 <span class=${`grid-card-time ${stuck ? "stuck" : ""}`} title=${stuck ? t("This step has gone on for over a minute") : undefined}>${time}</span>
             </div>
             <div class="grid-card-last">${collapsed ? (step ?? job) : last}</div>
+            ${
+                (schedule || asks) &&
+                html`<div class="grid-card-foot">
+                    ${schedule && html`<span class="grid-card-schedule" data-part="grid-schedule" title=${schedule}><${Icon} name="clock" size=${14} /><span>${schedule}</span></span>`}
+                    ${
+                        asks &&
+                        onAnswer !== undefined &&
+                        html`<button class="button small grid-answer" data-part="grid-answer" onClick=${(event) => (event.stopPropagation(), onAnswer(id))}>${t("Answer")}</button>`
+                    }
+                </div>`
+            }
         </div>
         <div class="grid-card-far" aria-hidden="true">
             <${Kuro} mood=${mood} />
@@ -167,7 +181,7 @@ const EXAMPLES = () => [
  * An empty grid, as Kurowire's: Kuro waits by a box for what you want done (its Start comes with PP-702), a line on what
  * Pi may do on its own, and the sessions you have, to add.
  */
-function Welcome({ canAdd, others, sendLimit, onAdd }) {
+function Welcome({ canAdd, others, sendLimit, onAdd, onStart, starting }) {
     const [example] = useState(() => {
         const all = EXAMPLES();
 
@@ -186,7 +200,10 @@ function Welcome({ canAdd, others, sendLimit, onAdd }) {
             value=${goal}
             onInput=${(event) => setGoal(event.currentTarget.value)}
         ></textarea>
-        <button class="button primary" disabled title=${t("Starting work from the grid comes next")}>${t("Start")}</button>
+        ${
+            canAdd &&
+            html`<button class="button primary" data-part="grid-start" disabled=${goal.trim() === "" || starting} title=${t("A lead session starts on this grid with it")} onClick=${() => onStart(goal.trim())}>${t("Start")}</button>`
+        }
         <p class="grid-guard muted">
             ${
                 sendLimit === null || sendLimit === undefined
@@ -302,12 +319,15 @@ function Find({ cards, onGo, onClose }) {
     </div>`;
 }
 
-/** A card's menu: open it, fold its subagents, take it off the grid (a session only; it stays where it is). */
-function CardMenu({ at, title, canFold, folded, canRemove, onOpen, onFold, onRemove, onClose }) {
+/**
+ * A card's menu: what can be done with it, as the page lists it (`items`: `{ label, small?, part, run, danger? }`): open,
+ * answer, a message, a line, a subagent, fork, stop, archive, take off the grid (PP-702).
+ */
+function CardMenu({ at, title, items, onClose }) {
     return html`<div class="grid-menu" data-part="grid-menu" role="menu" aria-label=${title} style=${`left:${at.x}px;top:${at.y}px`} onKeyDown=${(event) => event.key === "Escape" && onClose()}>
-        <button role="menuitem" onClick=${onOpen}>${t("Open")}</button>
-        ${canFold && html`<button role="menuitem" onClick=${onFold}>${folded ? t("Show its subagents") : t("Fold its subagents behind it")}</button>`}
-        ${canRemove && html`<button role="menuitem" data-part="grid-remove" onClick=${onRemove}>${t("Take off the grid")}<small>${t("the session stays as it is")}</small></button>`}
+        ${items.map(
+            (item) => html`<button key=${item.part} role="menuitem" class=${item.danger ? "danger" : ""} data-part=${item.part} onClick=${item.run}>${item.label}${item.small && html`<small>${item.small}</small>`}</button>`,
+        )}
     </div>`;
 }
 

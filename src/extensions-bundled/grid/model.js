@@ -18,11 +18,14 @@ export const SEND_SHOWN_MS = 30 * 60_000;
 
 /** A grid's id: `loose`, or `project:<KEY>`. */
 export const PLACE = /^(loose|project:[A-Z][A-Z0-9]{1,5})$/;
-/** A card: a session's (`s<id>`) or a subagent's (`a<id>`). */
-export const CARD_ID = /^[sa][1-9][0-9]{0,11}$/;
+/** A card: a session's (`s<id>`), a subagent's (`a<id>`), or a note's (`n<n>`, PP-702). */
+export const CARD_ID = /^[san][1-9][0-9]{0,11}$/;
 
 export const sessionCard = (id) => `s${id}`;
 export const agentCard = (id) => `a${id}`;
+
+/** The notes on a grid: those with a place there. */
+export const notesOn = (spots = {}) => Object.keys(spots).filter((id) => id.startsWith("n"));
 
 /** The grid a session belongs with: its board's, or the shared one (where "Add sessions" lists it first). */
 export const placeOf = (entry) => (entry.board === undefined ? LOOSE : `project:${entry.board.key}`);
@@ -185,16 +188,18 @@ export function foldsOf(entries, members, now) {
 }
 
 /**
- * The lines between `cards`: a subagent to its session, a fork to its origin, a task session to its board's main
- * session, a session to the one that started it, and a session to one it sent a message in the last half hour
+ * The lines between `cards`: one a person drew between two sessions, which carries their messages (`routes`: the app's
+ * lines, `{ id, a, b, replies }`, PP-702), a subagent to its session, a fork to its origin, a task session to its board's
+ * main session, a session to the one that started it, and a session to one it sent a message in the last half hour
  * (`sends`: `{ from, to, at }`, server times). One line per pair of cards, the first of these that holds; a message
- * between two cards already joined passes along their line.
+ * between two cards already joined passes along their line. Then a note to each session joined to it (`notes`: the
+ * notes on this grid, `{ id, links }`).
  */
-export function linesOf(cards, sends = [], now = Date.now()) {
+export function linesOf(cards, sends = [], now = Date.now(), routes = [], notes = []) {
     const byId = new Map(cards.map((card) => [card.entry.id, card.id]));
     const lines = [];
     const pairs = new Set();
-    const add = (kind, from, to) => {
+    const add = (kind, from, to, more = {}) => {
         if (from === undefined || to === undefined || from === to) {
             return;
         }
@@ -203,10 +208,14 @@ export function linesOf(cards, sends = [], now = Date.now()) {
 
         if (!pairs.has(pair)) {
             pairs.add(pair);
-            lines.push({ id: `${kind}:${from}:${to}`, kind, from, to });
+            lines.push({ id: `${kind}:${from}:${to}`, kind, from, to, ...more });
         }
     };
     const leads = new Map(cards.filter((card) => card.entry.board?.role === "lead").map((card) => [card.entry.board.key, card.id]));
+
+    for (const route of routes) {
+        add("route", byId.get(route.a), byId.get(route.b), { line: route.id, replies: route.replies === true, a: route.a, b: route.b });
+    }
 
     for (const card of cards) {
         if (card.entry.kind === "subagent") {
@@ -238,7 +247,39 @@ export function linesOf(cards, sends = [], now = Date.now()) {
         }
     }
 
+    for (const note of notes) {
+        for (const session of note.links ?? []) {
+            add("note", note.id, byId.get(session), { session });
+        }
+    }
+
     return lines;
+}
+
+/** Whether a message went between two sessions, either way. */
+export const between = (message, a, b) => (message.from === a && message.to === b) || (message.from === b && message.to === a);
+
+/**
+ * A line's words (PP-702, Kurowire's labels): the newest message along a drawn line, as the line shows it: one on its way
+ * or at work (blue, outgoing), answered lately (green, "Answered"), or one that ended without an answer. `messages`: the
+ * app's, oldest first. Null when nothing went along it. A line cut and drawn again keeps what went between the two.
+ */
+export function labelOf(line, messages) {
+    if (line.kind !== "route") {
+        return null;
+    }
+
+    const along = messages.filter((message) => between(message, line.a, line.b));
+    const last = along.at(-1);
+
+    if (last === undefined) {
+        return null;
+    }
+
+    const out = along.filter((message) => ["waiting", "delivering", "delivered"].includes(message.state));
+    const tone = last.state === "answered" ? "answered" : ["waiting", "delivering", "delivered"].includes(last.state) ? "out" : ["failed", "stopped"].includes(last.state) ? "ended" : "sent";
+
+    return { tone, message: last, waiting: out.filter((message) => message.state === "waiting").length, from: last.from, to: last.to };
 }
 
 /** The line a message from one session to another passes along, if both are cards here: its id, and whether it runs backward. */
@@ -315,7 +356,7 @@ export function applyOps(all, ops) {
         for (const put of op.put ?? []) {
             spots[put.id] = { x: put.x, y: put.y };
 
-            if (put.id.startsWith("s")) {
+            if (put.id.startsWith("s") || put.id.startsWith("n")) {
                 for (const [other, theirs] of Object.entries(next)) {
                     if (other !== op.place && theirs[put.id] !== undefined) {
                         const { [put.id]: _gone, ...rest } = theirs;
@@ -351,14 +392,14 @@ export function checkOps(ops) {
             const [x, y] = [Number(each?.x), Number(each?.y)];
 
             if (!CARD_ID.test(String(each?.id)) || !Number.isFinite(x) || !Number.isFinite(y) || Math.abs(x) > 1e6 || Math.abs(y) > 1e6) {
-                throw new Error("A card put on a grid is { id: s<session> or a<subagent>, x, y } within a million of the middle.");
+                throw new Error("A card put on a grid is { id: s<session>, a<subagent> or n<note>, x, y } within a million of the middle.");
             }
 
             return { id: String(each.id), x: Math.round(x), y: Math.round(y) };
         });
         const remove = (op.remove ?? []).map((id) => {
             if (!CARD_ID.test(String(id))) {
-                throw new Error("A card taken off a grid is s<session> or a<subagent>.");
+                throw new Error("A card taken off a grid is s<session>, a<subagent> or n<note>.");
             }
 
             return String(id);
