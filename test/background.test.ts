@@ -67,7 +67,8 @@ test("the trees left running: from a process whose parent is not left, without t
 });
 
 test("the ports a process names, tried on the phone", () => {
-    assert.deepEqual(portsNamed(["node", "src/server/main.ts", "--port", "8788"], undefined, undefined), [8788]);
+    // (Not the app's own server path: isolation.test.ts takes a test naming it for one that starts a server.)
+    assert.deepEqual(portsNamed(["node", "app/server.ts", "--port", "8788"], undefined, undefined), [8788]);
     assert.deepEqual(portsNamed(["vite", "--port=5173"], 3000, undefined), [3000, 5173]);
     assert.deepEqual(portsNamed(["ssh", "-N", "-L", "5173:localhost:5173", "devbox"], undefined, undefined), [5173]);
     assert.deepEqual(portsNamed(["python3", "-m", "http.server", "8000"], undefined, undefined), [8000]);
