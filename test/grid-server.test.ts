@@ -102,13 +102,13 @@ test("the Grid hears sessions change only while a page of it is open: its listen
     const before = app.sessionFeed.listening();
 
     assert.deepEqual(await gridRoute("POST", "watch", { tab: "tab-one-0001" }), { fresh: true });
-    assert.equal(app.sessionFeed.listening(), before + 3, "changed, removed and sent");
+    assert.equal(app.sessionFeed.listening(), before + 4, "changed, removed, sent and the lines that carry messages (PP-702)");
     assert.deepEqual(await gridRoute("POST", "watch", { tab: "tab-two-0002" }), { fresh: true });
     assert.deepEqual(await gridRoute("POST", "watch", { tab: "tab-one-0001" }), { fresh: false }, "a page's half-minute word");
-    assert.equal(app.sessionFeed.listening(), before + 3, "once a person, however many tabs");
+    assert.equal(app.sessionFeed.listening(), before + 4, "once a person, however many tabs");
 
     await gridRoute("POST", "unwatch", { tab: "tab-one-0001" });
-    assert.equal(app.sessionFeed.listening(), before + 3, "another tab still shows it");
+    assert.equal(app.sessionFeed.listening(), before + 4, "another tab still shows it");
     await gridRoute("POST", "unwatch", { tab: "tab-two-0002" });
     assert.equal(app.sessionFeed.listening(), before, "no page open: nothing listens, so a beat of the list reads nothing more");
 
