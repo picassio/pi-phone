@@ -68,6 +68,13 @@ const gripOf = (card: string) =>
         const box = (head !== null && head.getClientRects().length > 0 ? head : card).getBoundingClientRect();
         return JSON.stringify({ x: box.left + 24, y: box.top + box.height / 2 });
     `);
+/** The middle of what the page's controls leave of the stage (`page.js` `room`): where a flight puts a card. */
+const clearMiddle = () =>
+    inPage<{ x: number; y: number }>(`
+        const box = document.querySelector(".grid-stage").getBoundingClientRect();
+        const bottom = innerWidth < 700 ? 136 : 88;
+        return JSON.stringify({ x: box.left + box.width / 2, y: box.top + 64 + (box.height - 64 - bottom) / 2 });
+    `);
 /** A card's middle on screen. */
 const middleOf = (card: string) =>
     inPage<{ x: number; y: number }>(`
@@ -233,6 +240,13 @@ test("large cards as Kurowire's: a head with its part, model and state, the conv
         field.dispatchEvent(new Event("input", { bubbles: true }));
         return "true";
     `);
+    // The keyboard takes the lower half of the screen: the card's message box stays in view above it.
+    await page.setViewport({ ...VIEWPORTS.mobile, height: 420 });
+    await see(
+        `const box = document.querySelector('[data-card="s${lead}"] [data-part="grid-card-composer"]').getBoundingClientRect(); return JSON.stringify(box.bottom <= document.querySelector(".grid-stage").getBoundingClientRect().bottom && box.top >= 0);`,
+        "the message box above the keyboard",
+    );
+    await page.setViewport(VIEWPORTS.mobile);
     await click(`[data-card="s${lead}"] [data-part="grid-card-send"]`);
     await see(
         `return JSON.stringify([...document.querySelectorAll('[data-card="s${lead}"] [data-part="grid-msg-user"]')].some((each) => each.textContent.includes("one more thing")))`,
@@ -317,7 +331,7 @@ test("a card's menu takes it off the grid, with an Undo; its subagents fold behi
     await see(`return JSON.stringify(document.querySelector('[data-part="grid-find"]') === null)`, "the search closes");
     await pause(700);
     const middle = await middleOf(`s${helper}`);
-    const stage = await inPage<{ x: number; y: number }>(`const box = document.querySelector(".grid-stage").getBoundingClientRect(); return JSON.stringify({ x: box.left + box.width / 2, y: box.top + box.height / 2 });`);
+    const stage = await clearMiddle();
 
     assert.ok(Math.abs(middle.x - stage.x) < 2 && Math.abs(middle.y - stage.y) < 2, JSON.stringify({ middle, stage }));
 
@@ -484,7 +498,7 @@ test("See on the grid, in a session's menu, opens the grid it is on and flies to
     await see(`return JSON.stringify(document.querySelector('[data-card="s${helper}"]') !== null)`, "its grid, not the one shown last");
     await pause(800);
     const middle = await middleOf(`s${helper}`);
-    const stage = await inPage<{ x: number; y: number }>(`const box = document.querySelector(".grid-stage").getBoundingClientRect(); return JSON.stringify({ x: box.left + box.width / 2, y: box.top + box.height / 2 });`);
+    const stage = await clearMiddle();
 
     assert.ok(Math.abs(middle.x - stage.x) < 2 && Math.abs(middle.y - stage.y) < 2, JSON.stringify({ middle, stage }));
 });

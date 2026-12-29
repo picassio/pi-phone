@@ -25,7 +25,7 @@ export const NOTE = { w: 240, h: 140 };
 export const CELL_ROWS = 6;
 
 /** A cell's card (PP-712): a session's subagents, a row each (`CELL_ROWS` at most, the rest counted), its head, goal and foot. */
-export const cellSize = (members) => ({ w: 360, h: 160 + Math.min(members, CELL_ROWS) * 52 + (members > CELL_ROWS ? 24 : 0) });
+export const cellSize = (members) => ({ w: 360, h: 180 + Math.min(members, CELL_ROWS) * 52 + (members > CELL_ROWS ? 24 : 0) });
 /** The room kept between cards placed by themselves. */
 export const GAP = { x: 60, y: 40 };
 
@@ -347,8 +347,15 @@ export function flightAt(from, to, t, size) {
     return { x: middle.x - size.width / 2 / zoom, y: middle.y - size.height / 2 / zoom, zoom };
 }
 
-/** The camera with `box` in the middle of a view of `size`, at `zoom`. */
-export const centredOn = (box, size, zoom) => ({ x: box.x + box.w / 2 - size.width / 2 / zoom, y: box.y + box.h / 2 - size.height / 2 / zoom, zoom });
+/**
+ * The camera with `box` in the middle of a view of `size`, at `zoom`; with `room` (`{ top, right, bottom, left }`), in the
+ * middle of what the page's controls leave of it.
+ */
+export const centredOn = (box, size, zoom, room = { top: 0, right: 0, bottom: 0, left: 0 }) => ({
+    x: box.x + box.w / 2 - (room.left + (size.width - room.left - room.right) / 2) / zoom,
+    y: box.y + box.h / 2 - (room.top + (size.height - room.top - room.bottom) / 2) / zoom,
+    zoom,
+});
 
 /** Whether every box is within the view (a kept view stays only while it shows every card, as Kurowire's does). */
 export const allWithin = (boxes, view) =>

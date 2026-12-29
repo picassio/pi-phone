@@ -67,9 +67,11 @@ Each line links to its part of [docs/features.md](docs/features.md), which has t
   [Other sessions](docs/features.md#plan-mode-schedules-and-other-sessions)
 - What Pi leaves running (dev servers, test runs, tunnels, on the phone and Linux machines) shows in Running now, the
   session's top bar and its Grid card, with ports, output and Stop. [Left running](docs/features.md#plan-mode-schedules-and-other-sessions)
-- The Grid (comes with pi-phone, off until you turn it on): the sessions you put on it as cards on an endless plane,
-  with their subagents, one grid per board and one for the rest; Kuro's face says how each does, lines join related
-  sessions and carry the messages between them; pan, pinch, drag to place, tap to open. Hold on the empty grid for a new
+- The Grid (comes with pi-phone, off until you turn it on): the sessions you put on it as large cards on an endless
+  plane, as Kurowire's: each with its live conversation and a message box in the card, a head with Kuro's face, its part,
+  model and state; a session's subagents as one cell of rows; one grid per board and one for the rest; lines join related
+  sessions (drag from a card's dot to draw one) and carry the messages between them; a toolbar (select, pan, + Agent,
+  note, line, tidy); pan, pinch, drag to place, tap to bring a card near (zoomed out it is the compact card). Hold on the empty grid for a new
   session or a note (a page in Documents); Connect to… draws a line along which a session's messages go and their
   answers come back once (blue out, green answered; cut it, take a message back); Stop, Archive and Take off name what
   ends first; the Activity, schedules and Pi's questions on the cards. [The Grid](docs/features.md#the-grid)

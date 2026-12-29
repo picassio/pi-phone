@@ -233,6 +233,7 @@ export const WORDS = {
         "Fork {title}": "Tách nhánh {title}",
         "Press a card first, or drag from a dot on its edge to another card": "Chạm một thẻ trước, hoặc kéo từ chấm trên cạnh nó tới thẻ khác",
         "Open every card": "Mở mọi thẻ",
+        "New answer": "Có trả lời mới",
         "Collapse every card": "Thu gọn mọi thẻ"
     },
     "zh-CN": {
@@ -466,6 +467,7 @@ export const WORDS = {
         "Fork {title}": "分叉 {title}",
         "Press a card first, or drag from a dot on its edge to another card": "先点一张卡片，或从它边上的圆点拖到另一张卡片",
         "Open every card": "展开所有卡片",
+        "New answer": "新回答",
         "Collapse every card": "折叠所有卡片"
     }
 };

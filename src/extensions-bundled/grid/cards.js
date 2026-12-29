@@ -246,6 +246,7 @@ export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
             h,
             mood,
             label,
+            pill,
             title,
             where,
             model,
@@ -319,7 +320,7 @@ export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
                                       <span class="grid-card-model">${model}</span>
                                   </span>
                               </div>
-                              <span class="grid-pill" data-mood=${mood}>${label}</span>
+                              <span class="grid-pill" data-mood=${mood} title=${label}>${pill}</span>
                               ${
                                   fold !== undefined &&
                                   html`<button
@@ -369,7 +370,7 @@ export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
      * lead was last asked (its goal), a row for each (Kuro, name, part, what it does or was asked, its state and time; a
      * press opens its menu), and what can be done: a new subagent, a message to the lead, fold them behind it.
      */
-    function CellCard({ id, lead, leadTitle, x, y, w, h, mood, label, rows, more, goal, selected, lifted, steers, talking, onRow, onMore, onNewAgent, onMessage, onFold }) {
+    function CellCard({ id, lead, leadTitle, x, y, w, h, mood, label, pill, rows, more, goal, selected, lifted, steers, talking, onRow, onMore, onNewAgent, onMessage, onFold }) {
         const said = pocket.useTalk(talking ? lead : null);
         const asked = said?.items.findLast((item) => item.kind === "user")?.text ?? goal;
         const count = rows.length + more;
@@ -389,7 +390,7 @@ export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
                         <strong class="grid-card-title">${t("Subagents")}</strong>
                         <span class="grid-card-where">${tn(count, "{n} agent · led by {lead}", "{n} agents · led by {lead}", { lead: leadTitle })}</span>
                     </div>
-                    <span class="grid-pill" data-mood=${mood}>${label}</span>
+                    <span class="grid-pill" data-mood=${mood} title=${label}>${pill}</span>
                     ${onMore !== undefined && html`<${HeadButton} part="grid-card-more" label=${t("{title}: what can be done", { title: t("Subagents") })} onClick=${(event) => onMore(id, event.currentTarget)}><${Glyph} name="more" size=${16} /></${HeadButton}>`}
                 </header>
                 <p class="grid-cell-goal" title=${asked ?? ""}>${asked ?? ""}</p>
@@ -400,7 +401,7 @@ export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
                                 <${Kuro} mood=${row.mood} />
                                 <span class="grid-cell-who">
                                     <span class="grid-cell-name"><strong>${row.title}</strong>${row.model && html`<span class="grid-badge">${row.model}</span>`}</span>
-                                    <span class="grid-cell-task">${row.task || t("No task yet")}</span>
+                                    <span class="grid-cell-task" title=${row.task || undefined}>${row.task || t("No task yet")}</span>
                                 </span>
                                 <span class="grid-cell-state" data-mood=${row.mood} title=${row.label}>
                                     <span class="grid-cell-dot"></span>
@@ -425,7 +426,7 @@ export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
                         <span class="grid-card-where">${tn(count, "{n} agent · led by {lead}", "{n} agents · led by {lead}", { lead: leadTitle })}</span>
                     </div>
                 </div>
-                <div class="grid-card-state"><span class="grid-pill" data-mood=${mood}>${label}</span></div>
+                <div class="grid-card-state"><span class="grid-pill" data-mood=${mood}>${pill}</span></div>
                 <div class="grid-cell-faces">${rows.map((row) => html`<${Kuro} key=${row.card} mood=${row.mood} />`)}</div>
             </div>
             <div class="grid-card-far" aria-hidden="true">

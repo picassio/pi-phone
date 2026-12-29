@@ -102,8 +102,11 @@ const SNAP = 8;
 
 const reduced = matchMedia("(prefers-reduced-motion: reduce)");
 const phone = matchMedia("(max-width: 699px)");
-/** What a fit keeps clear of: the chips on top, and the map and the zoom below. */
-const room = () => (phone.matches ? { top: 64, right: 16, bottom: 232, left: 16 } : { top: 64, right: 32, bottom: 176, left: 32 });
+/**
+ * What a fit keeps clear of: the chips on top, the toolbar below; on a phone, the map and the zoom over the toolbar too
+ * (on a wide screen they stand at the lower right, beside it).
+ */
+const room = () => (phone.matches ? { top: 64, right: 16, bottom: 136, left: 16 } : { top: 64, right: 32, bottom: 88, left: 32 });
 /** From what zoom an open card shows its conversation here. */
 const nearZoom = () => (phone.matches ? NEAR_PHONE : NEAR);
 /** Kept collapses as this device had them: PP-701's one switch, or Kurowire's all-but. */
@@ -162,6 +165,18 @@ const moodWords = (mood, agent) =>
         hurt: t("Failed"),
     })[mood];
 
+/** Kuro's mood in a word or two, as a card's head says it in its pill (Kurowire's Done, Ready, Working…). */
+const pillWords = (mood, agent) =>
+    ({
+        awake: t("Ready"),
+        works: t("Working"),
+        waits: t("Waiting"),
+        calls: t("Needs you"),
+        glad: t("New answer"),
+        asleep: agent ? t("Done") : t("Asleep"),
+        hurt: t("Failed"),
+    })[mood];
+
 /** The subagent cards whose places were sent to keep, so each is sent once. */
 const keeping = new Set();
 /** Sessions whose last line was asked for, so each is asked once a page load. */
@@ -206,6 +221,7 @@ function faceOf(entry, { mood, lines, now, parent }) {
                     ? ""
                     : pocket.formatAgo(toLocal(entry.lastActivityAt)),
         label: moodWords(mood, agent),
+        pill: pillWords(mood, agent),
         // What its commands left running (PP-704): how many, and the first port, on a chip that opens Running now.
         ...(entry.processes === undefined
             ? {}
@@ -452,6 +468,8 @@ function GridPage({ close, place: wanted, focus }) {
     const settleTimer = useRef(0);
     const lastCalled = useRef(null);
     const flight = useRef(0);
+    /** The view was fitted by itself and nobody moved it since. */
+    const fitting = useRef(false);
     const dots = useRef(null);
     const zoomWords = useRef(null);
     const mapView = useRef(null);
@@ -927,6 +945,8 @@ function GridPage({ close, place: wanted, focus }) {
     };
     const setCamera = (next, save = true) => {
         camera.current = next;
+        // Moved by the person or a flight: the view is theirs now, and a new size keeps it.
+        fitting.current = false;
         schedule();
         // A layer of its own while it moves, so a pan or a pinch costs no painting; let go of a moment after, so the
         // letters are drawn again sharp at the zoom it stopped at.
@@ -979,9 +999,10 @@ function GridPage({ close, place: wanted, focus }) {
         const box = geometry.current.boxOf(id);
 
         if (box !== undefined) {
-            const fill = Math.min(1, (size.current.width - 24) / box.w, (size.current.height - 24) / box.h);
+            const clear = room();
+            const fill = Math.min(1, (size.current.width - 24) / box.w, (size.current.height - clear.top - clear.bottom) / box.h);
 
-            flyTo(centredOn(box, size.current, Math.max(camera.current.zoom, nearZoom(), Math.min(fill, phone.matches ? 1 : 0.9))));
+            flyTo(centredOn(box, size.current, Math.max(camera.current.zoom, nearZoom(), Math.min(fill, phone.matches ? 1 : 0.9)), clear));
         }
     };
     /**
@@ -1163,11 +1184,21 @@ function GridPage({ close, place: wanted, focus }) {
 
         // Coming to a grid shows all of its cards, whoever came or moved since: the view kept from last time stays only
         // while every card is in it (Kurowire's rule).
-        camera.current = view !== null && allWithin(boxes(), viewOf(view, size.current)) ? view : fitted(boxes(), size.current, room(), 1);
+        const stays = view !== null && allWithin(boxes(), viewOf(view, size.current));
+
+        camera.current = stays ? view : fitted(boxes(), size.current, room(), 1);
+        fitting.current = !stays;
         paint();
 
         const resize = new ResizeObserver(() => {
             size.current = { width: element.clientWidth, height: element.clientHeight };
+
+            // A view fitted by itself and not moved since fits again to the stage's size: the page's stylesheet comes a
+            // moment after its first draw on a slow load, and a phone turns.
+            if (fitting.current) {
+                camera.current = fitted(boxes(), size.current, room(), 1);
+            }
+
             schedule();
 
             // The keyboard came or went while one writes in a card: the card stays in view.
@@ -1676,7 +1707,7 @@ function GridPage({ close, place: wanted, focus }) {
             }
         }
 
-        return { id: cell.id, lead: cell.lead, spot: spotOf(cell.id), mood, label: moodWords(mood, true), rows, more: Math.max(0, cell.members.length - CELL_ROWS), goal: cell.members.at(-1)?.asked };
+        return { id: cell.id, lead: cell.lead, spot: spotOf(cell.id), mood, label: moodWords(mood, true), pill: pillWords(mood, true), rows, more: Math.max(0, cell.members.length - CELL_ROWS), goal: cell.members.at(-1)?.asked };
     });
     const noteBoxes = model.noteIds.flatMap((id) => (boxOf(id) === undefined ? [] : [boxOf(id)]));
     const moods = new Map([...shown, ...cellsShown].map((card) => [card.id, card.mood]));
@@ -1777,6 +1808,7 @@ function GridPage({ close, place: wanted, focus }) {
                         h: size.h,
                         mood: card.mood,
                         label: card.label,
+                        pill: card.pill,
                         title: card.title,
                         where: card.where,
                         model: card.model,
@@ -1826,6 +1858,7 @@ function GridPage({ close, place: wanted, focus }) {
                         h: size.h,
                         mood: cell.mood,
                         label: cell.label,
+                        pill: cell.pill,
                         rows: cell.rows,
                         rowsKey: JSON.stringify(cell.rows),
                         more: cell.more,

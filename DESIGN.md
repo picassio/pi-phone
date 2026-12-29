@@ -1485,9 +1485,34 @@ so Pi changes them through the settings tools; "the last session" is the one the
   - **Motion** on the app's one clock (`pocket.tick` with `motion.js`'s kinds): Kuro reads while it works, blinks while
     it waits, hops while it calls; a line with work flows at 16 px/s; ready and asleep faces stand still, so a grid at
     rest keeps the clock quiet (Kurowire 0.8's calm default). A message passing is a finite Web Animation along the line.
-  - **Cards**: open (where, model, last line) or collapsed (part, the step, a step's time in amber past a minute),
-    per device, collapsed on a phone at first; far out (zoom under 0.5) a glance. Cards are elements made again only when
-    what they show changed (`cardNode`: the same element tells Preact to leave it), so a drag redraws one card.
+  - **Cards** (PP-712, the owner's "why does our grid not look like the original?", 2026-12-29; `grid/cards.js`): as
+    Kurowire's large cards, 400×500 at 100 % (`CARD`): a head (Kuro, title, maker's mark, the board part as badges,
+    the model short, `shortModel`; a pill of the mood; the subagents' count that folds their cell; collapse; ⋯), the
+    session's live conversation and a message box in the card (`send` as the person's words; + opens more; the app's
+    mic through `pocket.useDictation`/`MicButton`). PP-701 had small cards and left sending to a dialog (kuro-gaps row
+    26 rated an in-card composer a medium fit for phones); the owner wanted the original. Kept light: a conversation is
+    asked for only by the cards in sight and near (zoom ≥ `NEAR` 0.6, `NEAR_PHONE` 0.8; a quarter of the view around),
+    12 at most, nearest the middle first, plus the one written in (`cull` sets `talking`); each gets its newest 30 items
+    (`pocket.useTalk`, below). Under near and above far (0.5) an open card is the compact card scaled to 100 % letters
+    (`.grid-card-glance`, `--grid-unzoom`, set only below near so a zoom among conversations restyles nothing);
+    collapsed (per card: `{ all, but }`, per device, Kurowire's) it is `SMALL` 300×140 at any zoom. A tap selects;
+    on a card too small to read it flies there (`goTo`, filling a phone's width, centred in what the controls leave);
+    a second tap opens the session. Writing in a card keeps it above the keyboard (`keepInView` on focus and on the
+    stage's or the visual viewport's resize). A view fitted by itself fits again when the stage's size changes until
+    someone moves it (the stylesheet can come after the first draw). Cards are elements made again only when what they
+    show changed (`cardNode`), so a drag redraws one card; a card's conversation redraws only itself.
+  - **Cells**: a session's subagents are one card (`c<id>`, kept on the server like a session's, `cellsOf`): name,
+    "N agents · led by X", what the lead was last asked (from its conversation when in sight, else the newest member's
+    task), a row each (Kuro, name, model, task, state, time; its menu is the subagent's), and New subagent, Message the
+    lead, Fold. Subagents are no longer cards of their own (`a<id>` places stay unused).
+  - **Ports and the toolbar**: dots on the middle of each side of the selected card (a mouse's hovered one), where lines
+    meet cards (a dot drawn there too); a drag from one draws a line to the card let go on (`gestures.js` `link`/`linked`,
+    the browser's own hit test), a tap starts Connect to…. A finger in a conversation scrolls it (`scroll`, then a
+    `fling` on the frames) and never lifts the card; a mouse there reads it as a page. The toolbar: select / pan (V, H;
+    pan makes every press move the grid), + Agent with its menu, note, line, tidy, ⋯. Measured (`test/grid-ui.test.ts`,
+    and on the owner's phone, an Android 17 WebView, with 25 large cards): a pan and a pinch with all in view and a pan
+    near with 4 conversations drawn kept every frame at the display's rate (p95 16.2 ms at 60 Hz), as PP-701's small
+    cards did (16.3 ms).
   - **Camera**: one transform on the world, `will-change` only while moving; the dots move by a transform within a tile;
     a kept view (per device) stays only while every card is in it; flights to a card are finite frames. Gestures are a
     pure tracker (`gestures.js`): one finger pans, two pinch, a held finger (420 ms) lifts a card, a mouse drags at once;
@@ -1570,6 +1595,15 @@ so Pi changes them through the settings tools; "the last session" is the one the
   - **`host.data`** (`extension-data.ts`): each drop-in's own data for each person, JSON by key, in
     `extension-data/<name>/people/<person>.json` (written whole, renamed into place, kept in memory), so Remove with its
     data takes it too. The loader's drop-in host proxy binds it to the module (`PocketHost.dataFor`).
+  - **A session's conversation in a card** (PP-712, `pocket.useTalk(id)`, `web/talks.js`): a hook; the tab tells the
+    server which sessions its cards show (`POST /api/talks`, as peek tiles' `POST /api/peeks`, a list of its own, at
+    most `MAX_TALKS` 12, sessions and subagents the person may see), and the room of each sends `talk` events at the
+    peek tiles' pace (once a second at most): `talkOf` in `projection.ts`, the newest 30 items (user, assistant as
+    Markdown, a run of steps counted as one, events), each text cut at 2000 characters, all within 24 kB, from the newest
+    400 entries; `start` when they reach the conversation's own start; `live` (busy, the words so far, steps). The items
+    go again only when they changed, else only `live`. Events skip the store (`onTalk`), so a streaming answer redraws
+    one card. A hidden tab asks for none. And `pocket.useDictation`/`MicButton`, the composer's dictation for a
+    drop-in's own box (shown as Menu › Dictation shows the composer's mic). Tests: `test/talks.test.ts`.
   - **pocket**: `openPage(id, props)` (props in `state.page.props`, JSON only), a page's `bare: true` (no app head; the
     drop-in draws it all, a canvas), `sessionMenu`'s `running: true` (a button on each session of Running now,
     `extensionRunningActions`), `tick(spec)` (the app's one clock: `tick.js` `addMoving`, its own variables only, a

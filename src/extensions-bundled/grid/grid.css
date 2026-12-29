@@ -489,7 +489,7 @@
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 0.25em;
+    gap: 8px;
     height: 100%;
     min-width: 0;
     /* As large as near letters at this zoom, up to what the card holds: a face and two lines of title. */
@@ -1390,7 +1390,7 @@
 
     /* Above the map and the zoom, which take the phone's lower right over the toolbar. */
     .grid-toast {
-        bottom: calc(232px + env(safe-area-inset-bottom));
+        bottom: calc(144px + env(safe-area-inset-bottom));
     }
 
     .grid-tools {
@@ -1410,16 +1410,6 @@
     }
 }
 
-/* A narrow phone: + Agent without its word, so the toolbar fits. */
-@media (max-width: 419px) {
-    .grid-agent-main {
-        padding: 0 8px;
-    }
-
-    .grid-agent-main span {
-        display: none;
-    }
-}
 
 /* ─── Large cards (PP-712), as Kurowire's: a head, the live conversation, a message box ─── */
 
@@ -1459,7 +1449,7 @@
 .grid-card-head.large {
     flex: none;
     gap: 8px;
-    min-height: 56px;
+    min-height: 60px;
     padding: 8px 8px 8px 16px;
     box-sizing: border-box;
     border-bottom: 1px solid var(--hair);
@@ -1502,8 +1492,9 @@
     align-items: center;
     justify-content: center;
     gap: 4px;
-    min-width: 40px;
-    height: 40px;
+    /* A card is seen at 90 % of its size on a phone: 44 there is a thumb's 40. */
+    min-width: 44px;
+    height: 44px;
     padding: 0;
     border-radius: var(--r-control);
     color: var(--muted);
@@ -1674,9 +1665,20 @@
 }
 
 .grid-msg-copy {
-    width: 32px;
-    height: 32px;
+    width: 44px;
+    height: 44px;
     color: var(--muted);
+}
+
+/* As a head's buttons: a thumb's 40 at the 90 % a phone shows a card at. */
+.grid-card-composer-row .icon-button {
+    width: 44px;
+    height: 44px;
+}
+
+.grid-glyph {
+    flex: none;
+    pointer-events: none;
 }
 
 .grid-msg-steps {
@@ -1705,8 +1707,7 @@
 .grid-card-composer textarea {
     box-sizing: border-box;
     width: 100%;
-    min-height: 48px;
-    max-height: 120px;
+    height: 56px;
     padding: 12px 12px 4px;
     border: 0;
     background: transparent;
@@ -1767,9 +1768,9 @@
     z-index: 1;
     display: grid;
     place-items: center;
-    width: 24px;
-    height: 24px;
-    margin: -12px 0 0 -12px;
+    width: 44px;
+    height: 44px;
+    margin: -22px 0 0 -22px;
     padding: 0;
     border: 0;
     border-radius: 50%;
@@ -1813,9 +1814,15 @@
     opacity: 1;
 }
 
+/* Only the selected card's dots take a press (a mouse's, the card's it points at): elsewhere a press is the card's. */
+.grid-card:not(.selected) > .grid-port {
+    pointer-events: none;
+}
+
 @media (hover: hover) {
     .grid-card:hover > .grid-port {
         opacity: 1;
+        pointer-events: auto;
     }
 }
 
@@ -1878,16 +1885,21 @@
     height: 1.8em;
 }
 
+/* A large card has room for larger letters far out: its title still reads with every card of a big grid in view. */
+.grid-stage[data-far] .grid-card:is(.agent.open, .grid-cell) > .grid-card-far {
+    font-size: min(calc(var(--grid-unzoom) * 13px), 56px);
+}
+
 .grid-cell-goal {
     flex: none;
     display: -webkit-box;
     box-sizing: border-box;
-    height: 40px;
+    height: 48px;
     margin: 0;
     padding: 8px 16px 0;
     overflow: hidden;
     font-size: 13px;
-    line-height: 16px;
+    line-height: 20px;
     color: var(--body);
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
@@ -1923,7 +1935,7 @@
 }
 
 .grid-cell-row .grid-kuro {
-    inline-size: 28px;
+    inline-size: 34px;
 }
 
 .grid-cell-who {
@@ -2020,7 +2032,14 @@
 }
 
 .grid-cell-faces .grid-kuro {
-    inline-size: 28px;
+    inline-size: 34px;
+}
+
+/* On a phone the large cards need the room: the zoom stays, the small map goes (Fit and the zoom show where one is). */
+@media (max-width: 699px) {
+    .grid-map {
+        display: none;
+    }
 }
 
 /* The toolbar at the foot of the grid (Kurowire's): select or pan, + Agent and its menu, a note, a line, tidy, more. */
@@ -2094,7 +2113,7 @@
 .grid-agent-caret {
     display: grid;
     place-items: center;
-    width: 28px;
+    width: 32px;
     padding: 0;
     border-left: 1px solid color-mix(in srgb, currentColor 30%, transparent);
     color: inherit;
@@ -2102,4 +2121,21 @@
 
 .grid-agent-caret svg {
     transform: rotate(90deg);
+}
+
+/* A narrow phone: + Agent without its word, so the toolbar fits; each half a thumb's width. */
+@media (max-width: 419px) {
+    .grid-agent-main {
+        justify-content: center;
+        width: 40px;
+        padding: 0;
+    }
+
+    .grid-agent-main span {
+        display: none;
+    }
+
+    .grid-agent-caret {
+        width: 40px;
+    }
 }

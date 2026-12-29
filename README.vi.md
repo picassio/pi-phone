@@ -68,9 +68,11 @@ Mỗi dòng dẫn tới mục tương ứng trong [docs/features.md](docs/featur
   theo dõi GitHub Actions. [Kế hoạch và lịch hẹn](docs/features.md#plan-mode-schedules-and-other-sessions)
 - Pi đọc, mở và nhắn tin cho các phiên khác, và tìm trong mọi phiên cũ qua chỉ mục từ.
   [Các phiên khác](docs/features.md#plan-mode-schedules-and-other-sessions)
-- Lưới (đi kèm pi-phone, tắt cho tới khi bạn bật): các phiên bạn đặt lên thành thẻ trên một mặt phẳng vô hạn, kèm subagent,
-  mỗi bảng một lưới và một lưới cho phần còn lại; mặt Kuro cho biết phiên đang thế nào, đường nối các phiên liên quan và tin
-  nhắn chạy dọc theo; kéo, chụm để thu phóng, giữ thẻ để dời, chạm để mở. Giữ ngón trên chỗ trống để mở phiên mới hay tạo
+- Lưới (đi kèm pi-phone, tắt cho tới khi bạn bật): các phiên bạn đặt lên thành thẻ lớn trên một mặt phẳng vô hạn, như của
+  Kurowire: mỗi thẻ có cuộc trò chuyện đang diễn ra và ô nhắn tin ngay trong thẻ, đầu thẻ có mặt Kuro, vai trò, model và
+  trạng thái; các subagent của một phiên gom thành một ô (cell) nhiều dòng; mỗi bảng một lưới và một lưới cho phần còn lại;
+  đường nối các phiên liên quan (kéo từ chấm trên cạnh thẻ để vẽ) và tin nhắn chạy dọc theo; thanh công cụ (chọn, kéo, +
+  Agent, ghi chú, nối, xếp gọn); kéo, chụm để thu phóng, giữ thẻ để dời, chạm để đưa thẻ lại gần (thu nhỏ thì là thẻ gọn). Giữ ngón trên chỗ trống để mở phiên mới hay tạo
   ghi chú (một trang trong Tài liệu); "Nối với…" vẽ đường để tin của một phiên đi theo và câu trả lời quay về đúng một lần
   (xanh dương khi đi, xanh lá khi đã trả lời; cắt đường, rút tin); Dừng, Lưu trữ và Gỡ khỏi lưới đều nói trước cái gì
   sẽ mất; có Activity, lịch và câu hỏi của Pi ngay trên thẻ. [Lưới](docs/features.md#the-grid)
