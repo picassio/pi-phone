@@ -134,8 +134,10 @@ without a tool description saying it. A section about one of its tools looks for
 - `host.sessions.on(source, "changed" | "removed" | "sent", fn, { scope? })`: as they happen, only what that person may
   see: `changed` gives an entry as `list` does (a new one too), `removed` `{ id }` (gone, archived, or no longer
   theirs), `sent` `{ from, to, at }` (a session sent another a message, or started it). Answers how to stop: pass it to
-  `web.onDispose`. To tell a person's browser part, keep one listener for each person who opened it (`web.send(event,
-  data, { to: person })`).
+  `web.onDispose`. To tell a person's browser part, keep one listener for each person while a page of theirs is open
+  (`web.send(event, data, { to: person })`), and stop it as the page closes: each listener reads every session at
+  each change of the session list. The page says it watches as it opens and every half minute, and unwatches as it
+  closes; let a tab go that said nothing for a while (the Grid's `grid/watches.js`).
 - `host.sessions.relations(source)`: `{ links, sends }`: what joins the sessions that person sees (`{ kind: "subagent" |
   "fork" | "task" | "started", from, to }`; `task` joins a task session to its board's main session) and the messages
   between them in the last half hour.

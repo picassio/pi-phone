@@ -4,14 +4,16 @@
  * touch) has its CPU slowed 4x and 130 ms added to every request. One session has a long transcript (Pi's calls, their
  * results, and answers with code blocks and tables), among others in the list. Each run opens it from the list, waits until its rows show and the
  * page is quiet, then goes Back and waits the same: the change in Chromium's TaskDuration and ScriptDuration
- * (Performance.getMetrics) across each is that step's main-thread time. Prints the median of the runs, as JSON too.
+ * (Performance.getMetrics) across each is that step's main-thread time. Then the page loaded again on the list (a start):
+ * the time to its rows, and its main-thread work until it is quiet. Prints the median of the runs, as JSON too.
  *
  *   node scripts/bench-open.ts                 5 runs, after one to warm up
  *   node scripts/bench-open.ts --runs 9 --turns 120 --sessions 60
+ *   node scripts/bench-open.ts --grid          with the Grid turned on (PP-711), its page never opened
  *
  * Needs a Chromium-based browser (as the UI tests do); not for the phone.
  */
-import { cleanUp, newSession, openApp, root, say, scriptedModel, until } from "../test/helpers.ts";
+import { cleanUp, newSession, openApp, owner, root, say, scriptedModel, until } from "../test/helpers.ts";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
@@ -33,6 +35,7 @@ const { values } = parseArgs({
         latency: { type: "string", default: "130" },
         // How long the page must stay on the new screen before its work is read: what it does after the rows show.
         settle: { type: "string", default: "1500" },
+        grid: { type: "boolean", default: false },
     },
 });
 const runs = Number(values.runs);
@@ -101,6 +104,10 @@ for (let n = 0; n < turns; n++) {
     await say(app, long, `Question ${n}: what changed in step ${n}?`);
 }
 
+if (values.grid) {
+    await app.setExtensionEnabled(owner(app), "grid.ts", true);
+}
+
 const server = createServer(
     createHandler({ app, listen: { host: "127.0.0.1", port: 0 }, restart: () => {} }),
 );
@@ -130,7 +137,8 @@ async function evaluate<T>(expression: string): Promise<T> {
 }
 
 const waitFor = (expression: string, what: string) =>
-    until(async () => (await evaluate<boolean>(expression)) === true, what, 60_000);
+    // While the page loads again, it has nothing to evaluate in yet: not there.
+    until(async () => (await evaluate<boolean>(expression).catch(() => false)) === true, what, 60_000);
 
 /** The main thread's busy time so far, in ms: all its tasks, and the script among them. */
 async function busy(): Promise<{ task: number; script: number }> {
@@ -183,7 +191,7 @@ const opened = `location.pathname === "/s/${long}" &&
 type Step = { task: number; script: number; wall: number };
 
 /** Do `act`, wait for `done`, then for the page to settle: its main-thread work across all of it. */
-async function measure(act: string, done: string, what: string): Promise<Step> {
+async function measure(act: string, done: string, what: string, reload = false): Promise<Step> {
     await pause(1500);
     const before = await busy();
     const started = performance.now();
@@ -195,10 +203,11 @@ async function measure(act: string, done: string, what: string): Promise<Step> {
     await pause(settleMs);
     const after = await busy();
 
-    return { task: after.task - before.task, script: after.script - before.script, wall };
+    // A page loaded again counts its work from nothing.
+    return reload ? { ...after, wall } : { task: after.task - before.task, script: after.script - before.script, wall };
 }
 
-const results: { open: Step[]; back: Step[] } = { open: [], back: [] };
+const results: { open: Step[]; back: Step[]; load: Step[] } = { open: [], back: [], load: [] };
 
 for (let run = 0; run <= runs; run++) {
     const open = await measure(
@@ -207,11 +216,14 @@ for (let run = 0; run <= runs; run++) {
         "the session's rows",
     );
     const back = await measure("history.back()", onList, "the session list again");
+    // A start: the page loaded again on the list, with its modules (and a drop-in's) from the cache.
+    const load = await measure("setTimeout(() => location.reload(), 0)", `performance.timeOrigin > ${Date.now()} && ${onList}`, "the list after a reload", true);
 
     // The first run warms the page up (modules, fonts, the highlighter): not counted.
     if (run > 0) {
         results.open.push(open);
         results.back.push(back);
+        results.load.push(load);
     }
 }
 
@@ -238,8 +250,10 @@ console.log(
             sessions: entries,
             cpu: Number(values.cpu),
             latency: Number(values.latency),
+            grid: values.grid,
             open: summary(results.open),
             back: summary(results.back),
+            load: summary(results.load),
         },
         null,
         2,
