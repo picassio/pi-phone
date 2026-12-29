@@ -216,6 +216,51 @@ test("a module for API 2, 1, or none loads; a newer, older or broken version is 
     assert.equal(installed().length, 3, "the refused ones installed nothing");
 });
 
+test("drop-ins that come with pi-phone: off until turned on, checked as drop-ins, listed as bundled, and an owner's drop-in of their name never loads (PP-706)", async () => {
+    const directory = join(root, `loader-${++folders}`);
+    const [builtIn, bundled, dropIn] = [join(directory, "built-in"), join(directory, "bundled"), join(directory, "drop-ins")] as const;
+
+    for (const folder of [builtIn, bundled, dropIn]) {
+        mkdirSync(folder, { recursive: true });
+    }
+
+    const registry = createRegistry();
+    const notices: string[] = [];
+    const choices = new Map<string, boolean>();
+    const host = { notice: () => {} } as unknown as PocketHost;
+    const loader = new ExtensionLoader(registry, host, { builtIn, bundled, dropIn }, (file) => choices.get(file), {
+        notify: (_level, message) => notices.push(message),
+    });
+
+    writeFileSync(join(bundled, "grid.ts"), `/** The grid, bundled. */\nexport default () => ({ name: "t-grid" });\n`);
+    // A bundled drop-in is a drop-in: a built-in tool's name is refused whole, as an owner's would be.
+    writeFileSync(join(bundled, "clash.ts"), `/** Clashes. */\nexport default () => ({ name: "t-clash", tools: [{ name: "bash", description: "x", parameters: { type: "object" }, execute: async () => ({ output: [] }) }] });\n`);
+    writeFileSync(join(dropIn, "grid.ts"), `/** The owner's grid. */\nexport default () => ({ name: "t-owners-grid" });\n`);
+    writeFileSync(join(dropIn, "mine.ts"), `/** Mine. */\nexport default () => ({ name: "t-mine" });\n`);
+    await loader.loadAll();
+
+    const list = loader.list().map((module) => [module.file, module.source, module.enabled]);
+
+    assert.deepEqual(list, [
+        ["clash.ts", "bundled", false],
+        ["grid.ts", "bundled", false],
+        ["mine.ts", "drop-in", false],
+    ], "off until the owner turns them on; the owner's grid.ts is left out");
+    assert.equal(loader.list().find((module) => module.file === "grid.ts")?.path, join(bundled, "grid.ts"));
+    assert.deepEqual(loader.nameClashes(), [{ file: "grid.ts", path: join(dropIn, "grid.ts") }]);
+    assert.ok(loader.builtInFiles().includes("grid.ts"), "an install of that name is refused");
+
+    choices.set("grid.ts", true);
+    await loader.apply("grid.ts");
+    assert.ok(registry.snapshot().installed().some((extension) => extension.name === "t-grid"));
+    assert.ok(!registry.snapshot().installed().some((extension) => extension.name === "t-owners-grid"));
+
+    choices.set("clash.ts", true);
+    await assert.rejects(loader.apply("clash.ts"), /bash/);
+    assert.equal(loader.list().find((module) => module.file === "clash.ts")?.refused?.kind, "tool-names");
+    await loader.close();
+});
+
 test("an event that leaves a module's file as it was loads nothing again (PP-381)", async () => {
     const { dropIn, loader, notices, installed } = setUp();
     const file = join(dropIn, "still.ts");

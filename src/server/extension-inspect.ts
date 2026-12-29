@@ -128,6 +128,7 @@ export function overview(modules: Modules, owner: boolean): string {
     const list = modules.list();
     const builtIn = modules.builtInToolNames();
     const dropIns = list.filter((module) => module.source === "drop-in");
+    const bundled = list.filter((module) => module.source === "bundled");
     const theirs = dropIns.flatMap((module) => module.extensions.flatMap((each) => each.tools.filter((tool) => !builtIn.has(tool)).map((tool) => `${tool} (${module.file})`)));
 
     return [
@@ -141,7 +142,7 @@ export function overview(modules: Modules, owner: boolean): string {
         "Names a drop-in may not take:",
         `- Tools (built-in; a drop-in with one is refused whole): ${[...builtIn].sort().join(", ")}.`,
         `- Tools named mcp_ and one underscore (a drop-in with one is refused whole): ${EXTRA_USAGE_REASON}; mcp__<server>__<tool> is fine.`,
-        `- Module files (a drop-in named like one is never loaded): ${[...BUILT_IN_MODULES].sort().map((name) => `${name}.ts`).join(", ")}.`,
+        `- Module files (a drop-in named like one is never loaded): ${[...[...BUILT_IN_MODULES].map((name) => `${name}.ts`), ...bundled.map((module) => module.file)].sort().join(", ")}.`,
         "- Extension names: pocket-… and coding-tools.",
         ...(theirs.length === 0 ? [] : [`- Tools other drop-ins have now: ${theirs.join(", ")}.`]),
         ...(owner
@@ -149,7 +150,8 @@ export function overview(modules: Modules, owner: boolean): string {
                   "",
                   `Drop-ins (${modules.dropInFolder() ?? "no drop-in folder"}):`,
                   ...(dropIns.length === 0 ? ["- none yet"] : dropIns.map((module) => `- ${module.file}: ${state(module, false)}`)),
-                  ...modules.nameClashes().map((clash) => `- ${clash.file}: never loaded: a built-in module has its file name; rename it`),
+                  ...modules.nameClashes().map((clash) => `- ${clash.file}: never loaded: a module of the app's has its file name; rename it`),
+                  ...(bundled.length === 0 ? [] : ["", "Drop-ins that come with pi-phone (updated with it, never removed):", ...bundled.map((module) => `- ${module.file}: ${state(module, false)}`)]),
                   ...(modules.browserPlaces() === undefined ? [] : ["", ...placesLines(modules.browserPlaces())]),
                   "",
                   "For one, with why it failed and what it added: extension_inspect with its name.",
@@ -205,7 +207,7 @@ export function inspect(modules: Modules, given: string): string {
         const clash = modules.nameClashes().find((each) => each.file === file);
 
         if (clash !== undefined) {
-            return `${file}: a drop-in at ${clash.path}, never loaded: a built-in module has its file name. Rename it (a new name in its files too), and install it again.`;
+            return `${file}: a drop-in at ${clash.path}, never loaded: a module of the app's has its file name. Rename it (a new name in its files too), and install it again.`;
         }
 
         const dropIns = modules.list().filter((each) => each.source === "drop-in").map((each) => each.file);
@@ -238,7 +240,7 @@ export function inspect(modules: Modules, given: string): string {
     const sheets = (ready?.adds.sheet ?? []).map((id) => `http://127.0.0.1:8787/?sheet=${name}:${id}`);
 
     return [
-        `${file}: ${module.source === "drop-in" ? `a drop-in at ${module.path}` : `built-in (${module.title})`}`,
+        `${file}: ${module.source === "drop-in" ? `a drop-in at ${module.path}` : module.source === "bundled" ? `a drop-in that comes with pi-phone, at ${module.path}` : `built-in (${module.title})`}`,
         ...(module.summary === "" ? [] : [`What it says it does: ${module.summary}`]),
         `State: ${state(module, true)}${module.enabled ? "" : ` (turn it on: Settings › Extensions, or setting_change extensions.${file} on)`}`,
         ...(module.source === "drop-in" && folder !== undefined ? [`Files (names only): ${files(folder, name).join(", ") || "none"}`] : []),
@@ -260,7 +262,7 @@ export function inspect(modules: Modules, given: string): string {
             : [
                   "Its browser part in the app (as tabs reported this version):",
                   ...(ready === undefined
-                      ? [module.source === "drop-in" ? "- no tab has loaded this version yet: open the app (or a screenshot of it), then ask again" : "- built-in: tabs report only its failures"]
+                      ? [module.source !== "built-in" ? "- no tab has loaded this version yet: open the app (or a screenshot of it), then ask again" : "- built-in: tabs report only its failures"]
                       : [`- loaded in ${ready.by}'s tab at ${when(ready.at)}: ${shown.length === 0 ? "it added nothing" : `added ${shown.join("; ")}`}`]),
                   ...(failed === undefined ? ["- no failure reported"] : [`- ${failed.how} in ${failed.by}'s tab at ${when(failed.at)}: ${failed.error}`]),
                   ...(pages.length + sheets.length === 0 ? [] : [`- to look at: ${[...pages, ...sheets].join(", ")}`]),

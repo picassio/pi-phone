@@ -167,6 +167,8 @@ import {
 import { WebPush } from "./web-push.ts";
 import { Forwards } from "./forwards.ts";
 import { SessionControl } from "./session-control.ts";
+import { SessionFeed } from "./session-feed.ts";
+import { type DropInData, ExtensionData } from "./extension-data.ts";
 import { SessionSearch } from "./session-search.ts";
 import { SessionRemoval } from "./session-remove.ts";
 import { maintainAtStart, StorageCleanup } from "./storage-cleanup.ts";
@@ -934,6 +936,8 @@ export class PocketApp {
     readonly paraCapture: ParaCapture = new ParaCapture(this);
     /** Sessions acting on other sessions (`session-control.ts`). */
     readonly sessionControl = new SessionControl(this);
+    /** Sessions as drop-ins read them, with their changes (PP-706, `host.sessions.list`, `.on`, `.relations`). */
+    readonly sessionFeed = new SessionFeed(this);
     /** Pi searches and reads old sessions (PP-588, `session-search.ts`): the full-text index beside the storage. */
     readonly sessionSearch: SessionSearch;
     /** Archived sessions removed for good, and the database's cleanup at a start (PP-573). */
@@ -989,6 +993,8 @@ export class PocketApp {
     #registry: Registry | undefined;
     /** What extensions get, kept for the app's own checks that need it (`#mcpRefusal`). */
     #host: PocketHost | undefined;
+    /** Each drop-in's own data, kept for each person (PP-706, `extension-data.ts`). */
+    readonly #extensionData: ExtensionData;
     #unsubscribeCommits: (() => void) | undefined;
     #unsubscribeApprovals: (() => void) | undefined;
     #lockFile: string;
@@ -1025,6 +1031,7 @@ export class PocketApp {
         this.now = options.now ?? Date.now;
         this.#clockCheckMs = options.clockCheckMs ?? 30_000;
         this.dataDir = options.dataDir;
+        this.#extensionData = new ExtensionData(options.dataDir);
         this.defaultCwd = options.defaultCwd;
         this.supervised = options.supervised;
         this.gateway = options.gateway === true;
@@ -1894,6 +1901,8 @@ export class PocketApp {
         );
         const host: PocketHost = {
             approvals: this.approvals,
+            // Each drop-in's own data, kept for each person (PP-706): the loader gives a drop-in its own as `host.data`.
+            dataFor: (module) => this.dataFor(module),
             pendingApprovals: pendingApprovalsFor({
                 approvals: this.approvals,
                 config: this.config,
@@ -2253,7 +2262,8 @@ export class PocketApp {
         this.loader = new ExtensionLoader(
             registry,
             host,
-            { builtIn: join(APP_ROOT, "src", "server", "extensions"), dropIn },
+            // The drop-ins that come with pi-phone (PP-706): in the app's own folder, off until the owner turns them on.
+            { builtIn: join(APP_ROOT, "src", "server", "extensions"), bundled: join(APP_ROOT, "src", "extensions-bundled"), dropIn },
             (file) => this.config.extensionChoice(file),
             // What a module's load says can name the server's folders, or quote a provider: the owner's to read.
             { webs: this.webs, notify: (level, message) => this.ownerNotice(level, message) },
@@ -7005,7 +7015,7 @@ export class PocketApp {
         );
         // A drop-in's browser part reports what it added once it loads (PP-368, `extension_inspect`); every one reports
         // a failure.
-        const dropIns = new Set(modules.filter((each) => each.source === "drop-in").map((each) => each.file.replace(/\.ts$/, "")));
+        const dropIns = new Set(modules.filter((each) => each.source !== "built-in").map((each) => each.file.replace(/\.ts$/, "")));
 
         return this.webs
             .clients(user)
@@ -7020,6 +7030,11 @@ export class PocketApp {
     /** Session lists change from outside their documents (a machine's branch came back): tabs get them again. */
     sessionsChanged(): void {
         this.#scheduleSessions();
+    }
+
+    /** A drop-in's own data, kept for each person (PP-706, `host.data`). */
+    dataFor(module: string): DropInData {
+        return this.#extensionData.of(module);
     }
 
     #scheduleSessions(): void {
@@ -7053,6 +7068,9 @@ export class PocketApp {
                     );
                 }
             }
+
+            // Drop-ins that listen hear what changed for their person (PP-706).
+            this.sessionFeed.changed();
         }, 400);
     }
 
@@ -9295,6 +9313,7 @@ export class PocketApp {
 
         if (data && existed) {
             rmSync(folder, { recursive: true, force: true });
+            this.#extensionData.forget(name);
         }
 
         await this.#refreshClients();

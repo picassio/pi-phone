@@ -24,6 +24,7 @@ import type { ColdSubagents } from "./cold-subagent.ts";
 import type { SubagentRetirement } from "./subagent-retire.ts";
 import type { Schedules } from "./schedules.ts";
 import type { SessionControl } from "./session-control.ts";
+import type { DropInData } from "./extension-data.ts";
 import type { SessionSearch } from "./session-search.ts";
 import type { Para } from "./para.ts";
 import type { ParaCapture } from "./para-capture.ts";
@@ -512,6 +513,11 @@ export interface SessionsApi {
 export interface PocketHost {
     readonly approvals: Approvals;
     /**
+     * A drop-in's own data, kept for each person (PP-706, `extension-data.ts`): the loader gives each drop-in its own as
+     * `host.data`; built-in modules keep theirs in the app's documents.
+     */
+    dataFor(module: string): DropInData;
+    /**
      * What waits for a person, read-only (PP-579, pi-pocket 0.30's #351): `list(source)` the cards waiting now that the
      * person Pi works for in `source` and everyone who sees it may see, `on(source, "created" | "resolved", fn)` as they
      * come and go. The kind of action only, never its arguments, reasons, fields or answers.
@@ -908,6 +914,9 @@ export interface PocketHost {
         Pick<
         SessionControl,
         | "list"
+        | "on"
+        | "relations"
+        | "lastLines"
         | "artifacts"
         | "status"
         | "read"

@@ -3,8 +3,10 @@
  * replaces them in one step: a tool call already running finishes on the old code, the next one uses the new code.
  * Web files only need the browsers to reload.
  *
- * Modules come from two folders: Pi Pocket's own (`src/server/extensions/`), and the owner's drop-ins
- * (`extensions/` in the data folder), which load after them and stay off until the owner turns them on. The owner
+ * Modules come from three folders: Pi Pocket's own (`src/server/extensions/`), the drop-ins that come with pi-phone
+ * (`src/extensions-bundled/`, PP-706: written against the drop-in API alone, loaded and checked as drop-ins, updated
+ * with the app, never removed), and the owner's drop-ins (`extensions/` in the data folder). Both kinds of drop-in load
+ * after the built-in modules and stay off until the owner turns them on. The owner
  * can turn modules off and on from the app. A module that is off is not loaded, and turning one off uninstalls what
  * it installed; a tool call already running still finishes. What a module adds to the app (routes, a browser module,
  * commands) is kept by `ExtensionWebs` and goes in and out with its extensions.
@@ -364,8 +366,11 @@ export const BUILT_IN_TOOLS: ReadonlySet<string> = new Set([
     "system_prompt_list",
 ]);
 
-/** Pi Pocket's own modules, or the owner's from the drop-in folder. */
-export type ModuleSource = "built-in" | "drop-in";
+/**
+ * Pi Pocket's own modules, the drop-ins that come with pi-phone (`bundled`: drop-ins in every way, but in the app's own
+ * folder, updated with it and never removed), or the owner's from the drop-in folder.
+ */
+export type ModuleSource = "built-in" | "bundled" | "drop-in";
 
 export interface ExtensionInfo {
     file: string;
@@ -477,9 +482,18 @@ export class Refused extends Error {
  * The host as a drop-in gets it, noting the members it looks for that the host does not have: a module that checks for
  * one (pi-pocket's `host.browser`) and returns nothing is refused saying which.
  */
-function noticingMissing(host: PocketHost, missing: Set<string>): PocketHost {
+function noticingMissing(host: PocketHost, missing: Set<string>, module: string): PocketHost {
+    // Its own data, kept for each person (PP-706): `host.data`, the drop-in's alone.
+    let data: ReturnType<PocketHost["dataFor"]> | undefined;
+
     return new Proxy(host, {
         get(target, property) {
+            if (property === "data") {
+                data ??= target.dataFor(module);
+
+                return data;
+            }
+
             if (typeof property === "string" && !(property in target)) {
                 missing.add(property);
             }
@@ -490,6 +504,9 @@ function noticingMissing(host: PocketHost, missing: Set<string>): PocketHost {
 }
 
 type Module = { file: string; directory: string; source: ModuleSource };
+
+/** A drop-in, the owner's or one that comes with pi-phone: loaded with the drop-in API only, and checked as such. */
+const isDropIn = (module: Module) => module.source !== "built-in";
 
 /** Extension modules in a folder: `.ts` files, except tests and files starting with `_`. A missing folder has none. */
 function moduleFiles(directory: string): string[] {
@@ -614,6 +631,7 @@ export class ExtensionLoader {
     readonly #registry: Registry;
     readonly #host: PocketHost;
     readonly #builtIn: string;
+    readonly #bundled: string | undefined;
     readonly #dropIn: string | undefined;
     readonly #choice: (file: string) => boolean | undefined;
     readonly #webs: ExtensionWebs;
@@ -650,7 +668,7 @@ export class ExtensionLoader {
     constructor(
         registry: Registry,
         host: PocketHost,
-        folders: { builtIn: string; dropIn?: string },
+        folders: { builtIn: string; bundled?: string; dropIn?: string },
         choice: (file: string) => boolean | undefined = () => undefined,
         options: {
             webs?: ExtensionWebs;
@@ -662,6 +680,7 @@ export class ExtensionLoader {
         this.#registry = registry;
         this.#host = host;
         this.#builtIn = folders.builtIn;
+        this.#bundled = folders.bundled;
         this.#dropIn = folders.dropIn;
         this.#choice = choice;
         this.#webs = options.webs ?? new ExtensionWebs();
@@ -669,13 +688,17 @@ export class ExtensionLoader {
         this.#loadLimitMs = options.loadLimitMs ?? LOAD_LIMIT_MS;
     }
 
-    /** Every module, built-in ones first in install order. A drop-in with a built-in's name is left out. */
+    /**
+     * Every module, built-in ones first in install order, then those that come with pi-phone, then the owner's. A drop-in
+     * with the name of a module of the app's (built-in or bundled) is left out.
+     */
     #modules(): Module[] {
         const present = moduleFiles(this.#builtIn);
         const builtIn = [
             ...ORDER.filter((file) => present.includes(file)),
             ...present.filter((file) => !ORDER.includes(file)).sort(),
         ];
+        const bundled = this.#bundled === undefined ? [] : moduleFiles(this.#bundled).filter((file) => !builtIn.includes(file)).sort();
         const dropIns = this.#dropIn === undefined ? [] : moduleFiles(this.#dropIn).sort();
 
         return [
@@ -684,8 +707,9 @@ export class ExtensionLoader {
                 directory: this.#builtIn,
                 source: "built-in" as const,
             })),
+            ...bundled.map((file) => ({ file, directory: this.#bundled!, source: "bundled" as const })),
             ...dropIns
-                .filter((file) => !builtIn.includes(file))
+                .filter((file) => !builtIn.includes(file) && !bundled.includes(file))
                 .map((file) => ({ file, directory: this.#dropIn!, source: "drop-in" as const })),
         ];
     }
@@ -694,9 +718,12 @@ export class ExtensionLoader {
         return this.#modules().find((module) => module.file === file);
     }
 
-    /** The built-in modules' files: a drop-in of one of these names is never loaded, nor installed. */
+    /**
+     * The app's own modules' files, built-in and those that come with pi-phone: a drop-in of one of these names is never
+     * loaded, nor installed.
+     */
     builtInFiles(): string[] {
-        return moduleFiles(this.#builtIn);
+        return [...moduleFiles(this.#builtIn), ...(this.#bundled === undefined ? [] : moduleFiles(this.#bundled))];
     }
 
     /** The drop-in folder, when there is one. */
@@ -704,13 +731,18 @@ export class ExtensionLoader {
         return this.#dropIn;
     }
 
-    /** Drop-ins with a built-in module's file name: never loaded, and listed apart (`nameClashes`). */
+    /** The folder of the drop-ins that come with pi-phone, when there is one. */
+    get bundledFolder(): string | undefined {
+        return this.#bundled;
+    }
+
+    /** Drop-ins with the file name of a module of the app's: never loaded, and listed apart (`nameClashes`). */
     nameClashes(): { file: string; path: string }[] {
         if (this.#dropIn === undefined) {
             return [];
         }
 
-        const builtIn = moduleFiles(this.#builtIn);
+        const builtIn = this.builtInFiles();
 
         return moduleFiles(this.#dropIn)
             .filter((file) => builtIn.includes(file))
@@ -724,7 +756,7 @@ export class ExtensionLoader {
             return;
         }
 
-        const builtIn = moduleFiles(this.#builtIn);
+        const builtIn = this.builtInFiles();
 
         for (const file of moduleFiles(this.#dropIn)) {
             if (!builtIn.includes(file) || this.#clashes.has(file)) {
@@ -734,7 +766,7 @@ export class ExtensionLoader {
             this.#clashes.add(file);
             this.#notify(
                 "warning",
-                `The drop-in extension ${file} has the name of a built-in one and is not loaded. Rename it.`,
+                `The drop-in extension ${file} has the name of one that comes with pi-phone and is not loaded. Rename it.`,
             );
         }
     }
@@ -904,7 +936,7 @@ export class ExtensionLoader {
                 file,
                 title: titleOf(file),
                 source: module.source,
-                ...(module.source === "drop-in" ? { path: join(module.directory, file) } : {}),
+                ...(isDropIn(module) ? { path: join(module.directory, file) } : {}),
                 summary: summary(join(module.directory, file)),
                 enabled: this.#isOn(module),
                 required: REQUIRED.has(file),
@@ -972,7 +1004,7 @@ export class ExtensionLoader {
             (cacheBust ? `?v=${Date.now()}-${++imports}` : "");
 
         // Before it runs: a drop-in that imports TypeBox's Type from pi-ai would only fail to link, saying less.
-        if (module.source === "drop-in") {
+        if (isDropIn(module)) {
             const uses = typeBoxUse(readFileSync(join(module.directory, file), "utf8"));
 
             if (uses !== undefined) {
@@ -1012,7 +1044,7 @@ export class ExtensionLoader {
 
         try {
             const returned = loaded.default(
-                module.source === "drop-in" ? noticingMissing(this.#host, missing) : this.#host,
+                isDropIn(module) ? noticingMissing(this.#host, missing, file.replace(/\.ts$/, "")) : this.#host,
                 web,
             ) as unknown;
             // An async default export: it may register until it settles.
@@ -1033,7 +1065,7 @@ export class ExtensionLoader {
                 part.disposers.length === 0
             ) {
                 // A drop-in written for pi-pocket that finds a member missing (`host.browser`) returns nothing.
-                if (module.source === "drop-in") {
+                if (isDropIn(module)) {
                     throw new Refused({ kind: "nothing", missing: [...missing].sort() });
                 }
 
@@ -1054,7 +1086,7 @@ export class ExtensionLoader {
                 throw new Error(`the module returns two extensions named ${twice}`);
             }
 
-            if (module.source === "drop-in") {
+            if (isDropIn(module)) {
                 // TypeBox from a file of its own, or a package: its schemas carry TypeBox's marks.
                 const typed = extensions
                     .flatMap((extension) => extension.tools ?? [])
@@ -1273,7 +1305,7 @@ export class ExtensionLoader {
     watch(): void {
         this.#webs.watch();
 
-        for (const directory of [this.#builtIn, this.#dropIn]) {
+        for (const directory of [this.#builtIn, this.#bundled, this.#dropIn]) {
             if (directory === undefined) {
                 continue;
             }
