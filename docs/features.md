@@ -905,6 +905,12 @@ You watch it live in the Browser panel (beside the conversation on wide screens,
   in the side panel beside Pi's browser and computer (full screen on a phone), a row in a session's menu, and its own
   colours over the app's while it is on (the newest drop-in's win where two set one). Safe mode (`?noext=1`) and
   turning it off take all of them away.
+  Drop-ins can also list the sessions and subagents you may see with their state and what joins them, hear them
+  change, keep their own data for each person (`host.sessions.list`, `.on`, `.relations`, `.lastLines`,
+  `host.data`), draw a page edge to edge, put a button on each session in Running now, and move things on the app's
+  own clock (never a looping animation; still with reduced motion).
+- **Drop-ins that come with pi-phone.** Listed in Settings › Extensions as "comes with pi-phone": written as drop-ins,
+  off until you turn them on, updated with the app, and never removed.
 - **Extension builder.** Ask Pi for a new page, panel, tracker or tool in pi-phone itself and it makes a drop-in for
   you: a small first version from one of four templates (a tool; a rail button with a page; a menu row with a sheet; a
   tool and a page that share data, so what you do on the page Pi can do too), checked by the skill's own script,

@@ -178,6 +178,7 @@ export function ExtensionsSheet() {
                             <div class="extension-title">
                                 ${moduleTitle(module.title)}
                                 ${module.source === "drop-in" && html` <span class="muted small">${t("· drop-in")}</span>`}
+                                ${module.source === "bundled" && html` <span class="muted small" data-part="extension-bundled">${t("· comes with pi-phone")}</span>`}
                                 ${module.error && html` <span class="warn small">${module.refused ? t("· refused") : t("· failed to load")}</span>`}
                             </div>
                             ${module.summary && html`<div class="muted small">${module.summary}</div>`}

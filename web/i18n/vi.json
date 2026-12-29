@@ -4406,5 +4406,6 @@
     "with its whole history": "giữ toàn bộ lịch sử",
     "A new session with this subagent's whole history, in its folder, on its model, with its tools. It no longer reports to the session it worked for; the subagent stays as it is. Not while it works: wait, or stop it.": "Một phiên mới với toàn bộ lịch sử của subagent này, trong thư mục của nó, cùng mô hình và công cụ. Phiên mới không còn báo cáo cho phiên mà subagent làm việc cho; subagent vẫn giữ nguyên. Không làm được khi nó đang chạy: hãy chờ, hoặc dừng nó.",
     "Opened the new session. The subagent is unchanged.": "Đã mở phiên mới. Subagent giữ nguyên.",
-    "From the subagent {name} of {title}": "Từ subagent {name} của {title}"
+    "From the subagent {name} of {title}": "Từ subagent {name} của {title}",
+    "· comes with pi-phone": "· đi kèm pi-phone"
 }

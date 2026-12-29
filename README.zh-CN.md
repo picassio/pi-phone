@@ -89,7 +89,8 @@ pi-phone 把 [Pi](https://github.com/earendil-works/pi) 编程智能体装进一
 
 ### 密钥、知识库和扩展
 - 密钥按名字使用，输出中自动遮盖；粘贴到消息里的密钥会立即隐藏。[密钥](docs/features.md#secrets-extensions-the-wiki-and-documents)
-- Pi 会查阅和写入的 PARA 知识库、按文件夹整理的文档，以及可以让 Pi 代写的投放式扩展。
+- Pi 会查阅和写入的 PARA 知识库、按文件夹整理的文档，以及可以让 Pi 代写的投放式扩展；其中一些随 pi-phone 自带，
+  在你于 Settings › Extensions 中打开前保持关闭。
   [知识库、文档、扩展](docs/features.md#secrets-extensions-the-wiki-and-documents)
 
 ### 机器和操作

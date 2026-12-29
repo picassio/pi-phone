@@ -1460,6 +1460,33 @@ so Pi changes them through the settings tools; "the last session" is the one the
     colours lost (`placesOf`).
   - Tests: `test/pocket-places-ui.test.ts` (Chrome, 390 and 1280 px, screenshots with `PHONE_SHOTS`), places reports
     in `test/extension-inspect.test.ts`. The focus-timer template shows a dock while a round is on.
+- **Drop-ins that come with pi-phone, and the API the Grid needs** (PP-706, epic PP-700; the owner's form WiFFGQYb: the
+  Grid is a drop-in shipped in the APK, off by default, and the app adds only general drop-in API for it). All of it is
+  addition: `POCKET_API` stays 2.
+  - **Bundled drop-ins** (`src/extensions-bundled/`, loader source `bundled`): drop-ins in every way (the drop-in host
+    proxy, TypeBox and tool-name refusals, the same API) but in the app's own folder, so an update updates them; off
+    until the owner turns them on (`#isOn`: only built-ins default on); never removed (`removeDropIn` takes the owner's
+    drop-in folder only); an owner's drop-in of their name is a name clash and never loads (`builtInFiles` lists them
+    too, so an install of that name is refused). Settings › Extensions says "comes with pi-phone"; `extension_inspect`
+    lists them apart; the `settings` tool's help says so.
+  - **Sessions for drop-ins** (`session-feed.ts`, on `host.sessions`, beside its `start`): `list(source, { scope })`
+    (each session and subagent the person may see, its state in a word, what joins it, its last words when known;
+    `source` a session or `{ person }`, for routes), `on(source, "changed" | "removed" | "sent", fn, { scope })`
+    (worked out at the session list's own 400 ms beat, per listener's person, by comparing each entry's JSON; `sent` from
+    `session_send` and `session_start`, kept 30 minutes for `relations`), `relations(source)` (links and sends),
+    `lastLines(source, ids)` (the end of the last answer, redacted: from the run-ended event the phone hears, else read
+    from the context, 12 at a time, kept until the next run ends). `list(caller, query)` with a string is still the
+    `sessions` tool's. "Unseen" stays in each browser (seen.js), so it is `pocket.unseen`, not a field.
+  - **`host.data`** (`extension-data.ts`): each drop-in's own data for each person, JSON by key, in
+    `extension-data/<name>/people/<person>.json` (written whole, renamed into place, kept in memory), so Remove with its
+    data takes it too. The loader's drop-in host proxy binds it to the module (`PocketHost.dataFor`).
+  - **pocket**: `openPage(id, props)` (props in `state.page.props`, JSON only), a page's `bare: true` (no app head; the
+    drop-in draws it all, a canvas), `sessionMenu`'s `running: true` (a button on each session of Running now,
+    `extensionRunningActions`), `tick(spec)` (the app's one clock: `tick.js` `addMoving`, its own variables only, a
+    `set` that throws stops and says so, gone with the version), `serverNow()`, `unseen(id)`, `showRunning()`.
+  - Tests: `test/extension-loader.test.ts` (bundled), `test/session-feed.test.ts` (list, scopes, rights per listener,
+    sends, lastLines, host.data), `test/drop-in-api-ui.test.ts` (Chrome: Running now's button opens a bare page with
+    props, tick in view and gone under reduced motion, serverNow, unseen, changes heard, data kept).
 - **Diagrams** (`web/rich.js`, pele 1.6.0 pinned): a ```mermaid block in any Markdown (replies, wiki pages, later
   interview questions) is a rich block of kind `mermaid` (`richKind` in `ui.js`), shown as **Diagram** with its code a
   tab away. pele is one 0.7 MB module, served as `/vendor/pele.mjs` and imported the first time a diagram shows.

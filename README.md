@@ -95,7 +95,8 @@ Each line links to its part of [docs/features.md](docs/features.md), which has t
 
 ### Secrets, wiki and extensions
 - Secrets used by name and hidden in output; a key you paste is hidden at once. [Secrets](docs/features.md#secrets-extensions-the-wiki-and-documents)
-- A PARA wiki Pi consults and writes, documents in folders, and drop-in extensions that Pi can write for you.
+- A PARA wiki Pi consults and writes, documents in folders, and drop-in extensions that Pi can write for you; some come
+  with pi-phone, off until you turn them on in Settings › Extensions.
   [Wiki, documents, extensions](docs/features.md#secrets-extensions-the-wiki-and-documents)
 
 ### Machines and control

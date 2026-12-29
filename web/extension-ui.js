@@ -26,11 +26,15 @@ import {
     navigate,
     notify,
     onExtensionEvent,
+    isUnread,
     openSheet,
     panelsBeside,
     piBrowserState,
+    serverClockOffset,
     store,
 } from "./store.js";
+import { finishedUnseen } from "./seen.js";
+import { addMoving } from "./tick.js";
 import { setCallSummary } from "./turns.js";
 import { dictateInSession } from "./voice.js";
 import { pickFolder } from "./sheets/folder.js";
@@ -910,7 +914,7 @@ function check(kind, spec) {
 
     // A page can keep Esc and sideways swipes for itself; a sheet can be wide, and bare (it draws its own header); a
     // session's menu row can be a button on each session row too (PP-579).
-    const flags = { page: ["escape", "swipe"], sheet: ["wide", "bare"], sessionMenu: ["row"] }[kind] ?? [];
+    const flags = { page: ["escape", "swipe", "bare"], sheet: ["wide", "bare"], sessionMenu: ["row", "running"] }[kind] ?? [];
 
     for (const field of flags) {
         if (spec[field] !== undefined && typeof spec[field] !== "boolean") {
@@ -1113,6 +1117,77 @@ function pocketFor(record) {
          */
         formatAgo: (at) => agoText(Number(at)),
         formatDuration: (ms) => formatDuration(Number(ms)),
+        /** The server's clock now (PP-706): the times `host.sessions` gives are the server's. Uncounted. */
+        serverNow: () => Date.now() + serverClockOffset(),
+        /**
+         * Whether this browser has not seen how a session's last run ended, or the person marked it unread (PP-706): the
+         * session list's bold title and dot, kept in each browser. Uncounted.
+         */
+        unseen: (id) => {
+            const session = store.state.sessions.find((each) => each.id === Number(id));
+
+            return session !== undefined && (isUnread(session.id) || finishedUnseen(session));
+        },
+        /**
+         * Move elements on the app's one clock (PP-706, `tick.js`), never with a looping CSS animation: `{ selector,
+         * variables, set(seconds, index) }`. The elements the selector finds get the variables (`--name`) that `set`
+         * answers for the seconds since each appeared (`index`: its place among its siblings), 30 times a second, only in
+         * view, on a page that shows, and not with reduced motion; its stylesheet draws them, with the still look as the
+         * fallback. Answers `{ remove() }`; it goes with this version of the module.
+         */
+        tick(spec) {
+            tick(record);
+
+            if (
+                typeof spec?.selector !== "string" ||
+                spec.selector.trim() === "" ||
+                !Array.isArray(spec.variables) ||
+                spec.variables.length === 0 ||
+                !spec.variables.every((name) => typeof name === "string" && /^--[a-z][a-z0-9-]{0,40}$/.test(name)) ||
+                typeof spec.set !== "function"
+            ) {
+                throw new Error("pocket.tick: give it { selector, variables: ['--name', …], set(seconds, index) }");
+            }
+
+            try {
+                document.querySelector(spec.selector);
+            } catch {
+                throw new Error(`pocket.tick: ${spec.selector} is not a CSS selector`);
+            }
+
+            if (!live()) {
+                return Object.freeze({ remove() {} });
+            }
+
+            const allowed = new Set(spec.variables);
+            let remove = () => {};
+            // What it answers: only its own variables, as text; one that throws stops moving, and says so once.
+            const set = (seconds, index) => {
+                try {
+                    const values = spec.set(seconds, index) ?? {};
+
+                    return Object.fromEntries(Object.entries(values).filter(([name]) => allowed.has(name)).map(([name, value]) => [name, String(value)]));
+                } catch (error) {
+                    queueMicrotask(() => remove());
+                    noticeFrom(record, "error", `${record.title}: ${reason(error)}`);
+
+                    return {};
+                }
+            };
+
+            remove = addMoving({ name: `${record.module}:${spec.selector}`, selector: spec.selector, variables: spec.variables, set });
+            record.disposers.push(() => remove());
+
+            return Object.freeze({ remove: () => remove() });
+        },
+        /** Open the app's Running now (PP-706): what is at work in every session, as its rail button does. */
+        showRunning() {
+            tick(record);
+
+            if (live() && change()) {
+                openSheet({ type: "running" });
+            }
+        },
         /** Who uses this tab. */
         me: () => {
             tick(record);
@@ -1301,15 +1376,20 @@ function pocketFor(record) {
         },
         // Its own page and sheet only, and only while this version is loaded: a timer that outlived it opens or closes
         // nothing, not even the page of the version after it.
-        openPage(id) {
+        // `props` (PP-706): what its page's component gets beside `pocket` and `close` (a card to show, say), JSON only.
+        openPage(id, props) {
             tick(record);
 
             if (!isId(id)) {
                 throw new Error("pocket.openPage: give it the id of one of its pages");
             }
 
+            if (props !== undefined && (typeof props !== "object" || props === null || Array.isArray(props))) {
+                throw new Error("pocket.openPage: its props are an object");
+            }
+
             if (change()) {
-                openPage(record.module, id);
+                openPage(record.module, id, props === undefined ? undefined : JSON.parse(JSON.stringify(props)));
             }
         },
         // Another module's page, by its module's name and the page's id (a board's Docs opens Documents, PP-47): a page
@@ -1624,13 +1704,13 @@ setCallSummary((tool, args) => {
  * Show a module's page in the conversation's place, where the subagents board shows. What is over that place (a sheet,
  * the launcher) closes, so that back closes first what shows on top.
  */
-export function openPage(module, id) {
+export function openPage(module, id, props) {
     if (!isId(id)) {
         return;
     }
 
     store.set({
-        page: { module, id },
+        page: { module, id, ...(props === undefined ? {} : { props }) },
         sheet: null,
         launcher: false,
         board: false,
@@ -2185,6 +2265,19 @@ export function ExtensionPage() {
         return () => removeEventListener("keydown", onKey, true);
     }, []);
 
+    // A bare page (`bare: true`, PP-706) draws all of it, its own head and close too, edge to edge: a canvas.
+    if (spec?.bare === true) {
+        return html`<section
+            class="ext-page bare"
+            data-part="extension-page"
+            aria-label=${title}
+            data-module=${target?.module}
+            data-no-swipe=${spec?.swipe === false ? "" : undefined}
+        >
+            <${Body} record=${record} spec=${spec} title=${title} props=${target?.props ?? {}} close=${close} />
+        </section>`;
+    }
+
     // A page that keeps sideways swipes (`swipe: false`) starts no swipe back anywhere on it (`gestures.js`).
     return html`<section
         class="ext-page"
@@ -2212,7 +2305,7 @@ export function ExtensionPage() {
             </button>
         </header>
         <div class="ext-page-body">
-            <${Body} record=${record} spec=${spec} title=${title} props=${{}} close=${close} />
+            <${Body} record=${record} spec=${spec} title=${title} props=${target?.props ?? {}} close=${close} />
         </div>
     </section>`;
 }
@@ -2604,6 +2697,30 @@ export function extensionRowActions() {
             label: spec.label,
             iconPath: pathOf(spec),
             run: (sessionId) => {
+                try {
+                    Promise.resolve(spec.run(sessionId)).catch((error) => noticeFrom(record, "error", `${record.title}: ${reason(error)}`));
+                } catch (error) {
+                    noticeFrom(record, "error", `${record.title}: ${reason(error)}`);
+                }
+            },
+        }));
+}
+
+/**
+ * The session menu's rows that are also buttons on each session of Running now (`running: true`, PP-706: the Grid's "See
+ * on the grid"): `{ key, label, iconPath, run(sessionId) }`, the first two.
+ */
+export function extensionRunningActions() {
+    return added("sessionMenu")
+        .filter(({ spec }) => spec.running === true)
+        .slice(0, ROW_ACTIONS_MAX)
+        .map(({ record, spec }) => ({
+            key: `${record.module}:${spec.id}`,
+            label: spec.label,
+            iconPath: pathOf(spec),
+            run: (sessionId) => {
+                closeSheet();
+
                 try {
                     Promise.resolve(spec.run(sessionId)).catch((error) => noticeFrom(record, "error", `${record.title}: ${reason(error)}`));
                 } catch (error) {

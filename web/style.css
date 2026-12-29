@@ -17665,6 +17665,16 @@ textarea.notes {
     padding: 16px 16px calc(env(safe-area-inset-bottom) + 16px);
 }
 
+/* A bare page (`bare: true`, PP-706): what the drop-in draws fills it, its own head and close too, edge to edge. */
+.ext-page.bare {
+    overflow: hidden;
+}
+
+.ext-page.bare > * {
+    flex: 1;
+    min-height: 0;
+}
+
 /*
  * Extensions' places (PP-371). Docks: a strip one line high right above the message box, at most two (the newest
  * modules'); what does not fit on the line is cut, never wrapped.

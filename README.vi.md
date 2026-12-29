@@ -100,7 +100,8 @@ Mỗi dòng dẫn tới mục tương ứng trong [docs/features.md](docs/featur
 ### Bí mật, wiki và tiện ích
 - Bí mật dùng theo tên và được che trong kết quả; khóa dán vào tin nhắn được che ngay.
   [Bí mật](docs/features.md#secrets-extensions-the-wiki-and-documents)
-- Wiki PARA mà Pi tra cứu và ghi vào, tài liệu theo thư mục, và tiện ích drop-in do Pi viết theo yêu cầu.
+- Wiki PARA mà Pi tra cứu và ghi vào, tài liệu theo thư mục, và tiện ích drop-in do Pi viết theo yêu cầu; vài cái đi kèm
+  pi-phone, tắt cho tới khi bạn bật trong Settings › Extensions.
   [Wiki, tài liệu, tiện ích](docs/features.md#secrets-extensions-the-wiki-and-documents)
 
 ### Máy khác và điều khiển

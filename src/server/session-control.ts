@@ -21,6 +21,7 @@ import { HttpError } from "./errors.ts";
 import { clip, defang, quoted } from "./fence.ts";
 import type { SessionsApi, SessionStart } from "./host.ts";
 import { formatPlace } from "./places.ts";
+import { checkScope, type SessionEntry, type SessionLink, type SessionScope, type SessionSend, type SessionSource } from "./session-feed.ts";
 import type { SessionGroup, SessionGroupsRequest, SessionGroupsView } from "./session-groups.ts";
 import type { RemovalOutcome, RemovalPlan } from "./session-remove.ts";
 
@@ -184,8 +185,19 @@ export class SessionControl implements SessionsApi {
         };
     }
 
-    list(caller: ConversationId, query = "", archived = false): SessionLine[] {
-        const { user } = this.#caller(caller);
+    /**
+     * The `sessions` tool's lines (a query of words, archived ones or not); or, given `{ scope }`, every session and
+     * subagent the person `source` means may see, with its state and what joins it to others, as drop-ins read them
+     * (PP-706, `session-feed.ts`): `scope` a board's key, `"none"` (in no board), session ids, or none for all.
+     */
+    list(caller: ConversationId, query?: string, archived?: boolean): SessionLine[];
+    list(source: SessionSource, options: { scope?: SessionScope }): SessionEntry[];
+    list(caller: SessionSource, query: string | { scope?: SessionScope } = "", archived = false): SessionLine[] | SessionEntry[] {
+        if (typeof query === "object") {
+            return this.#app.sessionFeed.list(this.#app.sessionFeed.person(caller), checkScope(query.scope));
+        }
+
+        const { user } = this.#caller(caller as ConversationId);
         const needle = query.trim().toLowerCase();
 
         return this.#app
@@ -193,6 +205,36 @@ export class SessionControl implements SessionsApi {
             .filter((item) => (item.archived === true) === archived)
             .filter((item) => needle === "" || `${item.title ?? ""}\n${item.cwd}`.toLowerCase().includes(needle))
             .map((item) => this.#line(item));
+    }
+
+    /**
+     * Hear what changes among the sessions the person `source` means may see (PP-706): `changed` (an entry), `removed`
+     * (`{ id }`), `sent` (`{ from, to, at }`, a message between two of them). Answers how to stop.
+     */
+    on(source: SessionSource, event: "changed" | "removed" | "sent", run: (value: unknown) => void, options: { scope?: SessionScope } = {}): () => void {
+        if (event !== "changed" && event !== "removed" && event !== "sent") {
+            throw new Error("host.sessions.on hears changed, removed or sent.");
+        }
+
+        if (typeof run !== "function") {
+            throw new Error("host.sessions.on: give it a function to call.");
+        }
+
+        return this.#app.sessionFeed.on(this.#app.sessionFeed.person(source), event, run, checkScope(options.scope));
+    }
+
+    /** What joins the sessions the person `source` means may see: links, and the messages of the last half hour (PP-706). */
+    relations(source: SessionSource): { links: SessionLink[]; sends: SessionSend[] } {
+        return this.#app.sessionFeed.relations(this.#app.sessionFeed.person(source));
+    }
+
+    /** The end of the last answer of each of these sessions the person may see, redacted; up to 12 at once (PP-706). */
+    async lastLines(source: SessionSource, ids: readonly number[]): Promise<Record<string, string>> {
+        if (!Array.isArray(ids) || ids.some((id) => !Number.isSafeInteger(id))) {
+            throw new Error("host.sessions.lastLines: give it session ids.");
+        }
+
+        return await this.#app.sessionFeed.lastLines(this.#app.sessionFeed.person(source), ids);
     }
 
     /**
@@ -320,6 +362,8 @@ export class SessionControl implements SessionsApi {
         );
 
         await this.#app.commands.submit(id, user, { text: request.message, requestId: request.key }, this.#via(root));
+        // Drop-ins hear it (PP-706): the Grid draws it along the line between the two.
+        this.#app.sessionFeed.sent(Number(root), Number(id));
 
         return { id: Number(id) };
     }
@@ -431,6 +475,8 @@ export class SessionControl implements SessionsApi {
             { text: message, requestId: key, mode: now ? "steer" : "followUp" },
             this.#via(root),
         );
+
+        this.#app.sessionFeed.sent(Number(root), Number(target));
 
         return Number(submissionId);
     }

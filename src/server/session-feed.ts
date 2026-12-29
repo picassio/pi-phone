@@ -1,0 +1,450 @@
+/**
+ * Sessions as drop-ins read them (PP-706, `host.sessions.list`, `.on`, `.relations`, `.lastLines`): each session and
+ * subagent a person may see, with its state in a word and what joins it to others, from what the app already keeps (its
+ * session list and the subagents board's list); changes as they happen, each listener told only of what its person may
+ * see; the messages sessions sent each other lately; and the last words of each, redacted. The first user is the Grid
+ * (PP-701), a drop-in that comes with pi-phone.
+ */
+import type { ConversationId } from "@earendil-works/pi-durable";
+import type { PocketApp, SubagentEntry } from "./app.ts";
+import type { User } from "./config.ts";
+import { parsePlace } from "./places.ts";
+
+/** What a session or a subagent is doing, in a word. */
+export type SessionState =
+    | "idle"
+    | "working"
+    | "limited"
+    | "waiting-approval"
+    | "waiting-interview"
+    | "failed"
+    | "settled"
+    | "archived"
+    | "stopped"
+    | "done";
+
+/** A session or a subagent, as `host.sessions.list` gives it. Times are the server's, in milliseconds. */
+export type SessionEntry = {
+    id: number;
+    kind: "session" | "subagent";
+    title: string;
+    /** A subagent's session. */
+    parent?: number;
+    /** Its folder (on a machine, the path there), and the machine's name when it works on one. */
+    folder: string;
+    machine?: string;
+    model?: string;
+    /** The board it belongs to, and its part there: the board's main session (lead) or a task session. */
+    board?: { key: string; title: string; role: "lead" | "task" };
+    /** The session (or subagent) it was forked from, and the session that started it (`session_start`). */
+    forkOf?: number;
+    startedFrom?: number;
+    state: SessionState;
+    /** What it waits for: Pi's questions' title, or the call waiting for approval. */
+    waitingFor?: string;
+    failure?: string;
+    /** The step a subagent said it is at, and when it said it. */
+    step?: { text: string; at: number; eta?: number };
+    /** The end of its last answer, when known (`lastLines` reads it). */
+    lastLine?: string;
+    createdAt?: number;
+    /** When its run at work began, and when its last run ended. */
+    startedAt?: number;
+    endedAt?: number;
+    lastActivityAt: number;
+    /** A session's subagents by state. */
+    subagents?: { working: number; waiting: number; failed: number; done: number };
+    /** A subagent's name (its title), what it was asked, when it answered, and whether its report is on its way. */
+    asked?: string;
+    answeredAt?: number;
+    reporting?: boolean;
+};
+
+/** Which sessions: every one, a board's (`PP`), those in no board (`none`), or these (ids). */
+export type SessionScope = string | readonly number[] | undefined;
+
+/** Whose eyes: a session (the person Pi works for there), or a person by id (a route's caller). */
+export type SessionSource = ConversationId | number | { person: string };
+
+/** A message one session sent another (`session_send`) or a session it started (`session_start`). */
+export type SessionSend = { from: number; to: number; at: number };
+
+/** What joins sessions: a subagent to its session, a fork to its origin, a task session to its board's main session, a started session to its starter. */
+export type SessionLink = { kind: "subagent" | "fork" | "task" | "started"; from: number; to: number };
+
+/** A scope as a drop-in gave it, checked: none, `"none"`, a board's key, or up to 1000 session ids. */
+export function checkScope(scope: unknown): SessionScope {
+    if (scope === undefined || scope === "none" || (typeof scope === "string" && /^[A-Z][A-Z0-9]{1,5}$/.test(scope))) {
+        return scope;
+    }
+
+    if (Array.isArray(scope) && scope.length <= 1000 && scope.every((id) => Number.isSafeInteger(id))) {
+        return scope as number[];
+    }
+
+    throw new Error('A scope is a board\'s key ("PP"), "none" (sessions in no board), or a list of session ids.');
+}
+
+type Item = ReturnType<PocketApp["sessions"]>[number];
+type Listener = { person: string; event: "changed" | "removed" | "sent"; run: (value: unknown) => void; scope: SessionScope; last: Map<number, string> };
+
+/** How long a message between sessions is kept, and how many at most. */
+export const SEND_KEEP_MS = 30 * 60_000;
+const MAX_SENDS = 200;
+/** How much of Pi's last words an entry carries, and how many sessions one `lastLines` reads (each reads a context). */
+const LINE_CHARS = 160;
+export const LINES_AT_ONCE = 12;
+/** Settled by hand stays so through activity this soon after (its run's own end); idle a day settles (`web/session-settle.js`). */
+const SETTLE_GRACE_MS = 10_000;
+const SETTLE_IDLE_MS = 86_400_000;
+
+/** Whether a session is settled now, as the session list says it (without a browser's pins). */
+function settled(item: Item, now: number): boolean {
+    if (item.busy || item.waiting || item.archived === true) {
+        return false;
+    }
+
+    const updated = item.updatedAt ?? 0;
+
+    if (item.settle?.state === "settled" && updated <= item.settle.at + SETTLE_GRACE_MS) {
+        return true;
+    }
+
+    if (item.settle?.state === "active" && updated <= item.settle.at + SETTLE_GRACE_MS && now - item.settle.at < SETTLE_IDLE_MS) {
+        return false;
+    }
+
+    return now - updated >= SETTLE_IDLE_MS;
+}
+
+function sessionState(item: Item, now: number): SessionState {
+    if (item.archived === true) {
+        return "archived";
+    }
+
+    if (item.waiting) {
+        return item.asks === undefined ? "waiting-approval" : "waiting-interview";
+    }
+
+    if (item.busy) {
+        return "working";
+    }
+
+    if (item.limited !== undefined) {
+        return "limited";
+    }
+
+    if ((item as { failed?: boolean }).failed === true) {
+        return "failed";
+    }
+
+    return settled(item, now) ? "settled" : "idle";
+}
+
+function agentState(agent: SubagentEntry): SessionState {
+    if (agent.waiting === true) {
+        return "waiting-approval";
+    }
+
+    if (agent.busy) {
+        return "working";
+    }
+
+    if (agent.limited !== undefined) {
+        return "limited";
+    }
+
+    if (agent.failed === true) {
+        return agent.stopped === true ? "stopped" : "failed";
+    }
+
+    return "done";
+}
+
+export class SessionFeed {
+    readonly #app: PocketApp;
+    readonly #listeners = new Set<Listener>();
+    #sends: SessionSend[] = [];
+    /** The end of each session's last answer, with the run's end it is of: read once, kept. */
+    readonly #lines = new Map<number, { text: string; endedAt: number | undefined }>();
+
+    constructor(app: PocketApp) {
+        this.#app = app;
+        // A run that ends says its last words to the phone (redacted): its entry carries them at once.
+        app.phoneEvents.subscribe((event) => {
+            if (event.kind === "done" && event.session > 0) {
+                this.#lines.set(event.session, { text: event.text.slice(0, LINE_CHARS), endedAt: app.sessionState(event.session as unknown as ConversationId)?.endedAt });
+                this.changed();
+            }
+        });
+    }
+
+    /** The person whose eyes `source` means; a session without anyone to act for, or no such person, is refused. */
+    person(source: SessionSource): User {
+        if (typeof source === "object") {
+            const user = this.#app.config.userById(source.person);
+
+            if (user === undefined) {
+                throw new Error(`There is no person ${source.person}.`);
+            }
+
+            return user;
+        }
+
+        const id = this.#app.attribution.requesterOf(source as ConversationId);
+        const user = id === undefined ? undefined : this.#app.config.userById(id);
+
+        if (user === undefined) {
+            throw new Error("Nobody asked for this work, so there is nobody whose sessions to list.");
+        }
+
+        return user;
+    }
+
+    /** Every session and subagent `user` may see, in `scope`; archived sessions only when named by id. */
+    list(user: User, scope: SessionScope, now = Date.now()): SessionEntry[] {
+        const app = this.#app;
+        const items = app.sessions(user);
+        const shown = new Set(items.map((item) => item.id));
+        const wanted = (item: Item) =>
+            scope === undefined
+                ? item.archived !== true
+                : Array.isArray(scope)
+                  ? scope.includes(item.id)
+                  : scope === "none"
+                    ? item.archived !== true && !(item.group?.id.startsWith("project:") === true)
+                    : item.archived !== true && item.group?.id === `project:${String(scope)}`;
+        const chosen = items.filter(wanted);
+        const ids = new Set(chosen.map((item) => item.id));
+        const entries: SessionEntry[] = chosen.map((item) => {
+            const { path, machineId } = parsePlace(item.cwd);
+            const machine = machineId === undefined ? undefined : app.places.machineOf(item.cwd)?.name;
+            const counts = (item as { subagents?: Partial<Record<string, number>> }).subagents ?? {};
+            const line = this.#lines.get(item.id);
+            const failure = (item as { failure?: string }).failure;
+            const forkOf = item.forkedFrom?.id;
+            const startedFrom = item.linkedFrom?.id;
+
+            return {
+                id: item.id,
+                kind: "session",
+                title: item.title ?? "New session",
+                folder: path,
+                ...(machine === undefined ? {} : { machine }),
+                ...(item.model === undefined ? {} : { model: item.model }),
+                ...(item.group?.id.startsWith("project:") === true && (item.group.role === "lead" || item.group.role === "task")
+                    ? { board: { key: item.group.id.slice("project:".length), title: item.group.title, role: item.group.role } }
+                    : {}),
+                // Only an origin the person may see: linking does not share it.
+                ...(forkOf === undefined || !(shown.has(forkOf) || app.canSee(user, forkOf as unknown as ConversationId)) ? {} : { forkOf }),
+                ...(startedFrom === undefined ? {} : { startedFrom }),
+                state: sessionState(item, now),
+                ...(item.asks !== undefined ? { waitingFor: item.asks } : item.approval !== undefined ? { waitingFor: `${item.approval.tool} ${item.approval.subject}`.trim() } : {}),
+                ...(failure === undefined ? {} : { failure }),
+                ...(line === undefined || line.text === "" ? {} : { lastLine: line.text }),
+                createdAt: item.createdAt,
+                ...(item.busySince === undefined ? {} : { startedAt: item.busySince }),
+                ...(item.endedAt === undefined ? {} : { endedAt: item.endedAt }),
+                lastActivityAt: item.updatedAt,
+                ...(Object.keys(counts).length === 0
+                    ? {}
+                    : { subagents: { working: counts.working ?? 0, waiting: counts.waiting ?? 0, failed: counts.failed ?? 0, done: (counts.done ?? 0) + (counts.stopped ?? 0) } }),
+            };
+        });
+
+        for (const agent of app.subagents(user)) {
+            if (!ids.has(agent.id)) {
+                continue;
+            }
+
+            const parent = chosen.find((item) => item.id === agent.id)!;
+            const { path, machineId } = parsePlace(parent.cwd);
+            const machine = machineId === undefined ? undefined : app.places.machineOf(parent.cwd)?.name;
+
+            entries.push({
+                id: Number(agent.conversationId),
+                kind: "subagent",
+                title: agent.name,
+                parent: agent.id,
+                folder: path,
+                ...(machine === undefined ? {} : { machine }),
+                ...(agent.runsOn === undefined ? {} : { model: agent.runsOn.name }),
+                state: agentState(agent),
+                ...(agent.waiting === true && agent.approval !== undefined ? { waitingFor: `${agent.approval.tool} ${agent.approval.subject}`.trim() } : {}),
+                ...(agent.error === undefined ? {} : { failure: agent.error }),
+                ...(agent.step === undefined ? {} : { step: agent.step }),
+                ...(agent.askedAt === undefined ? {} : { createdAt: agent.askedAt }),
+                lastActivityAt: agent.answeredAt ?? agent.askedAt ?? parent.updatedAt,
+                ...(agent.asked === undefined ? {} : { asked: agent.asked }),
+                ...(agent.answeredAt === undefined ? {} : { answeredAt: agent.answeredAt }),
+                ...(agent.reporting === true ? { reporting: true } : {}),
+            });
+        }
+
+        return entries;
+    }
+
+    /** What joins the sessions `user` may see: their links, and the messages of the last half hour between them. */
+    relations(user: User, now = Date.now()): { links: SessionLink[]; sends: SessionSend[] } {
+        const entries = this.list(user, undefined, now);
+        const ids = new Set(entries.map((entry) => entry.id));
+        const links: SessionLink[] = [];
+        const leads = new Map(entries.filter((entry) => entry.board?.role === "lead").map((entry) => [entry.board!.key, entry.id]));
+
+        for (const entry of entries) {
+            if (entry.parent !== undefined) {
+                links.push({ kind: "subagent", from: entry.id, to: entry.parent });
+            }
+
+            if (entry.forkOf !== undefined && ids.has(entry.forkOf)) {
+                links.push({ kind: "fork", from: entry.id, to: entry.forkOf });
+            }
+
+            const lead = entry.board?.role === "task" ? leads.get(entry.board.key) : undefined;
+
+            if (lead !== undefined && lead !== entry.id) {
+                links.push({ kind: "task", from: entry.id, to: lead });
+            }
+
+            if (entry.startedFrom !== undefined && ids.has(entry.startedFrom)) {
+                links.push({ kind: "started", from: entry.id, to: entry.startedFrom });
+            }
+        }
+
+        return { links, sends: this.sends(user, now) };
+    }
+
+    /** The messages between sessions of the last half hour that `user` sees both ends of. */
+    sends(user: User, now = Date.now()): SessionSend[] {
+        return this.#sends.filter(
+            (send) =>
+                now - send.at < SEND_KEEP_MS &&
+                this.#app.canSee(user, send.from as unknown as ConversationId) &&
+                this.#app.canSee(user, send.to as unknown as ConversationId),
+        );
+    }
+
+    /** A session sent another a message, or started it: kept for half an hour, and told to whoever sees both. */
+    sent(from: number, to: number, at = Date.now()): void {
+        const send = { from, to, at };
+
+        this.#sends = [...this.#sends.filter((each) => at - each.at < SEND_KEEP_MS), send].slice(-MAX_SENDS);
+
+        for (const listener of this.#listeners) {
+            const user = this.#app.config.userById(listener.person);
+
+            if (
+                listener.event === "sent" &&
+                user !== undefined &&
+                this.#app.canSee(user, from as unknown as ConversationId) &&
+                this.#app.canSee(user, to as unknown as ConversationId)
+            ) {
+                safely(() => listener.run(send));
+            }
+        }
+    }
+
+    /**
+     * The end of the last answer of each of `ids` (sessions `user` sees), redacted: read from its context the first
+     * time, then kept until its next run ends. Up to `LINES_AT_ONCE`, one after the other.
+     */
+    async lastLines(user: User, ids: readonly number[]): Promise<Record<string, string>> {
+        const app = this.#app;
+        const out: Record<string, string> = {};
+
+        for (const id of [...new Set(ids)].slice(0, LINES_AT_ONCE)) {
+            const conversation = id as unknown as ConversationId;
+            const state = app.sessionState(conversation);
+
+            if (state === undefined || !app.canSee(user, conversation)) {
+                continue;
+            }
+
+            const kept = this.#lines.get(id);
+
+            if (kept !== undefined && kept.endedAt === state.endedAt) {
+                out[String(id)] = kept.text;
+                continue;
+            }
+
+            const text = app.secrets.redact(await app.lastAnswer(conversation), id).slice(0, LINE_CHARS);
+
+            this.#lines.set(id, { text, endedAt: state.endedAt });
+            out[String(id)] = text;
+        }
+
+        return out;
+    }
+
+    /**
+     * Hear changes: `changed` with an entry each time one changes (or comes), `removed` with `{ id }` when one goes from
+     * what the person sees (removed, archived out of scope, or no longer theirs to see), `sent` with each message between
+     * sessions they see both ends of. Answers how to stop.
+     */
+    on(user: User, event: "changed" | "removed" | "sent", run: (value: unknown) => void, scope?: SessionScope): () => void {
+        const listener: Listener = { person: user.id, event, run, scope, last: new Map() };
+
+        if (event !== "sent") {
+            for (const entry of this.list(user, scope)) {
+                listener.last.set(entry.id, JSON.stringify(entry));
+            }
+        }
+
+        this.#listeners.add(listener);
+
+        return () => this.#listeners.delete(listener);
+    }
+
+    /** The app's sessions changed (its list's own beat): each listener hears what changed for its person. */
+    changed(): void {
+        const now = Date.now();
+        const lists = new Map<string, SessionEntry[]>();
+
+        for (const listener of this.#listeners) {
+            if (listener.event === "sent") {
+                continue;
+            }
+
+            const user = this.#app.config.userById(listener.person);
+            const key = `${listener.person}\0${JSON.stringify(listener.scope ?? null)}`;
+            const entries = user === undefined ? [] : (lists.get(key) ?? this.list(user, listener.scope, now));
+
+            lists.set(key, entries);
+
+            const seen = new Set<number>();
+
+            for (const entry of entries) {
+                const json = JSON.stringify(entry);
+
+                seen.add(entry.id);
+
+                if (listener.last.get(entry.id) !== json) {
+                    listener.last.set(entry.id, json);
+
+                    if (listener.event === "changed") {
+                        safely(() => listener.run(entry));
+                    }
+                }
+            }
+
+            for (const id of [...listener.last.keys()]) {
+                if (!seen.has(id)) {
+                    listener.last.delete(id);
+
+                    if (listener.event === "removed") {
+                        safely(() => listener.run({ id }));
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** A listener's trouble is its own: the others still hear. */
+function safely(run: () => void): void {
+    try {
+        run();
+    } catch {
+        // Its own.
+    }
+}
