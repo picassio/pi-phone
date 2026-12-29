@@ -16,7 +16,7 @@
  */
 import { arr, num, obj, opt, str } from "@earendil-works/pi-schema";
 import { defineExtension, defineTool } from "@earendil-works/pi-durable";
-import { applyOps, cardsOf, checkOps, LOOSE, linesOf, membersOf, moodOf, PLACE, placesOf, type Entry, type Spots } from "./grid/model.js";
+import { applyOps, cardsOf, cellsOf, checkOps, LOOSE, linesOf, membersOf, moodOf, PLACE, placesOf, type Entry, type Spots } from "./grid/model.js";
 import { createWatches } from "./grid/watches.js";
 
 export const pocketApi = 2;
@@ -66,8 +66,10 @@ const NOTES = "notes";
 /** What was done on a person's grids (the Activity's Everything), newest last. */
 const ACTIVITY = "activity";
 const KEEP_ACTIVITY = 300;
-/** A card's size, in grid units (`grid/geometry.js` CARD). */
-const CARD = { w: 240, h: 140 };
+/** A card's size, in grid units (`grid/geometry.js` CARD, SMALL, `cellSize`). */
+const CARD = { w: 400, h: 500 };
+const SMALL = { w: 300, h: 140 };
+const CELL_W = 360;
 /** Who a note is told to: the sessions joined to it by a line, every session on its grid, every session on any grid. */
 const TELLS = ["linked", "grid", "global"] as const;
 type Tell = (typeof TELLS)[number];
@@ -705,18 +707,25 @@ export default function createGrid(host: Host, web: Web) {
             }
 
             const spots = all[args.place] ?? {};
-            const cards = cardsOf(entries, membersOf(spots), { now: Date.now() });
+            const cards = cardsOf(entries, membersOf(spots));
+            // Each session's subagents are one card, its cell (PP-712); the subagents are its rows.
+            const cells = cellsOf(entries, membersOf(spots), { now: Date.now() });
             const routes = host.sessions.routes(api.conversationId as number);
-            const lines = linesOf(cards, host.sessions.relations(api.conversationId as number).sends, Date.now(), routes.lines);
-            const rows = cards.map((card) => {
-                const spot = spots[card.id];
-
-                return `${card.id} ${card.entry.kind === "subagent" ? `subagent of #${card.entry.parent}` : `#${card.entry.id}`} "${card.entry.title.slice(0, 60)}" · ${card.entry.state} (Kuro ${moodOf(card.entry)})${card.entry.processes === undefined ? "" : ` · ${card.entry.processes.count} left running${card.entry.processes.ports.length === 0 ? "" : ` on ${card.entry.processes.ports.map((port) => `:${port}`).join(" ")}`}`} · ${spot === undefined ? "not placed yet" : `x ${spot.x} y ${spot.y}`}`;
-            });
+            const lines = linesOf(cards, host.sessions.relations(api.conversationId as number).sends, Date.now(), routes.lines, [], cells);
+            const at = (id: string) => (spots[id] === undefined ? "not placed yet" : `x ${spots[id]!.x} y ${spots[id]!.y}`);
+            const row = (id: string, entry: Entry, what: string) =>
+                `${id} ${what} "${entry.title.slice(0, 60)}" · ${entry.state} (Kuro ${moodOf(entry)})${entry.processes === undefined ? "" : ` · ${entry.processes.count} left running${entry.processes.ports.length === 0 ? "" : ` on ${entry.processes.ports.map((port) => `:${port}`).join(" ")}`}`}`;
+            const rows = [
+                ...cards.map((card) => `${row(card.id, card.entry, `#${card.entry.id}`)} · ${at(card.id)}`),
+                ...cells.flatMap((cell) => [
+                    `${cell.id} the cell of #${cell.lead}'s ${cell.members.length} subagents · ${at(cell.id)}`,
+                    ...cell.members.map((member) => `  ${row(`a${member.id}`, member, `subagent of #${cell.lead}`)}`),
+                ]),
+            ];
 
             return reply(
                 [
-                    `Grid ${args.place}${args.place === LOOSE ? " (sessions in no board)" : ""}: ${cards.length} cards; places in grid units, a card is ${CARD.w}×${CARD.h}.`,
+                    `Grid ${args.place}${args.place === LOOSE ? " (sessions in no board)" : ""}: ${cards.length} cards; places in grid units, a card is ${CARD.w}×${CARD.h} (${SMALL.w}×${SMALL.h} collapsed; a cell ${CELL_W} wide).`,
                     ...(rows.length === 0 ? ["No cards: nothing is on it until it is put there (grid_place)."] : rows),
                     lines.length === 0 ? "No lines." : `Lines: ${lines.map((line) => `${line.from} → ${line.to} (${line.kind === "route" ? `drawn by your person${line.replies ? ", answers come back" : ""}` : line.kind})`).join("; ")}.`,
                 ].join("\n"),

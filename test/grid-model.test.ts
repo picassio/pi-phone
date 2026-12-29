@@ -3,9 +3,9 @@
 // changes to the grids' places and what undoes them, and the steps, makers and parts cards show.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { applyOps, cardsOf, checkOps, gridOf, LOOSE, linesOf, linkedAtWork, membersOf, MOODS, moodOf, placeOf, placesOf, type Entry, type Spots } from "../src/extensions-bundled/grid/model.js";
+import { applyOps, cardsOf, cellMood, cellsOf, checkOps, gridOf, LOOSE, linesOf, linkedAtWork, membersOf, MOODS, moodOf, placeOf, placesOf, type Entry, type Spots } from "../src/extensions-bundled/grid/model.js";
 // @ts-expect-error: functions model.d.ts does not declare, for the browser part only.
-import { addOps, agentShown, candidatesOf, foldsOf, lineOfSend, makerOf, removeOps, roleOf, SEND_SHOWN_MS, stepOf, STUCK_MS } from "../src/extensions-bundled/grid/model.js";
+import { addOps, agentShown, candidatesOf, foldsOf, lineOfSend, makerOf, removeOps, roleOf, SEND_SHOWN_MS, shortModel, stepOf, STUCK_MS } from "../src/extensions-bundled/grid/model.js";
 
 const entry = (id: number, more: Partial<Entry> = {}): Entry => ({ id, kind: "session", title: `#${id}`, state: "idle", lastActivityAt: 100, createdAt: id, ...more });
 const board = (role: "lead" | "task") => ({ key: "PP", title: "pi-phone", role });
@@ -69,8 +69,8 @@ test("one grid per board and one shared grid, each with the sessions put on it; 
     assert.equal(gridOf(all, 99), undefined);
 });
 
-test("only the sessions put on a grid are its cards, with their subagents unless folded, each with the card it hangs from", () => {
-    const loose = cardsOf(entries, membersOf(all.loose), { now: later });
+test("only the sessions put on a grid are its cards, each with the card it hangs from; their subagents are a cell each, unless folded", () => {
+    const loose = cardsOf(entries, membersOf(all.loose));
 
     assert.deepEqual(
         loose.map((card) => [card.id, card.parent ?? null]),
@@ -79,19 +79,23 @@ test("only the sessions put on a grid are its cards, with their subagents unless
             ["s4", "s3"],
             ["s5", "s3"],
             ["s7", null],
-            ["a30", "s3"],
         ],
-        "the archived one is not shown, the subagent done over an hour ago neither",
+        "the archived one is not shown; subagents are not cards of their own (PP-712)",
     );
     assert.deepEqual(
-        cardsOf(entries, membersOf(all.loose), { now: later, folded: new Set([3]) }).map((card) => card.id),
-        ["s3", "s4", "s5", "s7"],
-        "folded behind its session",
+        cellsOf(entries, membersOf(all.loose), { now: later }).map((cell) => [cell.id, cell.lead, cell.parent, cell.members.map((member) => member.id)]),
+        [["c3", 3, "s3", [30]]],
+        "one cell for #3, led by it, beside it; the subagent done over an hour ago is not a row",
     );
+    assert.deepEqual(cellsOf(entries, membersOf(all.loose), { now: later, folded: new Set([3]) }), [], "folded behind its session");
+    assert.deepEqual(cellsOf(entries, membersOf(all.loose), { now: 0 })[0]?.members.map((member) => member.id), [30, 31], "within the hour, the one done too, oldest first");
+    assert.equal(cellMood(entries.filter((each) => each.kind === "subagent")), "works", "a cell is at work while one of it is");
+    assert.equal(cellMood([{ ...entry(9), kind: "subagent", state: "done" }]), "asleep");
+    assert.equal(cellMood([{ ...entry(9), kind: "subagent", state: "done" }, { ...entry(8), kind: "subagent", state: "waiting-approval" }]), "calls");
     assert.deepEqual([...foldsOf(entries, membersOf(all.loose), later)], [[3, { count: 1, works: 1, calls: 0, hurt: 0 }]]);
-    assert.deepEqual(cardsOf(entries, new Set(), { now: later }), [], "an empty grid");
+    assert.deepEqual(cardsOf(entries, new Set()), [], "an empty grid");
     assert.deepEqual(
-        cardsOf(entries, membersOf(all["project:PP"]), { now: later }).map((card) => [card.id, card.parent ?? null]),
+        cardsOf(entries, membersOf(all["project:PP"])).map((card) => [card.id, card.parent ?? null]),
         [
             ["s1", null],
             ["s2", "s1"],
@@ -101,25 +105,26 @@ test("only the sessions put on a grid are its cards, with their subagents unless
 
 test("lines: a subagent to its session, a fork, a task to its board's main session, a started session, a message of the last half hour", () => {
     const now = 1_000_000_000;
-    const loose = cardsOf(entries, membersOf(all.loose), { now: later });
+    const loose = cardsOf(entries, membersOf(all.loose));
+    const cells = cellsOf(entries, membersOf(all.loose), { now: later });
     const sends = [
         { from: 4, to: 5, at: now - 60_000 },
         { from: 5, to: 4, at: now - 30_000 },
         { from: 3, to: 4, at: now - 10_000 },
         { from: 3, to: 5, at: now - SEND_SHOWN_MS - 1 },
     ];
-    const lines = linesOf(loose, sends, now);
+    const lines = linesOf(loose, sends, now, [], [], cells);
 
     assert.deepEqual(
         lines.map((line) => `${line.kind} ${line.from}→${line.to}`),
-        ["subagent a30→s3", "fork s4→s3", "started s5→s3", "send s4→s5"],
+        ["subagent c3→s3", "fork s4→s3", "started s5→s3", "send s4→s5"],
         "one line a pair; a message between joined cards passes along their line",
     );
     assert.deepEqual(lineOfSend(lines, loose, { from: 3, to: 4, at: now }), { id: "fork:s4:s3", backward: true });
     assert.deepEqual(lineOfSend(lines, loose, { from: 4, to: 5, at: now }), { id: "send:s4:s5", backward: false });
     assert.equal(lineOfSend(lines, loose, { from: 1, to: 4, at: now }), undefined, "not both on this grid");
     assert.deepEqual(
-        linesOf(cardsOf(entries, membersOf(all["project:PP"]), { now }), [], now).map((line) => `${line.kind} ${line.from}→${line.to}`),
+        linesOf(cardsOf(entries, membersOf(all["project:PP"])), [], now).map((line) => `${line.kind} ${line.from}→${line.to}`),
         ["task s2→s1"],
     );
 });
@@ -163,9 +168,10 @@ test("changes from a browser are checked: grids, cards, places within a million 
     ]);
     assert.throws(() => checkOps([]), /1 to 50 changes/);
     assert.throws(() => checkOps([{ place: "PP", put: [] }]), /loose .* or project:<KEY>/);
-    assert.throws(() => checkOps([{ place: "loose", put: [{ id: "x3", x: 0, y: 0 }] }]), /s<session>, a<subagent> or n<note>/);
+    assert.throws(() => checkOps([{ place: "loose", put: [{ id: "x3", x: 0, y: 0 }] }]), /s<session>, a<subagent>, c<session's cell> or n<note>/);
     assert.throws(() => checkOps([{ place: "loose", put: [{ id: "s3", x: 5e6, y: 0 }] }]), /within a million/);
-    assert.throws(() => checkOps([{ place: "loose", remove: ["../x"] }]), /s<session>, a<subagent> or n<note>/);
+    assert.throws(() => checkOps([{ place: "loose", remove: ["../x"] }]), /s<session>, a<subagent>, c<session's cell> or n<note>/);
+    assert.deepEqual(checkOps([{ place: "loose", put: [{ id: "c3", x: 1.4, y: 2 }] }]), [{ place: "loose", put: [{ id: "c3", x: 1, y: 2 }] }], "a session's cell has a place (PP-712)");
 });
 
 test("a card's step, and a step that has gone on past a minute; who makes its model; its part", () => {
@@ -181,6 +187,11 @@ test("a card's step, and a step that has gone on past a minute; who makes its mo
     assert.equal(makerOf("gemini-3-pro"), "google");
     assert.equal(makerOf("grok-5"), "xai");
     assert.equal(makerOf("faux-1"), null);
+    assert.equal(shortModel("claude-opus-4-5-20251101"), "Opus 4.5", "Kurowire's short name, numbers with dots");
+    assert.equal(shortModel("anthropic/claude-sonnet-5"), "Sonnet 5");
+    assert.equal(shortModel("Claude Opus 5.6"), "Opus 5.6");
+    assert.equal(shortModel("gpt-5.2-codex"), "GPT 5.2 Codex");
+    assert.equal(shortModel(undefined), "");
     assert.equal(roleOf(entries[0]), "lead");
     assert.equal(roleOf(entries[1]), "task");
     assert.equal(roleOf(entries[2]), "session");

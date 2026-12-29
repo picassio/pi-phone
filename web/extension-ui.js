@@ -36,7 +36,8 @@ import {
 import { finishedUnseen } from "./seen.js";
 import { addMoving } from "./tick.js";
 import { setCallSummary } from "./turns.js";
-import { dictateInSession } from "./voice.js";
+import { dictateInSession, MicButton, useDictation } from "./voice.js";
+import { useTalk } from "./talks.js";
 import { pickFolder } from "./sheets/folder.js";
 import { pickModel } from "./sheets/model.js";
 import { browserAvailable, setBrowserOpen } from "./browser-panel.js";
@@ -1206,6 +1207,24 @@ function pocketFor(record) {
                 openSheet({ type: "interview", conversationId, callId });
             }
         },
+        /**
+         * A session's conversation as a card shows it (PP-712, the Grid's large cards), while the component that calls
+         * it is drawn: `{ items, start, live }`, or null until it comes. `items`: the newest (at most 30) of `{ id, kind:
+         * "user" | "assistant" | "steps" | "event", text?, count?, at?, from?, clipped? }`, oldest first, `at` the server's
+         * time, Pi's words as Markdown; `start`: they begin the conversation; `live`: `{ busy, text?, steps }`, what Pi
+         * writes now. Updates come at most once a second while it writes. At most 12 at once in a tab: ask only for the
+         * cards on screen. The server checks the person may see it. A hook: uncounted.
+         */
+        useTalk: (id) => useTalk(Number(id)),
+        /**
+         * Dictation into a textarea, as the message box's mic does it (PP-712): `useDictation(box, onText)`, `box` a ref,
+         * `onText(value, caret)` called as words come; answers `{ listening, toggle, stop }`. `MicButton` (`{ dictation,
+         * class?, size?, part? }`) is the mic for it: there only where this browser can dictate and Menu › Dictation shows
+         * the mic (or while it listens). Uncounted: they draw.
+         */
+        useDictation: (box, onText) => useDictation(box, onText),
+        MicButton: (props) =>
+            store.state.me?.appearance?.micButton === true || props.dictation?.listening === true ? h(MicButton, props) : null,
         /** Who uses this tab. */
         me: () => {
             tick(record);

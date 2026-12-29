@@ -19,7 +19,12 @@ export const LONG_PRESS_MS = 420;
  * - `{ kind: "lift", card }` a card is taken up; `{ kind: "drag", card, dx, dy }` it moves (view pixels since the lift);
  *   `{ kind: "drop", card }` it is let go where it is; `{ kind: "unlift", card }` it goes back (a second finger came);
  * - `{ kind: "tap", card }` a press without a move (`card` null on the background);
- * - `{ kind: "hold", at }` a finger held still on the empty grid (view pixels), which then does nothing more.
+ * - `{ kind: "hold", at }` a finger held still on the empty grid (view pixels), which then does nothing more;
+ * - in a card's conversation (`scroll`, PP-712), a finger that moves up or down scrolls it: `{ kind: "scroll", card, dy }`,
+ *   then `{ kind: "fling", card, v }` as it lets go (pixels a millisecond); one that moves sideways pans;
+ * - from a card's dot (`port`, PP-712), a drag draws a line: `{ kind: "link", card, side, x, y }` as it moves, then
+ *   `{ kind: "linked", card, side, x, y }` where it is let go, or `{ kind: "unlink", card }` when a second finger comes;
+ *   a tap on a dot is `{ kind: "tap", card, port }`.
  * `due()` says when a held finger would lift its card or hold (a time, or null), for a timer to call `tick` then.
  */
 export function createGestures({ slop = SLOP, longPressMs = LONG_PRESS_MS } = {}) {
@@ -42,21 +47,26 @@ export function createGestures({ slop = SLOP, longPressMs = LONG_PRESS_MS } = {}
     }
 
     return {
-        down({ id, x, y, t, card = null, mouse = false }) {
+        down({ id, x, y, t, card = null, mouse = false, scroll = false, port = null }) {
             const out = [];
 
             pointers.set(id, { x, y });
 
             if (pointers.size === 1) {
-                press = { id, x0: x, y0: y, x, y, t0: t, card, mouse };
+                press = { id, x0: x, y0: y, x, y, t0: t, t, card, mouse, scroll, port, v: 0 };
                 mode = "pressing";
 
                 return out;
             }
 
-            // A second finger: whatever the first did, it is a pinch now. A card held goes back where it was.
+            // A second finger: whatever the first did, it is a pinch now. A card held goes back where it was; a line
+            // being drawn goes.
             if (mode === "dragging" && press !== null) {
                 out.push({ kind: "unlift", card: press.card });
+            }
+
+            if (mode === "linking" && press !== null) {
+                out.push({ kind: "unlink", card: press.card });
             }
 
             press = null;
@@ -68,7 +78,7 @@ export function createGestures({ slop = SLOP, longPressMs = LONG_PRESS_MS } = {}
             return out;
         },
 
-        move({ id, x, y }) {
+        move({ id, x, y, t = 0 }) {
             const pointer = pointers.get(id);
 
             if (pointer === undefined) {
@@ -115,8 +125,23 @@ export function createGestures({ slop = SLOP, longPressMs = LONG_PRESS_MS } = {}
                     return [];
                 }
 
+                // From a card's dot: a line.
+                if (press.port !== null) {
+                    mode = "linking";
+
+                    return [{ kind: "link", card: press.card, side: press.port, x, y }];
+                }
+
+                // In a conversation, a finger up or down scrolls it.
+                if (press.scroll && !press.mouse && Math.abs(y - press.y0) >= Math.abs(x - press.x0)) {
+                    mode = "scrolling";
+                    press.t = t;
+
+                    return [{ kind: "scroll", card: press.card, dy: y - press.y0 }];
+                }
+
                 // A mouse drags a card at once; a finger that moves before it held long enough pans instead.
-                if (press.mouse && press.card !== null) {
+                if (press.mouse && press.card !== null && !press.scroll) {
                     mode = "dragging";
 
                     return [
@@ -132,6 +157,20 @@ export function createGestures({ slop = SLOP, longPressMs = LONG_PRESS_MS } = {}
 
             if (mode === "panning") {
                 return [{ kind: "pan", dx, dy }];
+            }
+
+            if (mode === "scrolling") {
+                // How fast it goes, smoothed over the last moves: a fling goes on at that pace as it lets go.
+                const ms = Math.max(1, t - press.t);
+
+                press.v = press.v * 0.4 + (dy / ms) * 0.6;
+                press.t = t;
+
+                return [{ kind: "scroll", card: press.card, dy }];
+            }
+
+            if (mode === "linking") {
+                return [{ kind: "link", card: press.card, side: press.port, x, y }];
             }
 
             if (mode === "dragging") {
@@ -153,7 +192,7 @@ export function createGestures({ slop = SLOP, longPressMs = LONG_PRESS_MS } = {}
                     // The finger left goes on panning from where it is, and never taps.
                     const [rest, at] = [...pointers.entries()][0];
 
-                    press = { id: rest, x0: at.x, y0: at.y, x: at.x, y: at.y, t0: -Infinity, card: null, mouse: false };
+                    press = { id: rest, x0: at.x, y0: at.y, x: at.x, y: at.y, t0: -Infinity, t: 0, card: null, mouse: false, scroll: false, port: null, v: 0 };
                     mode = "panning";
                     pinch = null;
                 } else if (pointers.size >= 2) {
@@ -167,13 +206,21 @@ export function createGestures({ slop = SLOP, longPressMs = LONG_PRESS_MS } = {}
                 return [];
             }
 
-            const was = { mode, card: press.card };
+            const was = { mode, card: press.card, port: press.port, v: press.v, x: press.x, y: press.y };
 
             mode = "idle";
             press = null;
 
             if (was.mode === "pressing") {
-                return [{ kind: "tap", card: was.card }];
+                return [was.port === null ? { kind: "tap", card: was.card } : { kind: "tap", card: was.card, port: was.port }];
+            }
+
+            if (was.mode === "scrolling") {
+                return [{ kind: "fling", card: was.card, v: was.v }];
+            }
+
+            if (was.mode === "linking") {
+                return [{ kind: "linked", card: was.card, side: was.port, x: was.x, y: was.y }];
             }
 
             return was.mode === "dragging" ? [{ kind: "drop", card: was.card }] : [];
@@ -187,7 +234,12 @@ export function createGestures({ slop = SLOP, longPressMs = LONG_PRESS_MS } = {}
 
             pointers.delete(id);
 
-            const out = mode === "dragging" && press?.id === id ? [{ kind: "unlift", card: press.card }] : [];
+            const out =
+                mode === "dragging" && press?.id === id
+                    ? [{ kind: "unlift", card: press.card }]
+                    : mode === "linking" && press?.id === id
+                      ? [{ kind: "unlink", card: press.card }]
+                      : [];
 
             if (pointers.size === 0) {
                 mode = "idle";
@@ -196,7 +248,7 @@ export function createGestures({ slop = SLOP, longPressMs = LONG_PRESS_MS } = {}
             } else if (pointers.size === 1 && mode === "pinch") {
                 const [rest, at] = [...pointers.entries()][0];
 
-                press = { id: rest, x0: at.x, y0: at.y, x: at.x, y: at.y, t0: -Infinity, card: null, mouse: false };
+                press = { id: rest, x0: at.x, y0: at.y, x: at.x, y: at.y, t0: -Infinity, t: 0, card: null, mouse: false, scroll: false, port: null, v: 0 };
                 mode = "panning";
                 pinch = null;
             }
@@ -206,7 +258,8 @@ export function createGestures({ slop = SLOP, longPressMs = LONG_PRESS_MS } = {}
 
         /** When a finger held on a card lifts it, or one held on the empty grid holds, or null. */
         due() {
-            return mode === "pressing" && press !== null && !press.mouse ? press.t0 + longPressMs : null;
+            // A finger in a conversation or on a dot holds nothing: there it scrolls, or draws a line.
+            return mode === "pressing" && press !== null && !press.mouse && !press.scroll && press.port === null ? press.t0 + longPressMs : null;
         },
 
         /** The time is `t`: a finger held still on a card long enough lifts it; on the empty grid, it holds. */

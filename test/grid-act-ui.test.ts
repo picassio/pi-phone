@@ -75,10 +75,14 @@ const spots = () => (app.dataFor("grid").get(owner(app).id, "spots") ?? {}) as R
 const emptySpot = () =>
     inPage<{ x: number; y: number }>(`
         const stage = document.querySelector(".grid-stage").getBoundingClientRect();
+        // Clear by 24 pixels each way too: a touch lands on a card a few pixels off (the browser's touch adjustment).
+        const clear = (x, y) => {
+            const under = document.elementFromPoint(x, y);
+            return under !== null && under.closest("[data-card], .grid-line-label, .grid-top, .grid-tools, .grid-toolbar, .grid-toast, .grid-panel, .grid-menu, .grid-connect") === null;
+        };
         for (let y = stage.top + 80; y < stage.bottom - 200; y += 24) {
             for (let x = stage.left + 24; x < stage.right - 24; x += 24) {
-                const under = document.elementFromPoint(x, y);
-                if (under !== null && under.closest("[data-card], .grid-line-label, .grid-top, .grid-tools, .grid-toast, .grid-panel, .grid-menu, .grid-connect") === null) {
+                if ([-24, 0, 24].every((dx) => [-24, 0, 24].every((dy) => clear(x + dx, y + dy)))) {
                     return JSON.stringify({ x, y });
                 }
             }
@@ -107,7 +111,7 @@ before(async () => {
     await app.harness.waitForIdle(context);
     await app.schedules.add(worker, { when: "in 2h", text: "check the build", by: { id: owner(app).id, name: owner(app).name } });
 
-    app.dataFor("grid").set(owner(app).id, "spots", { loose: { [`s${lead}`]: { x: 0, y: 0 }, [`s${worker}`]: { x: 420, y: 0 }, [`s${asker}`]: { x: 0, y: 260 } } });
+    app.dataFor("grid").set(owner(app).id, "spots", { loose: { [`s${lead}`]: { x: 0, y: 0 }, [`s${worker}`]: { x: 460, y: 0 }, [`s${asker}`]: { x: 0, y: 560 } } });
 
     browsers = new Browsers({ dataDir: mkdtempSync(join(root, "grid-act-ui-")), load: async () => undefined, save: () => {} });
     page = await browsers.open(1);
@@ -137,6 +141,8 @@ async function openGrid(): Promise<void> {
 
 test("a finger held on the empty grid makes a session there, in its box; a mouse's right button makes a note", real, async () => {
     await openGrid();
+    // The first frames place the cards.
+    await pause(300);
 
     const spot = await emptySpot();
 
@@ -144,7 +150,10 @@ test("a finger held on the empty grid makes a session there, in its box; a mouse
     await touch("touchStart", [spot]);
     await pause(650);
     await touch("touchEnd", []);
-    await see(exists('[data-part="grid-press-menu"]'), "the menu where the finger was held");
+    await see(exists('[data-part="grid-press-menu"]'), "the menu where the finger was held").catch(async (error: unknown) => {
+        console.log("hold:", JSON.stringify(spot), await inPage<unknown>(`const at = document.elementFromPoint(${spot!.x}, ${spot!.y}); return JSON.stringify({ at: at?.outerHTML.slice(0, 200), parent: at?.parentElement?.className, buzz: window.__buzz })`));
+        throw error;
+    });
     await click('[data-part="grid-new-here"]');
     await see(exists('[data-part="grid-new-session"]'), "the new session's box");
     await page.evaluate(`
@@ -198,7 +207,7 @@ test("Connect to… draws a line with a buzz; a message goes along it blue and i
         for (let y = box.top + 8; y < box.bottom - 8; y += 8) {
             for (let x = box.left + 8; x < box.right - 8; x += 8) {
                 const under = document.elementFromPoint(x, y);
-                if (under?.closest("[data-card]") === card && under.closest("button") === null) {
+                if (under?.closest("[data-card]") === card && under.closest("button, textarea, .grid-card-composer") === null) {
                     return JSON.stringify({ x, y });
                 }
             }
@@ -276,6 +285,62 @@ test("a stop asks first, naming what ends, with Cancel the default; Pi's questio
     await see(`return JSON.stringify(document.querySelector('[data-card="s${worker}"] [data-part="grid-schedule"]')?.textContent.startsWith("Next in") === true)`, "its next schedule");
     await click(`[data-card="s${asker}"] [data-part="grid-answer"]`);
     await see(exists(".sheet.interview"), "Pi's questions in the app's form");
+});
+
+test("a line drawn from a card's dot to another card joins their sessions (PP-712)", real, async () => {
+    await page.setViewport(VIEWPORTS.desktop);
+    await openGrid();
+    await click('.grid-tools [aria-label="Show every card"]');
+    await pause(700);
+    assert.equal(app.sessionControl.lineTo(asker, Number(worker)), undefined, "not joined yet");
+
+    // Near enough to read the cards (zoomed in with Ctrl and the wheel between the two), with both in view.
+    for (let step = 0; step < 6 && Number((await inPage<string>(`return JSON.stringify(document.querySelector(".grid-zoom-words").textContent)`)).replace("%", "")) < 62; step++) {
+        const between = await inPage<{ x: number; y: number }>(`
+            const [a, b] = [document.querySelector('[data-card="s${asker}"]').getBoundingClientRect(), document.querySelector('[data-card="s${worker}"]').getBoundingClientRect()];
+            return JSON.stringify({ x: (a.right + b.left) / 2, y: (a.top + a.bottom + b.top + b.bottom) / 4 });
+        `);
+
+        await page.cdp("Input.dispatchMouseEvent", { type: "mouseWheel", x: between.x, y: between.y, deltaX: 0, deltaY: -20, modifiers: 2 });
+        await pause(200);
+    }
+
+    // A press selects the card: its dots show and take a press (a mouse's pointing does too, where the screen hovers).
+    const card = await inPage<{ x: number; y: number }>(`const box = document.querySelector('[data-card="s${worker}"] [data-grip]').getBoundingClientRect(); return JSON.stringify({ x: box.left + 24, y: box.top + box.height / 2 });`);
+
+    await page.input([
+        { type: "mouse", action: "move", x: card.x, y: card.y },
+        { type: "mouse", action: "down", x: card.x, y: card.y },
+        { type: "mouse", action: "up", x: card.x, y: card.y },
+    ]);
+    await see(`return JSON.stringify(document.querySelector('[data-card="s${worker}"]').classList.contains("selected"))`, "selected");
+
+    // From the worker's lower dot to the asker's card, below and to the left of it.
+    const port = await inPage<{ x: number; y: number }>(`const box = document.querySelector('[data-card="s${worker}"] [data-port="bottom"]').getBoundingClientRect(); return JSON.stringify({ x: box.left + box.width / 2, y: box.top + box.height / 2 });`);
+    const target = await inPage<{ x: number; y: number }>(`const box = document.querySelector('[data-card="s${asker}"]').getBoundingClientRect(); return JSON.stringify({ x: box.right - 40, y: box.top + 40 });`);
+
+    await page.input([
+        { type: "mouse", action: "move", x: port.x, y: port.y },
+        { type: "mouse", action: "down", x: port.x, y: port.y },
+        { type: "mouse", action: "move", x: port.x + 40, y: port.y - 20, pressed: true },
+    ]);
+    await see(exists(".grid-line.drawing"), "the line being drawn").catch(async (error: unknown) => {
+        console.log(
+            "port:",
+            JSON.stringify(port),
+            await inPage<unknown>(
+                `const at = document.elementFromPoint(${port.x}, ${port.y}); const dot = document.querySelector('[data-card="s${worker}"] [data-port="bottom"]'); return JSON.stringify({ at: at?.outerHTML.slice(0, 120), events: getComputedStyle(dot).pointerEvents, opacity: getComputedStyle(dot).opacity, hover: matchMedia("(hover: hover)").matches, stage: document.querySelector(".grid-stage").getAttributeNames() })`,
+            ),
+        );
+        throw error;
+    });
+    await page.input([
+        { type: "mouse", action: "move", x: target.x, y: target.y, pressed: true },
+        { type: "mouse", action: "up", x: target.x, y: target.y },
+    ]);
+    await until(() => app.sessionControl.lineTo(asker, Number(worker)) !== undefined, "joined", 10_000);
+    await see(`return JSON.stringify(document.querySelector(".grid-line.drawing") === null)`, "the drawn line gone, the real one there");
+    await page.setViewport(VIEWPORTS.mobile);
 });
 
 test("nothing spills at 390, 1280 and 1920 pixels with the line's sheet open; pictures of each when asked", real, async () => {

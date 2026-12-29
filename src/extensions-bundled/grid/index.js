@@ -2,6 +2,7 @@
 // the grid" in each session's menu and on each session of Running now, and what moves on the app's clock. Everything of
 // the app's comes through `pocket` (PP-706).
 import { actPartsOf } from "./act.js";
+import { cardPartsOf } from "./cards.js";
 import { MOVERS } from "./motion.js";
 import { gridPageOf } from "./page.js";
 import { partsOf } from "./parts.js";
@@ -19,7 +20,8 @@ export default function createGrid(pocket) {
 
     pocket.style("grid.css");
 
-    const GridPage = gridPageOf(pocket, say, sayN, partsOf(pocket, say, sayN), actPartsOf(pocket, say, sayN));
+    const parts = partsOf(pocket, say, sayN);
+    const GridPage = gridPageOf(pocket, say, sayN, parts, actPartsOf(pocket, say, sayN), cardPartsOf(pocket, say, sayN, parts));
 
     pocket.page({ id: "main", title: say("Grid"), component: GridPage, bare: true, swipe: false });
     pocket.rail({ id: "grid", title: say("Grid"), iconPath: CANVAS, page: "main" });

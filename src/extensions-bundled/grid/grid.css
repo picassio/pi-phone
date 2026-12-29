@@ -163,7 +163,8 @@
     border-radius: var(--r-card);
     background: var(--card);
     color: var(--body);
-    contain: layout paint style;
+    /* Not paint: a card's dots stand on its edges, half outside it (PP-712); what it holds is clipped inside instead. */
+    contain: layout style;
     cursor: pointer;
     outline: none;
 }
@@ -479,7 +480,7 @@
     display: none;
 }
 
-.grid-stage[data-far] .grid-card-near {
+.grid-stage[data-far] .grid-card > :is(.grid-card-near, .grid-card-glance) {
     display: none;
 }
 
@@ -488,7 +489,7 @@
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 0.25em;
+    gap: 8px;
     height: 100%;
     min-width: 0;
     /* As large as near letters at this zoom, up to what the card holds: a face and two lines of title. */
@@ -781,7 +782,7 @@
     position: absolute;
     z-index: 3;
     left: 50%;
-    bottom: calc(16px + env(safe-area-inset-bottom));
+    bottom: calc(72px + env(safe-area-inset-bottom));
     display: flex;
     align-items: center;
     gap: 12px;
@@ -797,7 +798,7 @@
     cursor: default;
 }
 
-/* The small map and the zoom, at the lower right, as Kurowire's. */
+/* The small map and the zoom, at the lower right, as Kurowire's; on a phone, over the toolbar. */
 .grid-tools {
     position: absolute;
     right: 12px;
@@ -1387,12 +1388,759 @@
         padding-left: 16px;
     }
 
-    /* Above the map and the zoom, which take the phone's lower right. */
+    /* Above the map and the zoom, which take the phone's lower right over the toolbar. */
     .grid-toast {
-        bottom: calc(176px + env(safe-area-inset-bottom));
+        bottom: calc(144px + env(safe-area-inset-bottom));
+    }
+
+    .grid-tools {
+        bottom: calc(68px + env(safe-area-inset-bottom));
     }
 
     .grid-head .grid-place {
         flex-basis: 160px;
+    }
+
+    .grid-toolbar {
+        gap: 2px;
+    }
+
+    .grid-toolbar-sep {
+        margin: 0 2px;
+    }
+}
+
+
+/* ─── Large cards (PP-712), as Kurowire's: a head, the live conversation, a message box ─── */
+
+/* An open agent's card: no padding of its own; its head and body have theirs. A collapsed one is the compact card. */
+.grid-card.agent {
+    gap: 0;
+    padding: 0;
+    cursor: default;
+}
+
+.grid-card.agent.collapsed {
+    gap: 8px;
+    padding: 12px;
+    cursor: pointer;
+}
+
+.grid-card.agent.collapsed > .grid-card-near {
+    gap: 8px;
+}
+
+/* The card pressed last: a ring in the accent (Kurowire's selected card). */
+.grid-card.selected {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 1px var(--accent);
+}
+
+.grid-card.open > .grid-card-near {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+    border-radius: inherit;
+}
+
+.grid-card-head.large {
+    flex: none;
+    gap: 8px;
+    min-height: 60px;
+    padding: 8px 8px 8px 16px;
+    box-sizing: border-box;
+    border-bottom: 1px solid var(--hair);
+    cursor: grab;
+}
+
+.grid-card-head.large .grid-kuro {
+    inline-size: 34px;
+}
+
+.grid-card-tags {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    height: 20px;
+}
+
+.grid-card-tags .grid-card-model {
+    flex: 0 1 auto;
+}
+
+/* Its part on a board (Kurowire's role badges). */
+.grid-badge {
+    flex: none;
+    height: 20px;
+    padding: 0 8px;
+    border-radius: var(--r-tag);
+    background: color-mix(in srgb, var(--accent) 16%, transparent);
+    color: var(--accent);
+    font-size: 12px;
+    line-height: 20px;
+    white-space: nowrap;
+}
+
+.grid-head-button,
+.grid-head-fold {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    /* A card is seen at 90 % of its size on a phone: 44 there is a thumb's 40. */
+    min-width: 44px;
+    height: 44px;
+    padding: 0;
+    border-radius: var(--r-control);
+    color: var(--muted);
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+}
+
+.grid-head-fold {
+    padding: 0 8px;
+}
+
+.grid-head-fold.folded {
+    color: var(--text);
+}
+
+/* Open, its chevron points down to the cell beside it; folded, to the right. */
+.grid-head-fold svg {
+    transform: rotate(90deg);
+}
+
+.grid-head-fold.folded svg {
+    transform: none;
+}
+
+@media (hover: hover) {
+    :is(.grid-head-button, .grid-head-fold, .grid-tool):hover {
+        background: var(--hover);
+        color: var(--text);
+    }
+}
+
+/* A collapsed card's buttons, at its upper right. */
+.grid-card-head-acts {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    display: flex;
+}
+
+.grid-card.collapsed .grid-card-head.compact {
+    padding-right: 76px;
+}
+
+.grid-card-body {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+}
+
+.grid-card-summary {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 16px;
+}
+
+.grid-card-summary .grid-card-last {
+    -webkit-line-clamp: 12;
+    line-clamp: 12;
+    font-size: 14px;
+    line-height: 20px;
+}
+
+.grid-card-asks {
+    flex: none;
+    padding: 0 12px 8px;
+}
+
+/* The conversation: what was said, with times, scrolling inside the card. A finger scrolls it (gestures.js). */
+.grid-talk {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-height: 0;
+    padding: 16px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    font-size: 14px;
+    line-height: 20px;
+    color: var(--text);
+    cursor: auto;
+    user-select: text;
+    -webkit-user-select: text;
+    touch-action: none;
+}
+
+.grid-talk.loading {
+    align-items: center;
+    justify-content: center;
+}
+
+.grid-talk-start,
+.grid-msg-event {
+    margin: 0;
+    font-size: 12px;
+    line-height: 16px;
+    text-align: center;
+    color: var(--muted);
+}
+
+.grid-talk-start {
+    padding: 8px 0;
+}
+
+.grid-msg-event.error {
+    color: var(--err);
+}
+
+/* Not `.pi` or `.user`: the app has those (its logo). */
+.grid-msg-you {
+    display: flex;
+    justify-content: flex-end;
+}
+
+.grid-msg-bubble {
+    display: flex;
+    align-items: flex-end;
+    gap: 12px;
+    max-width: 85%;
+    padding: 8px 12px;
+    border-radius: var(--r-control);
+    background: var(--raised);
+    color: var(--text);
+}
+
+.grid-msg-text {
+    min-width: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.grid-msg-time {
+    flex: none;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+}
+
+.grid-msg-pi {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+}
+
+.grid-msg-md {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.grid-msg-md > :first-child {
+    margin-top: 0;
+}
+
+.grid-msg-md > :last-child {
+    margin-bottom: 0;
+}
+
+.grid-msg-foot {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-left: -8px;
+}
+
+.grid-msg-copy {
+    width: 44px;
+    height: 44px;
+    color: var(--muted);
+}
+
+/* As a head's buttons: a thumb's 40 at the 90 % a phone shows a card at. */
+.grid-card-composer-row .icon-button {
+    width: 44px;
+    height: 44px;
+}
+
+.grid-glyph {
+    flex: none;
+    pointer-events: none;
+}
+
+.grid-msg-steps {
+    margin: 0;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--muted);
+}
+
+.grid-msg-steps.working {
+    color: var(--accent);
+}
+
+/* The message box in the card, as the app's: what to send, then +, the mic and Send. */
+.grid-card-composer {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    margin: 0 12px 12px;
+    border: 1px solid var(--hair-2);
+    border-radius: var(--r-control);
+    background: var(--raised);
+    cursor: auto;
+}
+
+.grid-card-composer textarea {
+    box-sizing: border-box;
+    width: 100%;
+    height: 56px;
+    padding: 12px 12px 4px;
+    border: 0;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    font-size: 14px;
+    line-height: 20px;
+    resize: none;
+    outline: none;
+    user-select: text;
+    -webkit-user-select: text;
+}
+
+.grid-card-composer-row {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 0 4px 4px;
+}
+
+.grid-card-send.ready {
+    color: var(--accent);
+}
+
+/* Between near and far, an open card is the compact card in letters as large as at 100 % (--grid-unzoom). */
+.grid-card-glance {
+    display: none;
+}
+
+.grid-stage[data-mid] .grid-card:is(.open, .grid-cell) > .grid-card-near {
+    display: none;
+}
+
+.grid-stage[data-mid] .grid-card:is(.open, .grid-cell) > .grid-card-glance {
+    position: absolute;
+    left: 0;
+    top: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    box-sizing: border-box;
+    width: calc(100% / var(--grid-unzoom));
+    height: calc(100% / var(--grid-unzoom));
+    padding: 12px;
+    overflow: hidden;
+    transform: scale(var(--grid-unzoom));
+    transform-origin: 0 0;
+}
+
+.grid-card-glance .grid-card-last {
+    -webkit-line-clamp: 8;
+    line-clamp: 8;
+}
+
+/* A card's dots, on the middle of each side, where lines leave it: drag from one to another card to join them. */
+.grid-port {
+    position: absolute;
+    z-index: 1;
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    margin: -22px 0 0 -22px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    cursor: crosshair;
+    opacity: 0;
+    touch-action: none;
+}
+
+.grid-port::after {
+    content: "";
+    box-sizing: border-box;
+    width: 12px;
+    height: 12px;
+    border: 2px solid var(--accent);
+    border-radius: 50%;
+    background: var(--card);
+}
+
+.grid-port[data-port="left"] {
+    left: 0;
+    top: 50%;
+}
+
+.grid-port[data-port="right"] {
+    left: 100%;
+    top: 50%;
+}
+
+.grid-port[data-port="top"] {
+    left: 50%;
+    top: 0;
+}
+
+.grid-port[data-port="bottom"] {
+    left: 50%;
+    top: 100%;
+}
+
+.grid-card.selected > .grid-port {
+    opacity: 1;
+}
+
+/* Only the selected card's dots take a press (a mouse's, the card's it points at): elsewhere a press is the card's. */
+.grid-card:not(.selected) > .grid-port {
+    pointer-events: none;
+}
+
+@media (hover: hover) {
+    .grid-card:hover > .grid-port {
+        opacity: 1;
+        pointer-events: auto;
+    }
+}
+
+.grid-stage:is([data-tool="pan"], [data-far]) .grid-port {
+    display: none;
+}
+
+.grid-stage[data-tool="pan"] .grid-card,
+.grid-stage[data-tool="pan"] .grid-talk {
+    cursor: grab;
+}
+
+/* Where a line meets a card, a dot, as on Kurowire's uplinks; the line being drawn from a dot, dashed. */
+.grid-line-end {
+    fill: var(--card);
+    stroke: color-mix(in srgb, var(--body) 50%, transparent);
+    stroke-width: 2px;
+    vector-effect: non-scaling-stroke;
+}
+
+.grid-line-end.live {
+    stroke: var(--accent);
+}
+
+.grid-line.drawing {
+    stroke: var(--accent);
+    stroke-width: 2px;
+    stroke-dasharray: 6 4;
+}
+
+/* A session's subagents as one card (Kurowire's cells): a row for each, along a line. */
+.grid-card.grid-cell {
+    gap: 0;
+    padding: 0;
+    cursor: default;
+}
+
+.grid-cell > .grid-card-near {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+    border-radius: inherit;
+}
+
+.grid-cell-mark {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border-radius: var(--r-control);
+    background: color-mix(in srgb, var(--hl-fn) 18%, transparent);
+    color: var(--hl-fn);
+}
+
+.grid-card-far .grid-cell-mark {
+    width: 1.8em;
+    height: 1.8em;
+}
+
+/* A large card has room for larger letters far out: its title still reads with every card of a big grid in view. */
+.grid-stage[data-far] .grid-card.agent.open > .grid-card-far {
+    font-size: min(calc(var(--grid-unzoom) * 13px), 56px);
+}
+
+/* A cell is shorter and says more ("3 subagents"): a little smaller, so its words keep inside it. */
+.grid-stage[data-far] .grid-card.grid-cell > .grid-card-far {
+    font-size: min(calc(var(--grid-unzoom) * 13px), 40px);
+}
+
+.grid-cell-goal {
+    flex: none;
+    display: -webkit-box;
+    box-sizing: border-box;
+    height: 48px;
+    margin: 0;
+    padding: 8px 16px 0;
+    overflow: hidden;
+    font-size: 13px;
+    line-height: 20px;
+    color: var(--body);
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow-wrap: anywhere;
+}
+
+.grid-cell-rows {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    padding: 8px 8px 0;
+    list-style: none;
+}
+
+.grid-cell-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    height: 52px;
+    padding: 0 8px;
+    border-radius: var(--r-control);
+    color: var(--body);
+    text-align: left;
+}
+
+@media (hover: hover) {
+    .grid-cell-row:hover {
+        background: var(--hover);
+    }
+}
+
+.grid-cell-row .grid-kuro {
+    inline-size: 34px;
+}
+
+.grid-cell-who {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.grid-cell-name {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    font-size: 14px;
+    line-height: 20px;
+    color: var(--text);
+}
+
+.grid-cell-name strong {
+    overflow: hidden;
+    font-weight: 600;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.grid-cell-task {
+    overflow: hidden;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--muted);
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.grid-cell-state {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+/* How each does: a ring, filled in its colour while it works, calls or failed, as Kurowire's rows. */
+.grid-cell-dot {
+    box-sizing: border-box;
+    width: 12px;
+    height: 12px;
+    border: 2px solid var(--muted);
+    border-radius: 50%;
+}
+
+.grid-cell-state:is([data-mood="works"], [data-mood="waits"]) .grid-cell-dot {
+    border-color: var(--accent);
+    background: var(--accent);
+}
+
+.grid-cell-state[data-mood="calls"] .grid-cell-dot {
+    border-color: var(--warn);
+    background: var(--warn);
+}
+
+.grid-cell-state[data-mood="hurt"] .grid-cell-dot {
+    border-color: var(--err);
+    background: var(--err);
+}
+
+.grid-cell-state[data-mood="glad"] .grid-cell-dot {
+    border-color: var(--ok);
+}
+
+.grid-cell-more {
+    flex: none;
+    height: 24px;
+    margin: 0;
+    padding: 0 16px;
+    font-size: 12px;
+    line-height: 24px;
+    color: var(--muted);
+}
+
+.grid-cell-foot {
+    flex: none;
+    display: flex;
+    justify-content: flex-end;
+    gap: 4px;
+    margin-top: auto;
+    padding: 0 8px 8px;
+}
+
+.grid-cell-faces {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.grid-cell-faces .grid-kuro {
+    inline-size: 34px;
+}
+
+/* On a phone the large cards need the room: the zoom stays, the small map goes (Fit and the zoom show where one is). */
+@media (max-width: 699px) {
+    .grid-map {
+        display: none;
+    }
+}
+
+/* The toolbar at the foot of the grid (Kurowire's): select or pan, + Agent and its menu, a note, a line, tidy, more. */
+.grid-toolbar {
+    position: absolute;
+    z-index: 2;
+    left: 50%;
+    bottom: calc(12px + env(safe-area-inset-bottom));
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    max-width: calc(100% - 16px);
+    padding: 4px;
+    box-sizing: border-box;
+    border: 1px solid var(--hair-2);
+    border-radius: var(--r-control);
+    background: var(--raised);
+    box-shadow: var(--shadow);
+    transform: translateX(-50%);
+    cursor: default;
+}
+
+.grid-tool {
+    flex: none;
+    display: inline-grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    border-radius: var(--r-seg);
+    color: var(--muted);
+}
+
+.grid-tool.on {
+    background: var(--accent-soft);
+    color: var(--accent);
+}
+
+.grid-tool:disabled {
+    opacity: 0.4;
+}
+
+.grid-toolbar-sep {
+    flex: none;
+    width: 1px;
+    height: 24px;
+    margin: 0 4px;
+    background: var(--hair-2);
+}
+
+.grid-agent {
+    flex: none;
+    display: inline-flex;
+    height: 40px;
+    overflow: hidden;
+    border-radius: var(--r-seg);
+    background: var(--accent-fill);
+    color: var(--accent-ink);
+}
+
+.grid-agent-main {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 0 12px 0 8px;
+    color: inherit;
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.grid-agent-caret {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    padding: 0;
+    border-left: 1px solid color-mix(in srgb, currentColor 30%, transparent);
+    color: inherit;
+}
+
+.grid-agent-caret svg {
+    transform: rotate(90deg);
+}
+
+/* A narrow phone: + Agent without its word, so the toolbar fits; each half a thumb's width. */
+@media (max-width: 419px) {
+    .grid-agent-main {
+        justify-content: center;
+        width: 40px;
+        padding: 0;
+    }
+
+    .grid-agent-main span {
+        display: none;
+    }
+
+    .grid-agent-caret {
+        width: 40px;
     }
 }

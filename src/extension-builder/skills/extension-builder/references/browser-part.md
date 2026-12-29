@@ -64,6 +64,14 @@ newest loaded wins, and `extension_inspect` says whose shows. Setting `--o-*` re
 - `pocket.showRunning()`: opens the app's Running now, as its rail button does.
 - `pocket.openInterview(conversationId, callId)`: opens Pi's questions in the app's form (answers saved as one goes,
   Submit with some left out), as `host.sessions.list` gives them in an entry's `interview`.
+- `pocket.useTalk(sessionId)`: a hook; a session's (or subagent's) conversation as a card shows it, while the component
+  is drawn: `{ items, start, live }` or null until it comes. `items` are the newest 30 at most, oldest first: `{ id,
+  kind: "user" | "assistant" | "steps" | "event", text?, count?, at?, from?, clipped? }` (Pi's words as Markdown, `at`
+  the server's time, `steps` how many tool calls between); `start` says they begin the conversation; `live` is `{ busy,
+  text?, steps }`, what Pi writes now. Updates come at most once a second. At most 12 at once in a tab: call it only for
+  what is on screen.
+- `pocket.useDictation(boxRef, onText)` and `pocket.MicButton({ dictation })`: dictation into your own textarea, as the
+  message box's mic does it; the button shows only where the browser can dictate and Menu › Dictation shows the mic.
 - `pocket.serverNow()`: the server's clock now, in milliseconds: times from `host.sessions` are the server's.
 - `pocket.unseen(sessionId)`: whether this browser has not seen how a session's last run ended, or the person marked it
   unread (the session list's bold title and dot; kept in each browser, so the server does not know it).

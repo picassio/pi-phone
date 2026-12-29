@@ -443,22 +443,40 @@ what Pi changes with `setting_change`, after you approve a card.
   whole add. A card's ⋯ takes it off the grid (the session stays as it is), after a question, with an Undo.
 - **Kuro**, Kurowire's face, says how each does: ready, at work (reading along a line), waiting for another agent (its
   subagents or the sessions it started at work), needs you (an approval or Pi's questions: it hops), an answer you have
-  not seen (glad), asleep (settled; a subagent done) and failed. A card says its title and where it works, its state in a
-  pill with its model and how long it works or since when it rests, and its last line (Pi's last words, what it asks,
-  why it failed). **Collapsed** (the button by the zoom, or C; on a phone at first, kept on each device) it says the job,
-  not the words: the step a subagent is at, and that step's time in amber once it has gone on past a minute. Far out,
-  each card shows Kuro and its title, large. A board's main session is teal; a dot by the name says who makes the model.
-  A green chip counts what the session's commands left running, with its first port, and opens Running now.
+  not seen (glad), asleep (settled; a subagent done) and failed.
+- **Large cards**, as Kurowire's (about 400 by 500 at 100 %): a head with Kuro, the session's title and the mark of
+  who makes its model, its part on a board (PP · Lead, PP · Task), its model in short (Opus 4.5), its state in a pill
+  (Ready, Working, Waiting, Needs you, New answer, Done, Failed), its subagents' count (a press folds their cell), the
+  collapse button and ⋯; below, the session's **live conversation**: what you and Pi wrote with their times, Pi's steps
+  between them, what Pi writes now, "Start of conversation" at its start, a copy button on Pi's words, scrolling inside
+  the card; and a **message box** (+ for more: a subagent, a line, a fork, the session itself for files and voice; the
+  mic when Menu › Dictation shows it; Send), sending as your own words. Only the cards in sight show their conversation,
+  the newest 30 items each, 12 cards at most; the rest show their last line. **Zoomed out** (under 60 %, 80 % on a
+  phone), every card is the compact card in letters as large as at 100 %: its state, model, time and last line; a tap
+  brings it near. **Collapsed** (its own button, the button by the zoom or C for all, kept on each device) a card is the
+  compact card at any zoom: the job, not the words, the step a subagent is at, and that step's time in amber once it has
+  gone on past a minute. Far out, each card shows Kuro and its title, large. A board's main session is teal. A green
+  chip counts what the session's commands left running, with its first port, and opens Running now. Writing in a card
+  on a phone keeps it in view above the keyboard.
+- **Cells**: a session's subagents are one card beside it, "N agents · led by …", with what its session was last
+  asked, a row for each (Kuro, name, model, what it does or was asked, its state and time; a press opens its menu), and
+  New subagent, Message the lead and Fold.
 - **Lines** run at right angles between a subagent and its session, a fork and its origin, a task session and its
   board's main session, a session and the one that started it, and two sessions that messaged each other in the last
   half hour; a line with work on it flows, slowly, and a message passing (`session_send`, `session_start`) travels it as
-  a dot of light. Subagents fold behind their session (the count on its card), with marks for those at work, calling or
-  failed.
+  a dot of light; a dot marks where each line meets a card. Subagents fold behind their session (the count on its
+  head), with marks for those at work, calling or failed. **Dots** on the edges of the selected card (or the one a mouse
+  points at): drag from one to another card to draw a line that carries messages; tap one for Connect to….
 - **On top**: "N for you" (a press flies to the next card that needs you; `.`), "N running" (Running now), and Find
-  (`/`). **Below**: the small map (tap to go there), the zoom with its percentage, Fit (Shift+1), Tidy (Shift+T, with an
-  Undo), and collapsed cards.
+  (`/`). **The toolbar** below, as Kurowire's: Select (V) and Move around (H: a drag anywhere, on a card too, moves the
+  grid), **+ Agent** (a new session in the middle of the view; its ▾: New session…, Add sessions you have…, New
+  subagent of and Fork the selected card), a note, a line from the selected card, Tidy (Shift+T, with an Undo), and ⋯
+  (collapse or open every card, Show every card, Find, Add). At the lower right: the small map (not on a phone, where
+  the cards need the room), the zoom with its percentage, Fit (Shift+1), and collapsed cards.
 - **Gestures:** one finger pans, two pinch to zoom, a finger held on a card lifts it (a short vibration) to drag, and it
-  aligns with its neighbours as it goes; a tap opens it. With a mouse, drag the background to pan and a card to move it;
+  aligns with its neighbours as it goes; a tap selects it (and brings it near when it is too small to read), a second
+  opens it in the app. A finger up and down in a conversation scrolls it. With a mouse, drag the background to pan and a
+  card's head to move it (the conversation selects its words, and the wheel scrolls it);
   the wheel pans, Ctrl with the wheel (or a touchpad's pinch) zooms; the arrows pan, + and - zoom, 0 is 100%, Ctrl+Z undoes.
 - **See on the grid** in a session's menu (and on its row in Running now, and on a desktop's session rows) opens the grid
   it is on and flies to its card; one on no grid offers to add it.

@@ -1,0 +1,471 @@
+// The Grid's large cards (PP-712), after Kurowire's (MIT, (c) 2026 Aleksandr Pasevin; third_party/kurowire:
+// `cards/agent-card.tsx`, `shell.tsx`, `conversation.tsx`, `ports.tsx`, `cells/cell-card.tsx`): an agent's card is its
+// session's live conversation under a head that says who it is (Kuro, its name, the mark of its model's maker, its part,
+// its model, its state, its subagents with a fold, collapse, its menu), with a message box in the card; collapsed, or
+// zoomed out, the compact card (PP-701's) says the job instead; far out, a glance. A session's subagents are one cell: a
+// row for each. Dots on a card's edges draw lines from it. The toolbar at the foot of the grid. Each draws what it is
+// given; the page (`page.js`) holds the state and does the work.
+import { kuroOf } from "./kuro.js";
+
+/** Glyphs the app's icons do not have, drawn as they are: 24 by 24, in the current colour. */
+const GLYPHS = {
+    select: { fill: "M6 3.5v15.2l4.2-4.1 2.6 6 2.4-1-2.6-6h5.9Z" },
+    pan: { stroke: "M12 3v18M3 12h18M12 3 9.5 5.5M12 3l2.5 2.5M12 21l-2.5-2.5M12 21l2.5-2.5M3 12l2.5-2.5M3 12l2.5 2.5M21 12l-2.5-2.5M21 12l-2.5 2.5" },
+    link: { stroke: "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" },
+    layout: { stroke: "M4 5h16v5H4ZM4 14h7v5H4ZM14 14h6v5h-6Z" },
+    note: { stroke: "M6 3h9l4 4v14H6ZM15 3v4h4M9 12h7M9 16h5" },
+    cell: { stroke: "M12 3 20 7.5v9L12 21l-8-4.5v-9ZM12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z" },
+    collapse: { stroke: "M10 4v6H4M14 20v-6h6M4 10l6-6M20 14l-6 6" },
+    expand: { stroke: "M4 10V4h6M20 14v6h-6M4 4l6 6M20 20l-6-6" },
+    more: { fill: "M5 10.2a1.8 1.8 0 1 1 0 3.6 1.8 1.8 0 0 1 0-3.6Zm7 0a1.8 1.8 0 1 1 0 3.6 1.8 1.8 0 0 1 0-3.6Zm7 0a1.8 1.8 0 1 1 0 3.6 1.8 1.8 0 0 1 0-3.6Z" },
+};
+
+/** The sides of a card a line leaves from, where its dots are (Kurowire's ports). */
+export const SIDES = ["left", "right", "top", "bottom"];
+
+const coarse = matchMedia("(pointer: coarse)");
+
+export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
+    const { html, Icon, Markdown, Spinner, useLayoutEffect, useRef, useState } = pocket;
+    const Kuro = kuroOf(html);
+    const t = say;
+    const tn = sayN;
+
+    function Glyph({ name, size = 18 }) {
+        const glyph = GLYPHS[name];
+
+        return html`<svg class="grid-glyph" width=${size} height=${size} viewBox="0 0 24 24" aria-hidden="true">
+            ${glyph.fill === undefined ? html`<path d=${glyph.stroke} fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />` : html`<path d=${glyph.fill} fill="currentColor" />`}
+        </svg>`;
+    }
+
+    /** A time of the server's as a clock shows it here: 09:46. */
+    const clockOf = (at) => (at === undefined ? "" : new Date(at - (pocket.serverNow() - Date.now())).toLocaleTimeString(pocket.language(), { hour: "2-digit", minute: "2-digit" }));
+
+    /** What happened, in the person's words (the server names them in English). */
+    const eventWords = (text) => ({ Stopped: t("Stopped"), "Context compacted": t("Context compacted"), "Context cleared": t("Context cleared") })[text] ?? text;
+
+    /** Copy a message's words, and say so. */
+    const copy = (text) =>
+        navigator.clipboard?.writeText(text).then(
+            () => pocket.notify("info", t("Copied")),
+            () => pocket.notify("error", t("This browser did not let the words be copied")),
+        );
+
+    /**
+     * A session's conversation in its card, live (`pocket.useTalk`): what a person and Pi wrote, with their times, Pi's
+     * steps between them, and what Pi writes now; it keeps to its end while one reads there. Only cards in sight ask for
+     * theirs (the page decides), and only the newest items come.
+     */
+    function Talk({ session }) {
+        const talk = pocket.useTalk(session);
+        const box = useRef(null);
+        const atEnd = useRef(true);
+
+        useLayoutEffect(() => {
+            if (atEnd.current && box.current !== null) {
+                box.current.scrollTop = box.current.scrollHeight;
+            }
+        }, [talk]);
+
+        if (talk === null) {
+            return html`<div class="grid-talk loading" data-part="grid-talk"><${Spinner} /></div>`;
+        }
+
+        const { items, start, live } = talk;
+
+        return html`<div
+            class="grid-talk"
+            ref=${box}
+            data-part="grid-talk"
+            onScroll=${(event) => {
+                const element = event.currentTarget;
+
+                atEnd.current = element.scrollHeight - element.scrollTop - element.clientHeight < 24;
+            }}
+        >
+            <p class="grid-talk-start">${start ? t("Start of conversation") : t("Earlier messages are in the session")}</p>
+            ${items.map((item) => {
+                switch (item.kind) {
+                    case "user":
+                        return html`<div key=${item.id} class="grid-msg grid-msg-you" data-part="grid-msg-user">
+                            <div class="grid-msg-bubble">
+                                <span class="grid-msg-text">${item.text}</span>
+                                <time class="grid-msg-time">${clockOf(item.at)}</time>
+                            </div>
+                        </div>`;
+                    case "assistant":
+                        return html`<div key=${item.id} class="grid-msg grid-msg-pi" data-part="grid-msg-pi">
+                            <${Markdown} text=${item.text} class="grid-msg-md" conversationId=${session} />
+                            <div class="grid-msg-foot">
+                                <button class="icon-button grid-msg-copy" data-part="grid-msg-copy" title=${t("Copy")} aria-label=${t("Copy")} onClick=${() => copy(item.text)}>
+                                    <${Icon} name="copy" size=${14} />
+                                </button>
+                                <time class="grid-msg-time">${clockOf(item.at)}</time>
+                            </div>
+                        </div>`;
+                    case "steps":
+                        return html`<p key=${`steps-${item.id}`} class="grid-msg-steps">${tn(item.count, "{n} step", "{n} steps")}</p>`;
+                    default:
+                        return html`<p key=${`event-${item.id}`} class=${`grid-msg-event ${item.error ? "error" : ""}`}>${eventWords(item.text)}</p>`;
+                }
+            })}
+            ${
+                live.text !== undefined
+                    ? html`<div class="grid-msg grid-msg-pi" data-part="grid-msg-live"><${Markdown} text=${live.text} class="grid-msg-md" cache=${false} conversationId=${session} /></div>`
+                    : live.busy && html`<p class="grid-msg-steps working">${live.steps > 0 ? tn(live.steps, "Working… {n} step", "Working… {n} steps") : t("Working…")}</p>`
+            }
+        </div>`;
+    }
+
+    /**
+     * The message box in a card, as the app's: what to send to its session (as the person's own words), the + for more,
+     * the mic, Send. Enter sends with a keyboard; on a touch screen it is a new line. What one wrote and did not send is
+     * kept while the card goes out of sight (`drafts`).
+     */
+    function CardComposer({ id, session, title, drafts, onSend, onAdd, onFocus }) {
+        const [text, setText] = useState(() => drafts.get(id) ?? "");
+        const [sending, setSending] = useState(false);
+        const box = useRef(null);
+        const write = (value) => {
+            setText(value);
+            value === "" ? drafts.delete(id) : drafts.set(id, value);
+        };
+        const dictation = pocket.useDictation(box, (value) => write(value));
+        const send = () => {
+            const words = text.trim();
+
+            if (words === "" || sending) {
+                return;
+            }
+
+            dictation.stop(true);
+            setSending(true);
+            onSend(session, words).then((sent) => {
+                setSending(false);
+
+                if (sent) {
+                    write("");
+                }
+            });
+        };
+
+        return html`<div class="grid-card-composer" data-part="grid-card-composer">
+            <textarea
+                ref=${box}
+                rows="2"
+                placeholder=${t("Message Pi…")}
+                aria-label=${t("Message {title}", { title })}
+                value=${text}
+                readOnly=${sending}
+                enterkeyhint=${coarse.matches ? "enter" : "send"}
+                onInput=${(event) => write(event.currentTarget.value)}
+                onFocus=${() => onFocus(id)}
+                onKeyDown=${(event) => {
+                    if (event.key === "Enter" && !event.shiftKey && !event.isComposing && !coarse.matches) {
+                        event.preventDefault();
+                        send();
+                    }
+                }}
+            ></textarea>
+            <div class="grid-card-composer-row">
+                <button class="icon-button" data-part="grid-card-add" title=${t("More for {title}", { title })} aria-label=${t("More for {title}", { title })} onClick=${(event) => onAdd(id, event.currentTarget)}>
+                    <${Icon} name="plus" size=${16} />
+                </button>
+                <span class="grow"></span>
+                <${pocket.MicButton} dictation=${dictation} part="grid-card-mic" />
+                <button class=${`icon-button grid-card-send ${text.trim() === "" ? "" : "ready"}`} data-part="grid-card-send" title=${t("Send")} aria-label=${t("Send")} disabled=${text.trim() === "" || sending} onClick=${send}>
+                    ${sending ? html`<${Spinner} />` : html`<${Icon} name="send" size=${16} />`}
+                </button>
+            </div>
+        </div>`;
+    }
+
+    /** The dots on a card's edges: drag from one to another card to draw a line between them; a tap starts "Connect to…". */
+    function Ports({ title }) {
+        return SIDES.map(
+            (side) => html`<button
+                key=${side}
+                class="grid-port"
+                data-port=${side}
+                data-part="grid-port"
+                tabindex="-1"
+                aria-label=${t("Draw a line from {title}", { title })}
+                title=${t("Drag to another card to join them")}
+            ></button>`,
+        );
+    }
+
+    /** A head's small button: a glyph or an icon, its words for those who point at it. */
+    const HeadButton = ({ part, label, onClick, children, pressed }) =>
+        html`<button class="grid-head-button" data-part=${part} title=${label} aria-label=${label} aria-pressed=${pressed} onClick=${onClick}>${children}</button>`;
+
+    /** Its state in a word, with its model and how long it works or rests, and what its commands left running. */
+    const StateRow = ({ mood, label, model, time, stuck, left, leftLabel, showModel }) => html`<div class="grid-card-state">
+        <span class="grid-pill" data-mood=${mood}>${label}</span>
+        ${
+            left !== undefined &&
+            html`<button class="grid-card-left" data-part="grid-card-left" aria-label=${leftLabel} title=${leftLabel} onClick=${() => pocket.showRunning()}>
+                <${Icon} name="terminal" size=${16} />${left}
+            </button>`
+        }
+        <span class="grid-card-model">${showModel ? model : ""}</span>
+        <span class=${`grid-card-time ${stuck ? "stuck" : ""}`} title=${stuck ? t("This step has gone on for over a minute") : undefined}>${time}</span>
+    </div>`;
+
+    /** Its next schedule, and Answer while Pi asks. */
+    const Foot = ({ id, schedule, asks, onAnswer }) =>
+        (schedule || asks) &&
+        html`<div class="grid-card-foot">
+            ${schedule && html`<span class="grid-card-schedule" data-part="grid-schedule" title=${schedule}><${Icon} name="clock" size=${14} /><span>${schedule}</span></span>`}
+            ${asks && onAnswer !== undefined && html`<button class="button small grid-answer" data-part="grid-answer" onClick=${(event) => (event.stopPropagation(), onAnswer(id))}>${t("Answer")}</button>`}
+        </div>`;
+
+    /** Who it is, as the compact card says it: the face, the title and the maker's mark, its part and model. */
+    const Who = ({ mood, title, maker, tags }) => html`<div class="grid-card-head compact">
+        <${Kuro} mood=${mood} />
+        <div class="grid-card-who">
+            <span class="grid-card-name"><strong class="grid-card-title">${title}</strong><${MakerMark} maker=${maker} /></span>
+            <span class="grid-card-where">${tags}</span>
+        </div>
+    </div>`;
+
+    /**
+     * An agent's card. Open and near: its head and its conversation with the message box (`talking`: it is in sight, and
+     * the page let it ask for its conversation; else what it did last). Collapsed: the compact card. Zoomed out below
+     * near, an open card shows the compact card too, in letters as large as at 100 % (`.grid-card-glance`); far out, the
+     * glance. `onMore` opens its menu, `onFold` folds its subagents' cell, `onCollapse` collapses or opens it.
+     */
+    function AgentCard(props) {
+        const {
+            id,
+            session,
+            x,
+            y,
+            w,
+            h,
+            mood,
+            label,
+            pill,
+            title,
+            where,
+            model,
+            maker,
+            role,
+            badges,
+            last,
+            job,
+            step,
+            stuck,
+            time,
+            left,
+            leftLabel,
+            lifted,
+            collapsed,
+            selected,
+            talking,
+            steers,
+            fold,
+            folded,
+            schedule,
+            asks,
+            open,
+            onMore,
+            onFold,
+            onAnswer,
+            onCollapse,
+            onSend,
+            onAdd,
+            onFocus,
+            drafts,
+        } = props;
+        const tags = [...badges, model].filter(Boolean).join(" · ");
+        const state = html`<${StateRow} mood=${mood} label=${label} model=${model} time=${time} stuck=${stuck} left=${left} leftLabel=${leftLabel} showModel=${!collapsed} />`;
+        const compact = html`<${Who} mood=${mood} title=${title} maker=${maker} tags=${collapsed ? tags : where} />
+            ${state}
+            <div class="grid-card-last">${collapsed ? (step ?? job) : last}</div>
+            <${Foot} id=${id} schedule=${schedule} asks=${asks} onAnswer=${onAnswer} />`;
+
+        return html`<div
+            class=${`grid-card agent role-${role} ${collapsed ? "collapsed" : "open"} ${lifted ? "lifted" : ""} ${selected ? "selected" : ""}`}
+            data-card=${id}
+            data-mood=${mood}
+            style=${`transform:translate(${x}px,${y}px);width:${w}px;height:${h}px`}
+            role="group"
+            tabindex="0"
+            aria-label=${`${title}, ${label}`}
+            onKeyDown=${(event) => {
+                if (event.key === "Enter" && event.target === event.currentTarget) {
+                    event.preventDefault();
+                    open(id);
+                }
+            }}
+        >
+            ${
+                collapsed
+                    ? html`<div class="grid-card-near">
+                          ${compact}
+                          <div class="grid-card-head-acts">
+                              ${onCollapse !== undefined && html`<${HeadButton} part="grid-card-collapse" label=${t("Open {title}'s card", { title })} onClick=${() => onCollapse(id)}><${Glyph} name="expand" size=${16} /></${HeadButton}>`}
+                              ${onMore !== undefined && html`<${HeadButton} part="grid-card-more" label=${t("{title}: what can be done", { title })} onClick=${(event) => onMore(id, event.currentTarget)}><${Glyph} name="more" size=${16} /></${HeadButton}>`}
+                          </div>
+                      </div>`
+                    : html`<div class="grid-card-near">
+                          <header class="grid-card-head large" data-grip="">
+                              <${Kuro} mood=${mood} />
+                              <div class="grid-card-who">
+                                  <span class="grid-card-name"><strong class="grid-card-title">${title}</strong><${MakerMark} maker=${maker} /></span>
+                                  <span class="grid-card-tags">
+                                      ${badges.length > 0 && html`<span class="grid-badge">${badges.join(" · ")}</span>`}
+                                      <span class="grid-card-model">${model}</span>
+                                  </span>
+                              </div>
+                              <span class="grid-pill" data-mood=${mood} title=${label}>${pill}</span>
+                              ${
+                                  fold !== undefined &&
+                                  html`<button
+                                      class=${`grid-head-fold ${folded ? "folded" : ""}`}
+                                      data-part="grid-fold"
+                                      aria-pressed=${folded}
+                                      title=${folded ? tn(fold.count, "Show its {n} subagent", "Show its {n} subagents") : tn(fold.count, "Fold its {n} subagent behind it", "Fold its {n} subagents behind it")}
+                                      aria-label=${folded ? tn(fold.count, "Show its {n} subagent", "Show its {n} subagents") : tn(fold.count, "Fold its {n} subagent behind it", "Fold its {n} subagents behind it")}
+                                      onClick=${() => onFold(id)}
+                                  >
+                                      ${fold.count}
+                                      ${folded && fold.calls > 0 && html`<span class="grid-fold-mark calls"></span>`}
+                                      ${folded && fold.calls === 0 && fold.hurt > 0 && html`<span class="grid-fold-mark hurt"></span>`}
+                                      ${folded && fold.calls === 0 && fold.hurt === 0 && fold.works > 0 && html`<span class="grid-fold-mark works"></span>`}
+                                      <${Icon} name="chevron" size=${12} />
+                                  </button>`
+                              }
+                              ${onCollapse !== undefined && html`<${HeadButton} part="grid-card-collapse" label=${t("Collapse {title}'s card", { title })} onClick=${() => onCollapse(id)}><${Glyph} name="collapse" size=${16} /></${HeadButton}>`}
+                              ${onMore !== undefined && html`<${HeadButton} part="grid-card-more" label=${t("{title}: what can be done", { title })} onClick=${(event) => onMore(id, event.currentTarget)}><${Glyph} name="more" size=${16} /></${HeadButton}>`}
+                          </header>
+                          <div class="grid-card-body">
+                              ${
+                                  talking
+                                      ? html`<${Talk} session=${session} />`
+                                      : html`<div class="grid-card-summary">
+                                            ${state}
+                                            <div class="grid-card-last">${last}</div>
+                                            <${Foot} id=${id} schedule=${schedule} asks=${asks} onAnswer=${onAnswer} />
+                                        </div>`
+                              }
+                              ${talking && asks && onAnswer !== undefined && html`<div class="grid-card-asks"><${Foot} id=${id} asks=${asks} onAnswer=${onAnswer} /></div>`}
+                              ${talking && steers && html`<${CardComposer} id=${id} session=${session} title=${title} drafts=${drafts} onSend=${onSend} onAdd=${onAdd} onFocus=${onFocus} />`}
+                          </div>
+                      </div>
+                      <div class="grid-card-glance" aria-hidden="true">${compact}</div>`
+            }
+            <div class="grid-card-far" aria-hidden="true">
+                <${Kuro} mood=${mood} />
+                <strong>${title}</strong>
+            </div>
+            ${steers && !lifted && html`<${Ports} title=${title} />`}
+        </div>`;
+    }
+
+    /**
+     * A session's subagents as one card (PP-712, Kurowire's cells): their name and how many, who leads them, what the
+     * lead was last asked (its goal), a row for each (Kuro, name, part, what it does or was asked, its state and time; a
+     * press opens its menu), and what can be done: a new subagent, a message to the lead, fold them behind it.
+     */
+    function CellCard({ id, lead, leadTitle, x, y, w, h, mood, label, pill, rows, more, goal, selected, lifted, steers, talking, onRow, onMore, onNewAgent, onMessage, onFold }) {
+        const said = pocket.useTalk(talking ? lead : null);
+        const asked = said?.items.findLast((item) => item.kind === "user")?.text ?? goal;
+        const count = rows.length + more;
+
+        return html`<div
+            class=${`grid-card grid-cell ${lifted ? "lifted" : ""} ${selected ? "selected" : ""}`}
+            data-card=${id}
+            data-mood=${mood}
+            style=${`transform:translate(${x}px,${y}px);width:${w}px;height:${h}px`}
+            role="group"
+            aria-label=${tn(count, "{title}'s {n} subagent, {state}", "{title}'s {n} subagents, {state}", { title: leadTitle, state: label })}
+        >
+            <div class="grid-card-near">
+                <header class="grid-card-head large" data-grip="">
+                    <span class="grid-cell-mark"><${Glyph} name="cell" size=${20} /></span>
+                    <div class="grid-card-who">
+                        <strong class="grid-card-title">${t("Subagents")}</strong>
+                        <span class="grid-card-where">${tn(count, "{n} agent · led by {lead}", "{n} agents · led by {lead}", { lead: leadTitle })}</span>
+                    </div>
+                    <span class="grid-pill" data-mood=${mood} title=${label}>${pill}</span>
+                    ${onMore !== undefined && html`<${HeadButton} part="grid-card-more" label=${t("{title}: what can be done", { title: t("Subagents") })} onClick=${(event) => onMore(id, event.currentTarget)}><${Glyph} name="more" size=${16} /></${HeadButton}>`}
+                </header>
+                <p class="grid-cell-goal" title=${asked ?? ""}>${asked ?? ""}</p>
+                <ul class="grid-cell-rows">
+                    ${rows.map(
+                        (row) => html`<li key=${row.card}>
+                            <button class="grid-cell-row" data-member=${row.card} data-part="grid-cell-row" aria-label=${`${row.title}, ${row.label}`} onClick=${(event) => onRow(row.card, event.currentTarget)}>
+                                <${Kuro} mood=${row.mood} />
+                                <span class="grid-cell-who">
+                                    <span class="grid-cell-name"><strong>${row.title}</strong>${row.model && html`<span class="grid-badge">${row.model}</span>`}</span>
+                                    <span class="grid-cell-task" title=${row.task || undefined}>${row.task || t("No task yet")}</span>
+                                </span>
+                                <span class="grid-cell-state" data-mood=${row.mood} title=${row.label}>
+                                    <span class="grid-cell-dot"></span>
+                                    <span class=${`grid-card-time ${row.stuck ? "stuck" : ""}`}>${row.time}</span>
+                                </span>
+                            </button>
+                        </li>`,
+                    )}
+                </ul>
+                ${more > 0 && html`<p class="grid-cell-more">${tn(more, "and {n} more", "and {n} more")}</p>`}
+                <footer class="grid-cell-foot">
+                    ${steers && html`<${HeadButton} part="grid-cell-new" label=${t("New subagent of {title}…", { title: leadTitle })} onClick=${() => onNewAgent(lead)}><${Icon} name="plus" size=${16} /></${HeadButton}>`}
+                    ${steers && html`<${HeadButton} part="grid-cell-message" label=${t("Message {title}…", { title: leadTitle })} onClick=${() => onMessage(lead)}><${Icon} name="chat" size=${16} /></${HeadButton}>`}
+                    <${HeadButton} part="grid-cell-fold" label=${tn(count, "Fold its {n} subagent behind it", "Fold its {n} subagents behind it")} onClick=${() => onFold(`s${lead}`)}><${Glyph} name="collapse" size=${16} /></${HeadButton}>
+                </footer>
+            </div>
+            <div class="grid-card-glance" aria-hidden="true">
+                <div class="grid-card-head compact">
+                    <span class="grid-cell-mark"><${Glyph} name="cell" size=${20} /></span>
+                    <div class="grid-card-who">
+                        <strong class="grid-card-title">${t("Subagents")}</strong>
+                        <span class="grid-card-where">${tn(count, "{n} agent · led by {lead}", "{n} agents · led by {lead}", { lead: leadTitle })}</span>
+                    </div>
+                </div>
+                <div class="grid-card-state"><span class="grid-pill" data-mood=${mood}>${pill}</span></div>
+                <div class="grid-cell-faces">${rows.map((row) => html`<${Kuro} key=${row.card} mood=${row.mood} />`)}</div>
+            </div>
+            <div class="grid-card-far" aria-hidden="true">
+                <span class="grid-cell-mark"><${Glyph} name="cell" size=${28} /></span>
+                <strong>${tn(count, "{n} subagent", "{n} subagents")}</strong>
+            </div>
+        </div>`;
+    }
+
+    /**
+     * The toolbar at the foot of the grid (Kurowire's): select or pan, + Agent (a new session in the middle of the view)
+     * with its menu, a note, a line from the selected card, tidy up, and more.
+     */
+    function Toolbar({ tool, steers, onTool, onAgent, onAgentMenu, onNote, onLink, onLayout, onMore, canLayout, linking }) {
+        return html`<div class="grid-toolbar" data-part="grid-toolbar" role="toolbar" aria-label=${t("Grid tools")}>
+            <button class=${`grid-tool ${tool === "select" ? "on" : ""}`} data-part="grid-tool-select" aria-pressed=${tool === "select"} title=${t("Select (V)")} aria-label=${t("Select")} onClick=${() => onTool("select")}>
+                <${Glyph} name="select" />
+            </button>
+            <button class=${`grid-tool ${tool === "pan" ? "on" : ""}`} data-part="grid-tool-pan" aria-pressed=${tool === "pan"} title=${t("Move around (H): a drag on a card moves the grid")} aria-label=${t("Move around")} onClick=${() => onTool("pan")}>
+                <${Glyph} name="pan" />
+            </button>
+            ${
+                steers &&
+                html`<span class="grid-toolbar-sep" aria-hidden="true"></span>
+                    <span class="grid-agent">
+                        <button class="grid-agent-main" data-part="grid-new-agent" title=${t("A new session in the middle of the view")} aria-label=${t("Agent")} onClick=${onAgent}>
+                            <${Icon} name="plus" size=${16} /><span>${t("Agent")}</span>
+                        </button>
+                        <button class="grid-agent-caret" data-part="grid-agent-menu" aria-haspopup="menu" title=${t("More ways to add")} aria-label=${t("More ways to add")} onClick=${(event) => onAgentMenu(event.currentTarget)}>
+                            <${Icon} name="chevron" size=${16} />
+                        </button>
+                    </span>
+                    <button class="grid-tool" data-part="grid-tool-note" title=${t("A note in the middle of the view")} aria-label=${t("New note")} onClick=${onNote}><${Glyph} name="note" /></button>
+                    <button class=${`grid-tool ${linking ? "on" : ""}`} data-part="grid-tool-link" aria-pressed=${linking} title=${t("Draw a line from the selected card")} aria-label=${t("Draw a line")} onClick=${onLink}><${Glyph} name="link" /></button>
+                    <button class="grid-tool" data-part="grid-tidy" title=${t("Tidy up the grid (Shift+T)")} aria-label=${t("Tidy up the grid")} disabled=${!canLayout} onClick=${onLayout}><${Glyph} name="layout" /></button>`
+            }
+            <button class="grid-tool" data-part="grid-tool-more" aria-haspopup="menu" title=${t("More")} aria-label=${t("More")} onClick=${(event) => onMore(event.currentTarget)}><${Glyph} name="more" /></button>
+        </div>`;
+    }
+
+    return { AgentCard, CellCard, Toolbar, Glyph };
+}

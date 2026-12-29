@@ -69,6 +69,10 @@ import {
     projectLimit,
     projectLive,
     projectStats,
+    TALK_ENTRIES,
+    type TalkItem,
+    type TalkLive,
+    talkOf,
 } from "./projection.ts";
 
 import { describeRepeat } from "./when.ts";
@@ -148,6 +152,9 @@ export type PeekSummary = {
     }[];
 };
 
+/** A session's conversation as a card shows it (PP-712): `items` and `start` are left out of an update when unchanged. */
+export type TalkSummary = { conversationId: ConversationId; items: TalkItem[]; start: boolean; live: TalkLive };
+
 /** One browser tab's event stream. */
 export interface Client {
     readonly id: string;
@@ -195,6 +202,10 @@ export interface Client {
     peeks?: Set<ConversationId>;
     /** The number of the last peek list taken, so one that arrives late does not undo a newer one. */
     peekSeq?: number;
+    /** Sessions whose conversation this tab shows in cards on screen now (PP-712); each gets `talk` events (`PocketApp.setTalks`). */
+    talks?: Set<ConversationId>;
+    /** The number of the last list of those taken. */
+    talkSeq?: number;
     /** This tab shows the subagents board: it gets every subagent with each session list (`PocketApp.setBoard`). */
     board?: boolean;
     /** The number of the last board request taken, so one that arrives late does not undo a newer one. */
@@ -430,6 +441,13 @@ export class Room {
     /** The JSON of the peek each peeker last got, so an unchanged tile is not sent again. */
     readonly #peekSent = new WeakMap<Client, string>();
     #peekTimer: NodeJS.Timeout | undefined;
+    /**
+     * Tabs that show this session's conversation in a card (PP-712, `pocket.useTalk`): they get only `talk` events, at
+     * the pace of peek tiles, and no presence.
+     */
+    readonly talkers = new Set<Client>();
+    /** What each talker last got, as JSON: its items and what Pi writes now, so only what changed goes again. */
+    readonly #talkSent = new WeakMap<Client, { items: string; live: string }>();
     readonly #app: PocketApp;
     #view: ActiveView | undefined;
     #watch: ConversationWatch | undefined;
@@ -1135,27 +1153,95 @@ export class Room {
         return rows;
     }
 
-    /** Update the peek tiles soon: at most once every `PEEK_MS`, and only for tabs whose tile changed. */
+    /**
+     * Update the peek tiles and the cards that show this conversation soon: at most once every `PEEK_MS`, and only for
+     * tabs whose tile or card changed.
+     */
     schedulePeek(): void {
-        if (this.#peekTimer !== undefined || this.peekers.size === 0) {
+        if (this.#peekTimer !== undefined || (this.peekers.size === 0 && this.talkers.size === 0)) {
             return;
         }
 
         this.#peekTimer = setTimeout(() => {
             this.#peekTimer = undefined;
-            const summary = this.peek();
+            const summary = this.peekers.size === 0 ? undefined : this.peek();
 
-            if (summary === undefined) {
-                return;
+            if (summary !== undefined) {
+                const json = JSON.stringify(summary);
+
+                for (const client of this.peekers) {
+                    this.#sendPeek(client, summary, json);
+                }
             }
 
-            const json = JSON.stringify(summary);
+            const talk = this.talkers.size === 0 ? undefined : this.talk();
 
-            for (const client of this.peekers) {
-                this.#sendPeek(client, summary, json);
+            if (talk !== undefined) {
+                const json = { items: JSON.stringify(talk.items), live: JSON.stringify(talk.live) };
+
+                for (const client of this.talkers) {
+                    this.#sendTalk(client, talk, json);
+                }
             }
         }, PEEK_MS);
         this.#peekTimer.unref();
+    }
+
+    /** Send one talker the conversation now, whole, as its card starts showing it. */
+    pushTalk(client: Client): void {
+        const talk = this.talk();
+
+        if (talk !== undefined) {
+            this.#talkSent.delete(client);
+            this.#sendTalk(client, talk, { items: JSON.stringify(talk.items), live: JSON.stringify(talk.live) });
+        }
+    }
+
+    /** A talker gets the items only when they changed, and what Pi writes now only when that did. */
+    #sendTalk(client: Client, talk: TalkSummary, json: { items: string; live: string }): void {
+        const sent = this.#talkSent.get(client);
+
+        if (sent?.items === json.items && sent.live === json.live) {
+            return;
+        }
+
+        this.#talkSent.set(client, json);
+        client.send(
+            "talk",
+            sent?.items === json.items
+                ? { conversationId: talk.conversationId, live: talk.live }
+                : { conversationId: talk.conversationId, items: talk.items, start: talk.start, live: talk.live },
+        );
+    }
+
+    /**
+     * This session's conversation as a card shows it (PP-712): its newest items, from the newest entries, cheap however
+     * long the session is.
+     */
+    talk(): TalkSummary | undefined {
+        const view = this.#view;
+
+        if (view === undefined) {
+            return undefined;
+        }
+
+        const recent: ClientEntry[] = [];
+        let index = view.entries.length - 1;
+
+        for (; index >= 0 && recent.length < TALK_ENTRIES; index--) {
+            const projected = this.#entry(view.entries[index]!);
+
+            if (projected !== null) {
+                recent.push(projected);
+            }
+        }
+
+        recent.reverse();
+
+        // Its start shows only when the first entry is the conversation's own, not a compaction's summary of what was before.
+        const whole = index < 0 && recent[0]?.kind !== "compaction" && recent[0]?.kind !== "reset";
+
+        return { conversationId: this.id, ...talkOf(recent, this.#projectLive(view.docs["pi.live"] as LiveState | undefined), whole) };
     }
 
     /** Send one peeker the tile now, as it starts showing it. */
@@ -1347,7 +1433,7 @@ export class Room {
     closeLater(onClose: () => void): void {
         clearTimeout(this.#closeTimer);
         this.#closeTimer = setTimeout(() => {
-            if (this.clients.size === 0 && this.peekers.size === 0) {
+            if (this.clients.size === 0 && this.peekers.size === 0 && this.talkers.size === 0) {
                 this.close();
                 onClose();
             }
