@@ -217,7 +217,6 @@ export class SessionFeed {
                     ? item.archived !== true && !(item.group?.id.startsWith("project:") === true)
                     : item.archived !== true && item.group?.id === `project:${String(scope)}`;
         const chosen = items.filter(wanted);
-        const ids = new Set(chosen.map((item) => item.id));
         const entries: SessionEntry[] = chosen.map((item) => {
             const { path, machineId } = parsePlace(item.cwd);
             const machine = machineId === undefined ? undefined : app.places.machineOf(item.cwd)?.name;
@@ -255,12 +254,15 @@ export class SessionFeed {
             };
         });
 
+        const byId = new Map(chosen.map((item) => [item.id, item]));
+
         for (const agent of app.subagents(user)) {
-            if (!ids.has(agent.id)) {
+            const parent = byId.get(agent.id);
+
+            if (parent === undefined) {
                 continue;
             }
 
-            const parent = chosen.find((item) => item.id === agent.id)!;
             const { path, machineId } = parsePlace(parent.cwd);
             const machine = machineId === undefined ? undefined : app.places.machineOf(parent.cwd)?.name;
 
@@ -398,10 +400,16 @@ export class SessionFeed {
         return () => this.#listeners.delete(listener);
     }
 
+    /** How many listeners there are now (`on` not stopped yet). */
+    listening(): number {
+        return this.#listeners.size;
+    }
+
     /** The app's sessions changed (its list's own beat): each listener hears what changed for its person. */
     changed(): void {
         const now = Date.now();
-        const lists = new Map<string, SessionEntry[]>();
+        // Each person's list in each scope is read, and each entry made JSON, once a beat, whoever listens to it.
+        const lists = new Map<string, { entry: SessionEntry; json: string }[]>();
 
         for (const listener of this.#listeners) {
             if (listener.event === "sent") {
@@ -410,15 +418,14 @@ export class SessionFeed {
 
             const user = this.#app.config.userById(listener.person);
             const key = `${listener.person}\0${JSON.stringify(listener.scope ?? null)}`;
-            const entries = user === undefined ? [] : (lists.get(key) ?? this.list(user, listener.scope, now));
+            const entries =
+                lists.get(key) ?? (user === undefined ? [] : this.list(user, listener.scope, now).map((entry) => ({ entry, json: JSON.stringify(entry) })));
 
             lists.set(key, entries);
 
             const seen = new Set<number>();
 
-            for (const entry of entries) {
-                const json = JSON.stringify(entry);
-
+            for (const { entry, json } of entries) {
                 seen.add(entry.id);
 
                 if (listener.last.get(entry.id) !== json) {

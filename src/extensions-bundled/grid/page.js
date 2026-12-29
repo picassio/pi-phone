@@ -55,6 +55,7 @@ import {
     sessionCard,
     stepOf,
 } from "./model.js";
+import { PING_MS } from "./watches.js";
 
 /** The grid this device showed last. */
 export const PLACE_KEY = "pi-phone.grid.place";
@@ -215,13 +216,22 @@ function GridPage({ close, place: wanted, focus }) {
     };
     useEffect(() => localStorage.setItem(FOLDED_KEY, JSON.stringify([...folded])), [folded]);
 
-    // Once a page: the view, then its changes as the server hears them.
+    // Once a page: the view, then its changes as the server hears them, only while the page is open (PP-711): it says
+    // so every half minute, and reads the view again if the server had let this tab go (asleep, or the server restarted).
     useEffect(() => {
-        pocket.api("view").then(
-            (answer) => setView({ entries: new Map(answer.entries.map((entry) => [entry.id, entry])), spots: answer.spots, sends: answer.sends }),
-            failed,
-        );
-        pocket.api("watch", {}).catch(failed);
+        const read = () =>
+            pocket.api("view").then(
+                (answer) => setView({ entries: new Map(answer.entries.map((entry) => [entry.id, entry])), spots: answer.spots, sends: answer.sends }),
+                failed,
+            );
+        // crypto.randomUUID is only on https and localhost pages; this is on plain-http addresses too.
+        const tab = [...crypto.getRandomValues(new Uint8Array(12))].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+        const watch = () => pocket.api("watch", { tab });
+
+        read();
+        watch().catch(failed);
+
+        const ping = setInterval(() => watch().then((answer) => answer.fresh && read(), () => {}), PING_MS);
 
         const stops = [
             pocket.on("changed", (entry) => setView((was) => (was === null ? was : { ...was, entries: new Map(was.entries).set(entry.id, entry) }))),
@@ -249,7 +259,11 @@ function GridPage({ close, place: wanted, focus }) {
             }),
         ];
 
-        return () => stops.forEach((stop) => stop());
+        return () => {
+            clearInterval(ping);
+            stops.forEach((stop) => stop());
+            pocket.api("unwatch", { tab }).catch(() => {});
+        };
     }, []);
 
     // Everything on this grid, worked out again only as what it rests on changes.

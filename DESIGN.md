@@ -1470,8 +1470,12 @@ so Pi changes them through the settings tools; "the last session" is the one the
     is written. Add (search, Tick all) and Remove are done at once with an Undo on a toast (`addOps`, `removeOps` give
     the inverse); so are a move and a tidy. The server checks every change (`checkOps`) and that each card is a session
     or subagent the person may see; viewers read (`access: view`), steerers change (`access: steer`).
-  - **Data**: `GET view` (`host.sessions.list` with `{ person }`, the spots, `relations().sends`), `POST watch` (one
-    `host.sessions.on` of each kind per person who opened it, sent on with `web.send(…, { to })`), `POST change`, `GET
+  - **Data**: `GET view` (`host.sessions.list` with `{ person }`, the spots, `relations().sends`), `POST watch` and
+    `POST unwatch` (one `host.sessions.on` of each kind per person while a tab of theirs shows the Grid, sent on with
+    `web.send(…, { to })`; PP-711: each listener read every session at each beat of the list, about 1.7 times the
+    list's own work, and stayed for good once the page had opened. A page watches with its own `tab` key as it opens
+    and every 30 s, unwatches as it closes, and a tab silent for 90 s is let go, `grid/watches.js`; `fresh` tells a
+    page let go to read its view again), `POST change`, `GET
     lines` (`lastLines`, for idle cards in sight). Unseen is `pocket.unseen` (each browser's), times via
     `pocket.serverNow`.
   - **Kuro's moods** (`model.js moodOf`): needs you > at work (working, limited) > waits (subagents at work, or

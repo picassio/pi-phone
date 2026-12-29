@@ -89,6 +89,32 @@ test("Pi puts sessions on a grid, reads it with its lines, and takes them off; a
     assert.ok(app.sessionMeta(lead) !== undefined, "the session stays");
 });
 
+/** Call one of the Grid's routes as a tab of the owner's does. */
+async function gridRoute(method: "GET" | "POST", path: string, body: Record<string, unknown> = {}): Promise<unknown> {
+    const found = app.webs.match("grid", method, [path], owner(app));
+
+    assert.ok(found !== undefined && "route" in found, `the Grid has ${method} ${path}`);
+
+    return await found.route.handle({ method, params: found.params, query: new URLSearchParams(), body, user: owner(app), signal: new AbortController().signal } as never);
+}
+
+test("the Grid hears sessions change only while a page of it is open: its listeners go as the last tab closes (PP-711)", async () => {
+    const before = app.sessionFeed.listening();
+
+    assert.deepEqual(await gridRoute("POST", "watch", { tab: "tab-one-0001" }), { fresh: true });
+    assert.equal(app.sessionFeed.listening(), before + 3, "changed, removed and sent");
+    assert.deepEqual(await gridRoute("POST", "watch", { tab: "tab-two-0002" }), { fresh: true });
+    assert.deepEqual(await gridRoute("POST", "watch", { tab: "tab-one-0001" }), { fresh: false }, "a page's half-minute word");
+    assert.equal(app.sessionFeed.listening(), before + 3, "once a person, however many tabs");
+
+    await gridRoute("POST", "unwatch", { tab: "tab-one-0001" });
+    assert.equal(app.sessionFeed.listening(), before + 3, "another tab still shows it");
+    await gridRoute("POST", "unwatch", { tab: "tab-two-0002" });
+    assert.equal(app.sessionFeed.listening(), before, "no page open: nothing listens, so a beat of the list reads nothing more");
+
+    await assert.rejects(gridRoute("POST", "watch", {}), /tab/);
+});
+
 test("what is no grid, no card, too far, or no session of theirs is refused, saying what it should be", async () => {
     const one = await session();
 

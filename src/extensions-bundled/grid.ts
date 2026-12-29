@@ -10,6 +10,7 @@
 import { arr, num, obj, opt, str } from "@earendil-works/pi-schema";
 import { defineExtension, defineTool } from "@earendil-works/pi-durable";
 import { applyOps, cardsOf, checkOps, LOOSE, linesOf, membersOf, moodOf, PLACE, placesOf, type Entry, type Spots } from "./grid/model.js";
+import { createWatches } from "./grid/watches.js";
 
 export const pocketApi = 2;
 
@@ -92,34 +93,36 @@ export default function createGrid(host: Host, web: Web) {
         { access: "view" },
     );
 
-    // Each person who opens the Grid hears their sessions change, once: what changed, what went, and each message.
-    const watching = new Map<string, (() => void)[]>();
+    // A person hears their sessions change only while one of their tabs shows the Grid (PP-711: each listener reads every
+    // session at each beat of the list): what changed, what went, and each message. A page watches as it opens and every
+    // half minute after, and unwatches as it closes; a tab that went without a word is let go (`grid/watches.js`).
+    const watches = createWatches((person) => [
+        host.sessions.on({ person }, "changed", (entry) => web.send("changed", entry, { to: person })),
+        host.sessions.on({ person }, "removed", (gone) => web.send("removed", gone, { to: person })),
+        host.sessions.on({ person }, "sent", (send) => web.send("sent", send, { to: person })),
+    ]);
+    const tabOf = (request: Request): string => {
+        const tab = request.body.tab;
 
+        if (typeof tab !== "string" || !/^[\w-]{8,64}$/.test(tab)) {
+            throw web.error(400, "Give the tab's own key (tab).");
+        }
+
+        return tab;
+    };
+
+    web.route("POST", "watch", (request) => watches.watch(request.user.id, tabOf(request)), { access: "view" });
     web.route(
         "POST",
-        "watch",
+        "unwatch",
         (request) => {
-            const person = request.user.id;
-
-            if (!watching.has(person)) {
-                watching.set(person, [
-                    host.sessions.on({ person }, "changed", (entry) => web.send("changed", entry, { to: person })),
-                    host.sessions.on({ person }, "removed", (gone) => web.send("removed", gone, { to: person })),
-                    host.sessions.on({ person }, "sent", (send) => web.send("sent", send, { to: person })),
-                ]);
-            }
+            watches.unwatch(request.user.id, tabOf(request));
 
             return { ok: true };
         },
         { access: "view" },
     );
-    web.onDispose(() => {
-        for (const stops of watching.values()) {
-            for (const stop of stops) {
-                stop();
-            }
-        }
-    });
+    web.onDispose(() => watches.close());
 
     // ─── Pi's tools ───
     const personOf = (conversationId: unknown): string => {
