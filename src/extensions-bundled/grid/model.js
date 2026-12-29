@@ -18,11 +18,13 @@ export const SEND_SHOWN_MS = 30 * 60_000;
 
 /** A grid's id: `loose`, or `project:<KEY>`. */
 export const PLACE = /^(loose|project:[A-Z][A-Z0-9]{1,5})$/;
-/** A card: a session's (`s<id>`), a subagent's (`a<id>`), or a note's (`n<n>`, PP-702). */
-export const CARD_ID = /^[san][1-9][0-9]{0,11}$/;
+/** A card: a session's (`s<id>`), a subagent's (`a<id>`), a note's (`n<n>`, PP-702), or a session's subagents' cell (`c<id>`, PP-712). */
+export const CARD_ID = /^[sanc][1-9][0-9]{0,11}$/;
 
 export const sessionCard = (id) => `s${id}`;
 export const agentCard = (id) => `a${id}`;
+/** A session's subagents, as one card (PP-712). */
+export const cellCard = (id) => `c${id}`;
 
 /** The notes on a grid: those with a place there. */
 export const notesOn = (spots = {}) => Object.keys(spots).filter((id) => id.startsWith("n"));
@@ -132,18 +134,15 @@ export function moodOf(entry, { unseen = false, linkedWork = false } = {}) {
 export const agentShown = (entry, now) => working(entry) || waiting(entry) || entry.reporting === true || now - (entry.lastActivityAt ?? 0) < AGENT_SHOWN_MS;
 
 /**
- * The cards on a grid: the sessions put on it (`members`, ids; archived ones are not shown), and the subagents of those
- * (`agentShown`), but not those folded behind their session (`folded`, session ids). Each with the card it hangs from
- * (`parent`), which it is placed near: a subagent's session, a fork's origin, a started session's starter, a task
- * session's board main session. `now`: the server's clock.
+ * The sessions' cards on a grid: the sessions put on it (`members`, ids; archived ones are not shown), each with the card
+ * it hangs from (`parent`), which it is placed near: a fork's origin, a started session's starter, a task session's board
+ * main session. Their subagents are not cards: each session's are one cell (`cellsOf`, PP-712).
  */
-export function cardsOf(entries, members, { now, folded = new Set() }) {
+export function cardsOf(entries, members) {
     const mine = sessionsOf(entries).filter((entry) => entry.state !== "archived" && members.has(entry.id));
     const ids = new Set(mine.map((entry) => entry.id));
-    const agents = entries.filter((entry) => entry.kind === "subagent" && ids.has(entry.parent) && !folded.has(entry.parent) && agentShown(entry, now));
-    const agentIds = new Set(agents.map((entry) => entry.id));
     const leads = new Map(mine.filter((entry) => entry.board?.role === "lead").map((entry) => [entry.board.key, entry.id]));
-    const toCard = (id) => (ids.has(id) ? sessionCard(id) : agentIds.has(id) ? agentCard(id) : undefined);
+    const toCard = (id) => (ids.has(id) ? sessionCard(id) : undefined);
     const cards = [];
 
     // Oldest first, so what came first is placed first and the rest stand by it.
@@ -157,11 +156,38 @@ export function cardsOf(entries, members, { now, folded = new Set() }) {
         cards.push({ id: sessionCard(entry.id), entry, ...(parent === undefined ? {} : { parent }) });
     }
 
-    for (const entry of agents.toSorted((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0))) {
-        cards.push({ id: agentCard(entry.id), entry, parent: sessionCard(entry.parent) });
+    return cards;
+}
+
+/**
+ * Each session's subagents on a grid as one cell (PP-712, Kurowire's cells): led by its session, a row for each subagent
+ * still shown (`agentShown`), oldest first; none for a session whose subagents are folded behind it (`folded`, session
+ * ids). By the order of the sessions' cards. `now`: the server's clock.
+ */
+export function cellsOf(entries, members, { now, folded = new Set() }) {
+    const byLead = new Map();
+
+    for (const entry of entries) {
+        if (entry.kind === "subagent" && members.has(entry.parent) && !folded.has(entry.parent) && agentShown(entry, now)) {
+            byLead.set(entry.parent, [...(byLead.get(entry.parent) ?? []), entry]);
+        }
     }
 
-    return cards;
+    return cardsOf(entries, members)
+        .filter((card) => byLead.has(card.entry.id))
+        .map((card) => ({
+            id: cellCard(card.entry.id),
+            lead: card.entry.id,
+            parent: card.id,
+            members: byLead.get(card.entry.id).toSorted((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0) || a.id - b.id),
+        }));
+}
+
+/** How a cell does, from its members: one calls for you, at work, failed, glad of a report, else all asleep. */
+export function cellMood(members) {
+    const moods = new Set(members.map((entry) => moodOf(entry)));
+
+    return ["calls", "works", "hurt", "glad"].find((mood) => moods.has(mood)) ?? "asleep";
 }
 
 /**
@@ -193,9 +219,9 @@ export function foldsOf(entries, members, now) {
  * main session, a session to the one that started it, and a session to one it sent a message in the last half hour
  * (`sends`: `{ from, to, at }`, server times). One line per pair of cards, the first of these that holds; a message
  * between two cards already joined passes along their line. Then a note to each session joined to it (`notes`: the
- * notes on this grid, `{ id, links }`).
+ * notes on this grid, `{ id, links }`). A session's cell hangs from it by a subagent's line (`cells`, `cellsOf`, PP-712).
  */
-export function linesOf(cards, sends = [], now = Date.now(), routes = [], notes = []) {
+export function linesOf(cards, sends = [], now = Date.now(), routes = [], notes = [], cells = []) {
     const byId = new Map(cards.map((card) => [card.entry.id, card.id]));
     const lines = [];
     const pairs = new Set();
@@ -217,10 +243,8 @@ export function linesOf(cards, sends = [], now = Date.now(), routes = [], notes 
         add("route", byId.get(route.a), byId.get(route.b), { line: route.id, replies: route.replies === true, a: route.a, b: route.b });
     }
 
-    for (const card of cards) {
-        if (card.entry.kind === "subagent") {
-            add("subagent", card.id, card.parent);
-        }
+    for (const cell of cells) {
+        add("subagent", cell.id, cell.parent);
     }
 
     for (const card of cards) {
@@ -375,7 +399,7 @@ export function applyOps(all, ops) {
 
 /**
  * Ops as a browser sent them, checked (`grid.ts` takes only these): a list of 1 to 50 of `{ place, put?, remove? }`, each
- * place a grid's id, each card's id `s<n>` or `a<n>`, each spot whole numbers within a million of the middle. Answers
+ * place a grid's id, each card's id `s<n>`, `a<n>`, `c<n>` or `n<n>`, each spot whole numbers within a million of the middle. Answers
  * them clean, or throws saying what is wrong.
  */
 export function checkOps(ops) {
@@ -392,14 +416,14 @@ export function checkOps(ops) {
             const [x, y] = [Number(each?.x), Number(each?.y)];
 
             if (!CARD_ID.test(String(each?.id)) || !Number.isFinite(x) || !Number.isFinite(y) || Math.abs(x) > 1e6 || Math.abs(y) > 1e6) {
-                throw new Error("A card put on a grid is { id: s<session>, a<subagent> or n<note>, x, y } within a million of the middle.");
+                throw new Error("A card put on a grid is { id: s<session>, a<subagent>, c<session's cell> or n<note>, x, y } within a million of the middle.");
             }
 
             return { id: String(each.id), x: Math.round(x), y: Math.round(y) };
         });
         const remove = (op.remove ?? []).map((id) => {
             if (!CARD_ID.test(String(id))) {
-                throw new Error("A card taken off a grid is s<session>, a<subagent> or n<note>.");
+                throw new Error("A card taken off a grid is s<session>, a<subagent>, c<session's cell> or n<note>.");
             }
 
             return String(id);
@@ -447,6 +471,30 @@ export function makerOf(model) {
     ];
 
     return makers.find(([, test]) => test.test(id))?.[0] ?? null;
+}
+
+/**
+ * A model's name as a card's head says it (PP-712, Kurowire's "Opus 5.6"): without its provider, its maker's family name
+ * or its date, numbers joined with dots ("claude-opus-4-5-20251101" is "Opus 4.5").
+ */
+export function shortModel(model) {
+    const name = String(model ?? "")
+        .replace(/^[^/:]{1,24}[/:]\s*/, "")
+        .replace(/[-_]\d{8}$/, "")
+        .replace(/^(?:anthropic[\s-]+)?claude[\s-]+/i, "");
+    const words = [];
+
+    for (const word of name.split(/[\s_-]+/).filter(Boolean)) {
+        const last = words.at(-1);
+
+        if (/^\d{1,2}$/.test(word) && last !== undefined && /\d$/.test(last)) {
+            words[words.length - 1] = `${last}.${word}`;
+        } else {
+            words.push(/^gpt$/i.test(word) ? "GPT" : /^\d/.test(word) ? word : word[0].toUpperCase() + word.slice(1));
+        }
+    }
+
+    return words.join(" ");
 }
 
 /** A card's part: a board's main session (it leads), a task session, a subagent, or a session. */

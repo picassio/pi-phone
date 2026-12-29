@@ -1,5 +1,5 @@
-// The Grid's pieces (PP-701), after Kurowire's (MIT, (c) 2026 Aleksandr Pasevin; third_party/kurowire): a card, open or
-// collapsed (`cards.md`), the welcome of an empty grid (`welcome.tsx`), the list to add sessions one has (0.16.1's "Add
+// The Grid's pieces (PP-701), after Kurowire's (MIT, (c) 2026 Aleksandr Pasevin; third_party/kurowire): the mark of a
+// model's maker and a card's part in words (the cards themselves are `cards.js`, PP-712), the welcome of an empty grid (`welcome.tsx`), the list to add sessions one has (0.16.1's "Add
 // something already here…", with Tick all), the search that flies to a card, a card's menu, and the toast with Undo.
 // Each draws what it is given; the page (`page.js`) holds the state and does the work. Made of `pocket`'s pieces (the
 // app's Preact, its icons) and the Grid's own words (`say`, `sayN`).
@@ -50,123 +50,6 @@ function MakerMark({ maker }) {
 
 /** A card's part in words: the tag under its name. */
 const roleWords = (role) => ({ lead: t("Lead"), task: t("Task"), subagent: t("Subagent"), session: "" })[role];
-
-/**
- * One card. Open, as Kurowire's card says what its agent said: Kuro, the title and where it works, its state in a pill
- * with its model and how long it works or rests, its last line. Collapsed, the job and not the words: its part, its
- * state, the step it is at (with its time once it has gone on past a minute: it may hang), or what it waits for. Far out,
- * a glance: the face and the title, large. `fold`: its subagents folded behind it, with marks for those at work, calling
- * or failed; `onMore` opens its menu.
- */
-function Card({
-    id,
-    x,
-    y,
-    mood,
-    label,
-    title,
-    where,
-    model,
-    maker,
-    role,
-    last,
-    job,
-    step,
-    stuck,
-    time,
-    left,
-    leftLabel,
-    lifted,
-    collapsed,
-    fold,
-    folded,
-    schedule,
-    asks,
-    open,
-    onMore,
-    onFold,
-    onAnswer,
-}) {
-    return html`<div
-        class=${`grid-card role-${role} ${collapsed ? "collapsed" : ""} ${lifted ? "lifted" : ""}`}
-        data-card=${id}
-        data-mood=${mood}
-        style=${`transform:translate(${x}px,${y}px)`}
-        role="button"
-        tabindex="0"
-        aria-label=${`${title}, ${label}`}
-        onKeyDown=${(event) => {
-            if (event.key === "Enter") {
-                event.preventDefault();
-                open(id);
-            }
-        }}
-    >
-        <div class="grid-card-near">
-            <div class="grid-card-head">
-                <${Kuro} mood=${mood} />
-                <div class="grid-card-who">
-                    <span class="grid-card-name"><strong class="grid-card-title">${title}</strong><${MakerMark} maker=${maker} /></span>
-                    ${
-                        collapsed
-                            ? html`<span class="grid-card-where">${[roleWords(role), model].filter(Boolean).join(" · ")}</span>`
-                            : html`<span class="grid-card-where">${where}</span>`
-                    }
-                </div>
-                ${
-                    onMore !== undefined &&
-                    html`<button class="grid-card-more" data-part="grid-card-more" aria-label=${t("{title}: what can be done", { title })} title=${t("More")} onClick=${(event) => onMore(id, event.currentTarget)}>
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" /></svg>
-                    </button>`
-                }
-            </div>
-            <div class="grid-card-state">
-                <span class="grid-pill" data-mood=${mood}>${label}</span>
-                ${
-                    // What its commands left running (PP-704): Running now shows each, with Stop.
-                    left !== undefined &&
-                    html`<button class="grid-card-left" data-part="grid-card-left" aria-label=${leftLabel} title=${leftLabel} onClick=${() => pocket.showRunning()}>
-                        <${Icon} name="terminal" size=${16} />${left}
-                    </button>`
-                }
-                ${collapsed ? html`<span class="grid-card-model"></span>` : html`<span class="grid-card-model">${model}</span>`}
-                <span class=${`grid-card-time ${stuck ? "stuck" : ""}`} title=${stuck ? t("This step has gone on for over a minute") : undefined}>${time}</span>
-            </div>
-            <div class="grid-card-last">${collapsed ? (step ?? job) : last}</div>
-            ${
-                (schedule || asks) &&
-                html`<div class="grid-card-foot">
-                    ${schedule && html`<span class="grid-card-schedule" data-part="grid-schedule" title=${schedule}><${Icon} name="clock" size=${14} /><span>${schedule}</span></span>`}
-                    ${
-                        asks &&
-                        onAnswer !== undefined &&
-                        html`<button class="button small grid-answer" data-part="grid-answer" onClick=${(event) => (event.stopPropagation(), onAnswer(id))}>${t("Answer")}</button>`
-                    }
-                </div>`
-            }
-        </div>
-        <div class="grid-card-far" aria-hidden="true">
-            <${Kuro} mood=${mood} />
-            <strong>${title}</strong>
-        </div>
-        ${
-            fold !== undefined &&
-            html`<button
-                class=${`grid-fold ${folded ? "folded" : ""}`}
-                data-part="grid-fold"
-                aria-pressed=${folded}
-                aria-label=${folded ? tn(fold.count, "Show its {n} subagent", "Show its {n} subagents") : tn(fold.count, "Fold its {n} subagent behind it", "Fold its {n} subagents behind it")}
-                title=${folded ? tn(fold.count, "Show its {n} subagent", "Show its {n} subagents") : tn(fold.count, "Fold its {n} subagent behind it", "Fold its {n} subagents behind it")}
-                onClick=${() => onFold(id)}
-            >
-                ${fold.count}
-                ${folded && fold.calls > 0 && html`<span class="grid-fold-mark calls"></span>`}
-                ${folded && fold.calls === 0 && fold.hurt > 0 && html`<span class="grid-fold-mark hurt"></span>`}
-                ${folded && fold.calls === 0 && fold.hurt === 0 && fold.works > 0 && html`<span class="grid-fold-mark works"></span>`}
-            </button>`
-        }
-    </div>`;
-}
 
 /** What one might want done, for the welcome's box: a new one each time the grid is empty. */
 const EXAMPLES = () => [
@@ -346,5 +229,5 @@ function Toast({ text, onUndo, action, onClose }) {
     </div>`;
 }
 
-    return { MakerMark, roleWords, Card, Welcome, AddPanel, Find, CardMenu, Toast, Kuro };
+    return { MakerMark, roleWords, Welcome, AddPanel, Find, CardMenu, Toast, Kuro };
 }

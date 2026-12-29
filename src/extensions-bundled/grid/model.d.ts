@@ -32,13 +32,17 @@ export declare function gridOf(all: Spots, sessionId: number): string | undefine
 export declare function placesOf(entries: readonly Entry[], all?: Spots): { id: string; title: string | null; count: number }[];
 export declare function linkedAtWork(entries: readonly Entry[]): Set<number>;
 export declare function moodOf(entry: Entry, options?: { unseen?: boolean; linkedWork?: boolean }): string;
-export declare function cardsOf(entries: readonly Entry[], members: Set<number>, options: { now: number; folded?: Set<number> }): Card[];
+export type Cell = { id: string; lead: number; parent: string; members: Entry[] };
+export declare function cardsOf(entries: readonly Entry[], members: Set<number>): Card[];
+export declare function cellsOf(entries: readonly Entry[], members: Set<number>, options: { now: number; folded?: Set<number> }): Cell[];
+export declare function cellMood(members: readonly Entry[]): string;
 export declare function linesOf(
     cards: readonly Card[],
     sends?: readonly { from: number; to: number; at: number }[],
     now?: number,
     routes?: readonly { id: string; a: number; b: number; replies: boolean }[],
     notes?: readonly { id: string; links: number[] }[],
+    cells?: readonly Cell[],
 ): Line[];
 export declare function notesOn(spots?: Record<string, Spot>): string[];
 export declare function applyOps(all: Spots, ops: readonly Op[]): Spots;

@@ -13,7 +13,7 @@ import { homedir, networkInterfaces, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import QRCode from "qrcode";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { MAX_PEEKS } from "../app.ts";
+import { MAX_PEEKS, MAX_TALKS } from "../app.ts";
 import type { SecretPatch } from "../secrets.ts";
 import { idFromName, keyChoice } from "../custom-providers.ts";
 import { openUiRoute } from "../openui.ts";
@@ -486,6 +486,28 @@ export function createApi(options: HttpOptions, auth: Auth) {
                 user,
                 String(body.connection ?? ""),
                 body.ids.slice(0, MAX_PEEKS).map((id) => conversationId(String(id))),
+                body.seq as number | undefined,
+            );
+
+            return json(response, 200, { ok: true });
+        }
+
+        // The sessions whose conversation a connection shows in cards on screen now (PP-712): `talk` events until it sends another list.
+        if (first === "talks" && method === "POST") {
+            const body = await readJson<{ connection?: unknown; ids?: unknown; seq?: unknown }>(request);
+
+            if (!Array.isArray(body.ids)) {
+                throw new HttpError(400, "ids must be a list of session ids");
+            }
+
+            if (body.seq !== undefined && !Number.isSafeInteger(body.seq)) {
+                throw new HttpError(400, "seq must be a whole number");
+            }
+
+            app.setTalks(
+                user,
+                String(body.connection ?? ""),
+                body.ids.slice(0, MAX_TALKS).map((id) => conversationId(String(id))),
                 body.seq as number | undefined,
             );
 

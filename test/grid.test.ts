@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 // @ts-expect-error: a browser module, without types.
-import { allWithin, alongOf, CARD, centredOn, clampZoom, edgeToward, elbowBetween, fitted, flightAt, lineBetween, onUnit, overlapping, pannedBy, pathOf, placeCards, snapped, spotNear, tidied, toGrid, toView, ZOOM_MAX, ZOOM_MIN, zoomedTo } from "../src/extensions-bundled/grid/geometry.js";
+import { allWithin, alongOf, CARD, cellSize, CELL_ROWS, SMALL, centredOn, clampZoom, edgeToward, elbowBetween, fitted, flightAt, lineBetween, onUnit, overlapping, pannedBy, pathOf, placeCards, snapped, spotNear, tidied, toGrid, toView, ZOOM_MAX, ZOOM_MIN, zoomedTo } from "../src/extensions-bundled/grid/geometry.js";
 // @ts-expect-error: a browser module, without types.
 import { blinks, flows, hops, LINE_SPEED, MOVERS, reads } from "../src/extensions-bundled/grid/motion.js";
 // @ts-expect-error: a browser module, without types.
@@ -323,6 +323,84 @@ test("a mouse drags a card at once and pans from the background; a cancelled poi
         ]).map((action) => action.kind),
         ["lift", "drag", "unlift"],
     );
+});
+
+test("a finger in a card's conversation scrolls it up and down and flings it, pans sideways, and holds nothing (PP-712)", () => {
+    const scrolled = drive([
+        ["down", { id: 1, x: 100, y: 200, t: 0, card: "s1", scroll: true }],
+        ["move", { id: 1, x: 101, y: 200 - SLOP - 2, t: 16 }],
+        ["move", { id: 1, x: 101, y: 150, t: 32 }],
+        ["up", { id: 1, x: 101, y: 150, t: 40 }],
+    ]);
+
+    assert.deepEqual(scrolled.slice(0, 2), [
+        { kind: "scroll", card: "s1", dy: -SLOP - 2 },
+        { kind: "scroll", card: "s1", dy: 150 - (200 - SLOP - 2) },
+    ]);
+    assert.equal(scrolled[2]!.kind, "fling");
+    assert.ok((scrolled[2] as unknown as { v: number }).v < 0, "it goes on the way the finger went");
+    assert.deepEqual(
+        drive([
+            ["down", { id: 1, x: 100, y: 200, t: 0, card: "s1", scroll: true }],
+            ["move", { id: 1, x: 140, y: 205, t: 16 }],
+        ]),
+        [{ kind: "pan", dx: 40, dy: 5 }],
+        "sideways, it pans the grid",
+    );
+
+    const still = createGestures();
+
+    still.down({ id: 1, x: 100, y: 200, t: 0, card: "s1", scroll: true });
+    assert.equal(still.due(), null, "a finger held in a conversation lifts nothing");
+    assert.deepEqual(still.up({ id: 1, x: 100, y: 200, t: 900 }), [{ kind: "tap", card: "s1" }]);
+});
+
+test("from a card's dot a drag draws a line to where it is let go; a tap on a dot starts one; a second finger drops it (PP-712)", () => {
+    assert.deepEqual(
+        drive([
+            ["down", { id: 1, x: 10, y: 10, t: 0, card: "s1", port: "right" }],
+            ["move", { id: 1, x: 40, y: 10, t: 5 }],
+            ["move", { id: 1, x: 90, y: 60, t: 10 }],
+            ["up", { id: 1, x: 90, y: 60, t: 20 }],
+        ]),
+        [
+            { kind: "link", card: "s1", side: "right", x: 40, y: 10 },
+            { kind: "link", card: "s1", side: "right", x: 90, y: 60 },
+            { kind: "linked", card: "s1", side: "right", x: 90, y: 60 },
+        ],
+    );
+    assert.deepEqual(
+        drive([
+            ["down", { id: 1, x: 10, y: 10, t: 0, card: "s1", port: "top" }],
+            ["up", { id: 1, x: 11, y: 10, t: 900 }],
+        ]),
+        [{ kind: "tap", card: "s1", port: "top" }],
+        "a dot held holds nothing; let go, it taps",
+    );
+
+    const two = createGestures();
+
+    two.down({ id: 1, x: 10, y: 10, t: 0, card: "s1", port: "left" });
+    two.move({ id: 1, x: 60, y: 10, t: 5 });
+    assert.deepEqual(two.down({ id: 2, x: 200, y: 10, t: 10 }), [{ kind: "unlink", card: "s1" }]);
+    assert.equal(two.mode, "pinch");
+});
+
+test("a small card or a cell placed by a large one stands clear of it (PP-712)", () => {
+    const cards = [{ id: "s1" }, { id: "c1", parent: "s1" }, { id: "s2", parent: "s1" }];
+    const sizes: Record<string, { w: number; h: number }> = { s1: CARD, c1: { w: 360, h: 212 }, s2: SMALL };
+    const { at } = placeCards(cards, { s1: { x: 0, y: 0 } }, (card: { parent?: string }) => card.parent, (card: { id: string }) => sizes[card.id]);
+    const boxes: Box[] = [...at.entries()].map(([id, spot]: [string, Point]) => ({ ...spot, ...sizes[id]! }));
+
+    for (const [i, box] of boxes.entries()) {
+        for (const other of boxes.slice(i + 1)) {
+            assert.equal(overlapping(box, other), false, JSON.stringify([box, other]));
+        }
+    }
+
+    assert.deepEqual(at.get("c1"), { x: CARD.w + 60, y: 0 }, "the cell to the right of its session, level with it");
+    assert.equal(cellSize(2).h, cellSize(0).h + 104, "a row each");
+    assert.equal(cellSize(40).h, cellSize(CELL_ROWS).h + 24, "the rest counted on one line");
 });
 
 test("the server hears a person's sessions only while a tab of theirs shows the Grid (PP-711)", () => {

@@ -17,20 +17,27 @@ import {
     allWithin,
     boundsOf,
     CARD,
+    cellSize,
+    CELL_ROWS,
     centredOn,
     elbowBetween,
     FAR,
     fitted,
     flightAt,
     midpointOf,
+    NEAR,
+    NEAR_PHONE,
+    NOTE,
     overlapping,
     pannedBy,
     pathOf,
     placeCards,
+    SMALL,
     snapped,
     spotNear,
     tidied,
     toGrid,
+    toView,
     viewOf,
     zoomedTo,
 } from "./geometry.js";
@@ -39,8 +46,11 @@ import {
     addOps,
     applyOps,
     boardOf,
+    agentCard,
     candidatesOf,
     cardsOf,
+    cellMood,
+    cellsOf,
     foldsOf,
     gridOf,
     labelOf,
@@ -58,6 +68,7 @@ import {
     removeOps,
     roleOf,
     sessionCard,
+    shortModel,
     stepOf,
 } from "./model.js";
 import { PING_MS } from "./watches.js";
@@ -68,8 +79,15 @@ export const PLACE_KEY = "pi-phone.grid.place";
 const NO_ROUTES = { lines: [], cuts: [], messages: [], held: [] };
 /** Where the camera was on each grid, on this device. */
 const cameraKey = (place) => `pi-phone.grid.camera.${place}`;
-/** Whether cards are collapsed, on this device (on a phone at first). */
-const COLLAPSED_KEY = "pi-phone.grid.collapsed";
+/**
+ * Which cards are collapsed, on this device: every one or none (`all`), but those turned the other way (`but`), as
+ * Kurowire keeps them (PP-712; PP-701 kept one switch for all, collapsed on a phone at first, under another key).
+ */
+const COLLAPSED_KEY = "pi-phone.grid.collapsed.2";
+/** The most cards that show their conversation at once: those nearest the view's middle (the server's `MAX_TALKS`). */
+const MAX_TALKS = 12;
+/** How far past the view, as a part of it, a card counts as in sight for its conversation: it is there as it comes. */
+const TALK_MARGIN = 0.25;
 /** The sessions whose subagents are folded behind them, on this device. */
 const FOLDED_KEY = "pi-phone.grid.folded";
 /** How much a turn of the wheel zooms with Ctrl (a pinch on a touchpad comes so), and the most one event does. */
@@ -85,7 +103,15 @@ const SNAP = 8;
 const reduced = matchMedia("(prefers-reduced-motion: reduce)");
 const phone = matchMedia("(max-width: 699px)");
 /** What a fit keeps clear of: the chips on top, and the map and the zoom below. */
-const room = () => (phone.matches ? { top: 64, right: 16, bottom: 176, left: 16 } : { top: 64, right: 32, bottom: 176, left: 32 });
+const room = () => (phone.matches ? { top: 64, right: 16, bottom: 232, left: 16 } : { top: 64, right: 32, bottom: 176, left: 32 });
+/** From what zoom an open card shows its conversation here. */
+const nearZoom = () => (phone.matches ? NEAR_PHONE : NEAR);
+/** Kept collapses as this device had them: PP-701's one switch, or Kurowire's all-but. */
+const keptCollapses = () => {
+    const value = kept(COLLAPSED_KEY, null);
+
+    return { all: value?.all === true, but: new Set(Array.isArray(value?.but) ? value.but.filter((id) => typeof id === "string") : []) };
+};
 
 const kept = (key, fallback) => {
     try {
@@ -112,9 +138,10 @@ function resolvePlace(id, places, entries, open) {
  * The Grid's page, of the app's Preact (`pocket`), in the Grid's own words (`say`, `sayN`), with its pieces (`parts.js`):
  * `GridPage({ close, place?, focus? })`, `place` a grid to show and `focus` a session to fly to ("See on the grid").
  */
-export function gridPageOf(pocket, say, sayN, parts, act) {
+export function gridPageOf(pocket, say, sayN, parts, act, large) {
     const { html, Icon, Choice, useEffect, useLayoutEffect, useMemo, useRef, useState } = pocket;
-    const { AddPanel, Card, CardMenu, Find, Toast, Welcome } = parts;
+    const { AddPanel, CardMenu, Find, Toast, Welcome, roleWords } = parts;
+    const { AgentCard, CellCard, Toolbar } = large;
     const { PressMenu, NewSession, SendDialog, Confirm, LineSheet, Activity, NoteCard, ConnectBar, LineLabel, tellWords } = act;
     const t = say;
     const tn = sayN;
@@ -162,7 +189,9 @@ function faceOf(entry, { mood, lines, now, parent }) {
     return {
         title: entry.title,
         where: agent ? t("Subagent of {title}", { title: parent?.title ?? "" }) : [entry.machine, entry.folder].filter(Boolean).join(" · "),
-        model: entry.model ?? "",
+        model: shortModel(entry.model),
+        // Its part, as Kurowire's role badges: a board's main session or a task session, with the board's key.
+        badges: entry.board === undefined ? [] : [entry.board.key, roleWords(entry.board.role)],
         maker: makerOf(entry.model),
         last: waitsFor ?? (busy ? (agent ? (entry.step?.text ?? t("Working…")) : (line ?? t("Working…"))) : (failure ?? (agent ? (entry.asked ?? "") : (line ?? "")))),
         job: waitsFor ?? failure ?? (busy ? t("Working…") : agent ? (entry.asked ?? "") : [entry.machine, entry.folder].filter(Boolean).join(" · ")),
@@ -210,8 +239,17 @@ function GridPage({ close, place: wanted, focus }) {
     const steers = pocket.me()?.role !== "viewer";
     const [drag, setDrag] = useState(null);
     const [guides, setGuides] = useState([]);
-    const [collapsed, setCollapsed] = useState(() => kept(COLLAPSED_KEY, phone.matches));
+    const [collapses, setCollapses] = useState(keptCollapses);
     const [folded, setFolded] = useState(() => new Set(kept(FOLDED_KEY, [])));
+    // PP-712: the card pressed last (its ring, and what the toolbar's line starts from), the toolbar's tool, the cards
+    // whose conversation shows (in sight, near enough to read), a line drawn from a card's dot, a menu of the toolbar's.
+    const [selected, setSelected] = useState(null);
+    const [tool, setTool] = useState("select");
+    const [talking, setTalking] = useState(() => new Set());
+    const [drawing, setDrawing] = useState(null);
+    const [popup, setPopup] = useState(null);
+    /** What was written in each card's message box and not sent yet. */
+    const drafts = useRef(new Map()).current;
     const [adding, setAdding] = useState(false);
     const [finding, setFinding] = useState(false);
     const [menu, setMenu] = useState(null);
@@ -227,11 +265,27 @@ function GridPage({ close, place: wanted, focus }) {
         localStorage.setItem(PLACE_KEY, place);
     }, [place]);
 
-    /** Collapse or open every card: kept on this device once chosen (until then, collapsed on a phone). */
-    const collapse = (next) => {
-        localStorage.setItem(COLLAPSED_KEY, JSON.stringify(next));
-        setCollapsed(next);
+    /** Whether a card is collapsed: every one is, or none, but those turned the other way. */
+    const isCollapsed = (id) => collapses.all !== collapses.but.has(id);
+    const keepCollapses = (next) => {
+        localStorage.setItem(COLLAPSED_KEY, JSON.stringify({ all: next.all, but: [...next.but].slice(-2000) }));
+        setCollapses(next);
     };
+    /** Collapse or open every card (C): kept on this device. */
+    const collapse = (all) => keepCollapses({ all, but: new Set() });
+    /** Collapse one card, or open it. */
+    const [toggleCard] = useState(() => (id) =>
+        setCollapses((was) => {
+            const but = new Set(was.but);
+
+            but.has(id) ? but.delete(id) : but.add(id);
+            localStorage.setItem(COLLAPSED_KEY, JSON.stringify({ all: was.all, but: [...but].slice(-2000) }));
+
+            return { all: was.all, but };
+        }),
+    );
+    /** Most cards collapsed: what C and the toolbar's menu turn. */
+    const collapsed = collapses.all;
     useEffect(() => localStorage.setItem(FOLDED_KEY, JSON.stringify([...folded])), [folded]);
 
     // Once a page: the view, then its changes as the server hears them, only while the page is open (PP-711): it says
@@ -304,7 +358,7 @@ function GridPage({ close, place: wanted, focus }) {
 
                 if (leaving || answered) {
                     requestAnimationFrame(() => {
-                        const { model: now, spotOf: at } = geometry.current;
+                        const { model: now, boxOf: at } = geometry.current;
                         const send = answered ? { from: message.to, to: message.from, at: serverNow() } : { from: message.from, to: message.to, at: serverNow() };
 
                         glow(lineOfSend(now.lines, now.cards, send), now, at, send, answered ? "answer" : "out");
@@ -314,7 +368,7 @@ function GridPage({ close, place: wanted, focus }) {
             pocket.on("sent", (send) => {
                 setView((was) => (was === null ? was : { ...was, sends: [...was.sends.filter((each) => serverNow() - each.at < 30 * 60_000), send] }));
                 requestAnimationFrame(() => {
-                    const { model: now, spotOf: at } = geometry.current;
+                    const { model: now, boxOf: at } = geometry.current;
 
                     glow(lineOfSend([...now.lines, ...linesOf(now.cards, [send], serverNow())], now.cards, send), now, at, send);
                 });
@@ -333,8 +387,12 @@ function GridPage({ close, place: wanted, focus }) {
     const model = useMemo(() => {
         const at = serverNow();
         const members = membersOf(all[place]);
-        const cards = cardsOf(list, members, { now: at, folded });
-        const { at: spots, placedNow } = placeCards(cards, all[place] ?? {}, (card) => card.parent);
+        const cards = cardsOf(list, members);
+        // Each session's subagents as one cell, beside it (PP-712).
+        const cells = cellsOf(list, members, { now: at, folded });
+        const cellIds = new Map(cells.map((cell) => [cell.id, cell]));
+        const sizeOf = (id) => (id.startsWith("n") ? NOTE : id.startsWith("c") ? cellSize(cellIds.get(id)?.members.length ?? 0) : collapses.all !== collapses.but.has(id) ? SMALL : CARD);
+        const { at: spots, placedNow } = placeCards([...cards, ...cells], all[place] ?? {}, (card) => card.parent, (card) => sizeOf(card.id));
         // Notes stand where they were put (each is made at a point).
         const noteIds = notesOn(all[place]).filter((id) => notes[id] !== undefined);
 
@@ -342,21 +400,31 @@ function GridPage({ close, place: wanted, focus }) {
             spots.set(id, all[place][id]);
         }
 
-        const lines = linesOf(cards, sends, at, routes.lines, noteIds.map((id) => ({ id, links: notes[id].links })));
+        const lines = linesOf(cards, sends, at, routes.lines, noteIds.map((id) => ({ id, links: notes[id].links })), cells);
 
-        return { cards, spots, placedNow, linked: linkedAtWork(list), members, folds: foldsOf(list, members, at), lines, noteIds };
-    }, [list, all, place, folded, sends, routes.lines, notes]);
+        return { cards, cells, cellIds, sizeOf, spots, placedNow, linked: linkedAtWork(list), members, folds: foldsOf(list, members, at), lines, noteIds };
+    }, [list, all, place, folded, sends, routes.lines, notes, collapses]);
 
-    const byId = useMemo(() => new Map(model.cards.map((card) => [card.id, card])), [model.cards]);
+    // Every card a menu can be for: the sessions', and each subagent of a cell (`a<id>`, its row's menu).
+    const byId = useMemo(
+        () => new Map([...model.cards.map((card) => [card.id, card]), ...model.cells.flatMap((cell) => cell.members.map((entry) => [agentCard(entry.id), { id: agentCard(entry.id), entry, parent: cell.parent }]))]),
+        [model.cards, model.cells],
+    );
     const spotOf = (id) => (drag?.card === id ? drag : model.spots.get(id));
+    /** A card's box on the grid: where it stands, as large as it is now. */
+    const boxOf = (id) => {
+        const spot = spotOf(id);
 
-    // Subagents' cards, new on the grid, are kept where they first stood (beside their session).
+        return spot === undefined ? undefined : { x: spot.x, y: spot.y, ...model.sizeOf(id), id };
+    };
+
+    // Cells, new on the grid, are kept where they first stood (beside their session).
     useEffect(() => {
         if (view === null || !steers) {
             return;
         }
 
-        const fresh = model.placedNow.filter((id) => id.startsWith("a") && !keeping.has(`${place}|${id}`));
+        const fresh = model.placedNow.filter((id) => id.startsWith("c") && !keeping.has(`${place}|${id}`));
 
         if (fresh.length === 0) {
             return;
@@ -394,7 +462,7 @@ function GridPage({ close, place: wanted, focus }) {
     /** Each card's element as last made, with what it showed (`cardNode`). */
     const cards = useRef(new Map());
 
-    geometry.current = { ...geometry.current, model, spotOf, byId, place, all, steers, entries, collapsed, routes, connecting };
+    geometry.current = { ...geometry.current, model, spotOf, boxOf, byId, place, all, steers, entries, collapsed, isCollapsed, routes, connecting, tool, talking, selected };
 
     // ─── Changes to the grid, each with its Undo ───
     /** Send changes to the server, showing them here at once; a failure says so, and the server's places come back. */
@@ -427,12 +495,12 @@ function GridPage({ close, place: wanted, focus }) {
                 entry.forkOf !== undefined ? `s${entry.forkOf}` : entry.startedFrom !== undefined ? `s${entry.startedFrom}` : undefined,
             ]),
         );
-        const { at } = placeCards(cards, placedSpots, (card) => parents.get(card.id));
+        const { at } = placeCards(cards, placedSpots, (card) => parents.get(card.id), (card) => now.sizeOf(card.id));
         const adds = ids.map((id) => ({ id: `s${id}`, ...at.get(`s${id}`) }));
 
         setAdding(false);
         change(addOps(spots, here, adds), tn(adds.length, "Added {n} session to the grid", "Added {n} sessions to the grid"));
-        requestAnimationFrame(() => fitTo([...adds.map((add) => ({ ...add, w: CARD.w, h: CARD.h })), ...boxes()]));
+        requestAnimationFrame(() => fitTo([...adds.map((add) => ({ ...add, ...now.sizeOf(add.id) })), ...boxes()]));
     };
     const removeCard = (id) => {
         const { place: here, all: spots } = geometry.current;
@@ -448,7 +516,7 @@ function GridPage({ close, place: wanted, focus }) {
         const was = put.map(({ id }) => ({ id, ...(spots[here]?.[id] ?? now.spots.get(id)) }));
 
         change({ ops: [{ place: here, put }], undo: [{ place: here, put: was }] }, t("Tidied up the grid"));
-        requestAnimationFrame(() => fitTo(put.map((each) => ({ ...each, w: CARD.w, h: CARD.h }))));
+        requestAnimationFrame(() => fitTo(put.map((each) => ({ ...each, ...now.sizeOf(each.id) }))));
     };
     const undoLast = () => toast?.undo?.();
 
@@ -474,8 +542,8 @@ function GridPage({ close, place: wanted, focus }) {
     /** Where a new card goes: centred where the finger was, or beside it when another card stands there. */
     const placeFor = (point) => {
         const want = { x: Math.round(point.x - CARD.w / 2), y: Math.round(point.y - CARD.h / 2), w: CARD.w, h: CARD.h };
-        const { model: now, spotOf: at } = geometry.current;
-        const taken = [...boxes(), ...now.noteIds.flatMap((id) => (at(id) === undefined ? [] : [{ ...at(id), w: CARD.w, h: CARD.h }]))];
+        const { model: now, boxOf: box } = geometry.current;
+        const taken = [...boxes(), ...now.noteIds.flatMap((id) => (box(id) === undefined ? [] : [box(id)]))];
 
         return taken.some((box) => overlapping(want, box)) ? spotNear(want, taken) : { x: want.x, y: want.y };
     };
@@ -571,8 +639,8 @@ function GridPage({ close, place: wanted, focus }) {
         setMenu(null);
         setConnecting({ from: card, replies: true });
     };
-    const connectTo = async (target) => {
-        const { from, replies } = geometry.current.connecting;
+    const connectTo = async (target, drawn = geometry.current.connecting) => {
+        const { from, replies } = drawn;
 
         if (target === from) {
             return;
@@ -638,6 +706,17 @@ function GridPage({ close, place: wanted, focus }) {
     };
     /** What can be done with a card, for its menu. */
     const itemsOf = (card) => {
+        // A session's subagents' cell (PP-712): its lead, a new subagent, fold them behind it.
+        if (card.startsWith("c")) {
+            const lead = Number(card.slice(1));
+
+            return [
+                { label: t("Open {title}", { title: titleOfId(lead) }), part: "grid-open", run: () => (setMenu(null), open(`s${lead}`)) },
+                ...(steers ? [{ label: t("New subagent…"), part: "grid-subagent-open", run: () => (setMenu(null), setDialog({ kind: "subagent", id: lead })) }] : []),
+                { label: t("Fold its subagents behind it"), part: "grid-fold-menu", run: () => (setMenu(null), onFold(`s${lead}`)) },
+            ];
+        }
+
         if (card.startsWith("n")) {
             const note = notes[card];
 
@@ -733,6 +812,40 @@ function GridPage({ close, place: wanted, focus }) {
             },
         });
     });
+    // A card's message box (PP-712): what it sends goes to its session as the person's own words; its conversation shows it.
+    const [onSend] = useState(() => (session, text) =>
+        pocket.api("send", { id: session, text }).then(
+            () => true,
+            (error) => (failed(error), false),
+        ),
+    );
+    // Its + : more for its session, at the button.
+    const [onAdd] = useState(() => (id, button) => {
+        const { byId: cards, steers: may } = geometry.current;
+        const entry = cards.get(id)?.entry;
+
+        if (entry === undefined) {
+            return;
+        }
+
+        geometry.current.popupAt(button, entry.title, [
+            ...(may
+                ? [
+                      { label: t("New subagent…"), part: "grid-subagent-open", run: () => setDialog({ kind: "subagent", id: entry.id }) },
+                      { label: t("Connect to…"), small: t("a line that carries messages"), part: "grid-connect-open", run: () => geometry.current.startConnect(id) },
+                      { label: t("Fork"), small: t("a new session with its history"), part: "grid-fork", run: () => void geometry.current.forkCard(id) },
+                  ]
+                : []),
+            { label: t("Open the session"), small: t("files, pictures and voice are there"), part: "grid-open", run: () => open(id) },
+        ]);
+    });
+    // Writing in a card selects it, and keeps it in view above the keyboard.
+    const [onFocus] = useState(() => (id) => {
+        setSelected(id);
+        requestAnimationFrame(() => geometry.current.keepInView(id));
+    });
+    const [onNewAgent] = useState(() => (lead) => setDialog({ kind: "subagent", id: lead }));
+    const [onMessage] = useState(() => (lead) => setDialog({ kind: "send", id: lead }));
     const [onFold] = useState(() => (id) => {
         const session = Number(id.slice(1));
 
@@ -774,12 +887,15 @@ function GridPage({ close, place: wanted, focus }) {
         }
 
         const far = cam.zoom < FAR;
+        // Between far and near, an open card is the compact card (PP-712): its conversation is too small to read.
+        const mid = !far && cam.zoom < nearZoom();
 
         element.toggleAttribute("data-far", far);
+        element.toggleAttribute("data-mid", mid);
 
-        // Letters far out are as large as near ones at this zoom, in steps of 5%: set only far out, and only as it
-        // changes, as every card's style is worked out again with it.
-        if (far) {
+        // Letters below near are as large as near ones at this zoom, in steps of 5%: set only there, and only as it
+        // changes, as every card's style is worked out again with it (near, with every conversation, it stays put).
+        if (far || mid) {
             const unzoom = Math.exp(Math.round(Math.log(1 / cam.zoom) / Math.log(1.05)) * Math.log(1.05)).toFixed(3);
 
             if (painted.current.unzoom !== unzoom) {
@@ -844,20 +960,56 @@ function GridPage({ close, place: wanted, focus }) {
 
         flight.current = requestAnimationFrame(step);
     };
-    const boxes = () => geometry.current.model.cards.map((card) => ({ id: card.id, ...geometry.current.spotOf(card.id), w: CARD.w, h: CARD.h }));
+    /** Every card's box and every cell's, as large as each is now (not the notes'). */
+    const boxes = () => {
+        const { model: now, boxOf: box } = geometry.current;
+
+        return [...now.cards, ...now.cells].flatMap((card) => (box(card.id) === undefined ? [] : [box(card.id)]));
+    };
     const fitTo = (list) => flyTo(fitted(list, size.current, room(), 1));
     const fit = () => fitTo(boxes());
     const zoomBy = (factor, at = { x: size.current.width / 2, y: size.current.height / 2 }) => setCamera(zoomedTo(camera.current, camera.current.zoom * factor, at));
     /** The view's middle on a grid point (the small map's), at the zoom it has. */
     const centreOn = (point, zoom = camera.current.zoom) => setCamera({ x: point.x - size.current.width / 2 / zoom, y: point.y - size.current.height / 2 / zoom, zoom });
-    /** Fly to a card, near enough to read it. */
+    /**
+     * Fly to a card, near enough to read it: its conversation shows (an open card fills the view's width on a phone, as
+     * much as the view allows), never farther than the view was.
+     */
     const goTo = (id) => {
-        const spot = geometry.current.spotOf(id);
+        const box = geometry.current.boxOf(id);
 
-        if (spot !== undefined) {
-            flyTo(centredOn({ ...spot, w: CARD.w, h: CARD.h }, size.current, Math.max(camera.current.zoom, phone.matches ? 1 : 0.9)));
+        if (box !== undefined) {
+            const fill = Math.min(1, (size.current.width - 24) / box.w, (size.current.height - 24) / box.h);
+
+            flyTo(centredOn(box, size.current, Math.max(camera.current.zoom, nearZoom(), Math.min(fill, phone.matches ? 1 : 0.9))));
         }
     };
+    /**
+     * Keep a card in view while one writes in it (PP-712): the keyboard takes the lower part of a phone's screen, so the
+     * grid moves the card's message box up above it, and the card in from the sides; at once, not a flight.
+     */
+    const keepInView = (id) => {
+        const box = geometry.current.boxOf(id);
+        const cam = camera.current;
+
+        if (box === undefined || cam === null || stage.current === null) {
+            return;
+        }
+
+        // What of the stage shows above the keyboard: the visual viewport's bottom, where a browser has one.
+        const top = stage.current.getBoundingClientRect().top;
+        const shown = Math.min(size.current.height, (visualViewport?.height ?? innerHeight) + (visualViewport?.offsetTop ?? 0) - top);
+        const [from, to] = [toView(cam, box), toView(cam, { x: box.x + box.w, y: box.y + box.h })];
+        const dy = to.y > shown - 8 ? to.y - (shown - 8) : from.y < 8 ? from.y - 8 : 0;
+        const dx = from.x < 8 ? from.x - 8 : to.x > size.current.width - 8 ? Math.min(to.x - (size.current.width - 8), from.x - 8) : 0;
+
+        if (dx !== 0 || dy !== 0) {
+            cancelAnimationFrame(flight.current);
+            setCamera(pannedBy(cam, -dx, -dy));
+        }
+    };
+    /** The card whose message box has the focus, if any. */
+    const writingIn = () => document.activeElement?.closest?.(".grid-card-composer")?.closest("[data-card]")?.dataset.card;
     /**
      * A card's element, made again only when what it shows changed: the same element as before tells Preact to leave it
      * be, so a draw (a drag, a pan's end, any change elsewhere) redraws only the cards that changed.
@@ -865,11 +1017,13 @@ function GridPage({ close, place: wanted, focus }) {
     const cardNode = (props) => {
         const was = cards.current.get(props.id);
 
-        if (was !== undefined && Object.keys(props).every((key) => key === "folds" || Object.is(was.props[key], props[key]))) {
+        if (was !== undefined && Object.keys(props).every((key) => key === "folds" || key === "rows" || key === "badges" || Object.is(was.props[key], props[key]))) {
             return was.node;
         }
 
-        const node = html`<${Card} key=${props.id} ...${props} fold=${props.folds} />`;
+        const node = props.cell
+            ? html`<${CellCard} key=${props.id} ...${props} rows=${props.rows} />`
+            : html`<${AgentCard} key=${props.id} ...${props} fold=${props.folds} badges=${props.badges} />`;
 
         cards.current.set(props.id, { props, node });
 
@@ -946,23 +1100,56 @@ function GridPage({ close, place: wanted, focus }) {
         const margin = MARGIN / cam.zoom;
         const wide = { x: view.x - margin, y: view.y - margin, w: view.w + margin * 2, h: view.h + margin * 2 };
         const want = [];
+        const { model: now, boxOf: box } = geometry.current;
 
-        for (const card of geometry.current.model.cards) {
-            const spot = geometry.current.spotOf(card.id);
+        for (const card of now.cards) {
+            const at = box(card.id);
 
             if (
-                card.entry.kind === "session" &&
-                spot !== undefined &&
+                at !== undefined &&
                 (card.entry.state === "idle" || card.entry.state === "settled") &&
                 card.entry.lastLine === undefined &&
                 !asked.has(card.entry.id) &&
-                overlapping({ ...spot, w: CARD.w, h: CARD.h }, wide)
+                overlapping(at, wide)
             ) {
                 want.push(card.entry.id);
             }
         }
 
         askLines(want, setLastLines);
+
+        // The cards that show their conversation (PP-712): open ones in sight (a quarter of the view around it too), near
+        // enough to read, the nearest the view's middle first, at most `MAX_TALKS`; and the one written in, wherever it is.
+        const talk = [];
+
+        if (cam.zoom >= nearZoom()) {
+            const around = { x: view.x - view.w * TALK_MARGIN, y: view.y - view.h * TALK_MARGIN, w: view.w * (1 + 2 * TALK_MARGIN), h: view.h * (1 + 2 * TALK_MARGIN) };
+            const middle = { x: view.x + view.w / 2, y: view.y + view.h / 2 };
+            const near = [];
+
+            for (const card of [...now.cards, ...now.cells]) {
+                const at = box(card.id);
+
+                if (at !== undefined && (card.id.startsWith("c") || !geometry.current.isCollapsed(card.id)) && overlapping(at, around)) {
+                    near.push({ id: card.id, far: Math.hypot(at.x + at.w / 2 - middle.x, at.y + at.h / 2 - middle.y) });
+                }
+            }
+
+            talk.push(...near.sort((a, b) => a.far - b.far).slice(0, MAX_TALKS).map((each) => each.id));
+        }
+
+        const writing = document.activeElement?.closest?.(".grid-card-composer")?.closest("[data-card]")?.dataset.card;
+
+        if (writing !== undefined && !talk.includes(writing)) {
+            talk.push(writing);
+        }
+
+        const key = talk.toSorted().join(",");
+
+        if (key !== geometry.current.talkKey) {
+            geometry.current.talkKey = key;
+            setTalking(new Set(talk));
+        }
     }
 
     useLayoutEffect(() => {
@@ -982,12 +1169,28 @@ function GridPage({ close, place: wanted, focus }) {
         const resize = new ResizeObserver(() => {
             size.current = { width: element.clientWidth, height: element.clientHeight };
             schedule();
+
+            // The keyboard came or went while one writes in a card: the card stays in view.
+            const writing = writingIn();
+
+            if (writing !== undefined) {
+                keepInView(writing);
+            }
         });
+        const viewport = () => {
+            const writing = writingIn();
+
+            if (writing !== undefined) {
+                keepInView(writing);
+            }
+        };
 
         resize.observe(element);
+        visualViewport?.addEventListener("resize", viewport);
 
         return () => {
             resize.disconnect();
+            visualViewport?.removeEventListener("resize", viewport);
             cancelAnimationFrame(frame.current);
             cancelAnimationFrame(flight.current);
             frame.current = 0;
@@ -1006,6 +1209,9 @@ function GridPage({ close, place: wanted, focus }) {
         let lifted = null;
         let dragFrame = 0;
         let pending = null;
+        /** The last tap, for a second one on the same card; a conversation's fling going on. */
+        let lastTap = { card: null, at: 0 };
+        let fling = 0;
         const local = (event) => {
             const box = element.getBoundingClientRect();
 
@@ -1024,7 +1230,7 @@ function GridPage({ close, place: wanted, focus }) {
         /** Where a dragged card goes: aligned with the cards near it in view, else on the grid's lines. */
         const aligned = (card, x, y) => {
             const others = boxes().filter((box) => box.id !== card && overlapping(box, viewOf(camera.current, size.current)));
-            const near = snapped({ x, y, w: CARD.w, h: CARD.h }, others, SNAP / camera.current.zoom);
+            const near = snapped({ x, y, ...geometry.current.model.sizeOf(card) }, others, SNAP / camera.current.zoom);
 
             return { x: Math.round(x + near.dx), y: Math.round(y + near.dy), guides: near.guides };
         };
@@ -1098,14 +1304,86 @@ function GridPage({ close, place: wanted, focus }) {
                         setDrag(null);
                         setGuides([]);
                         break;
-                    case "tap":
-                        // While a line is drawn, the card tapped is its other end.
+                    case "tap": {
+                        // While a line is drawn, the card tapped is its other end. A dot tapped starts one from its card.
+                        const at = performance.now();
+                        const twice = action.card !== null && lastTap.card === action.card && at - lastTap.at < 350;
+
+                        lastTap = { card: action.card, at };
+
                         if (action.card !== null && geometry.current.connecting !== null) {
                             void geometry.current.connectTo(action.card);
-                        } else if (action.card !== null) {
+                        } else if (action.port !== undefined) {
+                            geometry.current.startConnect(action.card);
+                        } else if (twice) {
+                            // A second tap opens it in the app, as a double click opens Kurowire's large card.
                             open(action.card);
+                        } else if (action.card !== null) {
+                            setSelected(action.card);
+
+                            // A card too small to read (zoomed out, or collapsed) comes near, its conversation showing.
+                            if (camera.current.zoom < nearZoom() || action.card.startsWith("n") === false && geometry.current.isCollapsed(action.card)) {
+                                goTo(action.card);
+                            }
+                        } else {
+                            setSelected(null);
                         }
 
+                        break;
+                    }
+                    case "scroll": {
+                        cancelAnimationFrame(fling);
+                        const talk = world.current?.querySelector(`[data-card="${CSS.escape(action.card)}"] .grid-talk`);
+
+                        if (talk) {
+                            talk.scrollTop -= action.dy / camera.current.zoom;
+                        }
+
+                        break;
+                    }
+                    case "fling": {
+                        // It goes on at the pace it was let go, slowing down, a few hundred milliseconds at most.
+                        const talk = world.current?.querySelector(`[data-card="${CSS.escape(action.card)}"] .grid-talk`);
+                        let speed = action.v / camera.current.zoom;
+                        let last = performance.now();
+                        const step = (now) => {
+                            const ms = now - last;
+
+                            last = now;
+                            speed *= 0.95 ** (ms / 16);
+
+                            if (!talk || Math.abs(speed) < 0.02 || reduced.matches) {
+                                fling = 0;
+
+                                return;
+                            }
+
+                            talk.scrollTop -= speed * ms;
+                            fling = requestAnimationFrame(step);
+                        };
+
+                        cancelAnimationFrame(fling);
+                        fling = requestAnimationFrame(step);
+                        break;
+                    }
+                    case "link":
+                        setDrawing({ from: action.card, side: action.side, to: toGrid(camera.current, { x: action.x, y: action.y }) });
+                        break;
+                    case "linked": {
+                        setDrawing(null);
+                        const box = element.getBoundingClientRect();
+                        const under = document.elementFromPoint(box.left + action.x, box.top + action.y)?.closest?.("[data-card]")?.dataset.card;
+
+                        if (under !== undefined && under !== action.card) {
+                            void geometry.current.connectTo(under, { from: action.card, replies: true });
+                        } else {
+                            setToast({ text: t("Let go on another card to join them") });
+                        }
+
+                        break;
+                    }
+                    case "unlink":
+                        setDrawing(null);
                         break;
                     case "hold":
                         if (geometry.current.steers) {
@@ -1122,12 +1400,29 @@ function GridPage({ close, place: wanted, focus }) {
                 return;
             }
 
-            // The page's own controls over the grid keep their presses.
-            if (event.target.closest?.(".grid-tools, .grid-top, .grid-panel, .grid-find, .grid-menu, .grid-toast, .grid-welcome, .grid-card-more, .grid-card-left, .grid-fold, .grid-answer, .grid-note-edit, .grid-line-label, .grid-connect")) {
+            // The page's own controls over the grid keep their presses, and so do a card's: its buttons, its message box,
+            // its rows, a link in its conversation.
+            if (
+                event.target.closest?.(
+                    ".grid-tools, .grid-toolbar, .grid-top, .grid-panel, .grid-find, .grid-menu, .grid-toast, .grid-welcome, .grid-card-more, .grid-head-button, .grid-head-fold, .grid-card-left, .grid-fold, .grid-answer, .grid-note-edit, .grid-line-label, .grid-connect, .grid-card-composer, .grid-cell-row, .grid-cell-foot, .grid-talk a, .grid-talk button",
+                )
+            ) {
+                return;
+            }
+
+            const panning = geometry.current.tool === "pan";
+            const inTalk = Boolean(event.target.closest?.(".grid-talk"));
+
+            // A mouse reads a conversation as a page: it selects its words, and its wheel scrolls it.
+            if (inTalk && !panning && event.pointerType === "mouse") {
+                setPopup(null);
+                setMenu(null);
+
                 return;
             }
 
             setPressMenu(null);
+            setPopup(null);
 
             // The middle button pans, never scrolls by itself.
             if (event.button === 1) {
@@ -1145,13 +1440,15 @@ function GridPage({ close, place: wanted, focus }) {
             }
 
             element.focus({ preventScroll: true });
-            const card = event.pointerType === "mouse" && event.button === 1 ? null : (event.target.closest?.("[data-card]")?.dataset.card ?? null);
+            // With the pan tool, every press moves the grid, on a card too.
+            const card = (event.pointerType === "mouse" && event.button === 1) || panning ? null : (event.target.closest?.("[data-card]")?.dataset.card ?? null);
+            const port = card === null ? null : (event.target.closest?.("[data-port]")?.dataset.port ?? null);
 
-            run(gestures.down({ id: event.pointerId, ...local(event), t: performance.now(), card, mouse: event.pointerType === "mouse" }));
+            run(gestures.down({ id: event.pointerId, ...local(event), t: performance.now(), card, mouse: event.pointerType === "mouse", scroll: inTalk && card !== null, port }));
             arm();
         };
         const move = (event) => {
-            run(gestures.move({ id: event.pointerId, ...local(event), t: performance.now() }));
+            run(gestures.move({ id: event.pointerId, ...local(event), t: event.timeStamp }));
             arm();
         };
         const up = (event) => {
@@ -1179,6 +1476,11 @@ function GridPage({ close, place: wanted, focus }) {
         };
         const wheel = (event) => {
             if (event.target.closest?.(".grid-panel, .grid-find, .grid-menu, .grid-note-edit")) {
+                return;
+            }
+
+            // A card's conversation and message box scroll as pages do, unless the pan tool is on or Ctrl zooms.
+            if (event.target.closest?.(".grid-talk, .grid-card-composer") && geometry.current.tool !== "pan" && !event.ctrlKey && !event.metaKey) {
                 return;
             }
 
@@ -1225,11 +1527,17 @@ function GridPage({ close, place: wanted, focus }) {
                 setFinding(true);
             } else if (event.key === "c" && !event.ctrlKey && !event.metaKey) {
                 collapse(!geometry.current.collapsed);
+            } else if (event.key === "v" && !event.ctrlKey && !event.metaKey) {
+                setTool("select");
+            } else if (event.key === "h" && !event.ctrlKey && !event.metaKey) {
+                setTool("pan");
             } else if (event.key === "T" && event.shiftKey && geometry.current.steers) {
                 tidy();
             } else if (event.key === "Escape") {
                 setConnecting(null);
                 setPressMenu(null);
+                setPopup(null);
+                setSelected(null);
             } else if (event.key === "z" && (event.ctrlKey || event.metaKey)) {
                 event.preventDefault();
                 geometry.current.undo?.();
@@ -1248,6 +1556,7 @@ function GridPage({ close, place: wanted, focus }) {
         return () => {
             clearTimeout(timer);
             cancelAnimationFrame(dragFrame);
+            cancelAnimationFrame(fling);
             element.removeEventListener("pointerdown", down);
             element.removeEventListener("pointermove", move);
             element.removeEventListener("pointerup", up);
@@ -1261,6 +1570,24 @@ function GridPage({ close, place: wanted, focus }) {
 
     geometry.current.undo = undoLast;
     geometry.current.connectTo = connectTo;
+    geometry.current.startConnect = startConnect;
+    geometry.current.forkCard = forkCard;
+    geometry.current.keepInView = keepInView;
+    /** A menu at a button (the toolbar's, a card's +): under it where there is room, else over it, within the stage. */
+    geometry.current.popupAt = (button, title, items) => {
+        const box = button.getBoundingClientRect();
+        const area = stage.current.getBoundingClientRect();
+        const tall = items.length * 48 + 8;
+        const below = box.bottom - area.top + 4;
+        const y = below + tall <= area.height - 8 ? below : box.top - area.top - 4 - tall;
+
+        setMenu(null);
+        setPopup({
+            title,
+            at: { x: Math.max(8, Math.min(box.left - area.left, area.width - 8 - 240)), y: Math.max(8, y) },
+            items: items.map((item) => ({ ...item, run: () => (setPopup(null), item.run()) })),
+        });
+    };
     geometry.current.menuRows = (id) => itemsOf(id).length;
 
     // ─── A message passing travels its line (heard with the view's other events, above) ───
@@ -1327,27 +1654,48 @@ function GridPage({ close, place: wanted, focus }) {
                 : `${t("Next in {time}", { time: pocket.formatDuration(Math.max(0, planned.next - serverNow())) })}${planned.count > 1 ? ` · ${planned.count}` : ""}`;
         const asks = entry.interview !== undefined;
 
-        return entry.kind === "session"
-            ? { id: card.id, spot, mood, role, fold: model.folds.get(entry.id), folded: folded.has(entry.id), schedule, asks, ...face }
-            : { id: card.id, spot, mood, role, asks, ...face };
+        return { id: card.id, session: entry.id, spot, mood, role, fold: model.folds.get(entry.id), folded: folded.has(entry.id), schedule, asks, ...face };
     });
-    const noteBoxes = model.noteIds.flatMap((id) => (spotOf(id) === undefined ? [] : [{ ...spotOf(id), w: CARD.w, h: CARD.h, id }]));
-    const moods = new Map(shown.map((card) => [card.id, card.mood]));
+    // Each session's subagents' cell (PP-712): a row for each, the first `CELL_ROWS`, the rest counted.
+    const cellsShown = model.cells.map((cell) => {
+        const rows = cell.members.slice(0, CELL_ROWS).map((entry) => {
+            const mood = moodOf(entry);
+            const step = stepOf(entry, now, toLocal);
+            const face = faceOf(entry, { mood, lines: lastLines, now, parent: entries.get(cell.lead) });
+
+            return { card: agentCard(entry.id), title: entry.title, mood, label: face.label, model: face.model, task: step?.text ?? entry.waitingFor ?? entry.asked ?? "", time: face.time, stuck: face.stuck };
+        });
+        const mood = cellMood(cell.members);
+
+        for (const entry of cell.members) {
+            const each = moodOf(entry);
+
+            if (each === "calls" || each === "works") {
+                counts[each] += 1;
+            }
+        }
+
+        return { id: cell.id, lead: cell.lead, spot: spotOf(cell.id), mood, label: moodWords(mood, true), rows, more: Math.max(0, cell.members.length - CELL_ROWS), goal: cell.members.at(-1)?.asked };
+    });
+    const noteBoxes = model.noteIds.flatMap((id) => (boxOf(id) === undefined ? [] : [boxOf(id)]));
+    const moods = new Map([...shown, ...cellsShown].map((card) => [card.id, card.mood]));
 
     geometry.current.moods = moods;
 
-    const allBoxes = shown.filter((card) => card.spot !== undefined).map((card) => ({ ...card.spot, w: CARD.w, h: CARD.h, mood: card.mood, id: card.id }));
+    const allBoxes = [...shown, ...cellsShown].filter((card) => card.spot !== undefined).map((card) => ({ ...boxOf(card.id), mood: card.mood }));
     // A line with work on it (either end at work, waiting on the other, or calling for you) is lit, and flows. Each turns
     // where it passes no other card, when it can.
     const obstacles = [...allBoxes, ...noteBoxes];
     const lines = model.lines.flatMap((line) => {
-        const route = routeOf(line, spotOf, obstacles.filter((box) => box.id !== line.from && box.id !== line.to));
+        const route = routeOf(line, boxOf, obstacles.filter((box) => box.id !== line.from && box.id !== line.to));
         // A drawn line has its newest message's words at its middle (PP-702): blue on its way, green answered.
         const label = labelOf(line, routes.messages);
         const live =
             label?.tone === "out" || ["works", "waits", "calls"].includes(moods.get(line.from)) || ["works", "waits", "calls"].includes(moods.get(line.to));
 
-        return route === undefined ? [] : [{ ...line, d: pathOf(route), live, label, mid: line.kind === "route" || line.kind === "note" ? midpointOf(route) : undefined }];
+        return route === undefined
+            ? []
+            : [{ ...line, d: pathOf(route), ends: [route[0], route.at(-1)], live, label, mid: line.kind === "route" || line.kind === "note" ? midpointOf(route) : undefined }];
     });
     const bounds = boundsOf(allBoxes);
     // The small map draws every card, with a card's room around them.
@@ -1366,7 +1714,9 @@ function GridPage({ close, place: wanted, focus }) {
         choices.push({ value: place, label: place === LOOSE ? t("No board") : t("Board {name}", { name: boardOf(place) }), detail: tn(0, "{n} session", "{n} sessions") });
     }
 
-    const menuTitle = menu === null ? undefined : menu.id.startsWith("n") ? (notes[menu.id]?.title ?? "") : byId.get(menu.id)?.entry.title;
+    const menuTitle = menu === null ? undefined : menu.id.startsWith("n") ? (notes[menu.id]?.title ?? "") : menu.id.startsWith("c") ? t("Subagents") : byId.get(menu.id)?.entry.title;
+    // The line being drawn from a card's dot, to the finger (PP-712).
+    const drawn = drawing === null || boxOf(drawing.from) === undefined ? null : pathOf([portOf(boxOf(drawing.from), drawing.side), drawing.to]);
     const openLine = dialog?.kind === "line" ? routes.lines.find((each) => each.id === dialog.line) : undefined;
     const held = routes.held.filter((id) => model.members.has(id));
 
@@ -1390,16 +1740,18 @@ function GridPage({ close, place: wanted, focus }) {
             </button>
         </header>
         <div
-            class=${`grid-stage ${collapsed ? "collapsed" : ""}`}
+            class="grid-stage"
             ref=${stage}
             tabindex="0"
             data-part="grid-stage"
+            data-tool=${tool}
             aria-label=${t("Sessions as cards: drag to move around, pinch or Ctrl and the wheel to zoom, hold a card to move it")}
         >
             <div class="grid-dots" ref=${dots} aria-hidden="true"></div>
             <div class="grid-world" ref=${world}>
                 <svg class="grid-lines" aria-hidden="true">
                     ${lines.map((line) => html`<path key=${line.id} data-line=${line.id} class=${`grid-line ${line.kind} ${line.live ? "live" : ""}`} d=${line.d} />`)}
+                    ${lines.map((line) => line.ends.map((end, index) => html`<circle key=${`${line.id}-${index}`} class=${`grid-line-end ${line.live ? "live" : ""}`} cx=${end.x} cy=${end.y} r="4" />`))}
                     ${guides.map(
                         (guide, index) => html`<line
                             key=${`guide-${index}`}
@@ -1410,12 +1762,18 @@ function GridPage({ close, place: wanted, focus }) {
                             y2=${guide.axis === "x" ? guide.to : guide.at}
                         />`,
                     )}
+                    ${drawn !== null && html`<path class="grid-line drawing" d=${drawn} />`}
                 </svg>
-                ${shown.map((card) =>
-                    cardNode({
+                ${shown.map((card) => {
+                    const size = model.sizeOf(card.id);
+
+                    return cardNode({
                         id: card.id,
+                        session: card.session,
                         x: card.spot?.x ?? 0,
                         y: card.spot?.y ?? 0,
+                        w: size.w,
+                        h: size.h,
                         mood: card.mood,
                         label: card.label,
                         title: card.title,
@@ -1423,6 +1781,8 @@ function GridPage({ close, place: wanted, focus }) {
                         model: card.model,
                         maker: card.maker,
                         role: card.role,
+                        badges: card.badges,
+                        badgesKey: card.badges.join("|"),
                         last: card.last,
                         job: card.job,
                         step: card.step,
@@ -1430,7 +1790,10 @@ function GridPage({ close, place: wanted, focus }) {
                         time: card.time,
                         left: card.left,
                         leftLabel: card.leftLabel,
-                        collapsed,
+                        collapsed: isCollapsed(card.id),
+                        selected: selected === card.id,
+                        talking: talking.has(card.id),
+                        steers,
                         fold: card.fold === undefined ? undefined : `${card.fold.count}:${card.fold.works}:${card.fold.calls}:${card.fold.hurt}`,
                         folds: card.fold,
                         folded: card.folded,
@@ -1438,11 +1801,45 @@ function GridPage({ close, place: wanted, focus }) {
                         schedule: card.schedule,
                         asks: card.asks,
                         open,
-                        onMore: steers || card.fold !== undefined || card.asks ? onMore : undefined,
+                        onMore,
                         onFold,
                         onAnswer: answer,
-                    }),
-                )}
+                        onCollapse: toggleCard,
+                        onSend,
+                        onAdd,
+                        onFocus,
+                        drafts,
+                    });
+                })}
+                ${cellsShown.map((cell) => {
+                    const size = model.sizeOf(cell.id);
+
+                    return cardNode({
+                        cell: true,
+                        id: cell.id,
+                        lead: cell.lead,
+                        leadTitle: titleOfId(cell.lead),
+                        x: cell.spot?.x ?? 0,
+                        y: cell.spot?.y ?? 0,
+                        w: size.w,
+                        h: size.h,
+                        mood: cell.mood,
+                        label: cell.label,
+                        rows: cell.rows,
+                        rowsKey: JSON.stringify(cell.rows),
+                        more: cell.more,
+                        goal: cell.goal,
+                        selected: selected === cell.id,
+                        lifted: drag?.card === cell.id,
+                        steers,
+                        talking: talking.has(cell.id),
+                        onRow: onMore,
+                        onMore,
+                        onNewAgent,
+                        onMessage,
+                        onFold,
+                    });
+                })}
                 ${model.noteIds.map((id) => {
                     const spot = spotOf(id);
 
@@ -1604,7 +2001,45 @@ function GridPage({ close, place: wanted, focus }) {
                     onClose=${() => setAdding(false)}
                 />`
             }
+            ${popup !== null && html`<${CardMenu} at=${popup.at} title=${popup.title} items=${popup.items} onClose=${() => setPopup(null)} />`}
             ${toast !== null && html`<${Toast} text=${toast.text} onUndo=${toast.undo} action=${toast.action} onClose=${() => setToast(null)} />`}
+            ${
+                view !== null &&
+                html`<${Toolbar}
+                    tool=${tool}
+                    steers=${steers}
+                    linking=${connecting !== null}
+                    canLayout=${shown.length + cellsShown.length > 1}
+                    onTool=${setTool}
+                    onAgent=${() => setDialog({ kind: "new", point: pointOf() })}
+                    onAgentMenu=${(button) =>
+                        geometry.current.popupAt(button, t("Agent"), [
+                            { label: t("New session…"), small: t("in the middle of the view"), part: "grid-new-here", run: () => setDialog({ kind: "new", point: pointOf() }) },
+                            { label: t("Add sessions you have…"), part: "grid-add-open-menu", run: () => setAdding(true) },
+                            ...(selected?.startsWith("s") && byId.has(selected)
+                                ? [
+                                      { label: t("New subagent of {title}…", { title: titleOfId(selected.slice(1)) }), part: "grid-subagent-open", run: () => setDialog({ kind: "subagent", id: Number(selected.slice(1)) }) },
+                                      { label: t("Fork {title}", { title: titleOfId(selected.slice(1)) }), part: "grid-fork", run: () => void forkCard(selected) },
+                                  ]
+                                : []),
+                        ])}
+                    onNote=${() => void noteAt(pointOf())}
+                    onLink=${() =>
+                        connecting !== null
+                            ? setConnecting(null)
+                            : selected !== null && (selected.startsWith("s") || selected.startsWith("n"))
+                              ? startConnect(selected)
+                              : setToast({ text: t("Press a card first, or drag from a dot on its edge to another card") })}
+                    onLayout=${tidy}
+                    onMore=${(button) =>
+                        geometry.current.popupAt(button, t("More"), [
+                            { label: collapsed ? t("Open every card") : t("Collapse every card"), small: "C", part: "grid-collapse-menu", run: () => collapse(!collapsed) },
+                            { label: t("Show every card"), small: "Shift+1", part: "grid-fit-menu", run: fit },
+                            { label: t("Find a card"), small: "/", part: "grid-find-menu", run: () => setFinding(true) },
+                            ...(steers ? [{ label: t("Add sessions you have…"), part: "grid-add-open-menu", run: () => setAdding(true) }] : []),
+                        ])}
+                />`
+            }
             <div class="grid-tools" data-part="grid-tools">
                 ${
                     frameOf !== null &&
@@ -1640,12 +2075,6 @@ function GridPage({ close, place: wanted, focus }) {
                     >
                         <${Icon} name="compact" size=${18} />
                     </button>
-                    ${
-                        steers &&
-                        html`<button class="icon-button" data-part="grid-tidy" title=${t("Tidy up the grid (Shift+T)")} aria-label=${t("Tidy up the grid")} disabled=${shown.length < 2} onClick=${tidy}>
-                            <${Icon} name="sparkle" size=${18} />
-                        </button>`
-                    }
                     <button class="icon-button" title=${t("Zoom out")} aria-label=${t("Zoom out")} onClick=${() => zoomBy(1 / 1.25)}><${Icon} name="minus" size=${18} /></button>
                     <span class="grid-zoom-words" ref=${zoomWords} aria-live="off"></span>
                     <button class="icon-button" title=${t("Zoom in")} aria-label=${t("Zoom in")} onClick=${() => zoomBy(1.25)}><${Icon} name="plus" size=${18} /></button>
@@ -1688,8 +2117,13 @@ function askLines(ids, setLines) {
 }
 
 /** The route of a line between two cards, at right angles (`elbowBetween`); undefined when one is not placed or they overlap. */
-function routeOf(line, spotOf, others = []) {
-    const [a, b] = [spotOf(line.from), spotOf(line.to)];
+function routeOf(line, boxOf, others = []) {
+    const [a, b] = [boxOf(line.from), boxOf(line.to)];
 
-    return a === undefined || b === undefined ? undefined : elbowBetween({ ...a, w: CARD.w, h: CARD.h }, { ...b, w: CARD.w, h: CARD.h }, others);
+    return a === undefined || b === undefined ? undefined : elbowBetween(a, b, others);
+}
+
+/** Where a card's dot on `side` is: the middle of that side, where lines leave it (PP-712). */
+function portOf(box, side) {
+    return side === "left" ? { x: box.x, y: box.y + box.h / 2 } : side === "right" ? { x: box.x + box.w, y: box.y + box.h / 2 } : side === "top" ? { x: box.x + box.w / 2, y: box.y } : { x: box.x + box.w / 2, y: box.y + box.h };
 }

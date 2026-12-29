@@ -995,6 +995,126 @@ export function peekLines(
     return lines.slice(-count);
 }
 
+// ─── A session's conversation in a card (PP-712) ────────────────────────────────
+
+/**
+ * One item of a session's conversation as a drop-in shows it in a card (the Grid's large cards, `pocket.useTalk`): what
+ * a person wrote, what Pi wrote (Markdown), how many steps (tool calls) Pi took between them, and what happened (stopped,
+ * failed, compacted). `at`: the server's time. A text longer than `TALK_TEXT` is cut, with `clipped`.
+ */
+export type TalkItem =
+    | { id: number; kind: "user"; text: string; at?: number; from?: string; clipped?: true }
+    | { id: number; kind: "assistant"; text: string; at?: number; clipped?: true }
+    | { id: number; kind: "steps"; count: number; at?: number }
+    | { id: number; kind: "event"; text: string; error?: true; at?: number };
+
+/** What Pi writes now, as it writes it: its words so far, and the steps of this message. */
+export type TalkLive = { busy: boolean; text?: string; steps: number };
+
+/**
+ * How much of a conversation a card gets: the newest items, each text cut at `TALK_TEXT`, all of them within
+ * `TALK_BYTES`, read from at most `TALK_ENTRIES` entries from the end. A card is glanced at; the session opens for more.
+ */
+export const TALK_ITEMS = 30;
+export const TALK_TEXT = 2000;
+export const TALK_BYTES = 24_000;
+export const TALK_ENTRIES = 400;
+
+const cut = (text: string): { text: string; clipped?: true } => (text.length > TALK_TEXT ? { text: `${text.slice(0, TALK_TEXT - 1)}…`, clipped: true } : { text });
+
+/**
+ * A session's newest items as a card shows them. `entries`: its newest projected entries, oldest first; `whole`: they
+ * reach its first entry, so the card can say where it starts. Answers the items, whether they start the conversation, and
+ * what Pi writes now.
+ */
+export function talkOf(entries: readonly ClientEntry[], live: ClientLive, whole: boolean): { items: TalkItem[]; start: boolean; live: TalkLive } {
+    const items: TalkItem[] = [];
+    const steps = (id: number, count: number, at?: number) => {
+        const last = items.at(-1);
+
+        if (last?.kind === "steps") {
+            last.count += count;
+        } else {
+            items.push({ id, kind: "steps", count, ...(at === undefined ? {} : { at }) });
+        }
+    };
+
+    for (const entry of entries) {
+        switch (entry.kind) {
+            case "user": {
+                const text = entryText(entry).trim();
+
+                if (text !== "" || entry.images > 0) {
+                    items.push({
+                        id: entry.id,
+                        kind: "user",
+                        ...cut(text === "" ? "(attachments)" : text),
+                        ...(entry.at === undefined ? {} : { at: entry.at }),
+                        ...(entry.from === undefined ? {} : { from: entry.from }),
+                    });
+                }
+
+                break;
+            }
+            case "assistant": {
+                const text = entry.blocks
+                    .flatMap((block) => (block.type === "text" && block.text.trim() !== "" ? [block.text.trim()] : []))
+                    .join("\n\n");
+                const calls = entry.blocks.filter((block) => block.type === "toolCall").length;
+
+                if (text !== "") {
+                    items.push({ id: entry.id, kind: "assistant", ...cut(text), ...(entry.at === undefined ? {} : { at: entry.at }) });
+                }
+
+                if (calls > 0) {
+                    steps(entry.id, calls, entry.at);
+                }
+
+                if (entry.stopReason === "aborted") {
+                    items.push({ id: entry.id, kind: "event", text: "Stopped" });
+                } else if (entry.error !== undefined) {
+                    items.push({ id: entry.id, kind: "event", text: snippet(entry.error, PEEK_TEXT), error: true });
+                }
+
+                break;
+            }
+            case "compaction":
+                items.push({ id: entry.id, kind: "event", text: "Context compacted" });
+                break;
+            case "reset":
+                items.push({ id: entry.id, kind: "event", text: "Context cleared" });
+                break;
+            default:
+                break;
+        }
+    }
+
+    let kept = items.slice(-TALK_ITEMS);
+    let bytes = 0;
+
+    for (let index = kept.length - 1; index >= 0; index--) {
+        bytes += JSON.stringify(kept[index]).length;
+
+        if (bytes > TALK_BYTES && index < kept.length - 1) {
+            kept = kept.slice(index + 1);
+            break;
+        }
+    }
+
+    const message = live.generation?.message?.blocks ?? [];
+    const writing = message.flatMap((block) => (block.type === "text" && block.text.trim() !== "" ? [block.text.trim()] : [])).join("\n\n");
+
+    return {
+        items: kept,
+        start: whole && kept.length === items.length,
+        live: {
+            busy: live.busy,
+            ...(writing === "" ? {} : { text: cut(writing).text }),
+            steps: message.filter((block) => block.type === "toolCall").length,
+        },
+    };
+}
+
 /** A wait for a limit as a tab gets it: no gate key, and no provider's own text, which names the sign-in. */
 export function projectLimit(wait: WaitView, providerName: string): ClientLimit {
     return {

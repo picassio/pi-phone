@@ -6,11 +6,26 @@ export const ZOOM_MIN = 0.15;
 export const ZOOM_MAX = 2;
 /** Below this zoom a card shows its glance from far away: Kuro and its title, in letters still large enough to read. */
 export const FAR = 0.5;
+/**
+ * From this zoom up an open card shows its conversation and its message box (PP-712, Kurowire's large cards); below it,
+ * down to `FAR`, the compact card (PP-701's) in letters as large as at 100 %. A phone needs more: its cards fill the screen.
+ */
+export const NEAR = 0.6;
+export const NEAR_PHONE = 0.8;
 
 /** The grid's unit: cards stand on its lines. */
 export const UNIT = 20;
-/** A card's size, in grid units. */
-export const CARD = { w: 240, h: 140 };
+/** An agent's card, open (PP-712: Kurowire's, about 400 by 500 at 100 %), in grid units. */
+export const CARD = { w: 400, h: 500 };
+/** An agent's card collapsed (Kurowire's `SMALL`): it says the job, not the words, at the same top left. */
+export const SMALL = { w: 300, h: 140 };
+/** A note's card (PP-702). */
+export const NOTE = { w: 240, h: 140 };
+/** How many of a cell's members have rows; the rest are counted under them. */
+export const CELL_ROWS = 6;
+
+/** A cell's card (PP-712): a session's subagents, a row each (`CELL_ROWS` at most, the rest counted), its head, goal and foot. */
+export const cellSize = (members) => ({ w: 360, h: 160 + Math.min(members, CELL_ROWS) * 52 + (members > CELL_ROWS ? 24 : 0) });
 /** The room kept between cards placed by themselves. */
 export const GAP = { x: 60, y: 40 };
 
@@ -301,7 +316,7 @@ export function tidied(boxes, links, gap = { x: 100, y: 40 }) {
     }
 
     let [x, y, tallest] = [origin.x, top, 0];
-    const width = Math.max(origin.w, 4 * (CARD.w + gap.x));
+    const width = Math.max(origin.w, 4 * (Math.max(...boxes.map((box) => box.w)) + gap.x));
 
     for (const box of boxes.filter((each) => !at.has(each.id))) {
         if (x > origin.x && x + box.w > origin.x + width) {
@@ -344,7 +359,8 @@ export const allWithin = (boxes, view) =>
  * out and down before up: children stand in a column to the right of what they hang from.
  */
 function* around(near, size) {
-    const [stepX, stepY] = [size.w + GAP.x, size.h + GAP.y];
+    // Steps as large as the larger of the two, so a small card never lands on the large one it hangs from.
+    const [stepX, stepY] = [Math.max(size.w, near.w ?? 0) + GAP.x, Math.max(size.h, near.h ?? 0) + GAP.y];
 
     for (let ring = 1; ring <= 12; ring++) {
         const spots = [];
@@ -405,19 +421,20 @@ export function spotLoose(taken, size = CARD) {
 /**
  * Where each card stands: where the person put it (`kept`, by card id), else near the card it hangs from (`parentOf`:
  * its parent's id, placed first), else in a row under the rest. Answers every card's spot, and which of them were
- * placed now (to keep, so they stay where they first showed).
+ * placed now (to keep, so they stay where they first showed). `size`: every card's, or a function of the card.
  */
 export function placeCards(cards, kept, parentOf = () => undefined, size = CARD) {
     const at = new Map();
     const taken = [];
     const placedNow = [];
+    const sizeOf = typeof size === "function" ? size : () => size;
 
     for (const card of cards) {
         const spot = kept[card.id];
 
         if (spot !== undefined) {
             at.set(card.id, { x: spot.x, y: spot.y });
-            taken.push({ x: spot.x, y: spot.y, w: size.w, h: size.h });
+            taken.push({ x: spot.x, y: spot.y, ...sizeOf(card) });
         }
     }
 
@@ -428,12 +445,13 @@ export function placeCards(cards, kept, parentOf = () => undefined, size = CARD)
         }
 
         const parent = parentOf(card);
+        const own = sizeOf(card);
         // A parent first, so its children stand by it; a loop of parents (never meant to happen) stops at the depth.
-        const near = parent !== undefined && byId.has(parent) && depth < 16 ? place(byId.get(parent), depth + 1) : undefined;
-        const spot = near === undefined ? spotLoose(taken, size) : spotNear(near, taken, size);
+        const near = parent !== undefined && byId.has(parent) && depth < 16 ? { ...place(byId.get(parent), depth + 1), ...sizeOf(byId.get(parent)) } : undefined;
+        const spot = near === undefined ? spotLoose(taken, own) : spotNear(near, taken, own);
 
         at.set(card.id, spot);
-        taken.push({ ...spot, w: size.w, h: size.h });
+        taken.push({ ...spot, ...own });
         placedNow.push(card.id);
 
         return spot;

@@ -1073,6 +1073,18 @@ export function onComputerFrame(listener) {
     return () => computerFrameListeners.delete(listener);
 }
 
+const talkListeners = new Set();
+
+/**
+ * Hear sessions' conversations as cards show them (`talks.js`, PP-712): they skip the store, which would redraw the app
+ * each second a card's session writes.
+ */
+export function onTalk(listener) {
+    talkListeners.add(listener);
+
+    return () => talkListeners.delete(listener);
+}
+
 /** Hear Pi's browser's frames (`browser-panel.js`): they skip the store, which would redraw the app with each one. */
 export function onBrowserFrame(listener) {
     browserFrameListeners.add(listener);
@@ -1218,6 +1230,12 @@ const handlers = {
     // Another session as its peek tile shows it (`peeks.js`): kept after it scrolls away, as the tile's last look.
     peek: (data) =>
         store.set((state) => ({ peeks: { ...state.peeks, [data.conversationId]: data } })),
+    // A session's conversation as a card shows it (`talks.js`).
+    talk: (data) => {
+        for (const listener of talkListeners) {
+            listener(data);
+        }
+    },
     users: (users) => setChanged({ users: keptEach(store.state.users, users) }),
     // Pi's lessons changed somewhere: a Memory sheet or menu that shows them fetches them again (`sheets/memory.js`).
     memory: () => store.set((state) => ({ memoryRev: (state.memoryRev ?? 0) + 1 })),

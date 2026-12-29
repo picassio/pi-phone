@@ -348,6 +348,8 @@ const LIMIT_WAIT_CHOICES = [0, 1, 6, 12, 24];
  * there, each row asking for its own as the tiles do.
  */
 export const MAX_PEEKS = 20;
+/** The most conversations a tab shows in cards at once (PP-712): those in sight, near enough to read. */
+export const MAX_TALKS = 12;
 /**
  * How a run that failed leaves its messages: the model or its provider answered with an error, no model was there to
  * ask, the run broke, or the server stopped while the model answered and no retry was left (`interrupted`, since Pi
@@ -3906,6 +3908,12 @@ export class PocketApp {
 
         client.peeks = undefined;
 
+        for (const id of client.talks ?? []) {
+            this.#untalk(client, id);
+        }
+
+        client.talks = undefined;
+
         if (!this.#online(client.user.id)) {
             this.#peopleChanged(client.user.id);
         }
@@ -4018,6 +4026,84 @@ export class PocketApp {
         void this.#rooms.get(id)?.then(
             (room) => {
                 if (room.peekers.delete(client)) {
+                    this.releaseRoom(room);
+                }
+            },
+            () => {},
+        );
+    }
+
+    /**
+     * The sessions whose conversation a connection shows in cards on its screen now (PP-712: the Grid's large cards,
+     * `pocket.useTalk`). Each gets `talk` updates (its newest items, and what Pi writes now) while it stays there, at the
+     * pace of peek tiles; the rest stop, and their views close as they do when the last tab leaves. As `setPeeks`, with a
+     * list of its own: sessions and subagents this person may see, at most `MAX_TALKS`.
+     */
+    setTalks(user: User, connection: string, ids: readonly ConversationId[], seq?: number): void {
+        const wanted = new Set(
+            ids.filter((id) => this.#sessions[String(this.rootOf(id))] !== undefined && this.canSee(user, id)).slice(0, MAX_TALKS),
+        );
+
+        for (const client of this.#clients) {
+            if (client.user.id !== user.id || client.connection !== connection) {
+                continue;
+            }
+
+            if (seq !== undefined) {
+                if (seq <= (client.talkSeq ?? -Infinity)) {
+                    continue;
+                }
+
+                client.talkSeq = seq;
+            }
+
+            const had = client.talks ?? new Set<ConversationId>();
+
+            client.talks = new Set(wanted);
+
+            for (const id of had) {
+                if (!wanted.has(id)) {
+                    this.#untalk(client, id);
+                }
+            }
+
+            for (const id of wanted) {
+                if (!had.has(id)) {
+                    void this.#talk(client, id);
+                }
+            }
+        }
+    }
+
+    async #talk(client: Client, id: ConversationId): Promise<void> {
+        let room: Room;
+
+        try {
+            room = await this.room(id);
+        } catch {
+            // A session that is gone has nothing to show.
+            return;
+        }
+
+        if (!this.#clients.has(client) || client.talks?.has(id) !== true) {
+            this.releaseRoom(room);
+
+            return;
+        }
+
+        if (room.talkers.has(client)) {
+            return;
+        }
+
+        room.keepOpen();
+        room.talkers.add(client);
+        room.pushTalk(client);
+    }
+
+    #untalk(client: Client, id: ConversationId): void {
+        void this.#rooms.get(id)?.then(
+            (room) => {
+                if (room.talkers.delete(client)) {
                     this.releaseRoom(room);
                 }
             },
@@ -6804,7 +6890,7 @@ export class PocketApp {
 
     /** Close a room shortly after its last tab (or peek tile) left, unless one comes back first. */
     releaseRoom(room: Room): void {
-        if (room.clients.size === 0 && room.peekers.size === 0) {
+        if (room.clients.size === 0 && room.peekers.size === 0 && room.talkers.size === 0) {
             room.closeLater(() => this.#rooms.delete(room.id));
         }
     }
@@ -6954,6 +7040,8 @@ export class PocketApp {
                 refreshModels: user.role === "owner",
                 // Tells the web app this server sends peek tiles (`POST /api/peeks`, `peek` events).
                 peeks: true,
+                // Conversations shown in cards (`POST /api/talks`, `talk` events; PP-712).
+                talks: true,
                 // This server's clock: peek tiles compare the browser's looks with when runs ended here.
                 now: Date.now(),
                 // Collaboration features: 2 adds roles, take turns, reactions, pins, notes, mentions, and push.
