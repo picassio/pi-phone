@@ -6,6 +6,7 @@
 // row for each. Dots on a card's edges draw lines from it. The toolbar at the foot of the grid. Each draws what it is
 // given; the page (`page.js`) holds the state and does the work.
 import { kuroOf } from "./kuro.js";
+import { countWork } from "./work.js";
 
 /** Glyphs the app's icons do not have, drawn as they are: 24 by 24, in the current colour. */
 const GLYPHS = {
@@ -58,9 +59,12 @@ export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
      * theirs (the page decides), and only the newest items come.
      */
     function Talk({ session }) {
+        countWork("talk");
         const talk = pocket.useTalk(session);
         const box = useRef(null);
         const atEnd = useRef(true);
+        /** Each item's element, made once (PP-715): an item that did not change is the same object, and is not drawn again. */
+        const [made] = useState(() => new WeakMap());
 
         useLayoutEffect(() => {
             if (atEnd.current && box.current !== null) {
@@ -86,36 +90,52 @@ export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
         >
             <p class="grid-talk-start">${start ? t("Start of conversation") : t("Earlier messages are in the session")}</p>
             ${items.map((item) => {
-                switch (item.kind) {
-                    case "user":
-                        return html`<div key=${item.id} class="grid-msg grid-msg-you" data-part="grid-msg-user">
-                            <div class="grid-msg-bubble">
-                                <span class="grid-msg-text">${item.text}</span>
-                                <time class="grid-msg-time">${clockOf(item.at)}</time>
-                            </div>
-                        </div>`;
-                    case "assistant":
-                        return html`<div key=${item.id} class="grid-msg grid-msg-pi" data-part="grid-msg-pi">
-                            <${Markdown} text=${item.text} class="grid-msg-md" conversationId=${session} />
-                            <div class="grid-msg-foot">
-                                <button class="icon-button grid-msg-copy" data-part="grid-msg-copy" title=${t("Copy")} aria-label=${t("Copy")} onClick=${() => copy(item.text)}>
-                                    <${Icon} name="copy" size=${14} />
-                                </button>
-                                <time class="grid-msg-time">${clockOf(item.at)}</time>
-                            </div>
-                        </div>`;
-                    case "steps":
-                        return html`<p key=${`steps-${item.id}`} class="grid-msg-steps">${tn(item.count, "{n} step", "{n} steps")}</p>`;
-                    default:
-                        return html`<p key=${`event-${item.id}`} class=${`grid-msg-event ${item.error ? "error" : ""}`}>${eventWords(item.text)}</p>`;
+                let node = made.get(item);
+
+                if (node === undefined) {
+                    node = html`<${TalkItem} key=${`${item.kind}-${item.id}`} item=${item} session=${session} />`;
+                    made.set(item, node);
                 }
+
+                return node;
             })}
             ${
                 live.text !== undefined
-                    ? html`<div class="grid-msg grid-msg-pi" data-part="grid-msg-live"><${Markdown} text=${live.text} class="grid-msg-md" cache=${false} conversationId=${session} /></div>`
+                    ? (countWork("markdown.live"), html`<div class="grid-msg grid-msg-pi" data-part="grid-msg-live"><${Markdown} text=${live.text} class="grid-msg-md" cache=${false} conversationId=${session} /></div>`)
                     : live.busy && html`<p class="grid-msg-steps working">${live.steps > 0 ? tn(live.steps, "Working… {n} step", "Working… {n} steps") : t("Working…")}</p>`
             }
         </div>`;
+    }
+
+    /** One item of a card's conversation: what a person or Pi wrote, with its time; Pi's steps; what happened. */
+    function TalkItem({ item, session }) {
+        countWork("talk.item");
+
+        switch (item.kind) {
+            case "user":
+                return html`<div class="grid-msg grid-msg-you" data-part="grid-msg-user">
+                    <div class="grid-msg-bubble">
+                        <span class="grid-msg-text">${item.text}</span>
+                        <time class="grid-msg-time">${clockOf(item.at)}</time>
+                    </div>
+                </div>`;
+            case "assistant":
+                countWork("markdown");
+
+                return html`<div class="grid-msg grid-msg-pi" data-part="grid-msg-pi">
+                    <${Markdown} text=${item.text} class="grid-msg-md" conversationId=${session} />
+                    <div class="grid-msg-foot">
+                        <button class="icon-button grid-msg-copy" data-part="grid-msg-copy" title=${t("Copy")} aria-label=${t("Copy")} onClick=${() => copy(item.text)}>
+                            <${Icon} name="copy" size=${14} />
+                        </button>
+                        <time class="grid-msg-time">${clockOf(item.at)}</time>
+                    </div>
+                </div>`;
+            case "steps":
+                return html`<p class="grid-msg-steps">${tn(item.count, "{n} step", "{n} steps")}</p>`;
+            default:
+                return html`<p class=${`grid-msg-event ${item.error ? "error" : ""}`}>${eventWords(item.text)}</p>`;
+        }
     }
 
     /**
@@ -237,6 +257,7 @@ export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
      * glance. `onMore` opens its menu, `onFold` folds its subagents' cell, `onCollapse` collapses or opens it.
      */
     function AgentCard(props) {
+        countWork("card");
         const {
             id,
             session,
@@ -371,6 +392,7 @@ export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
      * press opens its menu), and what can be done: a new subagent, a message to the lead, fold them behind it.
      */
     function CellCard({ id, lead, leadTitle, x, y, w, h, mood, label, pill, rows, more, goal, selected, lifted, steers, talking, onRow, onMore, onNewAgent, onMessage, onFold }) {
+        countWork("card");
         const said = pocket.useTalk(talking ? lead : null);
         const asked = said?.items.findLast((item) => item.kind === "user")?.text ?? goal;
         const count = rows.length + more;

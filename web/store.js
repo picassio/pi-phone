@@ -1289,9 +1289,10 @@ const handlers = {
  * leaves it out. 3: it takes the message being written as what changed (`mergeLive`). The server sends a tab below 3 the
  * whole message with each update, and one whose code names none (as a tab asleep through an update keeps) the queue too.
  * 4: it takes a long session's first view in parts, newest first (`more` says how many older entries are still to come,
- * PP-607); the server sends a tab below 4 its first view whole.
+ * PP-607); the server sends a tab below 4 its first view whole. 5: it takes a card's conversation (`talks.js`), after
+ * the first whole, as what changed (Chord's delta ops, PP-715); the server sends a tab below 5 its items whole.
  */
-const PROTOCOL = 4;
+const PROTOCOL = 5;
 const TRANSPORT_KEY = "pocket.transport";
 const local = /^(localhost|127\.\d+\.\d+\.\d+|\[::1\])$/.test(location.hostname);
 /** After an event stream stalls on this address, poll for a day, then try the stream again: one slow start is not forever. */

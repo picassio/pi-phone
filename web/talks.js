@@ -3,6 +3,10 @@
 // (`POST /api/talks`, as peek tiles do with theirs), and each gets `talk` events: its newest items (what a person and Pi
 // wrote, with times, Pi's steps between them) and what Pi writes now, at most once a second, the items only when they
 // changed. A hidden tab wants none until it shows again. What a card last got stays for when it comes back into sight.
+//
+// After the first whole, an update is what changed (PP-715): Chord's delta ops, applied with `applyImmutable`, so what
+// did not change keeps its objects (a card's items it had are the same objects, and are not drawn again).
+import { applyImmutable } from "@earendil-works/chord/delta";
 import { useEffect, useState } from "preact/hooks";
 import { api, onTalk, store } from "./store.js";
 
@@ -17,6 +21,8 @@ const KEEP = 40;
 
 /** How many cards want each session now. */
 const wanted = new Map();
+/** The sessions the server was last told this tab wants: it may still send what changed in them, so they are kept. */
+let told = new Set();
 /** Each session's conversation as last heard. */
 const talks = new Map();
 /** Who hears each session's. */
@@ -30,12 +36,12 @@ let failures = 0;
 onTalk((data) => {
     const id = Number(data.conversationId);
     const was = talks.get(id);
-    // An update without items keeps the items it had: only what Pi writes now changed.
-    const next = data.items === undefined ? (was === undefined ? undefined : { ...was, live: data.live }) : { items: data.items, start: data.start === true, live: data.live };
-
-    if (next === undefined) {
-        return;
+    // What changed, on what it had (it keeps every session the server may send changes of); or the whole conversation.
+    if (data.ops !== undefined && was === undefined) {
+        throw new Error(`What changed in session ${id}'s conversation came before the conversation itself.`);
     }
+
+    const next = data.ops !== undefined ? applyImmutable(was, data.ops) : { items: data.items, start: data.start === true, live: data.live };
 
     talks.delete(id);
     talks.set(id, next);
@@ -45,7 +51,7 @@ onTalk((data) => {
             break;
         }
 
-        if (!wanted.has(old)) {
+        if (!wanted.has(old) && !told.has(old)) {
             talks.delete(old);
         }
     }
@@ -84,9 +90,15 @@ function send() {
     }
 
     sentKey = key;
+    // Changes of those told before may still come until the server has the new list: both are kept meanwhile.
+    told = new Set([...told, ...list]);
     api("talks", { connection: streamId, seq: ++seq, ids: list }).then(
         () => {
             failures = 0;
+
+            if (sentKey === key) {
+                told = new Set(list);
+            }
         },
         () => {
             sentKey = null;

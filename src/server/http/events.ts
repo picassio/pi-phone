@@ -10,6 +10,7 @@ import type { Client } from "../room.ts";
 import { accepted, streamCompressor } from "./compress.ts";
 import { conversationId, json } from "./io.ts";
 import { loopLabel } from "../loop-watch.ts";
+import { encodeEvent } from "../work.ts";
 
 /** How long a poll waits for events before answering empty, and how long an unpolled session lives. */
 const POLL_HOLD_MS = 25_000;
@@ -146,9 +147,9 @@ export function createEventStreams(app: PocketApp) {
             return true;
         };
 
-        const client = newClient(url, user, (event, data) => {
+        const client = newClient(url, user, (event, data, json) => {
             if (keepsUp()) {
-                write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+                write(`event: ${event}\ndata: ${json ?? encodeEvent(event, data)}\n\n`);
             }
         }, request, deviceId);
 
@@ -311,11 +312,11 @@ export function createEventStreams(app: PocketApp) {
                 expiry: undefined,
             };
 
-            created.client = newClient(url, user, (event, data) => {
+            created.client = newClient(url, user, (event, data, json) => {
                 let size = 0;
 
                 try {
-                    size = Buffer.byteLength(JSON.stringify(data ?? null) ?? "null");
+                    size = Buffer.byteLength(json ?? encodeEvent(event, data ?? null) ?? "null");
                 } catch {
                     // Not JSON: its answer would fail as it is, and it weighs nothing here.
                 }

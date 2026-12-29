@@ -69,7 +69,8 @@ newest loaded wins, and `extension_inspect` says whose shows. Setting `--o-*` re
   kind: "user" | "assistant" | "steps" | "event", text?, count?, at?, from?, clipped? }` (Pi's words as Markdown, `at`
   the server's time, `steps` how many tool calls between); `start` says they begin the conversation; `live` is `{ busy,
   text?, steps }`, what Pi writes now. Updates come at most once a second. At most 12 at once in a tab: call it only for
-  what is on screen.
+  what is on screen. Each update is a new object, but the items that did not change are the same objects as before:
+  keep an item's element by the item (a `WeakMap`) and it is not drawn again.
 - `pocket.useDictation(boxRef, onText)` and `pocket.MicButton({ dictation })`: dictation into your own textarea, as the
   message box's mic does it; the button shows only where the browser can dictate and Menu › Dictation shows the mic.
 - `pocket.serverNow()`: the server's clock now, in milliseconds: times from `host.sessions` are the server's.
