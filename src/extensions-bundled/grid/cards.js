@@ -88,14 +88,14 @@ export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
             ${items.map((item) => {
                 switch (item.kind) {
                     case "user":
-                        return html`<div key=${item.id} class="grid-msg user" data-part="grid-msg-user">
+                        return html`<div key=${item.id} class="grid-msg grid-msg-you" data-part="grid-msg-user">
                             <div class="grid-msg-bubble">
                                 <span class="grid-msg-text">${item.text}</span>
                                 <time class="grid-msg-time">${clockOf(item.at)}</time>
                             </div>
                         </div>`;
                     case "assistant":
-                        return html`<div key=${item.id} class="grid-msg pi" data-part="grid-msg-pi">
+                        return html`<div key=${item.id} class="grid-msg grid-msg-pi" data-part="grid-msg-pi">
                             <${Markdown} text=${item.text} class="grid-msg-md" conversationId=${session} />
                             <div class="grid-msg-foot">
                                 <button class="icon-button grid-msg-copy" data-part="grid-msg-copy" title=${t("Copy")} aria-label=${t("Copy")} onClick=${() => copy(item.text)}>
@@ -112,7 +112,7 @@ export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
             })}
             ${
                 live.text !== undefined
-                    ? html`<div class="grid-msg pi writing" data-part="grid-msg-live"><${Markdown} text=${live.text} class="grid-msg-md" cache=${false} conversationId=${session} /></div>`
+                    ? html`<div class="grid-msg grid-msg-pi" data-part="grid-msg-live"><${Markdown} text=${live.text} class="grid-msg-md" cache=${false} conversationId=${session} /></div>`
                     : live.busy && html`<p class="grid-msg-steps working">${live.steps > 0 ? tn(live.steps, "Working… {n} step", "Working… {n} steps") : t("Working…")}</p>`
             }
         </div>`;
@@ -451,7 +451,7 @@ export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
                 steers &&
                 html`<span class="grid-toolbar-sep" aria-hidden="true"></span>
                     <span class="grid-agent">
-                        <button class="grid-agent-main" data-part="grid-new-agent" title=${t("A new session in the middle of the view")} onClick=${onAgent}>
+                        <button class="grid-agent-main" data-part="grid-new-agent" title=${t("A new session in the middle of the view")} aria-label=${t("Agent")} onClick=${onAgent}>
                             <${Icon} name="plus" size=${16} /><span>${t("Agent")}</span>
                         </button>
                         <button class="grid-agent-caret" data-part="grid-agent-menu" aria-haspopup="menu" title=${t("More ways to add")} aria-label=${t("More ways to add")} onClick=${(event) => onAgentMenu(event.currentTarget)}>

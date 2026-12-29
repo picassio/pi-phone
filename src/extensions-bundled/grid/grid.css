@@ -480,7 +480,7 @@
     display: none;
 }
 
-.grid-stage[data-far] :is(.grid-card-near, .grid-card-glance) {
+.grid-stage[data-far] .grid-card > :is(.grid-card-near, .grid-card-glance) {
     display: none;
 }
 
@@ -1410,6 +1410,17 @@
     }
 }
 
+/* A narrow phone: + Agent without its word, so the toolbar fits. */
+@media (max-width: 419px) {
+    .grid-agent-main {
+        padding: 0 8px;
+    }
+
+    .grid-agent-main span {
+        display: none;
+    }
+}
+
 /* ─── Large cards (PP-712), as Kurowire's: a head, the live conversation, a message box ─── */
 
 /* An open agent's card: no padding of its own; its head and body have theirs. A collapsed one is the compact card. */
@@ -1604,7 +1615,8 @@
     color: var(--err);
 }
 
-.grid-msg.user {
+/* Not `.pi` or `.user`: the app has those (its logo). */
+.grid-msg-you {
     display: flex;
     justify-content: flex-end;
 }
@@ -1634,7 +1646,7 @@
     font-variant-numeric: tabular-nums;
 }
 
-.grid-msg.pi {
+.grid-msg-pi {
     display: flex;
     flex-direction: column;
     gap: 4px;
@@ -1819,8 +1831,8 @@
 /* Where a line meets a card, a dot, as on Kurowire's uplinks; the line being drawn from a dot, dashed. */
 .grid-line-end {
     fill: var(--card);
-    stroke: color-mix(in srgb, var(--body) 34%, transparent);
-    stroke-width: 1.5px;
+    stroke: color-mix(in srgb, var(--body) 50%, transparent);
+    stroke-width: 2px;
     vector-effect: non-scaling-stroke;
 }
 

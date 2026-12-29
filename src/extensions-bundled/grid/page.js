@@ -1537,6 +1537,7 @@ function GridPage({ close, place: wanted, focus }) {
                 setConnecting(null);
                 setPressMenu(null);
                 setPopup(null);
+                setMenu(null);
                 setSelected(null);
             } else if (event.key === "z" && (event.ctrlKey || event.metaKey)) {
                 event.preventDefault();
@@ -1751,7 +1752,7 @@ function GridPage({ close, place: wanted, focus }) {
             <div class="grid-world" ref=${world}>
                 <svg class="grid-lines" aria-hidden="true">
                     ${lines.map((line) => html`<path key=${line.id} data-line=${line.id} class=${`grid-line ${line.kind} ${line.live ? "live" : ""}`} d=${line.d} />`)}
-                    ${lines.map((line) => line.ends.map((end, index) => html`<circle key=${`${line.id}-${index}`} class=${`grid-line-end ${line.live ? "live" : ""}`} cx=${end.x} cy=${end.y} r="4" />`))}
+                    ${lines.map((line) => line.ends.map((end, index) => html`<circle key=${`${line.id}-${index}`} class=${`grid-line-end ${line.live ? "live" : ""}`} cx=${end.x} cy=${end.y} r="5" />`))}
                     ${guides.map(
                         (guide, index) => html`<line
                             key=${`guide-${index}`}

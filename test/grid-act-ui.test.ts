@@ -75,10 +75,14 @@ const spots = () => (app.dataFor("grid").get(owner(app).id, "spots") ?? {}) as R
 const emptySpot = () =>
     inPage<{ x: number; y: number }>(`
         const stage = document.querySelector(".grid-stage").getBoundingClientRect();
+        // Clear by 24 pixels each way too: a touch lands on a card a few pixels off (the browser's touch adjustment).
+        const clear = (x, y) => {
+            const under = document.elementFromPoint(x, y);
+            return under !== null && under.closest("[data-card], .grid-line-label, .grid-top, .grid-tools, .grid-toolbar, .grid-toast, .grid-panel, .grid-menu, .grid-connect") === null;
+        };
         for (let y = stage.top + 80; y < stage.bottom - 200; y += 24) {
             for (let x = stage.left + 24; x < stage.right - 24; x += 24) {
-                const under = document.elementFromPoint(x, y);
-                if (under !== null && under.closest("[data-card], .grid-line-label, .grid-top, .grid-tools, .grid-toast, .grid-panel, .grid-menu, .grid-connect") === null) {
+                if ([-24, 0, 24].every((dx) => [-24, 0, 24].every((dy) => clear(x + dx, y + dy)))) {
                     return JSON.stringify({ x, y });
                 }
             }
@@ -107,7 +111,7 @@ before(async () => {
     await app.harness.waitForIdle(context);
     await app.schedules.add(worker, { when: "in 2h", text: "check the build", by: { id: owner(app).id, name: owner(app).name } });
 
-    app.dataFor("grid").set(owner(app).id, "spots", { loose: { [`s${lead}`]: { x: 0, y: 0 }, [`s${worker}`]: { x: 420, y: 0 }, [`s${asker}`]: { x: 0, y: 260 } } });
+    app.dataFor("grid").set(owner(app).id, "spots", { loose: { [`s${lead}`]: { x: 0, y: 0 }, [`s${worker}`]: { x: 460, y: 0 }, [`s${asker}`]: { x: 0, y: 560 } } });
 
     browsers = new Browsers({ dataDir: mkdtempSync(join(root, "grid-act-ui-")), load: async () => undefined, save: () => {} });
     page = await browsers.open(1);
@@ -137,6 +141,8 @@ async function openGrid(): Promise<void> {
 
 test("a finger held on the empty grid makes a session there, in its box; a mouse's right button makes a note", real, async () => {
     await openGrid();
+    // The first frames place the cards.
+    await pause(300);
 
     const spot = await emptySpot();
 
@@ -144,7 +150,10 @@ test("a finger held on the empty grid makes a session there, in its box; a mouse
     await touch("touchStart", [spot]);
     await pause(650);
     await touch("touchEnd", []);
-    await see(exists('[data-part="grid-press-menu"]'), "the menu where the finger was held");
+    await see(exists('[data-part="grid-press-menu"]'), "the menu where the finger was held").catch(async (error: unknown) => {
+        console.log("hold:", JSON.stringify(spot), await inPage<unknown>(`const at = document.elementFromPoint(${spot!.x}, ${spot!.y}); return JSON.stringify({ at: at?.outerHTML.slice(0, 200), parent: at?.parentElement?.className, buzz: window.__buzz })`));
+        throw error;
+    });
     await click('[data-part="grid-new-here"]');
     await see(exists('[data-part="grid-new-session"]'), "the new session's box");
     await page.evaluate(`
@@ -198,7 +207,7 @@ test("Connect to… draws a line with a buzz; a message goes along it blue and i
         for (let y = box.top + 8; y < box.bottom - 8; y += 8) {
             for (let x = box.left + 8; x < box.right - 8; x += 8) {
                 const under = document.elementFromPoint(x, y);
-                if (under?.closest("[data-card]") === card && under.closest("button") === null) {
+                if (under?.closest("[data-card]") === card && under.closest("button, textarea, .grid-card-composer") === null) {
                     return JSON.stringify({ x, y });
                 }
             }
