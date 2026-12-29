@@ -1,0 +1,314 @@
+// The Grid's pure parts (PP-701, a drop-in that comes with pi-phone): the camera, placement and lines' routes
+// (`grid/geometry.js`), what moves on the app's clock (`grid/motion.js`), and what fingers and a mouse do
+// (`grid/gestures.js`). Its model (moods, cards, lines, changes) is `test/grid-model.test.ts`.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+// @ts-expect-error: a browser module, without types.
+import { allWithin, alongOf, CARD, centredOn, clampZoom, edgeToward, elbowBetween, fitted, flightAt, lineBetween, onUnit, overlapping, pannedBy, pathOf, placeCards, snapped, spotNear, tidied, toGrid, toView, ZOOM_MAX, ZOOM_MIN, zoomedTo } from "../src/extensions-bundled/grid/geometry.js";
+// @ts-expect-error: a browser module, without types.
+import { blinks, flows, hops, LINE_SPEED, MOVERS, reads } from "../src/extensions-bundled/grid/motion.js";
+// @ts-expect-error: a browser module, without types.
+import { createGestures, LONG_PRESS_MS, SLOP } from "../src/extensions-bundled/grid/gestures.js";
+
+type Point = { x: number; y: number };
+type Camera = Point & { zoom: number };
+type Box = Point & { w: number; h: number };
+type Action = { kind: string; card?: string | null; dx?: number; dy?: number; factor?: number; at?: Point };
+
+const near = (a: number, b: number) => Math.abs(a - b) < 1e-9;
+
+test("a zoom keeps the grid point under the fingers where it is, and stays within its bounds", () => {
+    const camera: Camera = { x: 100, y: 50, zoom: 1 };
+    const at = { x: 200, y: 120 };
+    const under = toGrid(camera, at);
+    const zoomed: Camera = zoomedTo(camera, 1.7, at);
+
+    assert.equal(zoomed.zoom, 1.7);
+    assert.ok(near(toGrid(zoomed, at).x, under.x) && near(toGrid(zoomed, at).y, under.y));
+    assert.deepEqual(toView(zoomed, under), { x: at.x, y: at.y });
+    assert.equal(zoomedTo(camera, 50, at).zoom, ZOOM_MAX);
+    assert.equal(zoomedTo(camera, 0.001, at).zoom, ZOOM_MIN);
+    assert.equal(clampZoom(1), 1);
+});
+
+test("a pan moves what was under the finger with it, at any zoom", () => {
+    const camera: Camera = { x: 10, y: 20, zoom: 0.5 };
+    const grabbed = toGrid(camera, { x: 40, y: 40 });
+    const panned: Camera = pannedBy(camera, 30, -10);
+
+    assert.deepEqual(toView(panned, grabbed), { x: 70, y: 30 });
+});
+
+test("fit shows every card, never closer than 1, centred", () => {
+    const boxes: Box[] = [
+        { x: 0, y: 0, w: 240, h: 120 },
+        { x: 1000, y: 600, w: 240, h: 120 },
+    ];
+    const size = { width: 390, height: 700 };
+    const camera: Camera = fitted(boxes, size, 24, 1);
+
+    for (const box of boxes) {
+        const a = toView(camera, box);
+        const b = toView(camera, { x: box.x + box.w, y: box.y + box.h });
+
+        assert.ok(a.x >= 23.9 && a.y >= 0 && b.x <= size.width - 23.9 && b.y <= size.height, JSON.stringify({ a, b }));
+    }
+
+    assert.equal(fitted([{ x: 0, y: 0, w: 240, h: 120 }], size, 24, 1).zoom, 1);
+});
+
+test("lines run from edge to edge, and none between cards that overlap", () => {
+    const a = { x: 0, y: 0, w: 240, h: 120 };
+    const b = { x: 400, y: 0, w: 240, h: 120 };
+
+    assert.deepEqual(lineBetween(a, b), { from: { x: 240, y: 60 }, to: { x: 400, y: 60 } });
+    assert.deepEqual(edgeToward(a, { x: 120, y: 500 }), { x: 120, y: 120 });
+    assert.equal(lineBetween(a, { x: 100, y: 50, w: 240, h: 120 }), undefined);
+});
+
+test("lines run at right angles out of the sides that face each other, and across at the middle of the gap", () => {
+    const a = { x: 0, y: 0, w: 240, h: 140 };
+
+    assert.deepEqual(elbowBetween(a, { x: 300, y: 0, w: 240, h: 140 }), [
+        { x: 240, y: 70 },
+        { x: 300, y: 70 },
+    ]);
+    assert.deepEqual(elbowBetween(a, { x: 340, y: 200, w: 240, h: 140 }), [
+        { x: 240, y: 70 },
+        { x: 290, y: 70 },
+        { x: 290, y: 270 },
+        { x: 340, y: 270 },
+    ]);
+    assert.deepEqual(elbowBetween(a, { x: -300, y: 0, w: 240, h: 140 })?.[0], { x: 0, y: 70 }, "to the left: out of the left side");
+    assert.deepEqual(elbowBetween(a, { x: 40, y: 400, w: 240, h: 140 }), [
+        { x: 120, y: 140 },
+        { x: 120, y: 270 },
+        { x: 160, y: 270 },
+        { x: 160, y: 400 },
+    ]);
+    assert.equal(elbowBetween(a, { x: 100, y: 100, w: 240, h: 140 }), undefined);
+    assert.equal(pathOf([{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 5 }]), "M0 0 L10 0 L10 5");
+    assert.deepEqual(
+        alongOf([{ x: 0, y: 0 }, { x: 30, y: 0 }, { x: 30, y: 10 }]).map((point: { offset: number }) => point.offset),
+        [0, 0.75, 1],
+    );
+});
+
+test("a line turns where it passes no other card: in the gap beside an end, or around through the gap between rows", () => {
+    const box = (x: number, y: number) => ({ x, y, w: 240, h: 140 });
+    // Release notes (lower right) to its starter (upper left), past four cards between and around them.
+    const route = elbowBetween(box(1300, 568), box(700, 368), [box(1000, 368), box(1000, 568), box(700, 568), box(1300, 368), box(1000, 188)]);
+
+    assert.deepEqual(route, [
+        { x: 1300, y: 638 },
+        { x: 1280, y: 638 },
+        { x: 1280, y: 538 },
+        { x: 960, y: 538 },
+        { x: 960, y: 438 },
+        { x: 940, y: 438 },
+    ]);
+    // With nothing between, the plain turn at the middle of the gap.
+    assert.deepEqual(elbowBetween(box(0, 0), box(340, 200), []).length, 4);
+});
+
+test("a kept view stays only while every card is in it", () => {
+    const view = { x: 0, y: 0, w: 600, h: 400 };
+
+    assert.equal(allWithin([{ x: 10, y: 10, w: 240, h: 140 }], view), true);
+    assert.equal(allWithin([{ x: 10, y: 10, w: 240, h: 140 }, { x: 500, y: 300, w: 240, h: 140 }], view), false);
+});
+
+test("new cards stand by the card they hang from, on the grid's lines, never on another card; kept ones stay", () => {
+    const cards = [{ id: "s1" }, { id: "s2", parent: "s1" }, { id: "s3", parent: "s1" }, { id: "a9", parent: "s2" }, { id: "s4" }];
+    const { at, placedNow } = placeCards(cards, { s1: { x: 400, y: 200 } }, (card: { parent?: string }) => card.parent);
+
+    assert.deepEqual(at.get("s1"), { x: 400, y: 200 });
+    assert.deepEqual(placedNow, ["s2", "s3", "a9", "s4"]);
+
+    const boxes: Box[] = [...at.values()].map((spot: Point) => ({ ...spot, w: CARD.w, h: CARD.h }));
+
+    for (const [i, box] of boxes.entries()) {
+        assert.equal(box.x, onUnit(box.x));
+        assert.equal(box.y, onUnit(box.y));
+
+        for (const other of boxes.slice(i + 1)) {
+            assert.equal(overlapping(box, other), false, JSON.stringify([box, other]));
+        }
+    }
+
+    // Children to the right of their parent, the first level with it.
+    assert.ok(at.get("s2").x > 400 && at.get("s2").y === 200);
+    assert.ok(at.get("s3").x > 400);
+    assert.ok(at.get("a9").x > at.get("s2").x);
+
+    // A spot near a card is free of every card there.
+    const taken = [{ x: 0, y: 0, w: 240, h: 120 }, { x: 300, y: 0, w: 240, h: 120 }];
+    const spot: Point = spotNear({ x: 0, y: 0 }, taken);
+
+    assert.ok(taken.every((box) => !overlapping({ ...spot, w: 240, h: 120 }, box)));
+});
+
+test("a card dragged near another aligns with its edge or middle, else with the grid's lines, and says where", () => {
+    const other = { x: 300, y: 100, w: 240, h: 140 };
+    const near = snapped({ x: 3, y: 104, w: 240, h: 140 }, [other], 8);
+
+    assert.deepEqual([near.dx, near.dy], [-3, -4]);
+    assert.deepEqual(near.guides.map((guide: { axis: string; at: number }) => [guide.axis, guide.at]), [["y", 100]]);
+    assert.deepEqual(snapped({ x: 13, y: 507, w: 240, h: 140 }, [other], 8), { dx: 7, dy: -7, guides: [] }, "far from others: on the grid's lines");
+});
+
+test("a tidy puts what hangs together in columns from the most linked, the rest in rows below, none on another", () => {
+    const boxes = ["s1", "s2", "s3", "a4", "s9"].map((id, index) => ({ id, x: index * 37, y: index * 53, w: 240, h: 140 }));
+    const at = tidied(boxes, [
+        { a: "s2", b: "s1" },
+        { a: "s3", b: "s1" },
+        { a: "a4", b: "s2" },
+    ]);
+
+    assert.equal(at.get("s1").x, 0, "the most linked starts the first column");
+    assert.ok(at.get("s2").x > at.get("s1").x && at.get("s2").x === at.get("s3").x, "one link away: the next column");
+    assert.ok(at.get("a4").x > at.get("s2").x);
+    assert.ok(at.get("s9").y > Math.max(at.get("s1").y, at.get("s2").y, at.get("s3").y, at.get("a4").y), "what no link joins goes below");
+
+    const placed = [...at.entries()].map(([id, spot]: [string, Point]) => ({ id, ...spot, w: 240, h: 140 }));
+
+    for (const [i, box] of placed.entries()) {
+        for (const other of placed.slice(i + 1)) {
+            assert.equal(overlapping(box, other), false, JSON.stringify([box, other]));
+        }
+    }
+});
+
+test("a flight to a card starts where the view is and ends on it, zooming by ratios", () => {
+    const size = { width: 400, height: 800 };
+    const from = { x: 0, y: 0, zoom: 0.5 };
+    const to = centredOn({ x: 1000, y: 1000, w: 240, h: 140 }, size, 2);
+
+    assert.deepEqual(flightAt(from, to, 0, size), from);
+    assert.deepEqual(flightAt(from, to, 1, size), to);
+    assert.ok(near(flightAt(from, to, 0.5, size).zoom, 1), "halfway is the middle ratio");
+});
+
+test("Kuro's motions on the clock: it reads, blinks once in a while, hops while it calls; a line with work flows slowly", () => {
+    assert.equal(reads(0)["--grid-eyes-x"], "-4");
+    assert.equal(reads(2.6 * 0.78)["--grid-eyes-x"], "5");
+    assert.equal(blinks(1)["--grid-eyes-y"], "1", "open most of the time");
+    assert.equal(blinks(6 * 0.975)["--grid-eyes-y"], "0.1", "shut for a moment");
+    assert.equal(hops(2.4 * 0.12)["--grid-hop"], "-14");
+    assert.equal(hops(2.4 * 0.7)["--grid-hop"], "0");
+    assert.equal(flows(0.5)["--grid-flow"], String(0.5 * LINE_SPEED));
+    assert.deepEqual(
+        MOVERS.map((kind: { name: string }) => kind.name),
+        ["grid-reads", "grid-blinks", "grid-hops", "grid-flows"],
+        "a face that is ready or asleep stands still: a grid at rest keeps the clock quiet",
+    );
+});
+
+/** Runs a script of pointer steps through a tracker; answers every action, in order. */
+function drive(steps: [string, Record<string, unknown>][], options?: Record<string, number>): Action[] {
+    const gestures = createGestures(options);
+    const out: Action[] = [];
+
+    for (const [step, args] of steps) {
+        out.push(...(gestures[step](args) as Action[]));
+    }
+
+    return out;
+}
+
+test("one finger pans, from anywhere, once past the slop; a tap without a move opens the card", () => {
+    assert.deepEqual(
+        drive([
+            ["down", { id: 1, x: 100, y: 100, t: 0, card: "s1" }],
+            ["move", { id: 1, x: 104, y: 100, t: 10 }],
+            ["move", { id: 1, x: 100 + SLOP + 2, y: 100, t: 20 }],
+            ["move", { id: 1, x: 130, y: 90, t: 30 }],
+            ["up", { id: 1, x: 130, y: 90, t: 40 }],
+        ]),
+        [
+            { kind: "pan", dx: SLOP + 2, dy: 0 },
+            { kind: "pan", dx: 30 - (SLOP + 2), dy: -10 },
+        ],
+    );
+    assert.deepEqual(
+        drive([
+            ["down", { id: 1, x: 100, y: 100, t: 0, card: "s1" }],
+            ["move", { id: 1, x: 103, y: 102, t: 10 }],
+            ["up", { id: 1, x: 103, y: 102, t: 50 }],
+        ]),
+        [{ kind: "tap", card: "s1" }],
+    );
+});
+
+test("a finger held still on a card lifts it, then drags it; letting go drops it", () => {
+    const gestures = createGestures();
+
+    gestures.down({ id: 1, x: 50, y: 50, t: 1000, card: "s2" });
+    assert.equal(gestures.due(), 1000 + LONG_PRESS_MS);
+    assert.deepEqual(gestures.tick(1000 + LONG_PRESS_MS - 1), []);
+    assert.deepEqual(gestures.tick(1000 + LONG_PRESS_MS), [{ kind: "lift", card: "s2" }]);
+    assert.equal(gestures.due(), null);
+    assert.deepEqual(gestures.move({ id: 1, x: 80, y: 70, t: 1500 }), [{ kind: "drag", card: "s2", dx: 30, dy: 20 }]);
+    assert.deepEqual(gestures.up({ id: 1, x: 80, y: 70, t: 1600 }), [{ kind: "drop", card: "s2" }]);
+    assert.equal(gestures.mode, "idle");
+
+    // On the background, holding still does nothing: no card to lift.
+    const background = createGestures();
+
+    background.down({ id: 1, x: 50, y: 50, t: 0, card: null });
+    assert.equal(background.due(), null);
+});
+
+test("two fingers pinch about their middle and pan with it; a second finger puts a lifted card back; the finger left pans on", () => {
+    const gestures = createGestures();
+
+    gestures.down({ id: 1, x: 100, y: 100, t: 0, card: "s1" });
+    gestures.tick(LONG_PRESS_MS);
+    assert.deepEqual(gestures.down({ id: 2, x: 200, y: 100, t: 500 }), [{ kind: "unlift", card: "s1" }]);
+    assert.equal(gestures.mode, "pinch");
+
+    const pinch = gestures.move({ id: 2, x: 300, y: 100, t: 510 }) as Action[];
+
+    assert.deepEqual(pinch[0], { kind: "pan", dx: 50, dy: 0 });
+    assert.equal(pinch[1]!.kind, "zoom");
+    assert.ok(near(pinch[1]!.factor!, 2));
+    assert.deepEqual(pinch[1]!.at, { x: 200, y: 100 });
+
+    assert.deepEqual(gestures.up({ id: 1, x: 100, y: 100, t: 600 }), []);
+    assert.equal(gestures.mode, "panning");
+    assert.deepEqual(gestures.move({ id: 2, x: 310, y: 105, t: 610 }), [{ kind: "pan", dx: 10, dy: 5 }]);
+    assert.deepEqual(gestures.up({ id: 2, x: 310, y: 105, t: 620 }), [], "the end of a pinch never taps");
+});
+
+test("a mouse drags a card at once and pans from the background; a cancelled pointer puts the card back", () => {
+    assert.deepEqual(
+        drive([
+            ["down", { id: 1, x: 10, y: 10, t: 0, card: "a5", mouse: true }],
+            ["move", { id: 1, x: 30, y: 10, t: 5 }],
+            ["move", { id: 1, x: 40, y: 15, t: 10 }],
+            ["up", { id: 1, x: 40, y: 15, t: 20 }],
+        ]),
+        [
+            { kind: "lift", card: "a5" },
+            { kind: "drag", card: "a5", dx: 20, dy: 0 },
+            { kind: "drag", card: "a5", dx: 30, dy: 5 },
+            { kind: "drop", card: "a5" },
+        ],
+    );
+    assert.deepEqual(
+        drive([
+            ["down", { id: 1, x: 10, y: 10, t: 0, card: null, mouse: true }],
+            ["move", { id: 1, x: 30, y: 10, t: 5 }],
+            ["up", { id: 1, x: 30, y: 10, t: 10 }],
+        ]),
+        [{ kind: "pan", dx: 20, dy: 0 }],
+    );
+    assert.deepEqual(
+        drive([
+            ["down", { id: 1, x: 10, y: 10, t: 0, card: "s1", mouse: true }],
+            ["move", { id: 1, x: 40, y: 10, t: 5 }],
+            ["cancel", { id: 1 }],
+        ]).map((action) => action.kind),
+        ["lift", "drag", "unlift"],
+    );
+});

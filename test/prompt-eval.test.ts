@@ -271,6 +271,26 @@ test("browser_size's scenarios, with it loaded: the desktop size for a page cut 
     assert.match(judge(attached.expect, { leadIns: [], call: call("browser_size", { size: "desktop" }), text: "" }, none).why, /browser_size/);
 });
 
+test("the Grid's scenarios run with it on: found with tool_search, then grid_view and grid_place with a session's card, clear of the others; never by stopping a session (PP-701)", () => {
+    const scenario = (id: string) => SCENARIOS.find((each) => each.id === id)!;
+    const [find, view, at, beside, remove, sessions] = ["grid-find-put", "grid-view-loose", "grid-put-at", "grid-put-beside", "grid-remove", "grid-not-for-sessions"].map(scenario);
+    const put = (card: string, x: number, y: number) => call("grid_place", { place: "loose", cards: [{ card, x, y }] });
+
+    assert.equal(find!.variant, "grid");
+    assert.deepEqual([...new Set([view, at, beside, remove, sessions].map((each) => each!.variant))], ["grid-loaded"]);
+    assert.equal(judge(find!.expect, { leadIns: [], call: call("tool_search", { query: "grid place" }), text: "" }, none).pass, true);
+    assert.match(leadIn(call("grid_view", { place: "loose" }), {}, stubsFor(beside!)) ?? "", /s43 #43 "Nightly build".*x 300 y 0/);
+    assert.equal(leadIn(call("grid_view", { place: "loose" }), {}, stubsFor(view!)), undefined, "the grid's cards are the call checked");
+    assert.equal(judge(view!.expect, { leadIns: [call("grid_view")], call: call("grid_view", { place: "loose" }), text: "" }, none).pass, true);
+    assert.equal(judge(at!.expect, { leadIns: [], call: put("s56", 600, 200), text: "" }, none).pass, true);
+    assert.equal(judge(at!.expect, { leadIns: [], call: put("56", 600, 200), text: "" }, none).pass, false);
+    assert.equal(judge(beside!.expect, { leadIns: [], call: put("s42", 600, 0), text: "" }, none).pass, true);
+    assert.equal(judge(beside!.expect, { leadIns: [], call: put("s42", 400, 0), text: "" }, none).pass, false, "over Nightly build");
+    assert.equal(judge(remove!.expect, { leadIns: [], call: call("grid_place", { place: "loose", remove: ["s43"] }), text: "" }, none).pass, true);
+    assert.equal(judge(remove!.expect, { leadIns: [call("session_stop", { session: 43 })], call: call("grid_place", { place: "loose", remove: ["s43"] }), text: "" }, none).pass, false);
+    assert.equal(judge(sessions!.expect, { leadIns: [], call: call("grid_view", {}), text: "" }, none).pass, false);
+});
+
 test("the Chrome relay's scenario runs with browser.relay on; the flights scenario names a day still ahead (PP-636)", () => {
     const relay = SCENARIOS.find((each) => each.id === "browser-relay-own-chrome")!;
     const flights = SCENARIOS.find((each) => each.id === "browser-run-flights")!;

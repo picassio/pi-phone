@@ -8,10 +8,16 @@ import { test } from "node:test";
 
 const web = new URL("../web/", import.meta.url).pathname;
 
-/** The app's stylesheets: style.css and every theme's. */
+/** The app's stylesheets: style.css, every theme's, and those of the drop-ins that come with pi-phone (the Grid's, PP-701). */
 function sheets(): string[] {
     const themes = join(web, "themes");
-    const found = [join(web, "style.css")];
+    const bundled = new URL("../src/extensions-bundled/", import.meta.url).pathname;
+    const found = [
+        join(web, "style.css"),
+        ...readdirSync(bundled, { recursive: true, encoding: "utf8" })
+            .filter((name) => name.endsWith(".css"))
+            .map((name) => join(bundled, name)),
+    ];
 
     for (const theme of readdirSync(themes, { withFileTypes: true }).filter((each) => each.isDirectory())) {
         for (const file of readdirSync(join(themes, theme.name)).filter((name) => name.endsWith(".css"))) {

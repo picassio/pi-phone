@@ -1,0 +1,960 @@
+/*
+ * The Grid (PP-701), a drop-in that comes with pi-phone: sessions as cards on an endless plane. The stage holds still;
+ * the dots of the grid move by a transform within one tile, and the world inside it is moved by one transform (the
+ * camera), the cards standing in it by transforms of their own. What moves on its own does so on the app's clock
+ * (`pocket.tick`, `motion.js`): variables this sheet draws, by transform only, with the still look as the fallback, so
+ * nothing moves out of view, on a hidden page or with reduced motion. Far out (`data-far`), a card shows its glance: Kuro
+ * and its title, in letters scaled against the zoom (`--grid-unzoom`). Colours and corners are the theme's.
+ */
+.grid-page {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    background: var(--bg);
+}
+
+.grid-head {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 64px;
+    padding: env(safe-area-inset-top) 12px 0 24px;
+    border-bottom: 1px solid var(--hair);
+}
+
+.grid-head-title {
+    flex: 1;
+    min-width: 0;
+}
+
+.grid-head-title h2 {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 1.3;
+    color: var(--text);
+}
+
+.grid-head-sub {
+    font-size: 12px;
+    color: var(--muted);
+}
+
+.grid-head .grid-place {
+    flex: 0 1 240px;
+    min-width: 0;
+}
+
+.grid-stage {
+    --grid-unzoom: 1;
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+    cursor: grab;
+    outline: none;
+    background-color: var(--desk);
+}
+
+.grid-dots {
+    position: absolute;
+    inset: -20px;
+    background-image: radial-gradient(circle, var(--hair-2) 1px, transparent 1.5px);
+    pointer-events: none;
+    will-change: transform;
+}
+
+.grid-stage:focus-visible {
+    box-shadow: inset 0 0 0 2px var(--focus-ring);
+}
+
+.grid-world {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 0;
+    height: 0;
+    transform-origin: 0 0;
+}
+
+.grid-lines {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 1px;
+    height: 1px;
+    overflow: visible;
+    pointer-events: none;
+}
+
+.grid-line {
+    fill: none;
+    stroke: color-mix(in srgb, var(--body) 34%, transparent);
+    stroke-width: 1.5px;
+    stroke-linejoin: round;
+    vector-effect: non-scaling-stroke;
+}
+
+/* With work on it (either end at work, waiting on the other, or calling for you): in the accent, its dashes flowing
+   slowly on the ticker (--grid-flow, web/grid/motion.js). The calm default: nothing glows, only what has work moves. */
+.grid-line.live {
+    stroke: var(--accent);
+    stroke-width: 2px;
+    stroke-dasharray: 8 6;
+    stroke-dashoffset: calc(var(--grid-flow, 0) * -1px);
+}
+
+.grid-line.fork {
+    stroke-dasharray: 6 4;
+}
+
+.grid-line.task {
+    stroke: var(--accent-line);
+}
+
+.grid-line.started {
+    stroke-dasharray: 2 4;
+}
+
+.grid-line.send {
+    stroke: color-mix(in srgb, var(--ok) 55%, transparent);
+    stroke-dasharray: 4 4;
+}
+
+.grid-line.passing {
+    stroke: var(--accent);
+    stroke-width: 2.5px;
+}
+
+.grid-glow {
+    position: absolute;
+    left: -7px;
+    top: -7px;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 14px 5px var(--accent-soft);
+    pointer-events: none;
+    opacity: 0;
+}
+
+.grid-card {
+    --grid-mood: var(--hair-2);
+    position: absolute;
+    left: 0;
+    top: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: 240px;
+    height: 140px;
+    box-sizing: border-box;
+    padding: 12px;
+    border: 1px solid var(--grid-mood);
+    border-radius: var(--r-card);
+    background: var(--card);
+    color: var(--body);
+    contain: layout paint style;
+    cursor: pointer;
+    outline: none;
+}
+
+.grid-card:focus-visible {
+    box-shadow: 0 0 0 2px var(--focus-ring);
+}
+
+.grid-card[data-mood="calls"] {
+    --grid-mood: var(--warn-line);
+}
+
+.grid-card[data-mood="hurt"] {
+    --grid-mood: var(--err-line);
+}
+
+.grid-card[data-mood="works"],
+.grid-card[data-mood="waits"] {
+    --grid-mood: var(--accent-line);
+}
+
+.grid-card.agent {
+    background: var(--card-2);
+}
+
+.grid-card.lifted {
+    z-index: 2;
+    cursor: grabbing;
+    box-shadow: var(--pop);
+    border-color: var(--accent);
+}
+
+.grid-card-near {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+}
+
+/* Its state in a word, in the colour of Kuro's eyes for it, with its model and how long it works or rests. */
+.grid-card-state {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    height: 20px;
+}
+
+.grid-pill {
+    --pill: var(--muted);
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 20px;
+    padding: 0 8px;
+    border-radius: var(--r-tag);
+    background: color-mix(in srgb, var(--pill) 14%, transparent);
+    color: var(--pill);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 20px;
+    white-space: nowrap;
+}
+
+.grid-pill::before {
+    content: "";
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: currentColor;
+}
+
+.grid-pill:is([data-mood="works"], [data-mood="waits"]) {
+    --pill: var(--accent);
+}
+
+.grid-pill[data-mood="calls"] {
+    --pill: var(--warn);
+}
+
+.grid-pill[data-mood="glad"] {
+    --pill: var(--ok);
+}
+
+.grid-pill[data-mood="hurt"] {
+    --pill: var(--err);
+}
+
+.grid-card-model {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    font-size: 12px;
+    color: var(--muted);
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.grid-card-time {
+    flex: none;
+    font-size: 12px;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+}
+
+.grid-card-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+/* Whole pixels on a card: the face is 34 wide, its body's own proportions. */
+.grid-card-head .grid-kuro {
+    inline-size: 34px;
+}
+
+.grid-card-who {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.grid-card-name {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+}
+
+/* The mark of who makes its model, beside its name. */
+.grid-maker {
+    flex: none;
+    display: inline-grid;
+    place-items: center;
+    width: 14px;
+    height: 14px;
+    font-size: 12px;
+    font-weight: 700;
+    line-height: 1;
+    color: var(--muted);
+}
+
+.grid-maker svg {
+    width: 12px;
+    height: 12px;
+    fill: currentColor;
+}
+
+.grid-maker[data-maker="anthropic"] {
+    color: #d97757;
+}
+
+.grid-maker[data-maker="openai"] {
+    color: var(--text);
+}
+
+.grid-maker[data-maker="google"] {
+    color: #6b9cff;
+}
+
+.grid-card-more {
+    flex: none;
+    display: inline-grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    margin: -6px -6px 0 0;
+    border-radius: var(--r-control);
+    color: var(--muted);
+    align-self: flex-start;
+}
+
+@media (hover: hover) {
+    .grid-card-more:hover {
+        background: var(--hover);
+        color: var(--text);
+    }
+}
+
+/* A board's main session leads: teal, as Kurowire's operators (red read as an error, 0.8.0). */
+.grid-card.role-lead {
+    --grid-mood: color-mix(in srgb, #2bb3a3 55%, transparent);
+    background: color-mix(in srgb, #2bb3a3 9%, var(--card));
+}
+
+.grid-card.role-subagent {
+    background: var(--card-2);
+}
+
+/* Collapsed, the job at a glance: larger letters, the step or what it waits for in place of what it said. */
+.grid-card.collapsed .grid-card-title {
+    font-size: 15px;
+}
+
+.grid-card.collapsed .grid-card-last {
+    font-size: 13px;
+    line-height: 18px;
+    color: var(--text);
+}
+
+.grid-card-time.stuck {
+    color: var(--warn);
+    font-weight: 600;
+}
+
+/* How many subagents fold behind it, at its lower right; folded, with a mark for those at work, calling or failed. */
+.grid-fold {
+    position: absolute;
+    right: 8px;
+    bottom: 8px;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 32px;
+    height: 24px;
+    padding: 0 8px;
+    border: 1px solid var(--hair-2);
+    border-radius: var(--r-pill);
+    background: var(--raised);
+    font-size: 12px;
+    color: var(--muted);
+}
+
+.grid-card:has(.grid-fold) .grid-card-last {
+    padding-right: 40px;
+}
+
+.grid-stage[data-far] .grid-fold {
+    display: none;
+}
+
+.grid-fold.folded {
+    color: var(--text);
+    border-color: var(--line-strong);
+}
+
+.grid-fold-mark {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+}
+
+.grid-fold-mark.works {
+    background: var(--accent);
+}
+
+.grid-fold-mark.calls {
+    background: var(--warn);
+}
+
+.grid-fold-mark.hurt {
+    background: var(--err);
+}
+
+.grid-guide {
+    stroke: var(--accent);
+    stroke-width: 1px;
+    stroke-dasharray: 4 4;
+    vector-effect: non-scaling-stroke;
+}
+
+.grid-card-title {
+    overflow: hidden;
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 20px;
+    color: var(--text);
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.grid-card-where {
+    overflow: hidden;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--muted);
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.grid-card-last {
+    display: -webkit-box;
+    overflow: hidden;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--body);
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow-wrap: anywhere;
+}
+
+.grid-card-far {
+    display: none;
+}
+
+.grid-stage[data-far] .grid-card-near {
+    display: none;
+}
+
+.grid-stage[data-far] .grid-card-far {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.25em;
+    height: 100%;
+    min-width: 0;
+    /* As large as near letters at this zoom, up to what the card holds: a face and two lines of title. */
+    font-size: min(calc(var(--grid-unzoom) * 13px), 28px);
+}
+
+.grid-card-far strong {
+    display: -webkit-box;
+    max-width: 100%;
+    overflow: hidden;
+    font-weight: 600;
+    line-height: 1.2;
+    text-align: center;
+    color: var(--text);
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+}
+
+.grid-card-far .grid-kuro {
+    inline-size: 1.8em;
+}
+
+/* An empty grid: Kuro waits by a box for what you want done (Kurowire's welcome). */
+.grid-welcome {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    width: min(480px, calc(100% - 32px));
+    transform: translate(-50%, -50%);
+    font-size: 28px;
+    text-align: center;
+    cursor: default;
+}
+
+.grid-welcome h3 {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 600;
+    color: var(--text);
+}
+
+.grid-goal {
+    box-sizing: border-box;
+    width: 100%;
+    padding: 12px;
+    border: 1px solid var(--hair-2);
+    border-radius: var(--r-control);
+    background: var(--card);
+    color: var(--text);
+    font: inherit;
+    font-size: 15px;
+    resize: none;
+}
+
+.grid-guard {
+    margin: 0;
+    font-size: 12px;
+}
+
+/* On top, as Kurowire's: how many need you (it flies to the next), how many run, and the search. */
+.grid-top {
+    position: absolute;
+    top: 12px;
+    right: 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.grid-chip {
+    height: 40px;
+    padding: 0 12px;
+    border: 1px solid var(--hair-2);
+    border-radius: var(--r-control);
+    background: var(--raised);
+    box-shadow: var(--shadow);
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--text);
+}
+
+.grid-chip.calls {
+    border-color: var(--warn-line);
+    color: var(--warn);
+}
+
+.grid-chip.works {
+    color: var(--accent);
+}
+
+.grid-chip-icon {
+    border: 1px solid var(--hair-2);
+    background: var(--raised);
+    box-shadow: var(--shadow);
+}
+
+/* The search, the list to add sessions, a card's menu, and the toast: over the grid, the app's surfaces. */
+.grid-find,
+.grid-panel,
+.grid-menu {
+    position: absolute;
+    z-index: 3;
+    border: 1px solid var(--hair-2);
+    border-radius: var(--r-card);
+    background: var(--raised);
+    box-shadow: var(--pop);
+    cursor: default;
+}
+
+.grid-find {
+    top: 56px;
+    right: 12px;
+    display: flex;
+    flex-direction: column;
+    width: min(360px, calc(100% - 24px));
+    padding: 8px;
+}
+
+.grid-find input,
+.grid-panel-search {
+    box-sizing: border-box;
+    width: 100%;
+    height: 40px;
+    padding: 0 12px;
+    border: 1px solid var(--hair-2);
+    border-radius: var(--r-control);
+    background: var(--card);
+    color: var(--text);
+    font: inherit;
+    font-size: 14px;
+}
+
+.grid-find-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    padding: 0 8px;
+    border-radius: var(--r-row);
+    text-align: left;
+    color: var(--text);
+}
+
+.grid-find-title {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.grid-find-dot {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--muted);
+}
+
+.grid-find-dot:is(.mood-works, .mood-waits) {
+    background: var(--accent);
+}
+
+.grid-find-dot.mood-calls {
+    background: var(--warn);
+}
+
+.grid-find-dot.mood-hurt {
+    background: var(--err);
+}
+
+.grid-find-dot.mood-glad {
+    background: var(--ok);
+}
+
+.grid-panel {
+    top: 12px;
+    left: 50%;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: min(440px, calc(100% - 24px));
+    max-height: calc(100% - 24px);
+    padding: 12px;
+    box-sizing: border-box;
+    transform: translateX(-50%);
+}
+
+.grid-panel-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    color: var(--text);
+}
+
+.grid-panel-list {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+}
+
+.grid-panel-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 44px;
+    padding: 0 4px;
+    border-radius: var(--r-row);
+    color: var(--text);
+    font-size: 14px;
+}
+
+.grid-panel-row.all {
+    border-bottom: 1px solid var(--hair);
+}
+
+.grid-panel-row input {
+    width: 18px;
+    height: 18px;
+    accent-color: var(--accent);
+}
+
+.grid-panel-title {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.grid-panel-on,
+.grid-panel-row .muted {
+    flex: none;
+    font-size: 12px;
+}
+
+.grid-panel-none {
+    margin: 12px 4px;
+    font-size: 13px;
+}
+
+.grid-panel-foot {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+}
+
+.grid-menu {
+    display: flex;
+    flex-direction: column;
+    width: 200px;
+    padding: 4px;
+}
+
+.grid-menu button {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    min-height: 44px;
+    justify-content: center;
+    padding: 4px 12px;
+    border-radius: var(--r-row);
+    text-align: left;
+    font-size: 14px;
+    color: var(--text);
+}
+
+.grid-menu small {
+    font-size: 12px;
+    color: var(--muted);
+}
+
+@media (hover: hover) {
+    .grid-find-row:hover,
+    .grid-menu button:hover,
+    .grid-panel-row:hover {
+        background: var(--hover);
+    }
+}
+
+.grid-toast {
+    position: absolute;
+    z-index: 3;
+    left: 50%;
+    bottom: calc(16px + env(safe-area-inset-bottom));
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    max-width: calc(100% - 24px);
+    padding: 4px 4px 4px 16px;
+    border: 1px solid var(--hair-2);
+    border-radius: var(--r-control);
+    background: var(--raised);
+    box-shadow: var(--pop);
+    font-size: 14px;
+    color: var(--text);
+    transform: translateX(-50%);
+    cursor: default;
+}
+
+/* The small map and the zoom, at the lower right, as Kurowire's. */
+.grid-tools {
+    position: absolute;
+    right: 12px;
+    bottom: calc(12px + env(safe-area-inset-bottom));
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 4px;
+    border: 1px solid var(--hair-2);
+    border-radius: var(--r-control);
+    background: var(--raised);
+    box-shadow: var(--shadow);
+    cursor: default;
+}
+
+.grid-map {
+    display: block;
+    width: 100%;
+    height: 96px;
+    border-radius: var(--r-seg);
+    background: var(--desk);
+    cursor: pointer;
+    touch-action: none;
+}
+
+.grid-map-card {
+    fill: color-mix(in srgb, var(--body) 30%, transparent);
+}
+
+.grid-map-card:is([data-mood="works"], [data-mood="waits"]) {
+    fill: var(--accent);
+}
+
+.grid-map-card[data-mood="calls"] {
+    fill: var(--warn);
+}
+
+.grid-map-card[data-mood="hurt"] {
+    fill: var(--err);
+}
+
+.grid-map-view {
+    fill: var(--accent-soft);
+    stroke: var(--accent);
+    stroke-width: 1.5px;
+}
+
+.grid-zoom {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.grid-zoom .icon-button.on {
+    color: var(--accent);
+}
+
+.grid-zoom-words {
+    min-width: 48px;
+    font-size: 13px;
+    text-align: center;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+}
+
+/* Kuro (web/grid/kuro.js), after Kurowire's kuro.module.css (MIT): black, as its name says, a little lighter than what
+   is behind it in the dark; only its eyes have a colour, bright in every theme. What moves is drawn from the ticker's
+   variables (web/grid/motion.js): it hops (--grid-hop), its eyes read along a line (--grid-eyes-x) and blink
+   (--grid-eyes-y); without them it stands still. */
+.grid-kuro {
+    --face: color-mix(in srgb, var(--text) 30%, var(--card));
+    --eyes: #c3d3e0;
+    display: grid;
+    flex: none;
+    inline-size: 2.42em;
+    transform: translateY(calc(var(--grid-hop, 0) * 1%));
+}
+
+.grid-kuro > svg {
+    display: block;
+    grid-area: 1 / 1;
+    inline-size: 100%;
+    fill: var(--face);
+}
+
+.grid-kuro > svg + svg {
+    fill: var(--eyes);
+    transform-origin: 50% 27.6%;
+    transform: translateX(calc(var(--grid-eyes-x, 0) * 1%)) scaleY(var(--grid-eyes-y, 1));
+    /* A new mood opens its eyes, once. */
+    animation: grid-kuro-opens 200ms ease-out;
+}
+
+.grid-kuro:is(.mood-works, .mood-waits) {
+    --eyes: #35dcff;
+}
+
+.grid-kuro.mood-hurt {
+    --eyes: #ff6680;
+}
+
+.grid-kuro.mood-asleep {
+    --eyes: #8ba0b3;
+}
+
+/* One that sleeps opens its eyes when its card is pointed at. */
+.grid-kuro.mood-asleep > svg + svg {
+    transition:
+        fill 140ms,
+        transform 140ms;
+}
+
+@media (hover: hover) {
+    .grid-card:hover .grid-kuro.mood-asleep {
+        --eyes: #c3d3e0;
+    }
+
+    .grid-card:hover .grid-kuro.mood-asleep > svg + svg {
+        transform: scaleY(3.3);
+    }
+}
+
+.grid-kuro.mood-calls {
+    --eyes: #ffb62e;
+}
+
+/* Glad of an answer: it hops once. */
+.grid-kuro.mood-glad {
+    --eyes: #37f5a0;
+    animation: grid-kuro-hops 1.2s;
+}
+
+@keyframes grid-kuro-opens {
+    from {
+        transform: scaleY(0.1);
+    }
+}
+
+@keyframes grid-kuro-hops {
+    0%,
+    24%,
+    48%,
+    100% {
+        transform: none;
+    }
+
+    12% {
+        transform: translateY(-14%);
+    }
+
+    36% {
+        transform: translateY(-8%);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .grid-kuro,
+    .grid-kuro > svg {
+        animation: none;
+    }
+}
+
+:root[data-motion="reduced"] .grid-kuro,
+:root[data-motion="reduced"] .grid-kuro > svg {
+    animation: none;
+}
+
+@media (max-width: 699px) {
+    .grid-head {
+        padding-left: 16px;
+    }
+
+    /* Above the map and the zoom, which take the phone's lower right. */
+    .grid-toast {
+        bottom: calc(176px + env(safe-area-inset-bottom));
+    }
+
+    .grid-head .grid-place {
+        flex-basis: 160px;
+    }
+}

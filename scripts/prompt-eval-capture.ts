@@ -8,8 +8,11 @@
  * server. And `subagent` (PP-600): the first request of a subagent a session on the phone spawned with the message, as
  * its brief; `browser-loaded` (PP-619): a session on the phone whose first turn loaded browser_size with tool_search, so
  * its description is in the request; `relay` (PP-636): a session on the phone while the setting browser.relay is on, so
- * the prompt names browser_relay (a tree from before the relay captures it as `phone`). Writes `{ phone, machine, pinned,
- * mcp, "mcp-loaded", "browser-loaded", relay, subagent, files }`: each variant's request with the
+ * the prompt names browser_relay (a tree from before the relay captures it as `phone`). `grid` and `grid-loaded`
+ * (PP-701): a session on the phone with the Grid on (a drop-in that comes with pi-phone, off until turned on), new, and
+ * after a turn whose tool_search loaded grid_view and grid_place (a tree without the Grid captures both as `phone`).
+ * Writes `{ phone, machine, pinned, mcp, "mcp-loaded", "browser-loaded", relay, subagent, grid, "grid-loaded", files }`:
+ * each variant's request with the
  * message `message`, and the skill files the prompts list (a model may read one first).
  *
  *   node scripts/prompt-eval-capture.ts <out.json>
@@ -17,7 +20,7 @@
  * scripts/prompt-eval.ts runs it as a child, here and, for `--compare <ref>`, copied into a checkout of that ref: it
  * needs only that tree's test/helpers.ts and app.
  */
-import { cleanUp, newSession, openApp, root, say, scriptedModel } from "../test/helpers.ts";
+import { cleanUp, newSession, openApp, owner, root, say, scriptedModel } from "../test/helpers.ts";
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
@@ -33,6 +36,8 @@ const LOAD_MCP = "Load GoPeak's scene tools.";
 const SPAWN = "Spawn the subagent worker.";
 /** The `browser-loaded` variant's first turn: the scripted model loads browser_size, a deferred tool (PP-619). */
 const LOAD_BROWSER_SIZE = "Load the tool that sizes Pi's browser.";
+/** The `grid-loaded` variant's first turn: the scripted model loads the Grid's tools (PP-701). */
+const LOAD_GRID = "Load the Grid's tools.";
 
 type Request = { messages: { role: string; content: unknown; sections?: Record<string, string | null> }[] };
 
@@ -66,6 +71,10 @@ const app = await openApp(
 
         if (last?.role === "user" && last.content === LOAD_BROWSER_SIZE) {
             return fauxAssistantMessage([fauxToolCall("tool_search", { query: "browser_size", limit: 1 })], { stopReason: "toolUse" });
+        }
+
+        if (last?.role === "user" && last.content === LOAD_GRID) {
+            return fauxAssistantMessage([fauxToolCall("tool_search", { query: "grid_view grid_place", limit: 2 })], { stopReason: "toolUse" });
         }
 
         if (last?.role === "user" && last.content === LOAD_MCP) {
@@ -233,12 +242,30 @@ const project = await godotProject();
 const mcp = await capture(project);
 const mcpLoaded = await capture(project, false, LOAD_MCP);
 const subagent = await captureSubagent();
+/**
+ * The Grid, a drop-in that comes with pi-phone (PP-701): turned on as its owner does in Settings › Extensions, before the
+ * machine is added, so its requests differ from `phone`'s by the Grid alone.
+ */
+const gridded = existsSync(join(import.meta.dirname, "..", "src", "extensions-bundled", "grid.ts"));
+
+if (gridded) {
+    await app.setExtensionEnabled(owner(app), "grid.ts", true);
+}
+
+const grid = gridded ? await capture() : phone;
+const gridLoaded = gridded ? await capture(undefined, false, LOAD_GRID) : phone;
+const loadedNames = JSON.stringify(gridLoaded.messages.map((message) => (message as { toolsAdded?: { name: string }[] }).toolsAdded?.map((each) => each.name)));
+
+if (gridded && !(loadedNames.includes("grid_view") && loadedNames.includes("grid_place"))) {
+    throw new Error("The grid-loaded request does not carry grid_view and grid_place");
+}
+
 const remote = await machine();
 const onMachine = await capture(remote.cwd);
 /** Every skill file a prompt lists, read now, before the temporary home goes. */
 const files: Record<string, string> = {};
 
-for (const request of [phone, onMachine, pinned, mcp, mcpLoaded, browserLoaded, relay, subagent]) {
+for (const request of [phone, onMachine, pinned, mcp, mcpLoaded, browserLoaded, relay, subagent, grid, gridLoaded]) {
     for (const message of request.messages) {
         for (const match of String(message.sections?.skills ?? "").matchAll(/<location>([^<]+)<\/location>/g)) {
             const path = match[1]!;
@@ -250,7 +277,7 @@ for (const request of [phone, onMachine, pinned, mcp, mcpLoaded, browserLoaded, 
     }
 }
 
-writeFileSync(out, JSON.stringify({ message: MESSAGE, phone, machine: onMachine, pinned, mcp, "mcp-loaded": mcpLoaded, "browser-loaded": browserLoaded, relay, subagent, files }));
+writeFileSync(out, JSON.stringify({ message: MESSAGE, phone, machine: onMachine, pinned, mcp, "mcp-loaded": mcpLoaded, "browser-loaded": browserLoaded, relay, subagent, grid, "grid-loaded": gridLoaded, files }));
 remote.sshd.kill();
 await app.close();
 cleanUp();

@@ -1,0 +1,430 @@
+// The Grid's camera and placement, in grid units (PP-701): pure, so a test imports it (`test/grid-geometry.test.ts`).
+// After Kurowire's `geometry.ts` (MIT, (c) 2026 Aleksandr Pasevin; third_party/kurowire): the camera is the grid point
+// at the view's top left and a zoom, and a zoom keeps the point under the fingers where it is.
+
+export const ZOOM_MIN = 0.15;
+export const ZOOM_MAX = 2;
+/** Below this zoom a card shows its glance from far away: Kuro and its title, in letters still large enough to read. */
+export const FAR = 0.5;
+
+/** The grid's unit: cards stand on its lines. */
+export const UNIT = 20;
+/** A card's size, in grid units. */
+export const CARD = { w: 240, h: 140 };
+/** The room kept between cards placed by themselves. */
+export const GAP = { x: 60, y: 40 };
+
+export const onUnit = (value) => Math.round(value / UNIT) * UNIT;
+export const clampZoom = (zoom) => Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, zoom));
+
+/** The grid point under a point of the view (pixels from its top left). */
+export const toGrid = (camera, at) => ({ x: camera.x + at.x / camera.zoom, y: camera.y + at.y / camera.zoom });
+/** Where a grid point shows in the view. */
+export const toView = (camera, at) => ({ x: (at.x - camera.x) * camera.zoom, y: (at.y - camera.y) * camera.zoom });
+
+/** `camera` at `zoom`, the grid point under `at` staying there. */
+export function zoomedTo(camera, zoom, at) {
+    const next = clampZoom(zoom);
+    const under = toGrid(camera, at);
+
+    return { x: under.x - at.x / next, y: under.y - at.y / next, zoom: next };
+}
+
+/** `camera` moved by a drag of `dx`, `dy` view pixels: what was under the finger stays under it. */
+export const pannedBy = (camera, dx, dy) => ({ x: camera.x - dx / camera.zoom, y: camera.y - dy / camera.zoom, zoom: camera.zoom });
+
+/** What a view of `size` shows of the grid. */
+export const viewOf = (camera, size) => ({ x: camera.x, y: camera.y, w: size.width / camera.zoom, h: size.height / camera.zoom });
+
+export const overlapping = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+
+export function boundsOf(boxes) {
+    if (boxes.length === 0) {
+        return undefined;
+    }
+
+    let [left, top, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity];
+
+    for (const box of boxes) {
+        left = Math.min(left, box.x);
+        top = Math.min(top, box.y);
+        right = Math.max(right, box.x + box.w);
+        bottom = Math.max(bottom, box.y + box.h);
+    }
+
+    return { x: left, y: top, w: right - left, h: bottom - top };
+}
+
+/** The camera showing all of `boxes` in a view of `size`, with `margin` pixels around, never closer than `closest`. */
+export function fitted(boxes, size, margin = 24, closest = 1) {
+    // A number is the same room on every side; `{ top, right, bottom, left }` keeps clear of what the page puts over the
+    // grid at its edges (the chips on top, the map and the zoom below), as Kurowire's fit keeps clear of its controls.
+    const room = typeof margin === "number" ? { top: margin, right: margin, bottom: margin, left: margin } : margin;
+    const bounds = boundsOf(boxes);
+    const [w, h] = [size.width - room.left - room.right, size.height - room.top - room.bottom];
+
+    if (bounds === undefined || w <= 0 || h <= 0) {
+        return { x: -room.left, y: -room.top, zoom: 1 };
+    }
+
+    const zoom = clampZoom(Math.min(closest, w / bounds.w, h / bounds.h));
+
+    return {
+        x: bounds.x + bounds.w / 2 - (room.left + w / 2) / zoom,
+        y: bounds.y + bounds.h / 2 - (room.top + h / 2) / zoom,
+        zoom,
+    };
+}
+
+export const centreOf = (box) => ({ x: box.x + box.w / 2, y: box.y + box.h / 2 });
+
+/**
+ * Where the line from `box`'s middle toward `to` leaves it: lines run from edge to edge, not from middle to middle, so
+ * a glow travels only the gap between two cards.
+ */
+export function edgeToward(box, to) {
+    const middle = centreOf(box);
+    const [dx, dy] = [to.x - middle.x, to.y - middle.y];
+
+    if (dx === 0 && dy === 0) {
+        return middle;
+    }
+
+    const scale = Math.min(dx === 0 ? Infinity : box.w / 2 / Math.abs(dx), dy === 0 ? Infinity : box.h / 2 / Math.abs(dy));
+
+    return { x: middle.x + dx * scale, y: middle.y + dy * scale };
+}
+
+/** The line between two boxes, edge to edge; undefined when they overlap (no gap to draw). */
+export function lineBetween(a, b) {
+    if (overlapping(a, b)) {
+        return undefined;
+    }
+
+    return { from: edgeToward(a, centreOf(b)), to: edgeToward(b, centreOf(a)) };
+}
+
+/**
+ * The line between two boxes as Kurowire draws its uplinks: straight runs at right angles, out of the sides that face
+ * each other and across at the middle of the gap (a single straight run when the sides line up). Side by side, it
+ * leaves by the left and right; one above the other, by the bottom and top. Undefined when they overlap.
+ */
+export function elbowBetween(a, b, others = []) {
+    if (overlapping(a, b)) {
+        return undefined;
+    }
+
+    const [ca, cb] = [centreOf(a), centreOf(b)];
+    const apartX = Math.max(b.x - (a.x + a.w), a.x - (b.x + b.w));
+    const apartY = Math.max(b.y - (a.y + a.h), a.y - (b.y + b.h));
+    // A run that goes through another card hides behind it, and reads as joining that one: the turn goes in the gap
+    // beside one end or the other, where it is clear, as Kurowire's router goes around cards (without its search).
+    const clear = (points) =>
+        points.slice(1).every((point, index) => {
+            const from = points[index];
+            const run = { x: Math.min(from.x, point.x) + 1, y: Math.min(from.y, point.y) + 1, w: Math.max(0, Math.abs(point.x - from.x) - 2), h: Math.max(0, Math.abs(point.y - from.y) - 2) };
+
+            return !others.some((box) => overlapping(run, box));
+        });
+    const pick = (candidates, make) => {
+        const routes = candidates.map(make);
+
+        return routes.find(clear) ?? routes[0];
+    };
+
+    if (apartX >= apartY) {
+        const [from, to] = cb.x > ca.x ? [{ x: a.x + a.w, y: ca.y }, { x: b.x, y: cb.y }] : [{ x: a.x, y: ca.y }, { x: b.x + b.w, y: cb.y }];
+        const side = Math.sign(to.x - from.x);
+        const turns = [(from.x + to.x) / 2, to.x - side * 20, from.x + side * 20].map((mid) => [from, { x: mid, y: from.y }, { x: mid, y: to.y }, to]);
+        // Else out into the gap beside each end, and across in the gap between their rows (or above or below both).
+        const across = [
+            a.y + a.h < b.y ? (a.y + a.h + b.y) / 2 : b.y + b.h < a.y ? (b.y + b.h + a.y) / 2 : undefined,
+            Math.min(a.y, b.y) - 20,
+            Math.max(a.y + a.h, b.y + b.h) + 20,
+        ].filter((y) => y !== undefined);
+        const around = across.map((y) => [
+            from,
+            { x: from.x + side * 20, y: from.y },
+            { x: from.x + side * 20, y },
+            { x: to.x - side * 20, y },
+            { x: to.x - side * 20, y: to.y },
+            to,
+        ]);
+
+        return from.y === to.y && clear([from, to]) ? [from, to] : ([...turns, ...around].find(clear) ?? (from.y === to.y ? [from, to] : turns[0]));
+    }
+
+    const [from, to] = cb.y > ca.y ? [{ x: ca.x, y: a.y + a.h }, { x: cb.x, y: b.y }] : [{ x: ca.x, y: a.y }, { x: cb.x, y: b.y + b.h }];
+    const side = Math.sign(to.y - from.y);
+
+    return from.x === to.x
+        ? [from, to]
+        : pick([(from.y + to.y) / 2, to.y - side * 20, from.y + side * 20], (mid) => [from, { x: from.x, y: mid }, { x: to.x, y: mid }, to]);
+}
+
+/** A run of points as an SVG path. */
+export const pathOf = (points) => points.map((point, index) => `${index === 0 ? "M" : "L"}${point.x} ${point.y}`).join(" ");
+
+/** Each point of a run with how far along it is, 0 to 1: the keyframes of something that travels it at an even pace. */
+export function alongOf(points) {
+    const lengths = points.map((point, index) => (index === 0 ? 0 : Math.hypot(point.x - points[index - 1].x, point.y - points[index - 1].y)));
+    const total = lengths.reduce((sum, each) => sum + each, 0);
+    let sum = 0;
+
+    return points.map((point, index) => {
+        sum += lengths[index];
+
+        return { ...point, offset: total === 0 ? index / Math.max(1, points.length - 1) : sum / total };
+    });
+}
+
+/** Of a box, by an axis: where it begins and how long it is along it, then the same across it. */
+const SPANS = { x: ["x", "w", "y", "h"], y: ["y", "h", "x", "w"] };
+
+/** Where a box can align along `axis`: its edges and its middle. */
+function linesOf(box, axis) {
+    const [start, long] = SPANS[axis];
+
+    return [box[start], box[start] + box[long] / 2, box[start] + box[long]];
+}
+
+/**
+ * How far a move of `box` goes on to align it (Kurowire's `snapped`): with an edge or the middle of one of `others`
+ * nearer than `reach`, else with the grid's lines; and the guides to draw for what it aligned with (`{ axis, at, from, to }`).
+ */
+export function snapped(box, others, reach, grid = UNIT) {
+    const guides = [];
+    const along = (axis) => {
+        const [start, , cross, wide] = SPANS[axis];
+        let best;
+
+        for (const other of others) {
+            for (const at of linesOf(other, axis)) {
+                for (const line of linesOf(box, axis)) {
+                    const by = at - line;
+
+                    if (Math.abs(by) <= reach && Math.abs(by) < Math.abs(best?.by ?? Infinity)) {
+                        best = { by, at, other };
+                    }
+                }
+            }
+        }
+
+        if (best === undefined) {
+            return Math.round(box[start] / grid) * grid - box[start];
+        }
+
+        guides.push({
+            axis,
+            at: best.at,
+            from: Math.min(box[cross], best.other[cross]),
+            to: Math.max(box[cross] + box[wide], best.other[cross] + best.other[wide]),
+        });
+
+        return best.by;
+    };
+    const [dx, dy] = [along("x"), along("y")];
+
+    return { dx, dy, guides };
+}
+
+/**
+ * Where a tidy puts `boxes` (Kurowire's `tidied`): what hangs together by `links` (`{ a, b }`), in columns by how many
+ * links each stands from the first (the most linked), each column centred on the tallest; what no link joins goes below,
+ * in rows. From where the boxes are now, on the grid's lines.
+ */
+export function tidied(boxes, links, gap = { x: 100, y: 40 }) {
+    const at = new Map();
+    const origin = boundsOf(boxes);
+
+    if (origin === undefined) {
+        return at;
+    }
+
+    const byId = new Map(boxes.map((box) => [box.id, box]));
+    const near = new Map(boxes.map((box) => [box.id, []]));
+
+    for (const { a, b } of links) {
+        if (byId.has(a) && byId.has(b) && a !== b) {
+            near.get(a).push(byId.get(b));
+            near.get(b).push(byId.get(a));
+        }
+    }
+
+    const tall = (column) => column.reduce((sum, box) => sum + box.h + gap.y, -gap.y);
+    const left = new Set(boxes.filter((box) => near.get(box.id).length > 0).map((box) => box.id));
+    let top = origin.y;
+
+    while (left.size > 0) {
+        // The most linked of those left starts a group; the first of several, as they stood.
+        const first = boxes.filter((box) => left.has(box.id)).reduce((best, box) => (near.get(box.id).length > near.get(best.id).length ? box : best));
+        const columns = [];
+
+        left.delete(first.id);
+
+        for (let column = [first]; column.length > 0; column = column.flatMap((box) => near.get(box.id)).filter((box) => left.delete(box.id))) {
+            columns.push(column);
+        }
+
+        const tallest = Math.max(...columns.map(tall));
+        let x = origin.x;
+
+        for (const column of columns) {
+            let y = top + (tallest - tall(column)) / 2;
+
+            for (const box of column.toSorted((a, b) => a.y - b.y)) {
+                at.set(box.id, { x: onUnit(x), y: onUnit(y) });
+                y += box.h + gap.y;
+            }
+
+            x += Math.max(...column.map((box) => box.w)) + gap.x;
+        }
+
+        top += tallest + gap.y * 2;
+    }
+
+    let [x, y, tallest] = [origin.x, top, 0];
+    const width = Math.max(origin.w, 4 * (CARD.w + gap.x));
+
+    for (const box of boxes.filter((each) => !at.has(each.id))) {
+        if (x > origin.x && x + box.w > origin.x + width) {
+            [x, y, tallest] = [origin.x, y + tallest + gap.y, 0];
+        }
+
+        at.set(box.id, { x: onUnit(x), y: onUnit(y) });
+        x += box.w + gap.x;
+        tallest = Math.max(tallest, box.h);
+    }
+
+    return at;
+}
+
+/**
+ * The camera on its way from `from` to `to`, `t` from 0 to 1, eased in and out: a flight to a card. The zoom goes by
+ * ratios (evenly to the eye), and the view's middle along a straight line.
+ */
+export function flightAt(from, to, t, size) {
+    const ease = t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2;
+    const zoom = from.zoom * (to.zoom / from.zoom) ** ease;
+    const [a, b] = [
+        { x: from.x + size.width / 2 / from.zoom, y: from.y + size.height / 2 / from.zoom },
+        { x: to.x + size.width / 2 / to.zoom, y: to.y + size.height / 2 / to.zoom },
+    ];
+    const middle = { x: a.x + (b.x - a.x) * ease, y: a.y + (b.y - a.y) * ease };
+
+    return { x: middle.x - size.width / 2 / zoom, y: middle.y - size.height / 2 / zoom, zoom };
+}
+
+/** The camera with `box` in the middle of a view of `size`, at `zoom`. */
+export const centredOn = (box, size, zoom) => ({ x: box.x + box.w / 2 - size.width / 2 / zoom, y: box.y + box.h / 2 - size.height / 2 / zoom, zoom });
+
+/** Whether every box is within the view (a kept view stays only while it shows every card, as Kurowire's does). */
+export const allWithin = (boxes, view) =>
+    boxes.every((box) => box.x >= view.x && box.y >= view.y && box.x + box.w <= view.x + view.w && box.y + box.h <= view.y + view.h);
+
+/**
+ * Spots around `near`, a ring of card-sized steps at a time; in a ring, the column to the right first, from the middle
+ * out and down before up: children stand in a column to the right of what they hang from.
+ */
+function* around(near, size) {
+    const [stepX, stepY] = [size.w + GAP.x, size.h + GAP.y];
+
+    for (let ring = 1; ring <= 12; ring++) {
+        const spots = [];
+
+        for (let dx = -ring; dx <= ring; dx++) {
+            for (let dy = -ring; dy <= ring; dy++) {
+                if (Math.max(Math.abs(dx), Math.abs(dy)) === ring) {
+                    spots.push({ dx, dy });
+                }
+            }
+        }
+
+        spots.sort((a, b) => b.dx - a.dx || Math.abs(a.dy) - Math.abs(b.dy) || b.dy - a.dy);
+
+        for (const { dx, dy } of spots) {
+            yield { x: near.x + dx * stepX, y: near.y + dy * stepY };
+        }
+    }
+}
+
+const free = (spot, size, taken) => !taken.some((box) => overlapping({ ...spot, w: size.w, h: size.h }, { x: box.x - GAP.x / 2, y: box.y - GAP.y / 2, w: box.w + GAP.x, h: box.h + GAP.y }));
+
+/** A free spot for a card of `size` near `near` (a placed card), on the grid's lines. */
+export function spotNear(near, taken, size = CARD) {
+    for (const spot of around(near, size)) {
+        const on = { x: onUnit(spot.x), y: onUnit(spot.y) };
+
+        if (free(on, size, taken)) {
+            return on;
+        }
+    }
+
+    return { x: onUnit(near.x), y: onUnit((boundsOf(taken)?.y ?? 0) + (boundsOf(taken)?.h ?? 0) + GAP.y) };
+}
+
+/** How many cards a row of loose ones holds before the next row. */
+const ROW = 4;
+
+/** A free spot for a card with nothing to stand by: rows under what is placed, from the grid's left. */
+export function spotLoose(taken, size = CARD) {
+    const bounds = boundsOf(taken);
+    const left = bounds === undefined ? 0 : onUnit(bounds.x);
+    const top = bounds === undefined ? 0 : onUnit(bounds.y);
+
+    for (let row = 0; row < 400; row++) {
+        for (let column = 0; column < ROW; column++) {
+            const spot = { x: left + column * (size.w + GAP.x), y: top + row * (size.h + GAP.y) };
+
+            if (free(spot, size, taken)) {
+                return spot;
+            }
+        }
+    }
+
+    return { x: left, y: top + (bounds?.h ?? 0) + GAP.y };
+}
+
+/**
+ * Where each card stands: where the person put it (`kept`, by card id), else near the card it hangs from (`parentOf`:
+ * its parent's id, placed first), else in a row under the rest. Answers every card's spot, and which of them were
+ * placed now (to keep, so they stay where they first showed).
+ */
+export function placeCards(cards, kept, parentOf = () => undefined, size = CARD) {
+    const at = new Map();
+    const taken = [];
+    const placedNow = [];
+
+    for (const card of cards) {
+        const spot = kept[card.id];
+
+        if (spot !== undefined) {
+            at.set(card.id, { x: spot.x, y: spot.y });
+            taken.push({ x: spot.x, y: spot.y, w: size.w, h: size.h });
+        }
+    }
+
+    const byId = new Map(cards.map((card) => [card.id, card]));
+    const place = (card, depth = 0) => {
+        if (at.has(card.id)) {
+            return at.get(card.id);
+        }
+
+        const parent = parentOf(card);
+        // A parent first, so its children stand by it; a loop of parents (never meant to happen) stops at the depth.
+        const near = parent !== undefined && byId.has(parent) && depth < 16 ? place(byId.get(parent), depth + 1) : undefined;
+        const spot = near === undefined ? spotLoose(taken, size) : spotNear(near, taken, size);
+
+        at.set(card.id, spot);
+        taken.push({ ...spot, w: size.w, h: size.h });
+        placedNow.push(card.id);
+
+        return spot;
+    };
+
+    for (const card of cards) {
+        place(card);
+    }
+
+    return { at, placedNow };
+}

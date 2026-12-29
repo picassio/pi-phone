@@ -62,6 +62,8 @@ pi-phone 把 [Pi](https://github.com/earendil-works/pi) 编程智能体装进一
   [计划模式与定时](docs/features.md#plan-mode-schedules-and-other-sessions)
 - Pi 能读取、启动其他会话并给它们发消息，还能通过词索引搜索所有旧会话。
   [其他会话](docs/features.md#plan-mode-schedules-and-other-sessions)
+- 网格（pi-phone 自带，打开前保持关闭）：你放上去的会话及其子代理以卡片摆在无限平面上，每个看板一个网格，其余共用一个；
+  Kuro 脸表示状态，连线连接相关会话并承载它们之间的消息；拖动、双指缩放、长按卡片移动、点击打开。[网格](docs/features.md#the-grid)
 - 项目看板（一个扩展）：每个项目有一个主会话，任务在各自的 git worktree 里运行。[项目](docs/features.md#projects)
 
 ### Pi 的浏览器
@@ -177,6 +179,7 @@ pi-phone 大部分是别人的成果，只是为手机把它们组合在了一�
 - **[sim-use](https://github.com/lycorp-jp/sim-use)**，作者 LY Corporation（Apache-2.0，Copyright 2026 LY Corporation）：手机控制的屏幕大纲（`src/server/phone-outline.ts`，来自它的 `AndroidOutlineRenderer` 和分类器）与无障碍服务（`PiAccessibility.java`、`PhoneControl.java`，来自它的设备桥的树、手势、输入和截屏处理），经移植并修改；见 `third_party/sim-use/`（其许可证和 NOTICE）。
 - **[jev-ultrafast](https://github.com/browser-use/jev-ultrafast)**，作者 Browser Use（MIT，Copyright (c) 2026 Browser Use）：Pi 的浏览器用它的 `snapshot.js` 读取页面（改编为 `src/server/browser/snapshot.js`），并采用它的操作前检查（元素与观察时一致、在视野内、未被遮挡）。另有部分思路来自 [jev-ra](https://github.com/brnyxx/jev-ra)（MIT）和 [browser-use](https://github.com/browser-use/browser-use)（MIT）；浏览器面板的设计参考了 [Kuvo Code](https://github.com/serhatandic/kuvo-code)（只借鉴思路，未使用代码）。
 - **[pi-roam-computer-use](https://github.com/badlogic/pi-roam-computer-use)**，作者 Mario Zechner（badlogic）（MIT，Copyright (c) 2026 Mario Zechner）：computer use 驱动程序的协议，以及按它的 `protocol.ts`、`driver-process.ts`、`drivers.ts` 写的驱动客户端（`src/server/computer/`）；见 `third_party/pi-roam-computer-use/`。
+- **[Kurowire](https://github.com/pasevin/kurowire)**，作者 Aleksandr Pasevin（MIT，Copyright (c) 2026 Aleksandr Pasevin）：网格的 Kuro 脸（路径、情绪和动作）、相机几何、手势、收起与远观卡片和悬浮控件，从 React 移植到 `src/extensions-bundled/grid/` 中的网格扩展；见 `third_party/kurowire/`。
 
 ### 贡献
 

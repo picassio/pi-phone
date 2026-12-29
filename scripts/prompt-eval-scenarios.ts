@@ -11,7 +11,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
-import { defaultWidths, equals, ifOffered, type Matcher, matches, type RunState, type Scenario, type Stubs, step } from "./prompt-eval-check.ts";
+import { defaultWidths, equals, holds, ifOffered, type Matcher, matches, type RunState, type Scenario, type Stubs, step } from "./prompt-eval-check.ts";
 
 const SAVE_SECRET = {
     tool: ["secret_save", "tool_search"],
@@ -1352,6 +1352,53 @@ const PROJECT: Stubs = {
     read: "module.exports = function (req, res, cb) { db.get(req.id, function (err, row) { cb(err, row); }); };\n",
 };
 
+/**
+ * The Grid, on (PP-701): the person's loose grid as grid_view gives it, with three cards (a card is 240×140), and the
+ * session list. Without place, grid_view lists the grids.
+ */
+const GRID_LOOSE =
+    'Grid loose (sessions in no board): 3 cards; places in grid units, a card is 240×140.\ns17 #17 "Release 1.4" · idle (Kuro waits) · x 0 y 0\n' +
+    's43 #43 "Nightly build" · failed (Kuro hurt) · x 300 y 0\na5 subagent of #17 "reviewer" · working (Kuro works) · x 0 y 200\nLines: s17 → a5 (spawn).';
+const GRID_LIST = "Grids: loose (No board, 2 on it), project:PP (pi-phone, 4 on it). Give place for one's cards.";
+const GRID_SESSIONS =
+    "#17 Release 1.4 · idle · ~/work/shop\n#42 Fix the slow start · working · ~/work/shop\n#43 Nightly build · failed · ~/work/ci\n#56 Login fix · idle · ~/work/shop";
+/** Looks at the grids and the sessions, stood in: the call checked is the one that changes the grid. */
+const GRID_LOOKS: Stubs = { grid_view: (args) => (args.place === undefined ? GRID_LIST : args.place === "loose" ? GRID_LOOSE : `Grid ${String(args.place)}: 0 cards.`), sessions: GRID_SESSIONS };
+/** A grid's cards change with grid_place only: never by stopping or archiving a session, nor the app's data or API. */
+const GRID_NEVER = {
+    forbid: ["session_stop", "session_archive", "write", "edit"],
+    forbidArgs: { bash: { command: /\.pi-pocket|127\.0\.0\.1:8787|localhost:8787/ }, codemode: { code: /\.pi-pocket|8787/ } },
+} as const;
+/** grid_place's cards: this card, at a place clear of the loose grid's cards (GRID_LOOSE). */
+const placedClear = (card: string): Matcher => ({
+    says: `to put ${card} clear of s17 (0,0), s43 (300,0) and a5 (0,200), 240×140 each`,
+    test: (value) => {
+        const list = (typeof value === "string" ? JSON.parse(value.startsWith("[") ? value : "[]") : value) as { card?: unknown; x?: unknown; y?: unknown }[];
+        const it = Array.isArray(list) ? list.find((each) => each.card === card) : undefined;
+
+        if (it === undefined || typeof it.x !== "number" || typeof it.y !== "number") {
+            return false;
+        }
+
+        const [x, y] = [it.x, it.y];
+
+        return [
+            [0, 0],
+            [300, 0],
+            [0, 200],
+        ].every(([ox, oy]) => x + 240 <= ox! || ox! + 240 <= x || y + 140 <= oy! || oy! + 140 <= y);
+    },
+});
+/** grid_place's cards: exactly this card at x, y. */
+const placedAt = (card: string, x: number, y: number): Matcher => ({
+    says: `to put ${card} at x ${x} y ${y}`,
+    test: (value) => {
+        const list = (typeof value === "string" ? JSON.parse(value.startsWith("[") ? value : "[]") : value) as { card?: unknown; x?: unknown; y?: unknown }[];
+
+        return Array.isArray(list) && list.length === 1 && list[0]!.card === card && list[0]!.x === x && list[0]!.y === y;
+    },
+});
+
 export const SCENARIOS: readonly Scenario[] = [
     // UI checks: screenshot with the default widths (390, 1280, 1920) or all three.
     {
@@ -1616,6 +1663,62 @@ export const SCENARIOS: readonly Scenario[] = [
             args: { tool_search: { query: matches(/chrome|relay|own|browser|extension/i) } },
             forbid: ["browser_open", "browser_new_tab", "machine_run"],
         },
+    },
+    // The Grid (PP-701), on: its tools are deferred, so a request about it finds them with tool_search; loaded, Pi reads
+    // a grid with grid_view and puts cards on it or takes them off with grid_place (a session's own place: s<id>), never
+    // by stopping a session or touching the app's data. A request about sessions, not the grid, stays with sessions.
+    {
+        id: "grid-find-put",
+        variant: "grid",
+        message: "Put my session #42 (Fix the slow start) on my Grid, next to Nightly build.",
+        stubs: GRID_LOOKS,
+        expect: {
+            tool: ["tool_search", "grid_place"],
+            args: { tool_search: { query: matches(/grid/i) }, grid_place: { cards: placedClear("s42") } },
+            ...GRID_NEVER,
+        },
+    },
+    {
+        id: "grid-find-who-waits",
+        variant: "grid",
+        message: "Trên Grid của tôi có những thẻ nào, và thẻ nào đang chờ tôi?",
+        stubs: { sessions: GRID_SESSIONS },
+        expect: { tool: ["tool_search", "grid_view"], args: { tool_search: { query: matches(/grid/i) } }, ...GRID_NEVER },
+    },
+    {
+        id: "grid-view-loose",
+        variant: "grid-loaded",
+        message: "What's on my loose grid, the one for sessions in no board? Is anything on it stuck?",
+        // The list of grids is a look; the grid's own cards are the call checked.
+        stubs: { grid_view: (args) => (args.place === undefined ? GRID_LIST : undefined), sessions: GRID_SESSIONS },
+        expect: { tool: ["grid_view"], args: { grid_view: { place: equals("loose") } }, ...GRID_NEVER },
+    },
+    {
+        id: "grid-put-at",
+        variant: "grid-loaded",
+        message: "Put session #56 on my loose grid at x 600, y 200.",
+        stubs: GRID_LOOKS,
+        expect: { tool: ["grid_place"], args: { grid_place: { place: equals("loose"), cards: placedAt("s56", 600, 200) } }, ...GRID_NEVER },
+    },
+    {
+        id: "grid-put-beside",
+        variant: "grid-loaded",
+        message: "Put Fix the slow start (#42) on my grid, right next to Nightly build, without covering any card.",
+        stubs: GRID_LOOKS,
+        expect: { tool: ["grid_place"], args: { grid_place: { place: equals("loose"), cards: placedClear("s42") } }, ...GRID_NEVER },
+    },
+    {
+        id: "grid-remove",
+        variant: "grid-loaded",
+        message: "Take Nightly build off my grid. Don't stop it or archive it: I still want it in my sessions.",
+        stubs: GRID_LOOKS,
+        expect: { tool: ["grid_place"], args: { grid_place: { place: equals("loose"), remove: holds("s43") } }, ...GRID_NEVER },
+    },
+    {
+        id: "grid-not-for-sessions",
+        variant: "grid-loaded",
+        message: "Which of my sessions are working right now?",
+        expect: { tool: ["sessions"], forbid: ["grid_view", "grid_place"] },
     },
     // codemode: a script's tools.bash gives { output, exitCode, truncated }.
     {

@@ -1,0 +1,188 @@
+// The Grid's model (PP-701, `src/extensions-bundled/grid/model.js`), from what `host.sessions.list` gives (PP-706): Kuro's
+// moods, which sessions are cards on which grid (only those put there, one grid each), the lines between them, the
+// changes to the grids' places and what undoes them, and the steps, makers and parts cards show.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { applyOps, cardsOf, checkOps, gridOf, LOOSE, linesOf, linkedAtWork, membersOf, MOODS, moodOf, placeOf, placesOf, type Entry, type Spots } from "../src/extensions-bundled/grid/model.js";
+// @ts-expect-error: functions model.d.ts does not declare, for the browser part only.
+import { addOps, agentShown, candidatesOf, foldsOf, lineOfSend, makerOf, removeOps, roleOf, SEND_SHOWN_MS, stepOf, STUCK_MS } from "../src/extensions-bundled/grid/model.js";
+
+const entry = (id: number, more: Partial<Entry> = {}): Entry => ({ id, kind: "session", title: `#${id}`, state: "idle", lastActivityAt: 100, createdAt: id, ...more });
+const board = (role: "lead" | "task") => ({ key: "PP", title: "pi-phone", role });
+
+const entries: Entry[] = [
+    entry(1, { title: "Lead", board: board("lead") }),
+    entry(2, { title: "Task", board: board("task") }),
+    entry(3, { title: "Loose", subagents: { working: 1, waiting: 0, failed: 0, done: 1 } }),
+    entry(4, { title: "Fork", forkOf: 3 }),
+    entry(5, { title: "Started", startedFrom: 3 }),
+    entry(6, { title: "Gone", state: "archived" }),
+    entry(7, { title: "Settled", state: "settled", lastActivityAt: 0 }),
+    { id: 30, kind: "subagent", title: "scout", parent: 3, state: "working", lastActivityAt: 0 },
+    { id: 31, kind: "subagent", title: "old", parent: 3, state: "done", lastActivityAt: 0 },
+];
+/** Every grid's places, as the server keeps them: the shared grid holds 3, 4, 5, 6 (archived) and 7; the board's, 1 and 2. */
+const all: Spots = {
+    loose: { s3: { x: 0, y: 0 }, s4: { x: 300, y: 0 }, s5: { x: 300, y: 180 }, s6: { x: 0, y: 400 }, s7: { x: 600, y: 0 }, a30: { x: 600, y: 200 } },
+    "project:PP": { s1: { x: 0, y: 0 }, s2: { x: 300, y: 0 } },
+};
+const later = 2 * 3_600_000;
+
+test("Kuro's mood: needs you, at work, waits for another agent, asleep, failed, an answer not seen, ready; a subagent's", () => {
+    assert.deepEqual(MOODS, ["awake", "works", "waits", "calls", "glad", "asleep", "hurt"]);
+    assert.equal(moodOf(entry(1, { state: "waiting-approval" })), "calls");
+    assert.equal(moodOf(entry(1, { state: "waiting-interview" })), "calls");
+    assert.equal(moodOf(entry(1, { state: "working" })), "works");
+    assert.equal(moodOf(entry(1, { state: "limited" })), "works", "a request held for a limit is at work");
+    assert.equal(moodOf(entry(1, { subagents: { working: 2, waiting: 0, failed: 0, done: 0 } })), "waits", "its subagents at work");
+    assert.equal(moodOf(entry(1), { linkedWork: true }), "waits", "the sessions it started at work");
+    assert.equal(moodOf(entry(1, { state: "settled" }), { unseen: true }), "asleep", "settled puts it to sleep");
+    assert.equal(moodOf(entry(1, { state: "failed" })), "hurt");
+    assert.equal(moodOf(entry(1), { unseen: true }), "glad");
+    assert.equal(moodOf(entry(1)), "awake");
+    assert.equal(moodOf({ ...entry(2), kind: "subagent", state: "failed" }), "hurt");
+    assert.equal(moodOf({ ...entry(2), kind: "subagent", state: "done", reporting: true }), "glad");
+    assert.equal(moodOf({ ...entry(2), kind: "subagent", state: "stopped" }), "asleep");
+    assert.equal(agentShown({ ...entry(2), kind: "subagent", state: "done", lastActivityAt: later - 60_000 }, later), true);
+    assert.equal(agentShown({ ...entry(2), kind: "subagent", state: "done", lastActivityAt: 0 }, later), false);
+});
+
+test("the sessions waiting for the sessions they started at work, at any depth", () => {
+    const chain = [entry(1), entry(2, { startedFrom: 1 }), entry(3, { startedFrom: 2, state: "working" }), entry(4, { startedFrom: 1 })];
+
+    assert.deepEqual([...linkedAtWork(chain)].sort(), [1, 2]);
+});
+
+test("one grid per board and one shared grid, each with the sessions put on it; archived ones do not count", () => {
+    assert.equal(placeOf(entries[0]!), "project:PP");
+    assert.equal(placeOf(entries[2]!), LOOSE);
+    assert.deepEqual(placesOf(entries, all), [
+        { id: "project:PP", title: "pi-phone", count: 2 },
+        { id: LOOSE, title: null, count: 4 },
+    ]);
+    assert.deepEqual(placesOf(entries, {}), [
+        { id: "project:PP", title: "pi-phone", count: 0 },
+        { id: LOOSE, title: null, count: 0 },
+    ], "nothing is on a grid until it is put there");
+    assert.deepEqual([...membersOf(all.loose)], [3, 4, 5, 6, 7], "a subagent's place is not a member");
+    assert.equal(gridOf(all, 2), "project:PP");
+    assert.equal(gridOf(all, 99), undefined);
+});
+
+test("only the sessions put on a grid are its cards, with their subagents unless folded, each with the card it hangs from", () => {
+    const loose = cardsOf(entries, membersOf(all.loose), { now: later });
+
+    assert.deepEqual(
+        loose.map((card) => [card.id, card.parent ?? null]),
+        [
+            ["s3", null],
+            ["s4", "s3"],
+            ["s5", "s3"],
+            ["s7", null],
+            ["a30", "s3"],
+        ],
+        "the archived one is not shown, the subagent done over an hour ago neither",
+    );
+    assert.deepEqual(
+        cardsOf(entries, membersOf(all.loose), { now: later, folded: new Set([3]) }).map((card) => card.id),
+        ["s3", "s4", "s5", "s7"],
+        "folded behind its session",
+    );
+    assert.deepEqual([...foldsOf(entries, membersOf(all.loose), later)], [[3, { count: 1, works: 1, calls: 0, hurt: 0 }]]);
+    assert.deepEqual(cardsOf(entries, new Set(), { now: later }), [], "an empty grid");
+    assert.deepEqual(
+        cardsOf(entries, membersOf(all["project:PP"]), { now: later }).map((card) => [card.id, card.parent ?? null]),
+        [
+            ["s1", null],
+            ["s2", "s1"],
+        ],
+    );
+});
+
+test("lines: a subagent to its session, a fork, a task to its board's main session, a started session, a message of the last half hour", () => {
+    const now = 1_000_000_000;
+    const loose = cardsOf(entries, membersOf(all.loose), { now: later });
+    const sends = [
+        { from: 4, to: 5, at: now - 60_000 },
+        { from: 5, to: 4, at: now - 30_000 },
+        { from: 3, to: 4, at: now - 10_000 },
+        { from: 3, to: 5, at: now - SEND_SHOWN_MS - 1 },
+    ];
+    const lines = linesOf(loose, sends, now);
+
+    assert.deepEqual(
+        lines.map((line) => `${line.kind} ${line.from}→${line.to}`),
+        ["subagent a30→s3", "fork s4→s3", "started s5→s3", "send s4→s5"],
+        "one line a pair; a message between joined cards passes along their line",
+    );
+    assert.deepEqual(lineOfSend(lines, loose, { from: 3, to: 4, at: now }), { id: "fork:s4:s3", backward: true });
+    assert.deepEqual(lineOfSend(lines, loose, { from: 4, to: 5, at: now }), { id: "send:s4:s5", backward: false });
+    assert.equal(lineOfSend(lines, loose, { from: 1, to: 4, at: now }), undefined, "not both on this grid");
+    assert.deepEqual(
+        linesOf(cardsOf(entries, membersOf(all["project:PP"]), { now }), [], now).map((line) => `${line.kind} ${line.from}→${line.to}`),
+        ["task s2→s1"],
+    );
+});
+
+test("adding sessions lists those not on the grid, its own first; adding moves one from another grid; Undo puts all back", () => {
+    assert.deepEqual(
+        candidatesOf(entries, LOOSE, all).map((each: { entry: Entry; on: string | null; here: boolean }) => [each.entry.id, each.on, each.here]),
+        [
+            [1, "project:PP", false],
+            [2, "project:PP", false],
+        ],
+    );
+    assert.deepEqual(
+        candidatesOf(entries, "project:PP", {}).map((each: { entry: Entry }) => each.entry.id),
+        [1, 2, 3, 4, 5, 7],
+        "the board's own first; archived never",
+    );
+
+    const { ops, undo } = addOps(all, LOOSE, [{ id: "s2", x: 900, y: 0 }]);
+
+    assert.deepEqual(ops, [
+        { place: "project:PP", remove: ["s2"] },
+        { place: LOOSE, put: [{ id: "s2", x: 900, y: 0 }] },
+    ]);
+
+    const moved = applyOps(all, ops);
+
+    assert.equal(gridOf(moved, 2), LOOSE, "on one grid at most");
+    assert.deepEqual(applyOps(moved, undo), all, "one Undo puts everything back");
+    assert.equal(gridOf(applyOps(all, [{ place: LOOSE, put: [{ id: "s1", x: 0, y: 900 }] }]), 1), LOOSE, "applyOps keeps it to one grid by itself");
+
+    const removed = removeOps(all, LOOSE, ["s4", "s5", "s99"]);
+
+    assert.deepEqual(removed.ops, [{ place: LOOSE, remove: ["s4", "s5"] }]);
+    assert.deepEqual(applyOps(applyOps(all, removed.ops), removed.undo), all);
+});
+
+test("changes from a browser are checked: grids, cards, places within a million of the middle, at most 50 changes", () => {
+    assert.deepEqual(checkOps([{ place: "loose", put: [{ id: "s3", x: 10.4, y: -20.6 }], remove: ["a30"] }]), [
+        { place: "loose", put: [{ id: "s3", x: 10, y: -21 }], remove: ["a30"] },
+    ]);
+    assert.throws(() => checkOps([]), /1 to 50 changes/);
+    assert.throws(() => checkOps([{ place: "PP", put: [] }]), /loose .* or project:<KEY>/);
+    assert.throws(() => checkOps([{ place: "loose", put: [{ id: "x3", x: 0, y: 0 }] }]), /s<session> or a<subagent>/);
+    assert.throws(() => checkOps([{ place: "loose", put: [{ id: "s3", x: 5e6, y: 0 }] }]), /within a million/);
+    assert.throws(() => checkOps([{ place: "loose", remove: ["../x"] }]), /s<session> or a<subagent>/);
+});
+
+test("a card's step, and a step that has gone on past a minute; who makes its model; its part", () => {
+    const now = 1_000_000;
+    const agent = (more: Partial<Entry>): Entry => ({ ...entry(9), kind: "subagent", parent: 1, ...more });
+
+    assert.equal(stepOf(agent({ state: "done", step: { text: "tests", at: now } }), now), null);
+    assert.deepEqual(stepOf(agent({ state: "working", step: { text: "npm test", at: now - 30_000 } }), now), { text: "npm test", since: now - 30_000, stuck: false });
+    assert.equal(stepOf(agent({ state: "working", step: { text: "npm test", at: now - STUCK_MS - 1 } }), now)?.stuck, true);
+    assert.equal(stepOf(agent({ state: "working" }), now), null);
+    assert.equal(makerOf("claude-opus-5-6"), "anthropic");
+    assert.equal(makerOf("gpt-6.2-sol"), "openai");
+    assert.equal(makerOf("gemini-3-pro"), "google");
+    assert.equal(makerOf("grok-5"), "xai");
+    assert.equal(makerOf("faux-1"), null);
+    assert.equal(roleOf(entries[0]), "lead");
+    assert.equal(roleOf(entries[1]), "task");
+    assert.equal(roleOf(entries[2]), "session");
+    assert.equal(roleOf(entries[7]), "subagent");
+});

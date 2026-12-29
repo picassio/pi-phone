@@ -260,7 +260,7 @@ export function RunningSheet() {
                     ${actions.map(
                         (action) => html`<button
                             key=${action.key}
-                            class="icon-button small"
+                            class="icon-button"
                             data-part="running-ext-action"
                             title=${action.label}
                             aria-label=${`${action.label}: ${session.title}`}

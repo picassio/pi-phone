@@ -68,6 +68,9 @@ Mỗi dòng dẫn tới mục tương ứng trong [docs/features.md](docs/featur
   theo dõi GitHub Actions. [Kế hoạch và lịch hẹn](docs/features.md#plan-mode-schedules-and-other-sessions)
 - Pi đọc, mở và nhắn tin cho các phiên khác, và tìm trong mọi phiên cũ qua chỉ mục từ.
   [Các phiên khác](docs/features.md#plan-mode-schedules-and-other-sessions)
+- Lưới (đi kèm pi-phone, tắt cho tới khi bạn bật): các phiên bạn đặt lên thành thẻ trên một mặt phẳng vô hạn, kèm subagent,
+  mỗi bảng một lưới và một lưới cho phần còn lại; mặt Kuro cho biết phiên đang thế nào, đường nối các phiên liên quan và tin
+  nhắn chạy dọc theo; kéo, chụm để thu phóng, giữ thẻ để dời, chạm để mở. [Lưới](docs/features.md#the-grid)
 - Bảng dự án (một tiện ích), mỗi dự án có một phiên chính, các tác vụ chạy trong git worktree riêng.
   [Dự án](docs/features.md#projects)
 
@@ -191,6 +194,7 @@ pi-phone phần lớn là công sức của người khác, được ghép lại
 - **[sim-use](https://github.com/lycorp-jp/sim-use)** của LY Corporation (Apache-2.0, Copyright 2026 LY Corporation): bản phác màn hình của điều khiển điện thoại (`src/server/phone-outline.ts`, từ `AndroidOutlineRenderer` và các bộ phân loại) và dịch vụ trợ năng (`PiAccessibility.java`, `PhoneControl.java`, từ các trình xử lý cây, cử chỉ, nhập liệu và chụp của device bridge), chuyển và chỉnh sửa; xem `third_party/sim-use/` (giấy phép và NOTICE).
 - **[jev-ultrafast](https://github.com/browser-use/jev-ultrafast)** của Browser Use (MIT, Copyright (c) 2026 Browser Use): trình duyệt của Pi đọc trang bằng `snapshot.js` (đã chỉnh trong `src/server/browser/snapshot.js`), và thao tác với các kiểm tra lúc hành động (phần tử đúng như đã quan sát, trong tầm nhìn, không bị che). Ý tưởng cũng từ [jev-ra](https://github.com/brnyxx/jev-ra) (MIT) và [browser-use](https://github.com/browser-use/browser-use) (MIT); thiết kế khung trình duyệt từ [Kuvo Code](https://github.com/serhatandic/kuvo-code) (chỉ ý tưởng, không dùng mã).
 - **[pi-roam-computer-use](https://github.com/badlogic/pi-roam-computer-use)** của Mario Zechner (badlogic) (MIT, Copyright (c) 2026 Mario Zechner): giao thức của các driver computer use, và driver client viết theo `protocol.ts`, `driver-process.ts`, `drivers.ts` của nó (`src/server/computer/`); xem `third_party/pi-roam-computer-use/`.
+- **[Kurowire](https://github.com/pasevin/kurowire)** của Aleksandr Pasevin (MIT, Copyright (c) 2026 Aleksandr Pasevin): mặt Kuro của Lưới (đường vẽ, các tâm trạng và chuyển động), hình học camera, cử chỉ, thẻ thu gọn và nhìn từ xa, các nút phủ, chuyển từ React sang drop-in Lưới trong `src/extensions-bundled/grid/`; xem `third_party/kurowire/`.
 
 ### Đóng góp
 
