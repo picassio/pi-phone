@@ -24,7 +24,9 @@ after(() => {
     }
 
     connection.close();
-    rmSync(root, { recursive: true, force: true });
+    // The stand-in drivers end after close() returns and may still write in their folder: ENOTEMPTY on a busy CI
+    // runner (Build APK #644). rmSync tries again on ENOTEMPTY and EBUSY.
+    rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
