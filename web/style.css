@@ -11449,6 +11449,24 @@ textarea.notes {
     background: var(--warn-soft);
 }
 
+/*
+ * On a phone, a session's approvals go under its title when the row is full: the title keeps room to read and to tap
+ * beside a drop-in's button and Stop (PP-701: the Grid's See on the grid).
+ */
+@media (max-width: 699px) {
+    .running-head {
+        flex-wrap: wrap;
+    }
+
+    .running-head .link {
+        flex-basis: 96px;
+    }
+
+    .running-head .warn {
+        order: 1;
+    }
+}
+
 .running-head .button {
     background: var(--err-soft);
     color: var(--err);
