@@ -4426,5 +4426,6 @@
     "with its whole history": "保留全部历史",
     "A new session with this subagent's whole history, in its folder, on its model, with its tools. It no longer reports to the session it worked for; the subagent stays as it is. Not while it works: wait, or stop it.": "一个包含此子代理全部历史的新会话，使用它的文件夹、模型和工具。新会话不再向它所服务的会话汇报；子代理保持不变。它工作时不能拆分：请等待，或先停止它。",
     "Opened the new session. The subagent is unchanged.": "已打开新会话，子代理保持不变。",
-    "From the subagent {name} of {title}": "来自 {title} 的子代理 {name}"
+    "From the subagent {name} of {title}": "来自 {title} 的子代理 {name}",
+    "· comes with pi-phone": "· pi-phone 自带"
 }

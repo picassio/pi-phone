@@ -6,6 +6,7 @@ import { api, attempt, canSteer, closeSheet, navigate, serverClockOffset, store 
 import { formatWhen, html, Icon, Loader, Sheet, Spinner, StateTag } from "../ui.js";
 import { t, tn } from "../i18n.js";
 import { everySecond } from "../tick.js";
+import { extensionRunningActions } from "../extension-ui.js";
 
 /** How often the Running now sheet asks again while it is open. */
 const RUNNING_EVERY_MS = 2000;
@@ -237,6 +238,8 @@ export function RunningSheet() {
     };
     const sessions = board?.sessions ?? [];
     const schedules = board?.schedules ?? [];
+    // Drop-ins' actions on each session (`pocket.sessionMenu` with `running: true`, PP-706): the Grid's See on the grid.
+    const actions = extensionRunningActions();
 
     return html`<${Sheet} title=${t("Running now")} onClose=${closeSheet} wide=${true}>
         ${board === null && failed === null && html`<${Loader} label=${t("Looking")} />`}
@@ -254,6 +257,18 @@ export function RunningSheet() {
                     <span class="folder-mark" style=${`--folder:${folderColor(session.cwd)}`} aria-hidden="true"></span>
                     <button class="link grow" onClick=${() => go(session.id)}>${session.title}</button>
                     ${session.approvals > 0 && html`<span class="warn small">${tn(session.approvals, "{n} waiting for approval", "{n} waiting for approval")}</span>`}
+                    ${actions.map(
+                        (action) => html`<button
+                            key=${action.key}
+                            class="icon-button small"
+                            data-part="running-ext-action"
+                            title=${action.label}
+                            aria-label=${`${action.label}: ${session.title}`}
+                            onClick=${() => action.run(session.id)}
+                        >
+                            <${Icon} path=${action.iconPath} size=${16} />
+                        </button>`,
+                    )}
                     ${steer && session.busy && html`<button class="button small" onClick=${() => attempt(() => api(`c/${session.id}/abort`, {}))}>${t("Stop")}</button>`}
                 </div>
                 <div class="rb-facts muted small">

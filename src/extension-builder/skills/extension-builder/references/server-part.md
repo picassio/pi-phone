@@ -2,6 +2,9 @@
 
 ## Files
 
+Drop-ins that come with pi-phone are in `src/extensions-bundled/` of its repository, written the same way: off until
+the owner turns them on, updated with the app, never removed (Settings › Extensions says "comes with pi-phone").
+
 A drop-in in the owner's drop-in folder (`<data>/extensions/`, which you never write: `extension_install` puts it
 there):
 
@@ -119,6 +122,30 @@ without a tool description saying it. A section about one of its tools looks for
   spend limit, a folder that is not there, a model that cannot be used, a blank message or one with no model to take
   it. The same `key` again (use `${api.taskId}:${api.callId}` in a tool) returns the first session, for the first
   call's person, and sends the message once.
+- `host.sessions.list(source, { scope? })`: every session and subagent a person may see, each `{ id, kind ("session" |
+  "subagent"), title, parent? (a subagent's session), folder, machine?, model?, board? ({ key, title, role: "lead" |
+  "task" }), forkOf?, startedFrom?, state, waitingFor?, failure?, step? ({ text, at, eta? }), lastLine?, createdAt?,
+  startedAt?, endedAt?, lastActivityAt, subagents? ({ working, waiting, failed, done }), asked?, answeredAt?,
+  reporting? }`. `state` is `idle`, `working`, `limited` (waiting for a provider's limit), `waiting-approval`,
+  `waiting-interview`, `failed`, `settled`, `archived` (only when named by id), and for subagents `stopped` or `done`.
+  `source` is whose eyes: a session (the person Pi works for there, usually `api.conversationId`) or `{ person:
+  request.user.id }` in a route. `scope`: a board's key (`"PP"`), `"none"` (sessions in no board), session ids, or
+  none for all. Times are the server's (`pocket.serverNow()` in the browser).
+- `host.sessions.on(source, "changed" | "removed" | "sent", fn, { scope? })`: as they happen, only what that person may
+  see: `changed` gives an entry as `list` does (a new one too), `removed` `{ id }` (gone, archived, or no longer
+  theirs), `sent` `{ from, to, at }` (a session sent another a message, or started it). Answers how to stop: pass it to
+  `web.onDispose`. To tell a person's browser part, keep one listener for each person who opened it (`web.send(event,
+  data, { to: person })`).
+- `host.sessions.relations(source)`: `{ links, sends }`: what joins the sessions that person sees (`{ kind: "subagent" |
+  "fork" | "task" | "started", from, to }`; `task` joins a task session to its board's main session) and the messages
+  between them in the last half hour.
+- `host.sessions.lastLines(source, ids)`: the end of each one's last answer (160 characters, secrets hidden), by id; up
+  to 12 at a time, as each is read from its context the first time. Ask for those in sight only.
+- `host.data`: the drop-in's own data for each person, JSON by key: `get(person, key)`, `set(person, key, value)`,
+  `remove(person, key)`, `keys(person)`. Kept in its data folder (`extension-data/<name>/people/`), so removing the
+  drop-in with its data takes it too; a key is 1 to 128 of letters, digits and `. _ : -`, a value at most 256 KB, at
+  most 1000 keys and 2 MB for each person. A person is `request.user.id` in a route, or
+  `host.requesterOf(api.conversationId)` in a tool.
 - `host.inbox.deliver(target, { by, via, payload, key, instructions?, tag?, attributes?, sender?, limit?, mode? })`:
   text from outside (a chat message, a feed's item, a service's event) to session `target` as a message for person
   `by` (who must steer there; the owner or whoever set the source up, never an id from outside). Pi reads

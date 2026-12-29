@@ -40,7 +40,10 @@ test("the drop-in API's names come from the app's own files", () => {
     // Every member pocketFor gives, in its order, MultiChoice (PP-367) and the places' (PP-371) among them.
     assert.deepEqual(members, [
         "version", "module", "title", "h", "html", "Fragment", "useState", "useEffect", "useLayoutEffect", "useRef", "useMemo", "useCallback", "useReducer",
-        "Icon", "Spinner", "Loader", "Markdown", "Switch", "Choice", "MultiChoice", "StateTag", "t", "tn", "tx", "language", "formatAgo", "formatDuration", "me", "conversationId",
+        "Icon", "Spinner", "Loader", "Markdown", "Switch", "Choice", "MultiChoice", "StateTag", "t", "tn", "tx", "language", "formatAgo", "formatDuration",
+        // The Grid's (PP-706).
+        "serverNow", "unseen", "tick", "showRunning",
+        "me", "conversationId",
         "api", "on", "notify", "compose", "rail", "menu", "launcher", "page", "sheet", "dock", "overlay", "panelTab", "sessionMenu", "theme",
         "pickFolder", "pickModel", "toolCall", "openPage", "openPageOf", "closePage", "openConversation", "openSheet", "closeSheet", "style", "onDispose",
     ]);

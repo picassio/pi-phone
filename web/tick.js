@@ -85,7 +85,7 @@ export const MOVING = [
     { name: "avatar", selector: ".avatar.typing", set: (seconds) => ({ "--glow": wave(seconds, 1.2) }) },
 ];
 
-const ALL = MOVING.map((each) => each.selector).join(", ");
+let ALL = MOVING.map((each) => each.selector).join(", ");
 const VARIABLES = ["--pulse", "--turn", "--qx", "--qy", "--step", "--caret", "--ring", "--sweep", "--glow"];
 
 const root = document.documentElement;
@@ -330,6 +330,54 @@ function shownOrHidden() {
     }
 
     check();
+}
+
+/**
+ * Another kind of mover (PP-706: what a drop-in moves, `pocket.tick`): `{ name, selector, variables, set }`, as
+ * `MOVING`'s, with the variables it sets, so they go under reduced motion. Its elements move on this clock as the app's
+ * do: only in view, on a page that shows, not with reduced motion. Answers the function that takes it away again (its
+ * elements stand still, their variables gone).
+ */
+export function addMoving(kind) {
+    MOVING.push(kind);
+    ALL = MOVING.map((each) => each.selector).join(", ");
+
+    for (const name of kind.variables) {
+        if (!VARIABLES.includes(name)) {
+            VARIABLES.push(name);
+        }
+    }
+
+    if (observer !== undefined) {
+        for (const each of document.querySelectorAll(kind.selector)) {
+            add(each);
+        }
+
+        check();
+    }
+
+    return () => {
+        const at = MOVING.indexOf(kind);
+
+        if (at < 0) {
+            return;
+        }
+
+        MOVING.splice(at, 1);
+        ALL = MOVING.map((each) => each.selector).join(", ");
+
+        for (const [element, known] of moving) {
+            if (known.kind === kind) {
+                drop(element);
+
+                for (const name of kind.variables) {
+                    element.style.removeProperty(name);
+                }
+            }
+        }
+
+        check();
+    };
 }
 
 /** Start the clock: it runs whenever something moves or counts on a page that shows, and stops by itself otherwise. */

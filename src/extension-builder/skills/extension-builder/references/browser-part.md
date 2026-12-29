@@ -26,12 +26,12 @@ Adding the same id again replaces it. All of it goes when the module reloads or 
 | `pocket.rail(spec)` | `title`, `icon` or `iconPath`, `badge` (a number: 0 shows none, over 99 shows 99+; or short text), and one of `page`, `sheet`, `panelTab`, `overlay`, `run` | a button in the rail, after the app's own |
 | `pocket.menu(spec)` | `label`, `hint`, and one of `page`, `sheet`, `panelTab`, `overlay`, `run` | a row in the menu |
 | `pocket.launcher(spec)` | `label`, `detail`, `icon`, `keywords` (words), and one of `page`, `sheet`, `panelTab`, `overlay`, `run` | an action in the launcher (Ctrl+K) |
-| `pocket.page(spec)` | `title`, `component`, `escape: false` (keeps Esc), `swipe: false` (keeps sideways swipes) | the conversation's place, with a title and a close button |
+| `pocket.page(spec)` | `title`, `component`, `escape: false` (keeps Esc), `swipe: false` (keeps sideways swipes), `bare: true` (no title or close of the app's: it draws all of it, edge to edge, a canvas; its component gets `close`) | the conversation's place, with a title and a close button |
 | `pocket.sheet(spec)` | `title`, `component`, `wide`, `bare` (draws its own header) | a sheet (a bottom sheet on a phone) |
 | `pocket.dock(spec)` | `component` (gets `{ pocket, sessionId }`), `sessions(sessionId)` (true where it shows; every session without it) | a strip one line (32 px) high right above the message box; at most two modules' docks show, the newest loaded |
 | `pocket.overlay(spec)` | `title`, `component`, `width` (whole px, 160 to 480; 240) | a small panel floating over the app, dragged by its title, closed with ×; where it was put is kept in that browser; on a phone it stays above the message box and the keyboard |
 | `pocket.panelTab(spec)` | `title`, `icon`, `component` (gets `{ pocket, sessionId, close }`) | a tab in the side panel beside Pi's browser and computer, opened from the top bar's panel button; on a phone the panel covers the screen, as Pi's browser does |
-| `pocket.sessionMenu(spec)` | `label`, `hint`, `run(sessionId)`, `row` (true: also a button on each session row), `icon` or `iconPath` (the row button's) | a row in a session's menu (the top bar's title or ⋯); with `row: true` also an icon button at the right of each row in the session list, after the app's own, shown on hover or keyboard focus (the first 2 such buttons only; none on a touch screen, where the session's menu has it) |
+| `pocket.sessionMenu(spec)` | `label`, `hint`, `run(sessionId)`, `row` (true: also a button on each session row), `running` (true: also a button on each session of Running now), `icon` or `iconPath` (the row button's) | a row in a session's menu (the top bar's title or ⋯); with `row: true` also an icon button at the right of each row in the session list, after the app's own, shown on hover or keyboard focus (the first 2 such buttons only; none on a touch screen, where the session's menu has it); with `running: true` an icon button on each session at work in Running now (the first 2) |
 
 `page`, `sheet`, `panelTab` and `overlay` in a rail, menu or launcher spec are the ids of its own; `overlay` shows one
 closed with × again (adding it again does too); `run` is a function. A component gets `{ pocket, close }` (and a sheet
@@ -58,8 +58,20 @@ newest loaded wins, and `extension_inspect` says whose shows. Setting `--o-*` re
   machine) or null.
 - `pocket.toolCall({ tool, label(args), subject?(args), summary?(args), icon? })`: how calls of its own tools show in
   the transcript.
-- `pocket.openPage(id)`, `pocket.closePage()`, `pocket.openSheet(id, props?)`, `pocket.closeSheet()`,
-  `pocket.openPageOf(module, id)` (another module's page).
+- `pocket.openPage(id, props?)`, `pocket.closePage()`, `pocket.openSheet(id, props?)`, `pocket.closeSheet()`,
+  `pocket.openPageOf(module, id)` (another module's page). A page's `props` (an object, JSON only: `{ focus: 12 }`)
+  come to its component beside `pocket` and `close`, as a sheet's do; a link (`?page=`) opens it without.
+- `pocket.showRunning()`: opens the app's Running now, as its rail button does.
+- `pocket.serverNow()`: the server's clock now, in milliseconds: times from `host.sessions` are the server's.
+- `pocket.unseen(sessionId)`: whether this browser has not seen how a session's last run ended, or the person marked it
+  unread (the session list's bold title and dot; kept in each browser, so the server does not know it).
+- `pocket.tick({ selector, variables, set(seconds, index) })`: what moves, on the app's one clock, never a looping CSS
+  animation (the app refuses those: they keep the phone drawing and heat it). The elements `selector` finds get the CSS
+  variables `set` answers (only those named in `variables`, `--a-z0-9-`) for the seconds since each appeared (`index`:
+  its place among its siblings), 30 times a second, only while in view, on a page that shows, and never with reduced
+  motion; its stylesheet draws them, with the still look as the fallback (`transform: translateY(calc(var(--hop, 0) *
+  1%))`). Answers `{ remove() }`; it goes with this version. Move what has work to show; let what rests stand still, so
+  the clock stops.
 - `pocket.openConversation(id, { artifact?, version?, dictate? })`: opens a session as the app does (its page and
   sheets close; the server still checks access). `artifact` (with `version`, the latest without it) opens the artifact
   viewer on one of its artifacts; `dictate: true` starts dictation in its message box once that shows, never sending
