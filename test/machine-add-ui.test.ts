@@ -163,7 +163,7 @@ test("the machine_add card shows the machine, fits a phone, and Approve adds it 
     // TLC (PP-316) too.
     assert.match(card, /TLC \(TLA\+\) 1\.7\.4 · about 165 MB/);
     // The computer-use driver (PP-690) is listed, opt-in until the computer tools use it (PP-692).
-    assert.match(card, /Computer use driver pp\.\d+ · about 1 MB/);
+    assert.match(card, /Computer use driver pp\.\d+ · about 2 MB · needs a desktop session on Linux/);
     assert.deepEqual(
         await inPage<boolean[]>(`return JSON.stringify([...document.querySelectorAll(".machine-add-card .machine-tool input")].map((each) => each.checked))`),
         // ffmpeg, HyperFrames, TLC, Chrome Remote Desktop (PP-263) and the computer-use driver are not ticked.

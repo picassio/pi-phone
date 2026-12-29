@@ -67,7 +67,7 @@ before(async () => {
 
     const folder = mkdtempSync(join(root, "computer-windows-ui-"));
     const machines: ComputerMachine[] = [
-        { id: "w1", name: "laptop-01", platform: "windows", connected: true, tools: { "cu-driver": "pp.1" }, user: "Picassio" },
+        { id: "w1", name: "laptop-01", platform: "windows", connected: true, tools: { "cu-driver": "pp.2" }, user: "Picassio" },
         { id: "w2", name: "office-pc", platform: "windows", connected: true, tools: {} },
         { id: "m1", name: "macbook", platform: "darwin", connected: true, tools: { "cu-driver": "pp.0" } },
     ];
@@ -127,7 +127,7 @@ test("Menu › Computer control: each Windows and Mac machine by its driver; Che
     await until(async () => (await rows()).length === 3, "the machines");
     const [laptop, office, mac] = await rows();
 
-    assert.match(laptop!, /laptop-01\s+Windows · computer-use driver pp\.1/);
+    assert.match(laptop!, /laptop-01\s+Windows · computer-use driver pp\.2/);
     assert.match(office!, /office-pc\s+Windows · computer-use driver not installed/);
     assert.match(mac!, /macbook\s+macOS · computer-use driver pp\.0: install it again/);
     assert.doesNotMatch((await rows()).join("\n"), /Set up|pi-phone's task|Remove/, "no task to set up any more");
@@ -151,7 +151,7 @@ test("the card names the driver and the real-mouse mode; the panel says what Pi'
     const card = await text(".phone-control-card");
 
     assert.match(card, /Let Pi use laptop-01 for 10 minutes\?/);
-    assert.match(card, /laptop-01\s+Windows · computer-use driver pp\.1/);
+    assert.match(card, /laptop-01\s+Windows · computer-use driver pp\.2/);
     assert.match(card, /Untitled - Notepad\s+Notepad/);
     assert.match(await text("[data-part=computer-real-mouse]"), /^Pi also asks to click, which you may notice: a window may come to the front, the pointer may move\.$/);
     assert.match(card, /Pi reads these windows and presses, types and scrolls only in them/);

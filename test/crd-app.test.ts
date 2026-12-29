@@ -63,7 +63,7 @@ before(async () => {
         log: (line: string) => logs.push(line),
         crdRun: crd.run,
         computer: {
-            machines: () => [{ id: laptop, name: "laptop-01", platform: "windows", connected: true, tools: { "cu-driver": "pp.1" }, user: "Picassio" }],
+            machines: () => [{ id: laptop, name: "laptop-01", platform: "windows", connected: true, tools: { "cu-driver": "pp.2" }, user: "Picassio" }],
             launch: windows.launch,
             run: windows.run,
             writeFile: windows.writeFile,
