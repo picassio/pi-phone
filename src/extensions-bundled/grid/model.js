@@ -1,0 +1,412 @@
+// What the Grid shows (PP-701), from what `host.sessions.list` gives (PP-706): which sessions are cards on a grid (only
+// those the owner put there), how Kuro looks on each, the lines between them, and the changes to the grids' places with
+// what undoes them. Pure, so a test imports it (`test/grid.test.ts`).
+//
+// Kuro's moods are Kurowire's (`kuro.ts`, MIT, (c) 2026 Aleksandr Pasevin; third_party/kurowire): awake (ready), works
+// (at work), waits (for another agent), calls (needs you), glad (an answer not seen yet), asleep (settled, or a subagent
+// done) and hurt (failed).
+
+export const MOODS = ["awake", "works", "waits", "calls", "glad", "asleep", "hurt"];
+
+/** The grid of the sessions in no board; each board has its own, `project:<KEY>`. */
+export const LOOSE = "loose";
+
+/** How long a finished subagent stays a card after it last did something. */
+export const AGENT_SHOWN_MS = 3_600_000;
+/** How long a message one session sent another draws a line between them. */
+export const SEND_SHOWN_MS = 30 * 60_000;
+
+/** A grid's id: `loose`, or `project:<KEY>`. */
+export const PLACE = /^(loose|project:[A-Z][A-Z0-9]{1,5})$/;
+/** A card: a session's (`s<id>`) or a subagent's (`a<id>`). */
+export const CARD_ID = /^[sa][1-9][0-9]{0,11}$/;
+
+export const sessionCard = (id) => `s${id}`;
+export const agentCard = (id) => `a${id}`;
+
+/** The grid a session belongs with: its board's, or the shared one (where "Add sessions" lists it first). */
+export const placeOf = (entry) => (entry.board === undefined ? LOOSE : `project:${entry.board.key}`);
+
+/** A board's key from its grid's id ("PP" from "project:PP"); null for the shared grid. */
+export const boardOf = (place) => (place.startsWith("project:") ? place.slice("project:".length) : null);
+
+/** The sessions on a grid: those with a place there (`spots`: that grid's places, by card). */
+export const membersOf = (spots = {}) => new Set(Object.keys(spots).filter((id) => id.startsWith("s")).map((id) => Number(id.slice(1))));
+
+/** The grid a session is on, if any (`all`: every grid's places, by grid): a session is on one grid at most. */
+export const gridOf = (all, sessionId) => Object.keys(all ?? {}).find((place) => all[place]?.[sessionCard(sessionId)] !== undefined);
+
+const sessionsOf = (entries) => entries.filter((entry) => entry.kind === "session");
+
+/**
+ * The grids there are: one for each board that has sessions or cards, by its name, then the shared one; with how many
+ * sessions are on each (`all`: every grid's places; archived sessions do not count).
+ */
+export function placesOf(entries, all = {}) {
+    const shown = new Map(sessionsOf(entries).filter((entry) => entry.state !== "archived").map((entry) => [entry.id, entry]));
+    const count = (place) => [...membersOf(all[place])].filter((id) => shown.has(id)).length;
+    const boards = new Map();
+
+    for (const entry of shown.values()) {
+        const place = placeOf(entry);
+
+        if (place !== LOOSE && !boards.has(place)) {
+            boards.set(place, { id: place, title: entry.board.title || entry.board.key, count: count(place) });
+        }
+    }
+
+    for (const place of Object.keys(all)) {
+        if (place !== LOOSE && !boards.has(place) && count(place) > 0) {
+            boards.set(place, { id: place, title: boardOf(place), count: count(place) });
+        }
+    }
+
+    return [...[...boards.values()].sort((a, b) => a.title.localeCompare(b.title)), { id: LOOSE, title: null, count: count(LOOSE) }];
+}
+
+const working = (entry) => entry.state === "working" || entry.state === "limited";
+const waiting = (entry) => entry.state === "waiting-approval" || entry.state === "waiting-interview";
+
+/** Whether Pi works in a session itself: a run, a request held for a limit, or its subagents. */
+const atWork = (entry) => working(entry) || (entry.subagents?.working ?? 0) + (entry.subagents?.waiting ?? 0) > 0;
+
+/**
+ * The sessions that wait for sessions they started, at any depth, which are at work (`sessions.js` linkedAtWork,
+ * PP-337): their Kuro waits.
+ */
+export function linkedAtWork(entries) {
+    const byId = new Map(sessionsOf(entries).map((entry) => [entry.id, entry]));
+    const out = new Set();
+
+    for (const entry of byId.values()) {
+        if (entry.state === "archived" || !atWork(entry)) {
+            continue;
+        }
+
+        for (let parent = entry.startedFrom; parent !== undefined && !out.has(parent); parent = byId.get(parent)?.startedFrom) {
+            out.add(parent);
+        }
+    }
+
+    return out;
+}
+
+/**
+ * How Kuro looks on a card. A session, the first that holds: a call waits for you (an approval or Pi's questions), Pi at
+ * work (a request held for a limit counts), its subagents or the sessions it started at work while it waits for them,
+ * settled, failed, an answer you have not seen (`unseen`, this browser's), ready. A subagent: a call waits, at work,
+ * failed, stopped or done (glad while its report is on its way).
+ */
+export function moodOf(entry, { unseen = false, linkedWork = false } = {}) {
+    if (waiting(entry)) {
+        return "calls";
+    }
+
+    if (working(entry)) {
+        return "works";
+    }
+
+    if (entry.kind === "subagent") {
+        return entry.state === "failed" ? "hurt" : entry.reporting ? "glad" : "asleep";
+    }
+
+    if ((entry.subagents?.working ?? 0) + (entry.subagents?.waiting ?? 0) > 0 || linkedWork) {
+        return "waits";
+    }
+
+    if (entry.state === "settled" || entry.state === "archived") {
+        return "asleep";
+    }
+
+    if (entry.state === "failed") {
+        return "hurt";
+    }
+
+    return unseen ? "glad" : "awake";
+}
+
+/** Whether a subagent is still a card: at work, waiting, reporting, or within the hour after it last did something. */
+export const agentShown = (entry, now) => working(entry) || waiting(entry) || entry.reporting === true || now - (entry.lastActivityAt ?? 0) < AGENT_SHOWN_MS;
+
+/**
+ * The cards on a grid: the sessions put on it (`members`, ids; archived ones are not shown), and the subagents of those
+ * (`agentShown`), but not those folded behind their session (`folded`, session ids). Each with the card it hangs from
+ * (`parent`), which it is placed near: a subagent's session, a fork's origin, a started session's starter, a task
+ * session's board main session. `now`: the server's clock.
+ */
+export function cardsOf(entries, members, { now, folded = new Set() }) {
+    const mine = sessionsOf(entries).filter((entry) => entry.state !== "archived" && members.has(entry.id));
+    const ids = new Set(mine.map((entry) => entry.id));
+    const agents = entries.filter((entry) => entry.kind === "subagent" && ids.has(entry.parent) && !folded.has(entry.parent) && agentShown(entry, now));
+    const agentIds = new Set(agents.map((entry) => entry.id));
+    const leads = new Map(mine.filter((entry) => entry.board?.role === "lead").map((entry) => [entry.board.key, entry.id]));
+    const toCard = (id) => (ids.has(id) ? sessionCard(id) : agentIds.has(id) ? agentCard(id) : undefined);
+    const cards = [];
+
+    // Oldest first, so what came first is placed first and the rest stand by it.
+    for (const entry of mine.toSorted((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0) || a.id - b.id)) {
+        const lead = entry.board?.role === "task" ? leads.get(entry.board.key) : undefined;
+        const parent =
+            (entry.forkOf === undefined ? undefined : toCard(entry.forkOf)) ??
+            (entry.startedFrom === undefined ? undefined : toCard(entry.startedFrom)) ??
+            (lead !== undefined && lead !== entry.id ? sessionCard(lead) : undefined);
+
+        cards.push({ id: sessionCard(entry.id), entry, ...(parent === undefined ? {} : { parent }) });
+    }
+
+    for (const entry of agents.toSorted((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0))) {
+        cards.push({ id: agentCard(entry.id), entry, parent: sessionCard(entry.parent) });
+    }
+
+    return cards;
+}
+
+/**
+ * What a session's card says of the subagents folded behind it, or that could be: how many there are as cards would
+ * show them, and how many of them work, call for you, or failed (marks on its fold button). By session id.
+ */
+export function foldsOf(entries, members, now) {
+    const folds = new Map();
+
+    for (const entry of entries) {
+        if (entry.kind !== "subagent" || !members.has(entry.parent) || !agentShown(entry, now)) {
+            continue;
+        }
+
+        const fold = folds.get(entry.parent) ?? { count: 0, works: 0, calls: 0, hurt: 0 };
+        const mood = moodOf(entry);
+
+        fold.count += 1;
+        fold[mood] = (fold[mood] ?? 0) + 1;
+        folds.set(entry.parent, fold);
+    }
+
+    return folds;
+}
+
+/**
+ * The lines between `cards`: a subagent to its session, a fork to its origin, a task session to its board's main
+ * session, a session to the one that started it, and a session to one it sent a message in the last half hour
+ * (`sends`: `{ from, to, at }`, server times). One line per pair of cards, the first of these that holds; a message
+ * between two cards already joined passes along their line.
+ */
+export function linesOf(cards, sends = [], now = Date.now()) {
+    const byId = new Map(cards.map((card) => [card.entry.id, card.id]));
+    const lines = [];
+    const pairs = new Set();
+    const add = (kind, from, to) => {
+        if (from === undefined || to === undefined || from === to) {
+            return;
+        }
+
+        const pair = [from, to].sort().join("|");
+
+        if (!pairs.has(pair)) {
+            pairs.add(pair);
+            lines.push({ id: `${kind}:${from}:${to}`, kind, from, to });
+        }
+    };
+    const leads = new Map(cards.filter((card) => card.entry.board?.role === "lead").map((card) => [card.entry.board.key, card.id]));
+
+    for (const card of cards) {
+        if (card.entry.kind === "subagent") {
+            add("subagent", card.id, card.parent);
+        }
+    }
+
+    for (const card of cards) {
+        if (card.entry.forkOf !== undefined) {
+            add("fork", card.id, byId.get(card.entry.forkOf));
+        }
+    }
+
+    for (const card of cards) {
+        if (card.entry.board?.role === "task") {
+            add("task", card.id, leads.get(card.entry.board.key));
+        }
+    }
+
+    for (const card of cards) {
+        if (card.entry.startedFrom !== undefined) {
+            add("started", card.id, byId.get(card.entry.startedFrom));
+        }
+    }
+
+    for (const send of sends) {
+        if (now - send.at < SEND_SHOWN_MS) {
+            add("send", byId.get(send.from), byId.get(send.to));
+        }
+    }
+
+    return lines;
+}
+
+/** The line a message from one session to another passes along, if both are cards here: its id, and whether it runs backward. */
+export function lineOfSend(lines, cards, send) {
+    const from = cards.find((card) => card.entry.id === send.from)?.id;
+    const to = cards.find((card) => card.entry.id === send.to)?.id;
+    const line = lines.find((each) => (each.from === from && each.to === to) || (each.from === to && each.to === from));
+
+    return line === undefined || from === undefined || to === undefined ? undefined : { id: line.id, backward: line.from !== from };
+}
+
+/**
+ * The sessions one may add to a grid ("Add sessions you have…"): every session not archived and not on it already, those
+ * of the grid's own board (or of no board, for the shared grid) first, then the newest; each saying the grid it is on
+ * now, if another (adding it moves it: a session is on one grid at most).
+ */
+export function candidatesOf(entries, place, all) {
+    return sessionsOf(entries)
+        .filter((entry) => entry.state !== "archived" && all?.[place]?.[sessionCard(entry.id)] === undefined)
+        .map((entry) => ({ entry, on: gridOf(all, entry.id) ?? null, here: placeOf(entry) === place }))
+        .sort((a, b) => Number(b.here) - Number(a.here) || (b.entry.lastActivityAt ?? 0) - (a.entry.lastActivityAt ?? 0));
+}
+
+/**
+ * Changes to the grids' places, as the server takes them: `{ place, put: [{ id, x, y }] }` or `{ place, remove: [id] }`.
+ * Putting sessions on `place` (`adds`: their cards and spots) takes them off any other grid first; the answer has the
+ * changes, and the ones that undo them, to keep for Undo.
+ */
+export function addOps(all, place, adds) {
+    const ops = [];
+    const undo = [{ place, remove: adds.map((add) => add.id) }];
+    const elsewhere = new Map();
+
+    for (const add of adds) {
+        for (const [other, spots] of Object.entries(all ?? {})) {
+            if (other !== place && spots[add.id] !== undefined) {
+                elsewhere.set(other, [...(elsewhere.get(other) ?? []), { id: add.id, ...spots[add.id] }]);
+            }
+        }
+    }
+
+    for (const [other, was] of elsewhere) {
+        ops.push({ place: other, remove: was.map((each) => each.id) });
+        undo.push({ place: other, put: was });
+    }
+
+    ops.push({ place, put: adds });
+
+    return { ops, undo };
+}
+
+/** Taking cards off `place`: the changes, and the ones that put them back where they stood. */
+export function removeOps(all, place, ids) {
+    const spots = all?.[place] ?? {};
+    const was = ids.filter((id) => spots[id] !== undefined).map((id) => ({ id, x: spots[id].x, y: spots[id].y }));
+
+    return { ops: [{ place, remove: was.map((each) => each.id) }], undo: [{ place, put: was }] };
+}
+
+/**
+ * The grids' places after `ops` (`applyOps`): what this device shows at once, and what the server keeps. A session put on
+ * a grid leaves every other grid (one grid at most), whatever the ops say.
+ */
+export function applyOps(all, ops) {
+    const next = { ...(all ?? {}) };
+
+    for (const op of ops) {
+        const spots = { ...(next[op.place] ?? {}) };
+
+        for (const id of op.remove ?? []) {
+            delete spots[id];
+        }
+
+        for (const put of op.put ?? []) {
+            spots[put.id] = { x: put.x, y: put.y };
+
+            if (put.id.startsWith("s")) {
+                for (const [other, theirs] of Object.entries(next)) {
+                    if (other !== op.place && theirs[put.id] !== undefined) {
+                        const { [put.id]: _gone, ...rest } = theirs;
+
+                        next[other] = rest;
+                    }
+                }
+            }
+        }
+
+        next[op.place] = spots;
+    }
+
+    return next;
+}
+
+/**
+ * Ops as a browser sent them, checked (`grid.ts` takes only these): a list of 1 to 50 of `{ place, put?, remove? }`, each
+ * place a grid's id, each card's id `s<n>` or `a<n>`, each spot whole numbers within a million of the middle. Answers
+ * them clean, or throws saying what is wrong.
+ */
+export function checkOps(ops) {
+    if (!Array.isArray(ops) || ops.length === 0 || ops.length > 50) {
+        throw new Error("Give 1 to 50 changes: { place, put: [{ id, x, y }] } or { place, remove: [id] }.");
+    }
+
+    return ops.map((op) => {
+        if (typeof op?.place !== "string" || !PLACE.test(op.place)) {
+            throw new Error("A grid is loose (the sessions in no board) or project:<KEY> (a board's).");
+        }
+
+        const put = (op.put ?? []).map((each) => {
+            const [x, y] = [Number(each?.x), Number(each?.y)];
+
+            if (!CARD_ID.test(String(each?.id)) || !Number.isFinite(x) || !Number.isFinite(y) || Math.abs(x) > 1e6 || Math.abs(y) > 1e6) {
+                throw new Error("A card put on a grid is { id: s<session> or a<subagent>, x, y } within a million of the middle.");
+            }
+
+            return { id: String(each.id), x: Math.round(x), y: Math.round(y) };
+        });
+        const remove = (op.remove ?? []).map((id) => {
+            if (!CARD_ID.test(String(id))) {
+                throw new Error("A card taken off a grid is s<session> or a<subagent>.");
+            }
+
+            return String(id);
+        });
+
+        if (put.length + remove.length > 500) {
+            throw new Error("At most 500 cards a change.");
+        }
+
+        return { place: op.place, ...(put.length === 0 ? {} : { put }), ...(remove.length === 0 ? {} : { remove }) };
+    });
+}
+
+/** How long a step goes before its card says how long it takes (Kurowire: one that hangs shows its time). */
+export const STUCK_MS = 60_000;
+
+/**
+ * The step a card is at (a subagent's own `step`, server times), and since when, and whether it has gone on past a
+ * minute (`stuck`). `now`, `toLocal`: the clock and how a server time becomes this device's.
+ */
+export function stepOf(entry, now, toLocal = (ms) => ms) {
+    if (!working(entry) || entry.step?.text === undefined) {
+        return null;
+    }
+
+    const since = entry.step.at === undefined ? undefined : toLocal(entry.step.at);
+
+    return { text: entry.step.text, since, stuck: since !== undefined && now - since > STUCK_MS };
+}
+
+/** Who makes a model, by its id: its mark beside a card's name (Kurowire shows the maker of each agent's model). */
+export function makerOf(model) {
+    const id = String(model ?? "").toLowerCase();
+    const makers = [
+        ["anthropic", /claude|opus|sonnet|haiku|anthropic/],
+        ["openai", /gpt|codex|\bo[1-9]\b|o[1-9]-|openai|chatgpt/],
+        ["google", /gemini|gemma|google/],
+        ["xai", /grok|xai/],
+        ["deepseek", /deepseek/],
+        ["qwen", /qwen/],
+        ["moonshot", /kimi|moonshot/],
+        ["zhipu", /glm|zhipu/],
+        ["mistral", /mistral|codestral|devstral/],
+        ["meta", /llama|meta/],
+    ];
+
+    return makers.find(([, test]) => test.test(id))?.[0] ?? null;
+}
+
+/** A card's part: a board's main session (it leads), a task session, a subagent, or a session. */
+export const roleOf = (entry) => (entry.kind === "subagent" ? "subagent" : entry.board?.role === "lead" ? "lead" : entry.board?.role === "task" ? "task" : "session");

@@ -1460,6 +1460,42 @@ so Pi changes them through the settings tools; "the last session" is the one the
     colours lost (`placesOf`).
   - Tests: `test/pocket-places-ui.test.ts` (Chrome, 390 and 1280 px, screenshots with `PHONE_SHOTS`), places reports
     in `test/extension-inspect.test.ts`. The focus-timer template shows a dock while a round is on.
+- **The Grid** (PP-701, epic PP-700; `src/extensions-bundled/grid.ts` and `grid/`): a drop-in that comes with pi-phone,
+  off by default (the owner's form WiFFGQYb), on the API of PP-706 alone, after Kurowire (MIT, `third_party/kurowire/`).
+  The owner wanted the canvas and its animation after PP-699 advised against it (2026-12-29); its gap read
+  (`~/work/tmp/kuro-gaps/report.md`, form TyjUJXMd) added what follows.
+  - **What is on a grid**: only what the person put there (`host.data` key `spots`: by grid, by card `s<id>`/`a<id>`, a
+    point), one grid per board and `loose`; a session on one grid at most (`applyOps`, on the server's `change` too);
+    subagents of members follow (placed by their session, kept once shown); archived sessions leave as the next change
+    is written. Add (search, Tick all) and Remove are done at once with an Undo on a toast (`addOps`, `removeOps` give
+    the inverse); so are a move and a tidy. The server checks every change (`checkOps`) and that each card is a session
+    or subagent the person may see; viewers read (`access: view`), steerers change (`access: steer`).
+  - **Data**: `GET view` (`host.sessions.list` with `{ person }`, the spots, `relations().sends`), `POST watch` (one
+    `host.sessions.on` of each kind per person who opened it, sent on with `web.send(…, { to })`), `POST change`, `GET
+    lines` (`lastLines`, for idle cards in sight). Unseen is `pocket.unseen` (each browser's), times via
+    `pocket.serverNow`.
+  - **Kuro's moods** (`model.js moodOf`): needs you > at work (working, limited) > waits (subagents at work, or
+    `linkedAtWork`) > asleep (settled, archived) > failed > glad (unseen) > ready; subagents: calls, works, hurt, glad
+    while reporting, asleep.
+  - **Motion** on the app's one clock (`pocket.tick` with `motion.js`'s kinds): Kuro reads while it works, blinks while
+    it waits, hops while it calls; a line with work flows at 16 px/s; ready and asleep faces stand still, so a grid at
+    rest keeps the clock quiet (Kurowire 0.8's calm default). A message passing is a finite Web Animation along the line.
+  - **Cards**: open (where, model, last line) or collapsed (part, the step, a step's time in amber past a minute),
+    per device, collapsed on a phone at first; far out (zoom under 0.5) a glance. Cards are elements made again only when
+    what they show changed (`cardNode`: the same element tells Preact to leave it), so a drag redraws one card.
+  - **Camera**: one transform on the world, `will-change` only while moving; the dots move by a transform within a tile;
+    a kept view (per device) stays only while every card is in it; flights to a card are finite frames. Gestures are a
+    pure tracker (`gestures.js`): one finger pans, two pinch, a held finger (420 ms) lifts a card, a mouse drags at once;
+    a dragged card aligns with its neighbours (`snapped`, guides). A long-press timer that wakes early waits again.
+  - **Overlays**: "N for you" (flies to the next), "N running" (`pocket.showRunning`), Find; the small map, zoom, Fit,
+    Tidy (`tidied`), collapse. "See on the grid" is a `sessionMenu` row with `row` and `running`, opening the page with
+    `{ focus }`.
+  - **Tools**: `grid_view`, `grid_place` (deferred: `deferred-tools.ts` names them).
+  - Tests: `test/grid.test.ts` (geometry, motion, gestures), `test/grid-model.test.ts`, `test/grid-server.test.ts`
+    (bundled and off, tools, one grid, refusals), `test/grid-ui.test.ts` (Chrome at 390/1280/1920: add with Tick all and
+    Undo, faces, collapsed, lines, fold, menu and Undo, find, tidy, pan, pinch, held drag kept, tap opens, mouse and
+    wheel, far glance, motion on the clock and still with reduced motion, a message's dot, See on the grid, nothing
+    spills, 60 cards' frame times).
 - **Drop-ins that come with pi-phone, and the API the Grid needs** (PP-706, epic PP-700; the owner's form WiFFGQYb: the
   Grid is a drop-in shipped in the APK, off by default, and the app adds only general drop-in API for it). All of it is
   addition: `POCKET_API` stays 2.

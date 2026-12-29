@@ -93,6 +93,8 @@ export function moduleTitle(title) {
         Triggers: t("Triggers"),
         "Extension gallery": t("Extension gallery"),
         "Getting started": t("Getting started"),
+        // A drop-in that comes with pi-phone (PP-701).
+        Grid: t("Grid"),
     };
 
     return Object.hasOwn(titles, title) ? titles[title] : title;

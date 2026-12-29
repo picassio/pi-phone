@@ -17,6 +17,7 @@ what Pi changes with `setting_change`, after you approve a card.
   - [MCP servers](#mcp-servers)
   - [Models, providers and spend](#models-providers-and-spend)
   - [Plan mode, schedules and other sessions](#plan-mode-schedules-and-other-sessions)
+  - [The Grid](#the-grid)
   - [Projects](#projects)
 - [Web, documents and answers](#web-documents-and-answers)
   - [Pi's browser](#pis-browser)
@@ -423,6 +424,40 @@ what Pi changes with `setting_change`, after you approve a card.
   messages and tool calls, forks and subagents). It uses a word index kept beside the app's database, built a little at a
   time while the phone is idle; until it is done, a search also scans the newest messages it has not reached. A guest
   finds only the sessions shared with them, and secrets stay hidden in what Pi reads.
+
+### The Grid
+- **The Grid** (a drop-in that comes with pi-phone: Settings › Extensions, turn on Grid; then its rail button, or
+  `?page=grid:main`): the sessions you put on it as cards on an endless plane, with their subagents, after
+  [Kurowire](https://github.com/pasevin/kurowire). One grid per board and one for the sessions in no board, chosen at the
+  top; a session is on one grid at most. Nothing is on a grid until you put it there: **+** (or the empty grid's
+  welcome) lists the sessions you have, its own board's first, with search and **Tick all**; one Undo takes back a
+  whole add. A card's ⋯ takes it off the grid (the session stays as it is), with an Undo.
+- **Kuro**, Kurowire's face, says how each does: ready, at work (reading along a line), waiting for another agent (its
+  subagents or the sessions it started at work), needs you (an approval or Pi's questions: it hops), an answer you have
+  not seen (glad), asleep (settled; a subagent done) and failed. A card says its title and where it works, its state in a
+  pill with its model and how long it works or since when it rests, and its last line (Pi's last words, what it asks,
+  why it failed). **Collapsed** (the button by the zoom, or C; on a phone at first, kept on each device) it says the job,
+  not the words: the step a subagent is at, and that step's time in amber once it has gone on past a minute. Far out,
+  each card shows Kuro and its title, large. A board's main session is teal; a dot by the name says who makes the model.
+- **Lines** run at right angles between a subagent and its session, a fork and its origin, a task session and its
+  board's main session, a session and the one that started it, and two sessions that messaged each other in the last
+  half hour; a line with work on it flows, slowly, and a message passing (`session_send`, `session_start`) travels it as
+  a dot of light. Subagents fold behind their session (the count on its card), with marks for those at work, calling or
+  failed.
+- **On top**: "N for you" (a press flies to the next card that needs you; `.`), "N running" (Running now), and Find
+  (`/`). **Below**: the small map (tap to go there), the zoom with its percentage, Fit (Shift+1), Tidy (Shift+T, with an
+  Undo), and collapsed cards.
+- **Gestures:** one finger pans, two pinch to zoom, a finger held on a card lifts it (a short vibration) to drag, and it
+  aligns with its neighbours as it goes; a tap opens it. With a mouse, drag the background to pan and a card to move it;
+  the wheel pans, Ctrl with the wheel (or a touchpad's pinch) zooms; the arrows pan, + and - zoom, 0 is 100%, Ctrl+Z undoes.
+- **See on the grid** in a session's menu (and on its row in Running now, and on a desktop's session rows) opens the grid
+  it is on and flies to its card; one on no grid offers to add it.
+- Where cards stand is kept per grid for you on the server (on every device); the view, collapsed cards and folded
+  subagents on each device. Guests see only the sessions they may; viewers move the view but not the cards.
+- **Light on the phone**: the plane moves by one transform without drawing the cards again, and what moves on its own
+  goes on the app's clock: only in view, not on a hidden page, never with reduced motion; a grid at rest moves nothing.
+- Pi has `grid_view` and `grid_place` (found with `tool_search` while the Grid is on): the grids, one grid's cards and
+  lines, and putting cards on a grid or taking them off.
 
 ### Projects
 - **Projects** (an extension, off until you turn it on in Settings › Extensions): boards of tasks that keep work from

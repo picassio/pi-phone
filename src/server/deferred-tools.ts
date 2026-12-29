@@ -59,6 +59,9 @@ export const DEFERRED_TOOLS: readonly string[] = [
     "session_group_order",
     "session_group_move",
     "session_group_delete",
+    // The Grid, a drop-in that comes with pi-phone (PP-701): only while it is on.
+    "grid_view",
+    "grid_place",
     // Old sessions searched and read (PP-588).
     "session_search",
     "session_entries",

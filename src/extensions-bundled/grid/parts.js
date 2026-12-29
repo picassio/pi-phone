@@ -1,0 +1,321 @@
+// The Grid's pieces (PP-701), after Kurowire's (MIT, (c) 2026 Aleksandr Pasevin; third_party/kurowire): a card, open or
+// collapsed (`cards.md`), the welcome of an empty grid (`welcome.tsx`), the list to add sessions one has (0.16.1's "Add
+// something already here…", with Tick all), the search that flies to a card, a card's menu, and the toast with Undo.
+// Each draws what it is given; the page (`page.js`) holds the state and does the work. Made of `pocket`'s pieces (the
+// app's Preact, its icons) and the Grid's own words (`say`, `sayN`).
+import { kuroOf } from "./kuro.js";
+
+export function partsOf(pocket, say, sayN) {
+    const { html, Icon, useEffect, useMemo, useRef, useState } = pocket;
+    const Kuro = kuroOf(html);
+    const t = say;
+    const tn = sayN;
+
+/**
+ * Small marks of who makes a model, drawn for the Grid (not the makers' logos): a slash for Anthropic, a ring for OpenAI,
+ * a four-point star for Google, a cross for xAI, else the maker's first letter.
+ */
+const MAKER_MARKS = {
+    anthropic: "M4 20 10.5 4h3L20 20h-3.4l-1.4-3.6H8.8L7.4 20Zm6-7h3.9L12 8.2Z",
+    openai: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm0 3.2a5.8 5.8 0 1 1 0 11.6 5.8 5.8 0 0 1 0-11.6Z",
+    google: "M12 2c.7 5.2 4.8 9.3 10 10-5.2.7-9.3 4.8-10 10-.7-5.2-4.8-9.3-10-10 5.2-.7 9.3-4.8 10-10Z",
+    xai: "M4 4h3.6L12 9.6 16.4 4H20l-6.2 8L20 20h-3.6L12 14.4 7.6 20H4l6.2-8Z",
+};
+
+const MAKER_NAMES = {
+    anthropic: "Anthropic",
+    openai: "OpenAI",
+    google: "Google",
+    xai: "xAI",
+    deepseek: "DeepSeek",
+    qwen: "Qwen",
+    moonshot: "Moonshot",
+    zhipu: "Zhipu",
+    mistral: "Mistral",
+    meta: "Meta",
+};
+
+/** The mark of a model's maker beside a card's name, named for those who point at it. */
+function MakerMark({ maker }) {
+    if (maker === null || maker === undefined) {
+        return null;
+    }
+
+    const path = MAKER_MARKS[maker];
+
+    return html`<span class="grid-maker" data-maker=${maker} title=${MAKER_NAMES[maker]} aria-label=${MAKER_NAMES[maker]}>
+        ${path === undefined ? MAKER_NAMES[maker].slice(0, 1) : html`<svg viewBox="0 0 24 24" aria-hidden="true"><path d=${path} /></svg>`}
+    </span>`;
+}
+
+/** A card's part in words: the tag under its name. */
+const roleWords = (role) => ({ lead: t("Lead"), task: t("Task"), subagent: t("Subagent"), session: "" })[role];
+
+/**
+ * One card. Open, as Kurowire's card says what its agent said: Kuro, the title and where it works, its state in a pill
+ * with its model and how long it works or rests, its last line. Collapsed, the job and not the words: its part, its
+ * state, the step it is at (with its time once it has gone on past a minute: it may hang), or what it waits for. Far out,
+ * a glance: the face and the title, large. `fold`: its subagents folded behind it, with marks for those at work, calling
+ * or failed; `onMore` opens its menu.
+ */
+function Card({
+    id,
+    x,
+    y,
+    mood,
+    label,
+    title,
+    where,
+    model,
+    maker,
+    role,
+    last,
+    job,
+    step,
+    stuck,
+    time,
+    lifted,
+    collapsed,
+    fold,
+    folded,
+    open,
+    onMore,
+    onFold,
+}) {
+    return html`<div
+        class=${`grid-card role-${role} ${collapsed ? "collapsed" : ""} ${lifted ? "lifted" : ""}`}
+        data-card=${id}
+        data-mood=${mood}
+        style=${`transform:translate(${x}px,${y}px)`}
+        role="button"
+        tabindex="0"
+        aria-label=${`${title}, ${label}`}
+        onKeyDown=${(event) => {
+            if (event.key === "Enter") {
+                event.preventDefault();
+                open(id);
+            }
+        }}
+    >
+        <div class="grid-card-near">
+            <div class="grid-card-head">
+                <${Kuro} mood=${mood} />
+                <div class="grid-card-who">
+                    <span class="grid-card-name"><strong class="grid-card-title">${title}</strong><${MakerMark} maker=${maker} /></span>
+                    ${
+                        collapsed
+                            ? html`<span class="grid-card-where">${[roleWords(role), model].filter(Boolean).join(" · ")}</span>`
+                            : html`<span class="grid-card-where">${where}</span>`
+                    }
+                </div>
+                ${
+                    onMore !== undefined &&
+                    html`<button class="grid-card-more" data-part="grid-card-more" aria-label=${t("{title}: what can be done", { title })} title=${t("More")} onClick=${(event) => onMore(id, event.currentTarget)}>
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" /></svg>
+                    </button>`
+                }
+            </div>
+            <div class="grid-card-state">
+                <span class="grid-pill" data-mood=${mood}>${label}</span>
+                ${collapsed ? html`<span class="grid-card-model"></span>` : html`<span class="grid-card-model">${model}</span>`}
+                <span class=${`grid-card-time ${stuck ? "stuck" : ""}`} title=${stuck ? t("This step has gone on for over a minute") : undefined}>${time}</span>
+            </div>
+            <div class="grid-card-last">${collapsed ? (step ?? job) : last}</div>
+        </div>
+        <div class="grid-card-far" aria-hidden="true">
+            <${Kuro} mood=${mood} />
+            <strong>${title}</strong>
+        </div>
+        ${
+            fold !== undefined &&
+            html`<button
+                class=${`grid-fold ${folded ? "folded" : ""}`}
+                data-part="grid-fold"
+                aria-pressed=${folded}
+                aria-label=${folded ? tn(fold.count, "Show its {n} subagent", "Show its {n} subagents") : tn(fold.count, "Fold its {n} subagent behind it", "Fold its {n} subagents behind it")}
+                title=${folded ? tn(fold.count, "Show its {n} subagent", "Show its {n} subagents") : tn(fold.count, "Fold its {n} subagent behind it", "Fold its {n} subagents behind it")}
+                onClick=${() => onFold(id)}
+            >
+                ${fold.count}
+                ${folded && fold.calls > 0 && html`<span class="grid-fold-mark calls"></span>`}
+                ${folded && fold.calls === 0 && fold.hurt > 0 && html`<span class="grid-fold-mark hurt"></span>`}
+                ${folded && fold.calls === 0 && fold.hurt === 0 && fold.works > 0 && html`<span class="grid-fold-mark works"></span>`}
+            </button>`
+        }
+    </div>`;
+}
+
+/** What one might want done, for the welcome's box: a new one each time the grid is empty. */
+const EXAMPLES = () => [
+    t("Fix the failing tests and open a pull request"),
+    t("Review yesterday's changes before they ship"),
+    t("Find why the app starts slowly on the phone"),
+    t("Write the release notes from the commits since the last release"),
+    t("Try two ways to make the search faster, and compare them"),
+];
+
+/**
+ * An empty grid, as Kurowire's: Kuro waits by a box for what you want done (its Start comes with PP-702), a line on what
+ * Pi may do on its own, and the sessions you have, to add.
+ */
+function Welcome({ canAdd, others, sendLimit, onAdd }) {
+    const [example] = useState(() => {
+        const all = EXAMPLES();
+
+        return all[Math.floor(Math.random() * all.length)];
+    });
+    const [goal, setGoal] = useState("");
+
+    return html`<div class="grid-welcome" data-part="grid-welcome">
+        <${Kuro} mood=${goal === "" ? "awake" : "works"} />
+        <h3>${t("What do you want to do?")}</h3>
+        <textarea
+            class="grid-goal"
+            rows="3"
+            placeholder=${example}
+            aria-label=${t("What do you want to do?")}
+            value=${goal}
+            onInput=${(event) => setGoal(event.currentTarget.value)}
+        ></textarea>
+        <button class="button primary" disabled title=${t("Starting work from the grid comes next")}>${t("Start")}</button>
+        <p class="grid-guard muted">
+            ${
+                sendLimit === null || sendLimit === undefined
+                    ? t("Pi asks you before it deletes, merges or pays; sessions message each other as you allow.")
+                    : t("Pi asks you before it deletes, merges or pays; a session sends or starts at most {n} an hour.", { n: sendLimit })
+            }
+        </p>
+        ${
+            canAdd &&
+            others > 0 &&
+            html`<button class="button ghost" data-part="grid-add-existing" onClick=${onAdd}>${tn(others, "Add the session you have…", "Add sessions you have ({n})…")}</button>`
+        }
+    </div>`;
+}
+
+/**
+ * The sessions to add (0.16.1's list): search, tick several or Tick all, each with where it works and the grid it is on
+ * now (adding moves it: one grid at most). Add puts them side by side, where they stay.
+ */
+function AddPanel({ candidates, boardName, onAdd, onClose }) {
+    const [query, setQuery] = useState("");
+    const [ticked, setTicked] = useState(() => new Set());
+    const field = useRef(null);
+
+    useEffect(() => field.current?.focus({ preventScroll: true }), []);
+
+    const shown = useMemo(() => {
+        const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+
+        return candidates.filter(({ entry }) => words.every((word) => `${entry.title} ${entry.machine ?? ""} ${entry.folder}`.toLowerCase().includes(word)));
+    }, [candidates, query]);
+    const all = shown.length > 0 && shown.every(({ entry }) => ticked.has(entry.id));
+    const toggle = (id) => setTicked((was) => {
+        const next = new Set(was);
+
+        next.has(id) ? next.delete(id) : next.add(id);
+
+        return next;
+    });
+
+    return html`<div class="grid-panel" data-part="grid-add" role="dialog" aria-label=${t("Add sessions you have")} onKeyDown=${(event) => event.key === "Escape" && onClose()}>
+        <header class="grid-panel-head">
+            <strong>${t("Add sessions you have")}</strong>
+            <button class="icon-button" aria-label=${t("Close")} title=${t("Close")} onClick=${onClose}><${Icon} name="close" size=${18} /></button>
+        </header>
+        <input class="grid-panel-search" ref=${field} type="search" placeholder=${t("Search by title or folder")} aria-label=${t("Search by title or folder")} value=${query} onInput=${(event) => setQuery(event.currentTarget.value)} />
+        <label class="grid-panel-row all">
+            <input
+                type="checkbox"
+                checked=${all}
+                disabled=${shown.length === 0}
+                onChange=${() => setTicked(all ? new Set([...ticked].filter((id) => !shown.some(({ entry }) => entry.id === id))) : new Set([...ticked, ...shown.map(({ entry }) => entry.id)]))}
+            />
+            <span>${t("Tick all")}</span>
+            <span class="muted">${tn(shown.length, "{n} session", "{n} sessions")}</span>
+        </label>
+        <div class="grid-panel-list">
+            ${
+                shown.length === 0
+                    ? html`<p class="muted grid-panel-none">${t("No session to add.")}</p>`
+                    : shown.map(
+                          ({ entry, on, here }) => html`<label key=${entry.id} class="grid-panel-row" data-session=${entry.id}>
+                              <input type="checkbox" checked=${ticked.has(entry.id)} onChange=${() => toggle(entry.id)} />
+                              <span class="grid-panel-title">${entry.title}</span>
+                              <span class="muted grid-panel-on">
+                                  ${on !== null ? (on === "loose" ? t("on the other grid") : t("on board {name}'s grid", { name: on.slice("project:".length) })) : here && boardName !== null ? t("board {name}", { name: boardName }) : ""}
+                              </span>
+                          </label>`,
+                      )
+            }
+        </div>
+        <footer class="grid-panel-foot">
+            <button class="button ghost" onClick=${onClose}>${t("Cancel")}</button>
+            <button class="button primary" data-part="grid-add-ticked" disabled=${ticked.size === 0} onClick=${() => onAdd([...ticked])}>
+                ${ticked.size === 0 ? t("Add") : tn(ticked.size, "Add {n} session", "Add {n} sessions")}
+            </button>
+        </footer>
+    </div>`;
+}
+
+/** The search that finds a card by its title (Kurowire's /), and flies to the one chosen. */
+function Find({ cards, onGo, onClose }) {
+    const [query, setQuery] = useState("");
+    const field = useRef(null);
+
+    useEffect(() => field.current?.focus({ preventScroll: true }), []);
+
+    const words = query.trim().toLowerCase();
+    const found = words === "" ? cards.slice(0, 8) : cards.filter((card) => card.title.toLowerCase().includes(words)).slice(0, 8);
+
+    return html`<div class="grid-find" data-part="grid-find" role="dialog" aria-label=${t("Find a card")}>
+        <input
+            ref=${field}
+            type="search"
+            placeholder=${t("Find a card by its title")}
+            aria-label=${t("Find a card by its title")}
+            value=${query}
+            onInput=${(event) => setQuery(event.currentTarget.value)}
+            onKeyDown=${(event) => {
+                if (event.key === "Escape") {
+                    onClose();
+                } else if (event.key === "Enter" && found[0] !== undefined) {
+                    onGo(found[0].id);
+                }
+            }}
+        />
+        ${found.map(
+            (card) => html`<button key=${card.id} class="grid-find-row" onClick=${() => onGo(card.id)}>
+                <span class=${`grid-find-dot mood-${card.mood}`}></span><span class="grid-find-title">${card.title}</span><span class="muted">${card.label}</span>
+            </button>`,
+        )}
+        ${found.length === 0 && html`<p class="muted grid-panel-none">${t("No card is called that.")}</p>`}
+    </div>`;
+}
+
+/** A card's menu: open it, fold its subagents, take it off the grid (a session only; it stays where it is). */
+function CardMenu({ at, title, canFold, folded, canRemove, onOpen, onFold, onRemove, onClose }) {
+    return html`<div class="grid-menu" data-part="grid-menu" role="menu" aria-label=${title} style=${`left:${at.x}px;top:${at.y}px`} onKeyDown=${(event) => event.key === "Escape" && onClose()}>
+        <button role="menuitem" onClick=${onOpen}>${t("Open")}</button>
+        ${canFold && html`<button role="menuitem" onClick=${onFold}>${folded ? t("Show its subagents") : t("Fold its subagents behind it")}</button>`}
+        ${canRemove && html`<button role="menuitem" data-part="grid-remove" onClick=${onRemove}>${t("Take off the grid")}<small>${t("the session stays as it is")}</small></button>`}
+    </div>`;
+}
+
+/** What was just done, with Undo, for a few seconds (Kurowire: moving, tidying and taking off are done at once, with an Undo). */
+function Toast({ text, onUndo, action, onClose }) {
+    useEffect(() => {
+        const timer = setTimeout(onClose, 6000);
+
+        return () => clearTimeout(timer);
+    }, [text]);
+
+    return html`<div class="grid-toast" data-part="grid-toast" role="status">
+        <span>${text}</span>
+        ${onUndo !== undefined && html`<button class="button small ghost" data-part="grid-undo" onClick=${onUndo}>${t("Undo")}</button>`}
+        ${action !== undefined && html`<button class="button small ghost" data-part="grid-toast-action" onClick=${action.run}>${action.label}</button>`}
+    </div>`;
+}
+
+    return { MakerMark, roleWords, Card, Welcome, AddPanel, Find, CardMenu, Toast, Kuro };
+}

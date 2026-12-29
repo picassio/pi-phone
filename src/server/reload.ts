@@ -136,6 +136,8 @@ const TITLES: Record<string, string> = {
     "triggers.ts": "Triggers",
     "gallery.ts": "Extension gallery",
     "onboarding.ts": "Getting started",
+    // A drop-in that comes with pi-phone (PP-701).
+    "grid.ts": "Grid",
 };
 
 /**

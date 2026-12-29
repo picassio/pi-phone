@@ -1,0 +1,499 @@
+// The Grid in a real browser (PP-701), the drop-in that comes with pi-phone, turned on: cards with Kuro's faces and the
+// lines between them; a finger pans, two pinch, a
+// held finger drags a card (kept on the server), a tap opens it; a mouse drags at once and its wheel pans and zooms;
+// far out the cards show their glance; faces off screen stop, and reduced motion stops them all; a message passing
+// glows; nothing spills at a phone's, a laptop's or a large screen's width; and 60 cards pan smoothly (measured).
+import { type App, cleanUp, cleanUpAll, context, lastText, newSession, openApp, owner, root, scriptedModel, until, work } from "./helpers.ts";
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { createServer, type Server } from "node:http";
+import { join } from "node:path";
+import { after, before, test } from "node:test";
+import type { FauxResponseStep } from "@earendil-works/pi-ai";
+import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
+import type { ConversationId } from "@earendil-works/pi-durable";
+import { Browsers } from "./support/browser.ts";
+import { findBrowser } from "./support/browser/discovery.ts";
+import type { BrowserPage } from "./support/browser/page.ts";
+import { VIEWPORTS } from "./support/browser/viewport.ts";
+import { SubagentsDoc } from "../src/server/docs.ts";
+import { createHandler } from "../src/server/http.ts";
+
+const chromium = findBrowser();
+const real = { skip: chromium === undefined ? "no Chromium-based browser on this machine" : false } as const;
+/** Where to save the pictures at each width, when asked (`GRID_SHOTS=<folder>`), for the ticket's report. */
+const shots = process.env.GRID_SHOTS;
+
+const route: FauxResponseStep = (request) => {
+    const all = JSON.stringify(request);
+    const { role, text } = lastText(request as never);
+
+    if (/You are the subagent \\"([^\\]+)\\"/.test(all)) {
+        return fauxAssistantMessage([fauxText("scouted")]);
+    }
+
+    if (role === "user" && text.endsWith("spawn scout")) {
+        return fauxAssistantMessage([fauxToolCall("subagent", { action: "spawn", name: "scout", message: "Look around." })], { stopReason: "toolUse" });
+    }
+
+    return fauxAssistantMessage([fauxText("All done here: the last line of this session.")]);
+};
+
+let app: App;
+let server: Server;
+let browsers: Browsers;
+let page: BrowserPage;
+let base = "";
+let lead: ConversationId;
+let helper = 0;
+
+const inPage = async <T>(script: string): Promise<T> => JSON.parse(await page.evaluate(script)) as T;
+const see = (script: string, what: string, timeoutMs?: number) => until(async () => (await inPage<boolean>(script)) === true, what, timeoutMs);
+const touch = (type: string, points: { x: number; y: number }[]) =>
+    page.cdp("Input.dispatchTouchEvent", { type, touchPoints: points.map((point, id) => ({ ...point, id, radiusX: 4, radiusY: 4, force: 1 })) });
+const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
+
+/** The camera, read from the world's transform: `scale(z) translate(-x px, -y px)`. */
+const camera = () =>
+    inPage<{ x: number; y: number; zoom: number }>(`
+        const transform = document.querySelector(".grid-world").style.transform;
+        const [zoom, x, y] = transform.match(/-?[\\d.]+(e-?\\d+)?/g).map(Number);
+        return JSON.stringify({ x: -x, y: -y, zoom });
+    `);
+/** A card's middle on screen. */
+const middleOf = (card: string) =>
+    inPage<{ x: number; y: number }>(`
+        const box = document.querySelector('[data-card="${card}"]').getBoundingClientRect();
+        return JSON.stringify({ x: box.left + box.width / 2, y: box.top + box.height / 2 });
+    `);
+/** What spills past the screen's right edge in the page, or makes it scroll sideways (the stage's cards may: they are on a plane). */
+const outside = () =>
+    inPage<string[]>(`
+        const out = [...document.querySelectorAll(".grid-head *, .grid-tools *")].filter((each) => {
+            const box = each.getBoundingClientRect();
+            return box.width > 0 && box.right > innerWidth + 0.5;
+        }).map((each) => each.className || each.tagName);
+        return JSON.stringify(document.documentElement.scrollWidth > innerWidth + 1 ? [...out, "page scrolls sideways"] : out);
+    `);
+
+/** Where the owner put the cards of each grid, as the drop-in keeps them (`host.data`). */
+const spotsNow = () => (app.dataFor("grid").get(owner(app).id, "spots") ?? {}) as Record<string, Record<string, { x: number; y: number }>>;
+
+/** The Grid's page, on the shared grid (the grid this browser shows last). */
+async function showGrid(): Promise<void> {
+    await page.evaluate(`localStorage.setItem("pi-phone.grid.place", "loose"); return "true";`);
+    await page.navigate(`${base}/?page=grid:main`);
+}
+
+async function openGrid(): Promise<void> {
+    await showGrid();
+    await see(`return JSON.stringify(document.querySelector('[data-card="s${lead}"]') !== null && document.querySelector('[data-card^="a"]') !== null)`, "the grid with its cards", 20_000);
+}
+
+before(async () => {
+    if (chromium === undefined) {
+        return;
+    }
+
+    app = await openApp(scriptedModel(route));
+    await app.setExtensionEnabled(owner(app), "grid.ts", true);
+    server = createServer(createHandler({ app, listen: { host: "127.0.0.1", port: 0 }, restart: () => {} }));
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+
+    // A session with a subagent, and one it started.
+    lead = await newSession(app);
+    await app.commands.submit(lead, owner(app), { text: "spawn scout", requestId: "spawn-scout" });
+    await until(async () => (await app.harness.snapshot(SubagentsDoc, lead, context))?.agents.scout?.answeredAt !== undefined, "the scout's answer", 20_000);
+    helper = (await app.sessionControl.startLinked(lead, { cwd: work, message: "help out", key: "helper", title: "Helper" })).id;
+    await until(() => !app.isBusy(lead) && !app.isBusy(helper as unknown as ConversationId), "idle", 20_000);
+
+    browsers = new Browsers({ dataDir: mkdtempSync(join(root, "grid-ui-")), load: async () => undefined, save: () => {} });
+    page = await browsers.open(1);
+    await page.setViewport(VIEWPORTS.mobile);
+    await page.navigate(`${base}/login?token=${encodeURIComponent(app.config.ownerToken)}`);
+    await see(`return JSON.stringify((await import("/store.js")).store.state.me?.role === "owner")`, "signed in");
+});
+
+after(() =>
+    cleanUpAll(
+        () => browsers?.closeAll({ final: true }),
+        () => server?.closeAllConnections(),
+        () => server?.close(),
+        () => app?.close(),
+        () => cleanUp(),
+    ),
+);
+
+/** Show every card, and wait for the flight there to end. */
+const showAll = async () => {
+    await page.evaluate(`document.querySelector('.grid-tools [aria-label="Show every card"]').click(); return "true";`);
+    await pause(700);
+};
+const click = (selector: string) => page.evaluate(`document.querySelector(${JSON.stringify(selector)}).click(); return "true";`);
+
+test("the Grid starts empty with its welcome; sessions one has are added with Tick all, and one Undo takes them off", real, async () => {
+    await see(`return JSON.stringify(document.querySelector('.rail-ext[aria-label="Grid"]') !== null)`, "the Grid on the rail", 20_000);
+    await click('.rail-ext[aria-label="Grid"]');
+    await see(`return JSON.stringify(document.querySelector('[data-part="grid-page"]') !== null)`, "the page");
+    await showGrid();
+    await see(`return JSON.stringify(document.querySelector('[data-part="grid-welcome"]') !== null)`, "the welcome of an empty grid");
+    assert.equal(await inPage<number>(`return JSON.stringify(document.querySelectorAll("[data-card]").length)`), 0, "nothing is on a grid until it is put there");
+    assert.match(await inPage<string>(`return JSON.stringify(document.querySelector('[data-part="grid-add-existing"]').textContent)`), /Add sessions you have \(2\)/);
+
+    await click('[data-part="grid-add-existing"]');
+    await see(`return JSON.stringify(document.querySelectorAll('[data-part="grid-add"] [data-session]').length === 2)`, "the two sessions to add");
+    await page.evaluate(`document.querySelector('[data-part="grid-add"] .grid-panel-row.all input').click(); return "true";`);
+    assert.match(await inPage<string>(`return JSON.stringify(document.querySelector('[data-part="grid-add-ticked"]').textContent)`), /Add 2 sessions/);
+    await click('[data-part="grid-add-ticked"]');
+    await see(`return JSON.stringify(document.querySelector('[data-card="s${lead}"]') !== null && document.querySelector('[data-card^="a"]') !== null)`, "the cards");
+    await until(async () => Object.keys((spotsNow()).loose ?? {}).filter((id) => id.startsWith("s")).length === 2, "kept on the server");
+    assert.deepEqual(Object.keys((spotsNow()).loose ?? {}).filter((id) => id.startsWith("s")).sort(), [`s${lead}`, `s${helper}`].sort());
+    await see(`return JSON.stringify(document.querySelector('[data-part="grid-toast"]')?.textContent.includes("Added 2 sessions") === true)`, "the toast");
+
+    // One Undo takes both off again; added once more, they stay.
+    await click('[data-part="grid-undo"]');
+    await see(`return JSON.stringify(document.querySelector('[data-part="grid-welcome"]') !== null)`, "empty again");
+    await until(async () => Object.keys((spotsNow()).loose ?? {}).filter((id) => id.startsWith("s")).length === 0, "off on the server");
+    await click('[data-part="grid-add-existing"]');
+    await page.evaluate(`document.querySelector('[data-part="grid-add"] .grid-panel-row.all input').click(); return "true";`);
+    await click('[data-part="grid-add-ticked"]');
+    await openGrid();
+});
+
+test("cards with Kuro's faces, collapsed on a phone at first, their words, and lines from what joins them", real, async () => {
+    await page.setViewport(VIEWPORTS.mobile);
+    await openGrid();
+
+    // Collapsed on a phone: the job, not the words.
+    assert.equal(await inPage<boolean>(`return JSON.stringify(document.querySelector('[data-card="s${lead}"]').classList.contains("collapsed"))`), true);
+    assert.equal(await inPage<string>(`return JSON.stringify(document.querySelector('[data-card="s${lead}"] .grid-card-where').textContent)`), "faux-1");
+    await click('[data-part="grid-collapse"]');
+    await see(`return JSON.stringify(!document.querySelector('[data-card="s${lead}"]').classList.contains("collapsed"))`, "open cards");
+
+    const card = await inPage<{ mood: string; faces: number; title: string; where: string; pill: string; model: string; label: string }>(`
+        const card = document.querySelector('[data-card="s${lead}"]');
+        return JSON.stringify({
+            mood: card.dataset.mood,
+            faces: card.querySelectorAll(".grid-card-near .grid-kuro svg").length,
+            title: card.querySelector(".grid-card-title").textContent,
+            where: card.querySelector(".grid-card-where").textContent,
+            pill: card.querySelector(".grid-pill").textContent,
+            model: card.querySelector(".grid-card-model").textContent,
+            label: card.getAttribute("aria-label"),
+        });
+    `);
+
+    assert.equal(card.mood, "awake");
+    assert.equal(card.faces, 2, "its body and its eyes");
+    assert.match(card.label, /, Ready$/);
+    assert.equal(card.pill, "Ready");
+    assert.equal(card.model, "faux-1");
+    assert.match(card.where, /work$/);
+    // The small map draws every card, and the zoom says its percentage.
+    assert.equal(await inPage<number>(`return JSON.stringify(document.querySelectorAll(".grid-map-card").length)`), await inPage<number>(`return JSON.stringify(document.querySelectorAll("[data-card]").length)`));
+    assert.match(await inPage<string>(`return JSON.stringify(document.querySelector(".grid-zoom-words").textContent)`), /^\d+%$/);
+    assert.equal(await inPage<string>(`return JSON.stringify(document.querySelector('[data-card^="a"]').dataset.mood)`), "asleep", "the scout is done");
+    await see(`return JSON.stringify(document.querySelector('[data-line="started:s${helper}:s${lead}"]') !== null)`, "the started line");
+    await see(`return JSON.stringify(document.querySelector('[data-line^="subagent:a"]') !== null)`, "the subagent's line");
+    // The last line of an idle session in sight, read once.
+    await see(`return JSON.stringify(document.querySelector('[data-card="s${lead}"] .grid-card-last').textContent.includes("the last line of this session"))`, "its last line");
+    // A grid at rest keeps the app's clock quiet: no face that is ready or asleep moves.
+    assert.equal(await inPage<number>(`return JSON.stringify(window.piTicker().inView.filter((name) => name.startsWith("grid:")).length)`), 0);
+});
+
+test("a card's menu takes it off the grid, with an Undo; its subagents fold behind it; the search flies to a card; a tidy", real, async () => {
+    await page.setViewport(VIEWPORTS.desktop);
+    await openGrid();
+
+    // Folded behind the lead, the scout's card goes, and its count stays on the fold button.
+    await see(`return JSON.stringify(document.querySelector('[data-card="s${lead}"] [data-part="grid-fold"]') !== null)`, "its fold button").catch(async (error: unknown) => {
+        console.log("fold:", await inPage<string>(`return JSON.stringify(document.querySelector('[data-card="s${lead}"]')?.outerHTML.slice(-700))`));
+        throw error;
+    });
+    await click(`[data-card="s${lead}"] [data-part="grid-fold"]`);
+    await see(`return JSON.stringify(document.querySelector('[data-card^="a"]') === null)`, "folded");
+    await click(`[data-card="s${lead}"] [data-part="grid-fold"]`);
+    await see(`return JSON.stringify(document.querySelector('[data-card^="a"]') !== null)`, "shown again");
+
+    // Taken off by its menu: the session stays, Undo puts it back where it stood.
+    const was = (spotsNow()).loose![`s${helper}`]!;
+
+    await click(`[data-card="s${helper}"] [data-part="grid-card-more"]`);
+    await click('[data-part="grid-remove"]');
+    await see(`return JSON.stringify(document.querySelector('[data-card="s${helper}"]') === null)`, "off the grid");
+    await until(async () => (spotsNow()).loose?.[`s${helper}`] === undefined, "off on the server");
+    assert.ok(app.sessionMeta(helper as unknown as ConversationId) !== undefined, "the session stays");
+    await click('[data-part="grid-undo"]');
+    await until(async () => JSON.stringify((spotsNow()).loose?.[`s${helper}`]) === JSON.stringify(was), "back where it stood");
+
+    // The search: / opens it, Enter flies to the card.
+    await page.evaluate(`document.querySelector(".grid-stage").focus(); return "true";`);
+    await page.input([{ type: "key", key: "/" }]);
+    await see(`return JSON.stringify(document.activeElement === document.querySelector('[data-part="grid-find"] input'))`, "the search, ready to type in");
+    await page.input([{ type: "text", text: "Helper" }]);
+    await see(
+        `return JSON.stringify(document.querySelector('[data-part="grid-find"] input').value === "Helper" && document.activeElement === document.querySelector('[data-part="grid-find"] input'))`,
+        "typed in the search",
+    ).catch(async (error: unknown) => {
+        console.log("search:", await inPage<unknown>(`const input = document.querySelector('[data-part="grid-find"] input'); return JSON.stringify({ value: input?.value, active: document.activeElement?.outerHTML.slice(0, 120) });`));
+        throw error;
+    });
+    await page.input([{ type: "key", key: "Enter" }]);
+    await see(`return JSON.stringify(document.querySelector('[data-part="grid-find"]') === null)`, "the search closes");
+    await pause(700);
+    const middle = await middleOf(`s${helper}`);
+    const stage = await inPage<{ x: number; y: number }>(`const box = document.querySelector(".grid-stage").getBoundingClientRect(); return JSON.stringify({ x: box.left + box.width / 2, y: box.top + box.height / 2 });`);
+
+    assert.ok(Math.abs(middle.x - stage.x) < 2 && Math.abs(middle.y - stage.y) < 2, JSON.stringify({ middle, stage }));
+
+    // A tidy lays the grid out anew, with an Undo.
+    await click('[data-part="grid-tidy"]');
+    await see(`return JSON.stringify(document.querySelector('[data-part="grid-toast"]')?.textContent.includes("Tidied up the grid") === true)`, "tidied");
+});
+
+test("a finger pans, two pinch about their middle, a held finger drags a card and it is kept, a tap opens it", real, async () => {
+    await page.setViewport(VIEWPORTS.mobile);
+    await openGrid();
+
+    const before = await camera();
+
+    // A pan, from a card even: the finger moves before it held long enough.
+    const from = await middleOf(`s${lead}`);
+
+    await touch("touchStart", [from]);
+    for (let step = 1; step <= 6; step++) {
+        await touch("touchMove", [{ x: from.x - step * 10, y: from.y + step * 8 }]);
+    }
+    await touch("touchEnd", []);
+    const panned = await camera();
+
+    assert.ok(Math.abs(panned.x - (before.x + 60 / before.zoom)) < 1.5, JSON.stringify({ before, panned }));
+    assert.ok(Math.abs(panned.y - (before.y - 48 / before.zoom)) < 1.5);
+    assert.ok(await inPage<boolean>(`return JSON.stringify(location.search === "" && document.querySelector('[data-part="grid-page"]') !== null)`), "a pan opens nothing");
+
+    // A pinch: twice as far apart, twice the zoom, about their middle.
+    await touch("touchStart", [{ x: 150, y: 500 }]);
+    await touch("touchStart", [{ x: 150, y: 500 }, { x: 250, y: 500 }]);
+    await touch("touchMove", [{ x: 125, y: 500 }, { x: 275, y: 500 }]);
+    await touch("touchMove", [{ x: 100, y: 500 }, { x: 300, y: 500 }]);
+    await touch("touchEnd", []);
+    const pinched = await camera();
+
+    assert.ok(Math.abs(pinched.zoom - Math.min(2, panned.zoom * 2)) < 0.02, JSON.stringify({ panned, pinched }));
+
+    // Held still on the helper's card, then dragged 100 pixels to the right: kept where it was let go.
+    await showAll();
+    const zoom = (await camera()).zoom;
+    const was = (spotsNow()).loose?.[`s${helper}`];
+    const held = await middleOf(`s${helper}`);
+
+    assert.ok(was !== undefined, "new cards' places are kept as they first show");
+    await touch("touchStart", [held]);
+    await pause(650);
+    await see(`return JSON.stringify(document.querySelector('[data-card="s${helper}"]').classList.contains("lifted"))`, "the card lifted").catch(async (error: unknown) => {
+        console.log(
+            "lift:",
+            JSON.stringify(held),
+            await inPage<unknown>(`const at = document.elementFromPoint(${held.x}, ${held.y}); return JSON.stringify({ at: at?.outerHTML.slice(0, 160), card: document.querySelector('[data-card="s${helper}"]').getBoundingClientRect() });`),
+        );
+        throw error;
+    });
+    for (let step = 1; step <= 5; step++) {
+        await touch("touchMove", [{ x: held.x + step * 20, y: held.y }]);
+        await pause(20);
+    }
+    await touch("touchEnd", []);
+    await until(async () => (spotsNow()).loose?.[`s${helper}`]?.x !== was!.x, "kept on the server");
+    const now = (spotsNow()).loose![`s${helper}`]!;
+
+    assert.ok(Math.abs(now.x - was!.x - 100 / zoom) <= 10 + 1e-9, JSON.stringify({ was, now, zoom }));
+    assert.equal(now.x % 20, 0, "on the grid's lines");
+    assert.equal(now.y, was!.y);
+
+    // A tap opens its session.
+    const tap = await middleOf(`s${lead}`);
+
+    await page.tap(tap);
+    await see(`return JSON.stringify(location.pathname.endsWith("/s/${lead}"))`, "the session opened");
+});
+
+test("a mouse drags a card at once and pans from the background; its wheel pans, and zooms with Ctrl", real, async () => {
+    await page.setViewport(VIEWPORTS.desktop);
+    await openGrid();
+    await showAll();
+
+    const start = await camera();
+    const stage = await inPage<{ x: number; y: number }>(`const box = document.querySelector(".grid-stage").getBoundingClientRect(); return JSON.stringify({ x: box.left + box.width / 2, y: box.top + box.height / 2 });`);
+
+    await page.cdp("Input.dispatchMouseEvent", { type: "mouseWheel", x: stage.x, y: stage.y, deltaX: 0, deltaY: 100 });
+    await pause(100);
+    const wheeled = await camera();
+
+    assert.ok(Math.abs(wheeled.y - (start.y + 100 / start.zoom)) < 1, JSON.stringify({ start, wheeled }));
+    await page.cdp("Input.dispatchMouseEvent", { type: "mouseWheel", x: stage.x, y: stage.y, deltaX: 0, deltaY: -50, modifiers: 2 });
+    await pause(100);
+    const zoomed = await camera();
+
+    assert.ok(Math.abs(zoomed.zoom - Math.min(2, wheeled.zoom * Math.exp(0.5))) < 0.01, JSON.stringify({ wheeled, zoomed }));
+
+    // A card dragged by the mouse moves with it at once, and stays.
+    await showAll();
+    const zoom = (await camera()).zoom;
+    const was = (spotsNow()).loose![`s${lead}`]!;
+    const at = await middleOf(`s${lead}`);
+
+    await page.input([
+        { type: "mouse", action: "move", x: at.x, y: at.y },
+        { type: "mouse", action: "down", x: at.x, y: at.y },
+        { type: "mouse", action: "move", x: at.x, y: at.y + 30, pressed: true },
+        { type: "mouse", action: "move", x: at.x, y: at.y + 80, pressed: true },
+        { type: "mouse", action: "up", x: at.x, y: at.y + 80 },
+    ]);
+    await until(async () => (spotsNow()).loose?.[`s${lead}`]?.y !== was.y, "kept on the server");
+    assert.ok(Math.abs((spotsNow()).loose![`s${lead}`]!.y - was.y - 80 / zoom) <= 10 + 1e-9);
+    assert.ok(await inPage<boolean>(`return JSON.stringify(document.querySelector('[data-part="grid-page"]') !== null)`), "a drag opens nothing");
+});
+
+test("far out the cards show their glance; faces off screen stop; reduced motion stops them all; a message passing glows", real, async () => {
+    await page.setViewport(VIEWPORTS.mobile);
+    await openGrid();
+
+    for (let step = 0; step < 8; step++) {
+        await page.evaluate(`document.querySelector('.grid-tools [aria-label="Zoom out"]').click(); return "true";`);
+    }
+
+    await see(`return JSON.stringify(document.querySelector(".grid-stage").hasAttribute("data-far"))`, "far out");
+    assert.equal(await inPage<string>(`return JSON.stringify(getComputedStyle(document.querySelector('[data-card="s${lead}"] .grid-card-far')).display)`), "flex");
+    assert.equal(await inPage<string>(`return JSON.stringify(getComputedStyle(document.querySelector('[data-card="s${lead}"] .grid-card-near')).display)`), "none");
+
+    // What moves goes on the app's clock: a face that calls hops by its variable, only in view, and not with reduced
+    // motion; no CSS animation loops.
+    await showAll();
+    await page.evaluate(`
+        const face = [...document.querySelectorAll('[data-card="s${lead}"] .grid-kuro')].find((each) => each.getClientRects().length > 0);
+        face.className = "grid-kuro mood-calls";
+        face.id = "calling-face";
+        return "true";
+    `);
+    await see(`return JSON.stringify(window.piTicker().inView.includes("grid:.grid-kuro.mood-calls") && window.piTicker().rate > 0)`, "the clock beats for it");
+    await see(`return JSON.stringify(document.getElementById("calling-face").style.getPropertyValue("--grid-hop") !== "")`, "its hop on the clock");
+    assert.equal(await inPage<number>(`return JSON.stringify(document.getAnimations().filter((each) => each.effect?.getTiming().iterations === Infinity).length)`), 0, "nothing loops in CSS");
+    await page.cdp("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+    await see(`return JSON.stringify(document.getElementById("calling-face").style.getPropertyValue("--grid-hop") === "")`, "still with reduced motion");
+    await page.cdp("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
+
+    // A message from the lead to the helper travels their line.
+    await page.evaluate(`
+        window.__glows = 0;
+        new MutationObserver((changes) => { for (const change of changes) window.__glows += change.addedNodes.length; }).observe(document.querySelector(".grid-glows"), { childList: true });
+        return "true";
+    `);
+    app.sessionFeed.sent(Number(lead), helper);
+    await see(`return JSON.stringify(window.__glows > 0 && document.querySelector('[data-line="started:s${helper}:s${lead}"]').classList.contains("passing"))`, "the glow");
+});
+
+test("See on the grid, in a session's menu, opens the grid it is on and flies to its card", real, async () => {
+    await page.setViewport(VIEWPORTS.mobile);
+    await page.evaluate(`localStorage.setItem("pi-phone.grid.place", "project:ZZ"); return "true";`);
+    await page.navigate(`${base}/s/${helper}`);
+    await see(`return JSON.stringify(document.querySelector(".composer textarea") !== null)`, "the session");
+    await page.evaluate(`(await import("/store.js")).openSheet({ type: "menu" }); return "true";`);
+    await see(`return JSON.stringify([...document.querySelectorAll('[data-part="extension-session-item"]')].some((each) => each.textContent.includes("See on the grid")))`, "the menu's row");
+    await page.evaluate(`[...document.querySelectorAll('[data-part="extension-session-item"]')].find((each) => each.textContent.includes("See on the grid")).click(); return "true";`);
+    await see(`return JSON.stringify(document.querySelector('[data-card="s${helper}"]') !== null)`, "its grid, not the one shown last");
+    await pause(800);
+    const middle = await middleOf(`s${helper}`);
+    const stage = await inPage<{ x: number; y: number }>(`const box = document.querySelector(".grid-stage").getBoundingClientRect(); return JSON.stringify({ x: box.left + box.width / 2, y: box.top + box.height / 2 });`);
+
+    assert.ok(Math.abs(middle.x - stage.x) < 2 && Math.abs(middle.y - stage.y) < 2, JSON.stringify({ middle, stage }));
+});
+
+test("nothing spills at 390, 1280 and 1920 pixels; pictures of each when asked", real, async () => {
+    if (shots !== undefined) {
+        mkdirSync(shots, { recursive: true });
+    }
+
+    for (const viewport of [VIEWPORTS.mobile, VIEWPORTS.desktop, { width: 1920, height: 1080, scale: 1, mobile: false }]) {
+        await page.setViewport(viewport);
+        await openGrid();
+        await showAll();
+        assert.deepEqual(await outside(), [], `at ${viewport.width}`);
+
+        if (shots !== undefined) {
+            writeFileSync(join(shots, `grid-${viewport.width}.jpg`), Buffer.from((await page.screenshot()).data, "base64"));
+        }
+    }
+});
+
+test("60 cards: a pan and a zoom keep their frames short, measured in the page", real, async () => {
+    const cards: { id: string; x: number; y: number }[] = [];
+
+    for (let index = 0; index < 60; index++) {
+        const { id } = await app.commands.createSession(owner(app), { cwd: work, title: `Card ${index + 1}` });
+
+        cards.push({ id: `s${id}`, x: 1000 + (index % 8) * 300, y: (Math.floor(index / 8)) * 180 });
+    }
+
+    app.dataFor("grid").set(owner(app).id, "spots", { ...spotsNow(), loose: { ...spotsNow().loose, ...Object.fromEntries(cards.map(({ id, x, y }) => [id, { x, y }])) } });
+
+    await page.setViewport(VIEWPORTS.mobile);
+    await openGrid();
+    await see(`return JSON.stringify(document.querySelectorAll("[data-card]").length >= 60)`, "60 cards", 20_000);
+    // Near enough to read the cards: a part of them on screen, the rest off it.
+    await showAll();
+    for (let step = 0; step < 4; step++) {
+        await page.evaluate(`document.querySelector('.grid-tools [aria-label="Zoom in"]').click(); return "true";`);
+    }
+    await pause(300);
+
+    // Two seconds of a finger circling (a pan), then two pinching in and out about the middle, a step each frame.
+    const frames = await inPage<{ count: number; p50: number; p95: number; worst: number; cards: number; seen: number }>(`
+        const stage = document.querySelector(".grid-stage");
+        const box = stage.getBoundingClientRect();
+        const [cx, cy] = [box.width / 2, box.height / 2];
+        const fire = (type, id, x, y) => stage.dispatchEvent(new PointerEvent(type, { pointerId: id, pointerType: "touch", clientX: box.left + x, clientY: box.top + y, bubbles: true, cancelable: true }));
+        const times = [];
+        const seen = [];
+        const run = (frames, each) => new Promise((done) => {
+            let frame = 0;
+            let last = performance.now();
+            const step = (now) => {
+                times.push(now - last);
+                last = now;
+                each(++frame / frames);
+                if (frame % 20 === 0) seen.push([...document.querySelectorAll("[data-card]")].filter((card) => { const r = card.getBoundingClientRect(); return r.right > box.left && r.left < box.right && r.bottom > box.top && r.top < box.bottom; }).length);
+                if (frame < frames) requestAnimationFrame(step); else done();
+            };
+            requestAnimationFrame(step);
+        });
+        fire("pointerdown", 41, cx + 100, cy);
+        await run(60, (t) => fire("pointermove", 41, cx + 100 * Math.cos(t * Math.PI * 2), cy + 100 * Math.sin(t * Math.PI * 2)));
+        fire("pointerup", 41, cx + 100, cy);
+        fire("pointerdown", 42, cx - 60, cy);
+        fire("pointerdown", 43, cx + 60, cy);
+        await run(60, (t) => {
+            const apart = 60 * (1 + 0.3 * Math.sin(t * Math.PI * 2));
+            fire("pointermove", 42, cx - apart, cy);
+            fire("pointermove", 43, cx + apart, cy);
+        });
+        fire("pointerup", 42, cx, cy);
+        fire("pointerup", 43, cx, cy);
+        const sorted = times.filter((each, index) => index !== 0 && index !== 60).sort((a, b) => a - b);
+        const at = (share) => sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * share))];
+        return JSON.stringify({
+            count: sorted.length,
+            p50: at(0.5),
+            p95: at(0.95),
+            worst: sorted.at(-1),
+            cards: document.querySelectorAll("[data-card]").length,
+            seen: Math.min(...seen),
+        });
+    `);
+
+    console.log(`grid perf, ${frames.cards} cards (at least ${frames.seen} on screen): ${frames.count} frames, p50 ${frames.p50.toFixed(1)} ms, p95 ${frames.p95.toFixed(1)} ms, worst ${frames.worst.toFixed(1)} ms`);
+    assert.ok(frames.cards >= 60);
+    assert.ok(frames.seen > 0 && frames.seen < frames.cards, `some cards on screen, the rest off it and stopped: ${frames.seen}`);
+    assert.ok(frames.p50 < 25, `half the frames under 25 ms: ${frames.p50}`);
+    assert.ok(frames.p95 < 60, `95% under 60 ms: ${frames.p95}`);
+});
