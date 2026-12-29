@@ -1190,6 +1190,22 @@ function pocketFor(record) {
                 openSheet({ type: "running" });
             }
         },
+        /**
+         * Open Pi's questions in the app's form (PP-702: the Grid answers them where the card is): the conversation that
+         * asks and its call, as `host.sessions.list` gives them in `interview`. Answers saved as one goes, Submit with some
+         * left out, Skip: the form's own.
+         */
+        openInterview(conversationId, callId) {
+            tick(record);
+
+            if (!Number.isSafeInteger(conversationId) || conversationId <= 0 || typeof callId !== "string" || callId === "") {
+                throw new Error("pocket.openInterview: give it the conversation's id and the call's id, as host.sessions.list gives them");
+            }
+
+            if (live()) {
+                openSheet({ type: "interview", conversationId, callId });
+            }
+        },
         /** Who uses this tab. */
         me: () => {
             tick(record);

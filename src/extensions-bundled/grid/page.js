@@ -22,12 +22,15 @@ import {
     FAR,
     fitted,
     flightAt,
+    midpointOf,
     overlapping,
     pannedBy,
     pathOf,
     placeCards,
     snapped,
+    spotNear,
     tidied,
+    toGrid,
     viewOf,
     zoomedTo,
 } from "./geometry.js";
@@ -40,6 +43,7 @@ import {
     cardsOf,
     foldsOf,
     gridOf,
+    labelOf,
     LOOSE,
     lineOfSend,
     linesOf,
@@ -47,6 +51,7 @@ import {
     makerOf,
     membersOf,
     moodOf,
+    notesOn,
     PLACE,
     placeOf,
     placesOf,
@@ -59,6 +64,8 @@ import { PING_MS } from "./watches.js";
 
 /** The grid this device showed last. */
 export const PLACE_KEY = "pi-phone.grid.place";
+/** No lines drawn yet. */
+const NO_ROUTES = { lines: [], cuts: [], messages: [], held: [] };
 /** Where the camera was on each grid, on this device. */
 const cameraKey = (place) => `pi-phone.grid.camera.${place}`;
 /** Whether cards are collapsed, on this device (on a phone at first). */
@@ -105,9 +112,10 @@ function resolvePlace(id, places, entries, open) {
  * The Grid's page, of the app's Preact (`pocket`), in the Grid's own words (`say`, `sayN`), with its pieces (`parts.js`):
  * `GridPage({ close, place?, focus? })`, `place` a grid to show and `focus` a session to fly to ("See on the grid").
  */
-export function gridPageOf(pocket, say, sayN, parts) {
+export function gridPageOf(pocket, say, sayN, parts, act) {
     const { html, Icon, Choice, useEffect, useLayoutEffect, useMemo, useRef, useState } = pocket;
     const { AddPanel, Card, CardMenu, Find, Toast, Welcome } = parts;
+    const { PressMenu, NewSession, SendDialog, Confirm, LineSheet, Activity, NoteCard, ConnectBar, LineLabel, tellWords } = act;
     const t = say;
     const tn = sayN;
     const serverNow = () => pocket.serverNow();
@@ -191,6 +199,10 @@ function GridPage({ close, place: wanted, focus }) {
     const entries = view?.entries ?? new Map();
     const all = view?.spots ?? {};
     const sends = view?.sends ?? [];
+    // The lines a person drew, which carry messages (PP-702), with what went along them; the notes; each card's schedules.
+    const routes = view?.routes ?? NO_ROUTES;
+    const notes = view?.notes ?? {};
+    const [schedules, setSchedules] = useState({});
     const list = useMemo(() => [...entries.values()], [entries]);
     const places = useMemo(() => placesOf(list, all), [list, all]);
     const [chosen, setChosen] = useState(() => wanted ?? localStorage.getItem(PLACE_KEY));
@@ -204,6 +216,12 @@ function GridPage({ close, place: wanted, focus }) {
     const [finding, setFinding] = useState(false);
     const [menu, setMenu] = useState(null);
     const [toast, setToast] = useState(null);
+    // Acting (PP-702): the menu where a finger was held, the box open over the grid, a line being drawn, the Activity.
+    const [pressMenu, setPressMenu] = useState(null);
+    const [dialog, setDialog] = useState(null);
+    const [connecting, setConnecting] = useState(null);
+    const [busy, setBusy] = useState(false);
+    const [activity, setActivity] = useState(null);
 
     useEffect(() => {
         localStorage.setItem(PLACE_KEY, place);
@@ -221,7 +239,8 @@ function GridPage({ close, place: wanted, focus }) {
     useEffect(() => {
         const read = () =>
             pocket.api("view").then(
-                (answer) => setView({ entries: new Map(answer.entries.map((entry) => [entry.id, entry])), spots: answer.spots, sends: answer.sends }),
+                (answer) =>
+                    setView({ entries: new Map(answer.entries.map((entry) => [entry.id, entry])), spots: answer.spots, sends: answer.sends, routes: answer.routes, notes: answer.notes }),
                 failed,
             );
         // crypto.randomUUID is only on https and localhost pages; this is on plain-http addresses too.
@@ -232,6 +251,12 @@ function GridPage({ close, place: wanted, focus }) {
         watch().catch(failed);
 
         const ping = setInterval(() => watch().then((answer) => answer.fresh && read(), () => {}), PING_MS);
+
+        // Each card's schedules: when it next goes out (again as the page comes back into sight).
+        const readSchedules = () => !document.hidden && pocket.api("schedules").then((answer) => setSchedules(answer.schedules), () => {});
+
+        readSchedules();
+        document.addEventListener("visibilitychange", readSchedules);
 
         const stops = [
             pocket.on("changed", (entry) => setView((was) => (was === null ? was : { ...was, entries: new Map(was.entries).set(entry.id, entry) }))),
@@ -249,6 +274,43 @@ function GridPage({ close, place: wanted, focus }) {
                 }),
             ),
             pocket.on("spots", (spots) => setView((was) => (was === null ? was : { ...was, spots }))),
+            pocket.on("notes", (next) => setView((was) => (was === null ? was : { ...was, notes: next }))),
+            pocket.on("activity", (entry) => setActivity((was) => (was === null ? was : { ...was, activity: [...was.activity, entry] }))),
+            // The lines as they change, and each message along them: one leaving travels its line blue, its answer back green.
+            pocket.on("routes", (routed) => {
+                if (routed.kind === "lines") {
+                    setView((was) => (was === null ? was : { ...was, routes: { ...was.routes, lines: routed.lines, cuts: routed.cuts, held: routed.held } }));
+
+                    return;
+                }
+
+                const message = routed.message;
+                const before = geometry.current.routes?.messages.find((each) => each.id === message.id);
+
+                setView((was) => {
+                    if (was === null) {
+                        return was;
+                    }
+
+                    const known = was.routes.messages.some((each) => each.id === message.id);
+                    const messages = known ? was.routes.messages.map((each) => (each.id === message.id ? message : each)) : [...was.routes.messages, message].slice(-300);
+
+                    return { ...was, routes: { ...was.routes, messages } };
+                });
+                setActivity((was) => (was === null ? was : { ...was, messages: [...was.messages.filter((each) => each.id !== message.id), message] }));
+
+                const leaving = (message.state === "delivered" || message.state === "sent") && before?.state !== message.state && before?.state !== "delivered";
+                const answered = message.state === "answered" && before?.state !== "answered";
+
+                if (leaving || answered) {
+                    requestAnimationFrame(() => {
+                        const { model: now, spotOf: at } = geometry.current;
+                        const send = answered ? { from: message.to, to: message.from, at: serverNow() } : { from: message.from, to: message.to, at: serverNow() };
+
+                        glow(lineOfSend(now.lines, now.cards, send), now, at, send, answered ? "answer" : "out");
+                    });
+                }
+            }),
             pocket.on("sent", (send) => {
                 setView((was) => (was === null ? was : { ...was, sends: [...was.sends.filter((each) => serverNow() - each.at < 30 * 60_000), send] }));
                 requestAnimationFrame(() => {
@@ -262,6 +324,7 @@ function GridPage({ close, place: wanted, focus }) {
         return () => {
             clearInterval(ping);
             stops.forEach((stop) => stop());
+            document.removeEventListener("visibilitychange", readSchedules);
             pocket.api("unwatch", { tab }).catch(() => {});
         };
     }, []);
@@ -272,9 +335,17 @@ function GridPage({ close, place: wanted, focus }) {
         const members = membersOf(all[place]);
         const cards = cardsOf(list, members, { now: at, folded });
         const { at: spots, placedNow } = placeCards(cards, all[place] ?? {}, (card) => card.parent);
+        // Notes stand where they were put (each is made at a point).
+        const noteIds = notesOn(all[place]).filter((id) => notes[id] !== undefined);
 
-        return { cards, spots, placedNow, linked: linkedAtWork(list), members, folds: foldsOf(list, members, at), lines: linesOf(cards, sends, at) };
-    }, [list, all, place, folded, sends]);
+        for (const id of noteIds) {
+            spots.set(id, all[place][id]);
+        }
+
+        const lines = linesOf(cards, sends, at, routes.lines, noteIds.map((id) => ({ id, links: notes[id].links })));
+
+        return { cards, spots, placedNow, linked: linkedAtWork(list), members, folds: foldsOf(list, members, at), lines, noteIds };
+    }, [list, all, place, folded, sends, routes.lines, notes]);
 
     const byId = useMemo(() => new Map(model.cards.map((card) => [card.id, card])), [model.cards]);
     const spotOf = (id) => (drag?.card === id ? drag : model.spots.get(id));
@@ -319,11 +390,11 @@ function GridPage({ close, place: wanted, focus }) {
     /** The part of the grid the small map draws: every card, with room around. */
     const mapFrame = useRef(null);
     /** What the last paint set, so a frame that changes nothing of it sets nothing. */
-    const painted = useRef({ unit: 0, unzoom: "" });
+    const painted = useRef({ unit: 0, unzoom: "", label: "" });
     /** Each card's element as last made, with what it showed (`cardNode`). */
     const cards = useRef(new Map());
 
-    geometry.current = { ...geometry.current, model, spotOf, byId, place, all, steers, entries, collapsed };
+    geometry.current = { ...geometry.current, model, spotOf, byId, place, all, steers, entries, collapsed, routes, connecting };
 
     // ─── Changes to the grid, each with its Undo ───
     /** Send changes to the server, showing them here at once; a failure says so, and the server's places come back. */
@@ -381,6 +452,256 @@ function GridPage({ close, place: wanted, focus }) {
     };
     const undoLast = () => toast?.undo?.();
 
+    // ─── Acting on sessions, lines and notes (PP-702) ───
+    const titleOfId = (id) => geometry.current.entries.get(Number(id))?.title ?? `#${id}`;
+    /** Ask the server to do something; a refusal says why, and nothing changes here. */
+    const call = async (path, body) => {
+        setBusy(true);
+
+        try {
+            return await pocket.api(path, body);
+        } catch (error) {
+            failed(error);
+
+            return undefined;
+        } finally {
+            setBusy(false);
+        }
+    };
+    /** Where on the grid a point of the stage is; the view's middle without one. */
+    const pointOf = (at) => toGrid(camera.current, at ?? { x: size.current.width / 2, y: size.current.height / 2 });
+    const openToast = (text, id) => setToast({ text, action: { label: t("Open"), run: () => (setToast(null), pocket.openConversation(id)) } });
+    /** Where a new card goes: centred where the finger was, or beside it when another card stands there. */
+    const placeFor = (point) => {
+        const want = { x: Math.round(point.x - CARD.w / 2), y: Math.round(point.y - CARD.h / 2), w: CARD.w, h: CARD.h };
+        const { model: now, spotOf: at } = geometry.current;
+        const taken = [...boxes(), ...now.noteIds.flatMap((id) => (at(id) === undefined ? [] : [{ ...at(id), w: CARD.w, h: CARD.h }]))];
+
+        return taken.some((box) => overlapping(want, box)) ? spotNear(want, taken) : { x: want.x, y: want.y };
+    };
+    /** A new session on this grid, its card where the finger was held (or in the middle): with its first message, as the person's. */
+    const startAt = async (point, { message, title, cwd }) => {
+        const answer = await call("start", { place, ...placeFor(point), message, title, cwd });
+
+        if (answer !== undefined) {
+            setDialog(null);
+            openToast(t("Started a session"), answer.id);
+        }
+    };
+    const noteAt = async (point) => {
+        setPressMenu(null);
+        await call("note", { place, ...placeFor(point), tell: "linked" });
+    };
+    /**
+     * Ask before something ends (Kurowire 0.15): what it ends, as the server names it, then the person's yes; Cancel is
+     * the default. `run` does it once they say yes.
+     */
+    const ask = (request) => {
+        setMenu(null);
+        setDialog({ kind: "confirm", ...request, loading: request.what !== undefined, items: request.items ?? [] });
+
+        if (request.what !== undefined) {
+            pocket.api(`loss?id=${request.id}&what=${request.what}`).then(
+                (loss) => setDialog((was) => (was?.kind === "confirm" && was.run === request.run ? { ...was, loading: false, items: loss.items } : was)),
+                (error) => (setDialog(null), failed(error)),
+            );
+        }
+    };
+    const stopSession = (id) =>
+        ask({
+            id,
+            what: "stop",
+            title: t("Stop {title}?", { title: titleOfId(id) }),
+            yes: t("Stop"),
+            danger: true,
+            run: async () => {
+                if ((await call("stop", { id })) !== undefined) {
+                    setDialog(null);
+                    setToast({ text: t("Stopped {title}", { title: titleOfId(id) }) });
+                }
+            },
+        });
+    const archiveSession = (id) =>
+        ask({
+            id,
+            what: "archive",
+            title: t("Archive {title}?", { title: titleOfId(id) }),
+            yes: t("Archive"),
+            danger: true,
+            run: async () => {
+                const title = titleOfId(id);
+                const answer = await call("archive", { id, archived: true });
+
+                if (answer !== undefined) {
+                    setDialog(null);
+                    setToast({
+                        text: answer.repeating > 0 ? tn(answer.repeating, "Archived {title}; its {n} repeating schedule goes on", "Archived {title}; its {n} repeating schedules go on", { title }) : t("Archived {title}", { title }),
+                        undo: () => (setToast(null), void call("archive", { id, archived: false })),
+                    });
+                }
+            },
+        });
+    const askRemove = (card) =>
+        ask({
+            id: Number(card.slice(1)),
+            what: "remove",
+            title: t("Take {title} off the grid?", { title: byId.get(card)?.entry.title ?? "" }),
+            yes: t("Take off"),
+            note: t("The session stays as it is; only its card leaves the grid."),
+            run: () => (setDialog(null), removeCard(card)),
+        });
+    const forkCard = async (card) => {
+        const spot = geometry.current.spotOf(card);
+        const entry = byId.get(card)?.entry;
+        const answer = entry === undefined ? undefined : await call("fork", { id: entry.id, place, x: (spot?.x ?? 0) + CARD.w + 60, y: spot?.y ?? 0 });
+
+        if (answer !== undefined) {
+            openToast(entry.kind === "subagent" ? t("Made a session of it") : t("Forked it"), answer.id);
+        }
+    };
+    const sendTo = async (id, text, done) => {
+        if ((await call("send", { id, text })) !== undefined) {
+            done();
+            setDialog(null);
+            setToast({ text: t("Sent to {title}", { title: titleOfId(id) }) });
+        }
+    };
+    /** Draw a line from a card ("Connect to…"): the next session tapped is joined to it; answers come back unless turned off. */
+    const startConnect = (card) => {
+        setMenu(null);
+        setConnecting({ from: card, replies: true });
+    };
+    const connectTo = async (target) => {
+        const { from, replies } = geometry.current.connecting;
+
+        if (target === from) {
+            return;
+        }
+
+        if (!target.startsWith("s") && !(target.startsWith("n") && from.startsWith("s"))) {
+            setToast({ text: t("A line joins two sessions, or a note and a session") });
+
+            return;
+        }
+
+        setConnecting(null);
+
+        if (from.startsWith("n") || target.startsWith("n")) {
+            const [note, session] = from.startsWith("n") ? [from, target] : [target, from];
+
+            if ((await call("note-link", { id: note, session: Number(session.slice(1)), on: true })) !== undefined) {
+                navigator.vibrate?.(12);
+                setToast({ text: t("{title} is told of the note", { title: titleOfId(session.slice(1)) }), undo: () => (setToast(null), void call("note-link", { id: note, session: Number(session.slice(1)), on: false })) });
+            }
+
+            return;
+        }
+
+        const [a, b] = [Number(from.slice(1)), Number(target.slice(1))];
+        const answer = await call("connect", { a, b, replies });
+
+        if (answer !== undefined) {
+            navigator.vibrate?.(12);
+            setToast({
+                text: t("Joined {a} and {b}", { a: titleOfId(a), b: titleOfId(b) }),
+                undo: () => (setToast(null), void call("cut", { line: answer.line.id })),
+            });
+        }
+    };
+    const cutLine = async (line) => {
+        if ((await call("cut", { line: line.id })) !== undefined) {
+            setDialog(null);
+            setToast({ text: t("Cut the line; Pi does not draw it again"), undo: () => (setToast(null), void call("connect", { a: line.a, b: line.b, replies: line.replies })) });
+        }
+    };
+    const unlinkNote = async (note, session) => {
+        if ((await call("note-link", { id: note, session, on: false })) !== undefined) {
+            setToast({ text: t("{title} is no longer told of the note", { title: titleOfId(session) }), undo: () => (setToast(null), void call("note-link", { id: note, session, on: true })) });
+        }
+    };
+    const openActivity = async () => {
+        const answer = await call("activity");
+
+        if (answer !== undefined) {
+            setActivity(answer);
+            setDialog({ kind: "activity" });
+        }
+    };
+    const goToSession = (target) => {
+        const card = typeof target === "string" ? target : sessionCard(target);
+
+        setDialog(null);
+
+        if (geometry.current.spotOf(card) !== undefined) {
+            goTo(card);
+        }
+    };
+    /** What can be done with a card, for its menu. */
+    const itemsOf = (card) => {
+        if (card.startsWith("n")) {
+            const note = notes[card];
+
+            return [
+                { label: t("Join to a session…"), small: t("that session is told of it"), part: "grid-note-join", run: () => startConnect(card) },
+                ...["linked", "grid", "global"]
+                    .filter((tell) => tell !== note?.tell)
+                    .map((tell) => ({ label: t("Tell: {who}", { who: tellWords(tell) }), part: `grid-note-tell-${tell}`, run: () => (setMenu(null), void call("note-tell", { id: card, tell })) })),
+                { label: t("Take off the grid"), small: t("its page stays in Documents"), part: "grid-remove", run: () => (setMenu(null), change(removeOps(all, place, [card]), t("Took the note off the grid"))) },
+                {
+                    label: t("Delete the note"),
+                    part: "grid-note-delete",
+                    danger: true,
+                    run: () =>
+                        ask({
+                            title: t("Delete the note {title}?", { title: note?.title ?? "" }),
+                            yes: t("Delete"),
+                            danger: true,
+                            items: [],
+                            note: t("Its page is deleted from Documents, which can bring it back; the sessions are no longer told of it."),
+                            run: async () => ((await call("note-delete", { id: card })) !== undefined && setDialog(null)),
+                        }),
+                },
+            ];
+        }
+
+        const found = byId.get(card);
+
+        if (found === undefined) {
+            return [];
+        }
+
+        const { entry } = found;
+        const working = entry.state === "working" || entry.state === "limited";
+        const items = [{ label: t("Open"), part: "grid-open", run: () => (setMenu(null), open(card)) }];
+
+        if (entry.interview !== undefined) {
+            items.push({ label: t("Answer Pi's questions"), part: "grid-answer-menu", run: () => (setMenu(null), answer(card)) });
+        }
+
+        if (entry.kind === "session" && model.folds.has(entry.id)) {
+            items.push({ label: folded.has(entry.id) ? t("Show its subagents") : t("Fold its subagents behind it"), part: "grid-fold-menu", run: () => (setMenu(null), onFold(card)) });
+        }
+
+        if (!steers) {
+            return items;
+        }
+
+        if (entry.kind === "subagent") {
+            return [...items, { label: t("Make a session of it"), small: t("with its whole history"), part: "grid-fork", run: () => (setMenu(null), void forkCard(card)) }];
+        }
+
+        return [
+            ...items,
+            { label: t("Send a message…"), part: "grid-send-open", run: () => (setMenu(null), setDialog({ kind: "send", id: entry.id })) },
+            { label: t("Connect to…"), small: t("a line that carries messages"), part: "grid-connect-open", run: () => startConnect(card) },
+            { label: t("New subagent…"), part: "grid-subagent-open", run: () => (setMenu(null), setDialog({ kind: "subagent", id: entry.id })) },
+            { label: t("Fork"), small: t("a new session with its history"), part: "grid-fork", run: () => (setMenu(null), void forkCard(card)) },
+            ...(working ? [{ label: t("Stop"), part: "grid-stop", danger: true, run: () => stopSession(entry.id) }] : []),
+            { label: t("Archive"), part: "grid-archive", danger: true, run: () => archiveSession(entry.id) },
+            { label: t("Take off the grid"), small: t("the session stays as it is"), part: "grid-remove", run: () => askRemove(card) },
+        ];
+    };
+
     // The same function on every draw, so the cards (memoized) draw again only as what they show changes.
     const [open] = useState(() => (id) => {
         const card = geometry.current.byId.get(id);
@@ -389,11 +710,28 @@ function GridPage({ close, place: wanted, focus }) {
             pocket.openConversation(card.entry.id);
         }
     });
+    // Pi's questions, answered where the card is (PP-702): the app's form, over the grid.
+    const [answer] = useState(() => (id) => {
+        const asked = geometry.current.byId.get(id)?.entry.interview;
+
+        if (asked !== undefined) {
+            pocket.openInterview(asked.conversationId, asked.callId);
+        }
+    });
     const [onMore] = useState(() => (id, button) => {
         const box = button.getBoundingClientRect();
         const area = stage.current.getBoundingClientRect();
 
-        setMenu({ id, at: { x: Math.min(box.right - area.left, area.width - 8) - 200, y: box.bottom - area.top + 4 } });
+        // Under the button, its right edge by the button's, within the stage (a card at the left edge, a long menu low down).
+        const rows = geometry.current.menuRows?.(id) ?? 3;
+
+        setMenu({
+            id,
+            at: {
+                x: Math.max(8, Math.min(box.right - area.left, area.width - 8) - 200),
+                y: Math.max(8, Math.min(box.bottom - area.top + 4, area.height - 8 - rows * 48 - 8)),
+            },
+        });
     });
     const [onFold] = useState(() => (id) => {
         const session = Number(id.slice(1));
@@ -448,6 +786,17 @@ function GridPage({ close, place: wanted, focus }) {
                 painted.current.unzoom = unzoom;
                 element.style.setProperty("--grid-unzoom", unzoom);
             }
+        }
+
+        // A drawn line's words keep their size on screen when zoomed out (a 40 px tap target, readable), in steps of 5%:
+        // set only as it changes, as the labels' style is worked out again with it.
+        const label = cam.zoom >= 1 ? "1" : Math.exp(Math.round(Math.log(1 / cam.zoom) / Math.log(1.05)) * Math.log(1.05)).toFixed(3);
+
+        if (painted.current.label !== label) {
+            painted.current.label = label;
+            element.style.setProperty("--grid-label", label);
+            // Zoomed out, a line's words would cover the cards: a dot in its colour, its words in its name.
+            element.toggleAttribute("data-small-labels", cam.zoom < 0.8);
         }
 
         if (zoomWords.current !== null) {
@@ -750,8 +1099,18 @@ function GridPage({ close, place: wanted, focus }) {
                         setGuides([]);
                         break;
                     case "tap":
-                        if (action.card !== null) {
+                        // While a line is drawn, the card tapped is its other end.
+                        if (action.card !== null && geometry.current.connecting !== null) {
+                            void geometry.current.connectTo(action.card);
+                        } else if (action.card !== null) {
                             open(action.card);
+                        }
+
+                        break;
+                    case "hold":
+                        if (geometry.current.steers) {
+                            navigator.vibrate?.(10);
+                            setPressMenu({ at: action.at, point: toGrid(camera.current, action.at) });
                         }
 
                         break;
@@ -764,9 +1123,11 @@ function GridPage({ close, place: wanted, focus }) {
             }
 
             // The page's own controls over the grid keep their presses.
-            if (event.target.closest?.(".grid-tools, .grid-top, .grid-panel, .grid-find, .grid-menu, .grid-toast, .grid-welcome, .grid-card-more, .grid-card-left, .grid-fold")) {
+            if (event.target.closest?.(".grid-tools, .grid-top, .grid-panel, .grid-find, .grid-menu, .grid-toast, .grid-welcome, .grid-card-more, .grid-card-left, .grid-fold, .grid-answer, .grid-note-edit, .grid-line-label, .grid-connect")) {
                 return;
             }
+
+            setPressMenu(null);
 
             // The middle button pans, never scrolls by itself.
             if (event.button === 1) {
@@ -804,8 +1165,20 @@ function GridPage({ close, place: wanted, focus }) {
         };
         // Only the stage's own loss counts: a card under the finger loses its implicit capture to the stage at once.
         const lost = (event) => event.target === element && cancel(event);
+        // A mouse's right button on the empty grid asks what to make there, as a held finger does.
+        const context = (event) => {
+            if (event.target.closest?.("[data-card], .grid-tools, .grid-top, .grid-panel, .grid-find, .grid-menu, .grid-toast, .grid-welcome, .grid-line-label") || !geometry.current.steers) {
+                return;
+            }
+
+            event.preventDefault();
+
+            const at = local(event);
+
+            setPressMenu({ at, point: toGrid(camera.current, at) });
+        };
         const wheel = (event) => {
-            if (event.target.closest?.(".grid-panel, .grid-find, .grid-menu")) {
+            if (event.target.closest?.(".grid-panel, .grid-find, .grid-menu, .grid-note-edit")) {
                 return;
             }
 
@@ -854,6 +1227,9 @@ function GridPage({ close, place: wanted, focus }) {
                 collapse(!geometry.current.collapsed);
             } else if (event.key === "T" && event.shiftKey && geometry.current.steers) {
                 tidy();
+            } else if (event.key === "Escape") {
+                setConnecting(null);
+                setPressMenu(null);
             } else if (event.key === "z" && (event.ctrlKey || event.metaKey)) {
                 event.preventDefault();
                 geometry.current.undo?.();
@@ -867,6 +1243,7 @@ function GridPage({ close, place: wanted, focus }) {
         element.addEventListener("lostpointercapture", lost);
         element.addEventListener("wheel", wheel, { passive: false });
         element.addEventListener("keydown", key);
+        element.addEventListener("contextmenu", context);
 
         return () => {
             clearTimeout(timer);
@@ -878,14 +1255,20 @@ function GridPage({ close, place: wanted, focus }) {
             element.removeEventListener("lostpointercapture", lost);
             element.removeEventListener("wheel", wheel);
             element.removeEventListener("keydown", key);
+            element.removeEventListener("contextmenu", context);
         };
     }, [place]);
 
     geometry.current.undo = undoLast;
+    geometry.current.connectTo = connectTo;
+    geometry.current.menuRows = (id) => itemsOf(id).length;
 
     // ─── A message passing travels its line (heard with the view's other events, above) ───
-    /** A dot of light travels the line from the sender to the receiver; with reduced motion the line lights up instead. */
-    function glow(found, now, at, send) {
+    /**
+     * A dot of light travels the line from the sender to the receiver (`tone`: a message going out along a drawn line is
+     * blue, its answer coming back green); with reduced motion the line lights up instead.
+     */
+    function glow(found, now, at, send, tone = "") {
         if (found === undefined || glows.current === null || document.hidden) {
             return;
         }
@@ -909,7 +1292,7 @@ function GridPage({ close, place: wanted, focus }) {
 
         const dot = document.createElement("div");
 
-        dot.className = "grid-glow";
+        dot.className = `grid-glow ${tone}`;
         glows.current.append(dot);
         // Along each run of the line at an even pace, fading in as it leaves and out as it arrives: once, not a loop.
         dot.animate(
@@ -937,10 +1320,18 @@ function GridPage({ close, place: wanted, focus }) {
 
         counts[mood] = (counts[mood] ?? 0) + 1;
 
+        const planned = entry.kind === "session" ? schedules[entry.id] : undefined;
+        const schedule =
+            planned === undefined
+                ? undefined
+                : `${t("Next in {time}", { time: pocket.formatDuration(Math.max(0, planned.next - serverNow())) })}${planned.count > 1 ? ` · ${planned.count}` : ""}`;
+        const asks = entry.interview !== undefined;
+
         return entry.kind === "session"
-            ? { id: card.id, spot, mood, role, fold: model.folds.get(entry.id), folded: folded.has(entry.id), ...face }
-            : { id: card.id, spot, mood, role, ...face };
+            ? { id: card.id, spot, mood, role, fold: model.folds.get(entry.id), folded: folded.has(entry.id), schedule, asks, ...face }
+            : { id: card.id, spot, mood, role, asks, ...face };
     });
+    const noteBoxes = model.noteIds.flatMap((id) => (spotOf(id) === undefined ? [] : [{ ...spotOf(id), w: CARD.w, h: CARD.h, id }]));
     const moods = new Map(shown.map((card) => [card.id, card.mood]));
 
     geometry.current.moods = moods;
@@ -948,11 +1339,15 @@ function GridPage({ close, place: wanted, focus }) {
     const allBoxes = shown.filter((card) => card.spot !== undefined).map((card) => ({ ...card.spot, w: CARD.w, h: CARD.h, mood: card.mood, id: card.id }));
     // A line with work on it (either end at work, waiting on the other, or calling for you) is lit, and flows. Each turns
     // where it passes no other card, when it can.
+    const obstacles = [...allBoxes, ...noteBoxes];
     const lines = model.lines.flatMap((line) => {
-        const route = routeOf(line, spotOf, allBoxes.filter((box) => box.id !== line.from && box.id !== line.to));
-        const live = ["works", "waits", "calls"].includes(moods.get(line.from)) || ["works", "waits", "calls"].includes(moods.get(line.to));
+        const route = routeOf(line, spotOf, obstacles.filter((box) => box.id !== line.from && box.id !== line.to));
+        // A drawn line has its newest message's words at its middle (PP-702): blue on its way, green answered.
+        const label = labelOf(line, routes.messages);
+        const live =
+            label?.tone === "out" || ["works", "waits", "calls"].includes(moods.get(line.from)) || ["works", "waits", "calls"].includes(moods.get(line.to));
 
-        return route === undefined ? [] : [{ ...line, d: pathOf(route), live }];
+        return route === undefined ? [] : [{ ...line, d: pathOf(route), live, label, mid: line.kind === "route" || line.kind === "note" ? midpointOf(route) : undefined }];
     });
     const bounds = boundsOf(allBoxes);
     // The small map draws every card, with a card's room around them.
@@ -971,7 +1366,9 @@ function GridPage({ close, place: wanted, focus }) {
         choices.push({ value: place, label: place === LOOSE ? t("No board") : t("Board {name}", { name: boardOf(place) }), detail: tn(0, "{n} session", "{n} sessions") });
     }
 
-    const menuCard = menu === null ? undefined : byId.get(menu.id);
+    const menuTitle = menu === null ? undefined : menu.id.startsWith("n") ? (notes[menu.id]?.title ?? "") : byId.get(menu.id)?.entry.title;
+    const openLine = dialog?.kind === "line" ? routes.lines.find((each) => each.id === dialog.line) : undefined;
+    const held = routes.held.filter((id) => model.members.has(id));
 
     return html`<div class="grid-page" data-part="grid-page" data-no-swipe aria-label=${t("Grid")}>
         <header class="grid-head">
@@ -1038,17 +1435,56 @@ function GridPage({ close, place: wanted, focus }) {
                         folds: card.fold,
                         folded: card.folded,
                         lifted: drag?.card === card.id,
+                        schedule: card.schedule,
+                        asks: card.asks,
                         open,
-                        onMore: steers || card.fold !== undefined ? onMore : undefined,
+                        onMore: steers || card.fold !== undefined || card.asks ? onMore : undefined,
                         onFold,
+                        onAnswer: answer,
                     }),
                 )}
+                ${model.noteIds.map((id) => {
+                    const spot = spotOf(id);
+
+                    return html`<${NoteCard}
+                        key=${id}
+                        id=${id}
+                        x=${spot?.x ?? 0}
+                        y=${spot?.y ?? 0}
+                        note=${notes[id]}
+                        lifted=${drag?.card === id}
+                        steers=${steers}
+                        onSave=${(note, words) => void pocket.api("note-save", { id: note, ...words }).catch(failed)}
+                        onMore=${onMore}
+                    />`;
+                })}
+                ${lines
+                    .filter((line) => line.mid !== undefined)
+                    .map(
+                        (line) =>
+                            html`<${LineLabel}
+                                key=${`label-${line.id}`}
+                                label=${line.label}
+                                at=${line.mid}
+                                onOpen=${() =>
+                                    line.kind === "route"
+                                        ? setDialog({ kind: "line", line: line.line })
+                                        : steers && void unlinkNote(line.from.startsWith("n") ? line.from : line.to, line.session)}
+                            />`,
+                    )}
                 <div class="grid-glows" ref=${glows}></div>
             </div>
             ${
                 view !== null &&
                 shown.length === 0 &&
-                html`<${Welcome} canAdd=${steers} others=${candidates.length} onAdd=${() => setAdding(true)} />`
+                model.noteIds.length === 0 &&
+                html`<${Welcome}
+                    canAdd=${steers}
+                    others=${candidates.length}
+                    starting=${busy}
+                    onAdd=${() => setAdding(true)}
+                    onStart=${(goal) => void startAt(pointOf(), { message: goal, title: "", cwd: "" })}
+                />`
             }
             ${
                 shown.length > 0 &&
@@ -1065,26 +1501,100 @@ function GridPage({ close, place: wanted, focus }) {
                             ${t("{n} running", { n: counts.works })}
                         </button>`
                     }
+                    ${
+                        held.length > 0 &&
+                        html`<button class="grid-chip calls" data-part="grid-held" title=${t("Stopped sessions keep the messages that wait for them")} onClick=${() => goTo(sessionCard(held[0]))}>
+                            ${tn(held.length, "{n} stopped, messages wait", "{n} stopped, messages wait")}
+                        </button>`
+                    }
+                    <button class="icon-button grid-chip-icon" data-part="grid-activity-open" title=${t("Activity")} aria-label=${t("Activity")} onClick=${openActivity}>
+                        <${Icon} name="pulse" size=${18} />
+                    </button>
                     <button class="icon-button grid-chip-icon" data-part="grid-find-open" title=${t("Find a card (/)")} aria-label=${t("Find a card")} onClick=${() => setFinding(true)}>
                         <${Icon} name="search" size=${18} />
                     </button>
                 </div>`
             }
-            ${finding && html`<${Find} cards=${shown} onGo=${(id) => (setFinding(false), goTo(id))} onClose=${() => setFinding(false)} />`}
             ${
-                menuCard !== undefined &&
-                html`<${CardMenu}
-                    at=${menu.at}
-                    title=${menuCard.entry.title}
-                    canFold=${menuCard.entry.kind === "session" && model.folds.has(menuCard.entry.id)}
-                    folded=${menuCard.entry.kind === "session" && folded.has(menuCard.entry.id)}
-                    canRemove=${steers && menuCard.entry.kind === "session"}
-                    onOpen=${() => (setMenu(null), open(menu.id))}
-                    onFold=${() => (setMenu(null), onFold(menu.id))}
-                    onRemove=${() => removeCard(menu.id)}
-                    onClose=${() => setMenu(null)}
+                connecting !== null &&
+                html`<${ConnectBar}
+                    fromTitle=${connecting.from.startsWith("n") ? (notes[connecting.from]?.title ?? "") : titleOfId(connecting.from.slice(1))}
+                    note=${connecting.from.startsWith("n")}
+                    replies=${connecting.replies}
+                    onReplies=${(replies) => setConnecting((was) => (was === null ? was : { ...was, replies }))}
+                    onCancel=${() => setConnecting(null)}
                 />`
             }
+            ${
+                pressMenu !== null &&
+                html`<${PressMenu}
+                    at=${{ x: Math.min(pressMenu.at.x, size.current.width - 208), y: Math.min(pressMenu.at.y, size.current.height - 104) }}
+                    canNote=${true}
+                    onSession=${() => (setPressMenu(null), setDialog({ kind: "new", point: pressMenu.point }))}
+                    onNote=${() => void noteAt(pressMenu.point)}
+                    onClose=${() => setPressMenu(null)}
+                />`
+            }
+            ${dialog?.kind === "new" && html`<${NewSession} busy=${busy} onStart=${(request) => void startAt(dialog.point, request)} onClose=${() => setDialog(null)} />`}
+            ${
+                dialog?.kind === "send" &&
+                html`<${SendDialog} title=${titleOfId(dialog.id)} sending=${busy} onSend=${(text, done) => void sendTo(dialog.id, text, done)} onClose=${() => setDialog(null)} />`
+            }
+            ${
+                dialog?.kind === "subagent" &&
+                html`<${SendDialog}
+                    title=${titleOfId(dialog.id)}
+                    heading=${t("New subagent of {title}", { title: titleOfId(dialog.id) })}
+                    placeholder=${t("What should the subagent do? Pi there starts it and tells you what it found")}
+                    sending=${busy}
+                    onSend=${(text, done) => void sendTo(dialog.id, `Start a subagent (the subagent tool) for this, and tell me what it found:\n\n${text}`, done)}
+                    onClose=${() => setDialog(null)}
+                />`
+            }
+            ${
+                dialog?.kind === "confirm" &&
+                html`<${Confirm}
+                    title=${dialog.title}
+                    items=${dialog.items}
+                    loading=${dialog.loading || busy}
+                    yes=${dialog.yes}
+                    danger=${dialog.danger}
+                    note=${dialog.note}
+                    onYes=${dialog.run}
+                    onClose=${() => setDialog(null)}
+                />`
+            }
+            ${
+                openLine !== undefined &&
+                html`<${LineSheet}
+                    line=${{ ...openLine, line: openLine.id }}
+                    titleOf=${titleOfId}
+                    messages=${routes.messages}
+                    held=${routes.held}
+                    steers=${steers}
+                    onReplies=${(replies) => void call("connect", { a: openLine.a, b: openLine.b, replies })}
+                    onCut=${() => void cutLine(openLine)}
+                    onWithdraw=${(message) => void call("withdraw", { message: message.id })}
+                    onRelease=${(id) => void call("release", { id })}
+                    onGo=${goToSession}
+                    onClose=${() => setDialog(null)}
+                />`
+            }
+            ${
+                dialog?.kind === "activity" &&
+                activity !== null &&
+                html`<${Activity}
+                    activity=${activity.activity}
+                    messages=${activity.messages}
+                    titleOf=${titleOfId}
+                    steers=${steers}
+                    onWithdraw=${(message) => void call("withdraw", { message: message.id })}
+                    onGo=${goToSession}
+                    onClose=${() => setDialog(null)}
+                />`
+            }
+            ${finding && html`<${Find} cards=${shown} onGo=${(id) => (setFinding(false), goTo(id))} onClose=${() => setFinding(false)} />`}
+            ${menuTitle !== undefined && html`<${CardMenu} at=${menu.at} title=${menuTitle} items=${itemsOf(menu.id)} onClose=${() => setMenu(null)} />`}
             ${
                 adding &&
                 html`<${AddPanel}

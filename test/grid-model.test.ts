@@ -163,9 +163,9 @@ test("changes from a browser are checked: grids, cards, places within a million 
     ]);
     assert.throws(() => checkOps([]), /1 to 50 changes/);
     assert.throws(() => checkOps([{ place: "PP", put: [] }]), /loose .* or project:<KEY>/);
-    assert.throws(() => checkOps([{ place: "loose", put: [{ id: "x3", x: 0, y: 0 }] }]), /s<session> or a<subagent>/);
+    assert.throws(() => checkOps([{ place: "loose", put: [{ id: "x3", x: 0, y: 0 }] }]), /s<session>, a<subagent> or n<note>/);
     assert.throws(() => checkOps([{ place: "loose", put: [{ id: "s3", x: 5e6, y: 0 }] }]), /within a million/);
-    assert.throws(() => checkOps([{ place: "loose", remove: ["../x"] }]), /s<session> or a<subagent>/);
+    assert.throws(() => checkOps([{ place: "loose", remove: ["../x"] }]), /s<session>, a<subagent> or n<note>/);
 });
 
 test("a card's step, and a step that has gone on past a minute; who makes its model; its part", () => {

@@ -221,6 +221,9 @@ test("a card's menu takes it off the grid, with an Undo; its subagents fold behi
 
     await click(`[data-card="s${helper}"] [data-part="grid-card-more"]`);
     await click('[data-part="grid-remove"]');
+    // It asks first (PP-702), Cancel the default: what goes is named.
+    await see(`return JSON.stringify(document.activeElement === document.querySelector('[data-part="grid-confirm-cancel"]'))`, "Cancel has the focus");
+    await click('[data-part="grid-confirm-yes"]');
     await see(`return JSON.stringify(document.querySelector('[data-card="s${helper}"]') === null)`, "off the grid");
     await until(async () => (spotsNow()).loose?.[`s${helper}`] === undefined, "off on the server");
     assert.ok(app.sessionMeta(helper as unknown as ConversationId) !== undefined, "the session stays");

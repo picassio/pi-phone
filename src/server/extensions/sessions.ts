@@ -159,9 +159,15 @@ export default function createSessions(host: PocketHost) {
         }, { open: true }),
         execute: async (args, api, context) => {
             stopped(context);
+            // Along a line the person drew on the Grid whose answers come back (PP-702): its answer comes as a message.
+            const line = host.sessions.lineTo(api.conversationId, args.session);
             const message = await host.sessions.send(api.conversationId, args.session, args.message, args.now === true, key(api));
 
-            return reply(`Sent (message ${message}; while it waits in the queue, session_unsend takes it back to change it).\n${host.sessions.status(api.conversationId, args.session)}`);
+            return reply(
+                line?.replies === true
+                    ? `Sent along the grid's line (message ${message}): it waits there for a run of its own in #${args.session}, and the answer comes back to you here as a message when that run ends; no need to wait for it.${args.now === true ? " (now does not apply along such a line: each message has a run of its own.)" : ""} session_unsend takes it back.\n${host.sessions.status(api.conversationId, args.session)}`
+                    : `Sent (message ${message}; while it waits in the queue, session_unsend takes it back to change it).\n${host.sessions.status(api.conversationId, args.session)}`,
+            );
         },
     });
     // The composer's Edit on one's own queued message, for Pi (PP-344): a message this session sent, back to change it.
@@ -177,7 +183,9 @@ export default function createSessions(host: PocketHost) {
             const back = await host.sessions.unsend(api.conversationId, args.session, args.message);
             const files = back.attachments.map((file) => `- ${file.path} (${file.name})`).join("\n");
 
-            return reply(`Took message ${args.message} back; it no longer waits there. It said:\n\n${back.text}${files === "" ? "" : `\n\nWith files:\n${files}`}`);
+            return reply(
+                `${back.read === true ? `Took message ${args.message} back: Pi there had it already, and is told nobody waits for its answer.` : `Took message ${args.message} back; it no longer waits there.`} It said:\n\n${back.text}${files === "" ? "" : `\n\nWith files:\n${files}`}`,
+            );
         },
     });
     const wait = defineTool({

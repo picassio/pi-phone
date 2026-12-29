@@ -536,6 +536,12 @@ export interface ProcessesHost {
     stop(key: string): Promise<{ stopped: boolean; left: number }>;
 }
 
+/** What the Documents extension hands drop-ins (`host.documents.provide`): its scopes, and one call on a scope. */
+export type DocumentsProvider = {
+    scopes(): Promise<{ id: string; name: string; write: boolean }[]>;
+    call(scope: string, method: string, args: unknown[]): Promise<unknown>;
+};
+
 export interface PocketHost {
     readonly approvals: Approvals;
     /** What sessions' commands left running (PP-704). */
@@ -700,6 +706,17 @@ export interface PocketHost {
      * `favorites` only those are listed.
      */
     modelsReport(query: string | undefined, available: boolean, options?: { caller?: ConversationId; favorites?: boolean }): Promise<string>;
+    /**
+     * People's documents for drop-ins (PP-702: the Grid's notes are pages): the Documents extension hands its own over
+     * as it loads (`provide`, which answers how to take them back); a drop-in reads and writes them for a person, this
+     * pi-phone's person only, as the Documents page does: `scopes`, and `call` with one of its methods (tree, page,
+     * byTitle, write, edit, remove, restore, …) and their arguments after the scope.
+     */
+    readonly documents: {
+        provide(documents: DocumentsProvider): () => void;
+        scopes(person: string): Promise<{ id: string; name: string; write: boolean }[]>;
+        call(person: string, scope: string, method: string, args: unknown[]): Promise<unknown>;
+    };
     /** Images in documents (PP-49): the model the person chose to describe them (provider/modelId) or null, the ones they may choose, and a description. */
     readonly docsImages: {
         model(): string | null;
@@ -951,7 +968,14 @@ export interface PocketHost {
         | "start"
         | "startLinked"
         | "send"
+        | "lineTo"
         | "unsend"
+        | "routes"
+        | "connect"
+        | "cut"
+        | "release"
+        | "withdraw"
+        | "create"
         | "stop"
         | "wait"
         | "approvals"

@@ -70,7 +70,10 @@ Mỗi dòng dẫn tới mục tương ứng trong [docs/features.md](docs/featur
   [Các phiên khác](docs/features.md#plan-mode-schedules-and-other-sessions)
 - Lưới (đi kèm pi-phone, tắt cho tới khi bạn bật): các phiên bạn đặt lên thành thẻ trên một mặt phẳng vô hạn, kèm subagent,
   mỗi bảng một lưới và một lưới cho phần còn lại; mặt Kuro cho biết phiên đang thế nào, đường nối các phiên liên quan và tin
-  nhắn chạy dọc theo; kéo, chụm để thu phóng, giữ thẻ để dời, chạm để mở. [Lưới](docs/features.md#the-grid)
+  nhắn chạy dọc theo; kéo, chụm để thu phóng, giữ thẻ để dời, chạm để mở. Giữ ngón trên chỗ trống để mở phiên mới hay tạo
+  ghi chú (một trang trong Tài liệu); "Nối với…" vẽ đường để tin của một phiên đi theo và câu trả lời quay về đúng một lần
+  (xanh dương khi đi, xanh lá khi đã trả lời; cắt đường, rút tin); Dừng, Lưu trữ và Gỡ khỏi lưới đều nói trước cái gì
+  sẽ mất; có Activity, lịch và câu hỏi của Pi ngay trên thẻ. [Lưới](docs/features.md#the-grid)
 - Bảng dự án (một tiện ích), mỗi dự án có một phiên chính, các tác vụ chạy trong git worktree riêng.
   [Dự án](docs/features.md#projects)
 

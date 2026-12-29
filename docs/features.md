@@ -440,7 +440,7 @@ what Pi changes with `setting_change`, after you approve a card.
   [Kurowire](https://github.com/pasevin/kurowire). One grid per board and one for the sessions in no board, chosen at the
   top; a session is on one grid at most. Nothing is on a grid until you put it there: **+** (or the empty grid's
   welcome) lists the sessions you have, its own board's first, with search and **Tick all**; one Undo takes back a
-  whole add. A card's ⋯ takes it off the grid (the session stays as it is), with an Undo.
+  whole add. A card's ⋯ takes it off the grid (the session stays as it is), after a question, with an Undo.
 - **Kuro**, Kurowire's face, says how each does: ready, at work (reading along a line), waiting for another agent (its
   subagents or the sessions it started at work), needs you (an approval or Pi's questions: it hops), an answer you have
   not seen (glad), asleep (settled; a subagent done) and failed. A card says its title and where it works, its state in a
@@ -466,8 +466,32 @@ what Pi changes with `setting_change`, after you approve a card.
   subagents on each device. Guests see only the sessions they may; viewers move the view but not the cards.
 - **Light on the phone**: the plane moves by one transform without drawing the cards again, and what moves on its own
   goes on the app's clock: only in view, not on a hidden page, never with reduced motion; a grid at rest moves nothing.
+- **Acting on the grid**: hold a finger on the empty grid (or right-click it) for **New session here…** (its first
+  message, a title, a folder; its card goes where you held) or **Note here**. On an empty grid, write what you want done
+  and press **Start**: a session starts on it with that as its first message. A card's ⋯: Open, Answer Pi's questions,
+  Send a message… (your own words), Connect to…, New subagent…, Fork (a subagent: Make a session of it), Stop, Archive,
+  Take off the grid. Stop, Archive and Take off ask first, naming what ends (the run at work, subagents at work, messages
+  whose answers will not come, lines that stay), with Cancel as the default; Archive and Take off have an Undo.
+- **Lines that carry messages**: Connect to…, then tap the other session (a light buzz). From then on what one sends the
+  other with `session_send` goes along the line, and with **Answers come back** (on at first) each message waits for a
+  run of its own there and its answer is sent back to the sender once, as a message. The line shows its newest message:
+  blue on its way, green "Answered: …" once answered, amber when its run stopped or failed (the sender is told). Tap the
+  words for the line's history, to turn answers off, to take back a message still out, and to **Cut the line**, with an
+  Undo; Pi never draws a line you cut again. A stopped session keeps what waits for it until it runs again, or you press
+  Go on. "N stopped, messages wait" on top goes to it.
+- **Activity** (on top): **Tasks**, each message that waited for an answer, who sent it to whom and how it ended, with
+  Take back; **Everything**, those with the other messages along lines and what was done on the grid. A tap goes to the
+  card.
+- **Notes**: amber cards, each a page in Documents (a board's grid keeps them in the board's documents, the other grid in
+  yours), written in place and saved as you pause. Who is told of a note (its ⋯): the sessions joined to it (Join to a
+  session…, a dotted line; tap the line's dot to part them, with an Undo), every session on its grid, or every session on
+  your grids; Pi there is told the note's name once, and again when it changes. Delete the note asks first; Take off the
+  grid keeps its page.
+- A card shows its session's next schedule ("Next in 1h 59m", and how many), and **Answer** when Pi waits on your
+  questions: the app's form opens over the grid; answers are saved as you go, and Submit takes them with some left out.
+  Pi withdraws questions it no longer needs (`interview_withdraw`), and the form says why.
 - Pi has `grid_view` and `grid_place` (found with `tool_search` while the Grid is on): the grids, one grid's cards and
-  lines, and putting cards on a grid or taking them off.
+  lines (those you drew named so), and putting cards on a grid or taking them off.
 
 ### Projects
 - **Projects** (an extension, off until you turn it on in Settings › Extensions): boards of tasks that keep work from

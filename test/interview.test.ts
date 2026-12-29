@@ -8,7 +8,7 @@ import { after, before, test } from "node:test";
 import type { FauxResponseStep } from "@earendil-works/pi-ai";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import { blockedInPlanMode } from "../src/server/extensions/plan.ts";
-import { formatAnswers, outcomeText, prefillOf, validateQuestions } from "../src/server/interviews.ts";
+import { formatAnswers, InterviewsDoc, outcomeText, prefillOf, validateQuestions } from "../src/server/interviews.ts";
 
 const QUESTIONS = {
     title: "Project setup",
@@ -56,6 +56,12 @@ const route: FauxResponseStep = (request) => {
 
     if (role === "user" && text.endsWith("ask later, briefly")) {
         return fauxAssistantMessage([fauxToolCall("interview", { questions: JSON.stringify({ questions: [{ id: "n", type: "text", question: "Name?" }] }), async: true, timeout: 1 })], { stopReason: "toolUse" });
+    }
+
+    const withdraw = /withdraw (\w+)$/.exec(text);
+
+    if (role === "user" && withdraw !== null) {
+        return fauxAssistantMessage([fauxToolCall("interview_withdraw", { id: withdraw[1]!, reason: "the tests settled it" })], { stopReason: "toolUse" });
     }
 
     if (role === "user" && /Interview \w+ finished\./.test(text)) {
@@ -248,6 +254,26 @@ test("async: the call returns at once, Pi keeps going, and the answers come late
     await (await ask(id, "ask later, briefly")).done();
     await until(async () => (await modelTexts(app, id)).filter((text) => text.includes("heard back:")).length === 2, "the timeout's message");
     assert.match((await modelTexts(app, id)).filter((text) => text.includes("heard back:"))[1]!, /timed out after 1 seconds, without answers/);
+});
+
+test("Pi withdraws its open questions: the form closes saying why, and no message about them comes (PP-702)", async () => {
+    const id = await newSession(app);
+    const answer = await (await ask(id, "ask me later")).done();
+    const shortId = /Interview (\w+) is open in the app/.exec(answer)![1]!;
+
+    await until(() => waiting(id) !== undefined, "the interview");
+    assert.match(await (await ask(id, `please withdraw ${shortId}`)).done(), /tool said: Interview \w+ is withdrawn; the person sees why/);
+    await until(() => waiting(id) === undefined, "its card gone");
+
+    const kept = Object.values((await app.harness.snapshot(InterviewsDoc, id, context))!.items)[0]!;
+
+    assert.equal(kept.status, "withdrawn");
+    assert.equal(kept.reason, "the tests settled it");
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    assert.ok(!(await modelTexts(app, id)).some((text) => text.includes("heard back:")), "Pi is not told of what it withdrew");
+    assert.match(await (await ask(id, `please withdraw ${shortId}`)).done(), /is withdrawn/, "again: it stays so");
+    assert.match(await (await ask(id, "please withdraw nothing1")).done(), /There is no interview nothing1/);
+    assert.match(outcomeText(kept), /You withdrew this interview before the person answered \(the tests settled it\)/);
 });
 
 test("helpers on the session's model: more options, a review to take, and asking about an option, kept with the interview", async () => {

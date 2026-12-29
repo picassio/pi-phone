@@ -472,7 +472,18 @@ export function InterviewSheet({ conversationId, callId }) {
         ${
             interview &&
             html`${interview.questions.description && html`<div class="interview-description"><${Markdown} text=${interview.questions.description} conversationId=${conversationId} /></div>`}
-            ${!waiting && html`<p class="muted small">${interview.by ? t("This interview ended ({status}, by {who}).", { status: interview.status, who: interview.by }) : t("This interview ended ({status}).", { status: interview.status })}</p>`}
+            ${
+                !waiting &&
+                html`<p class="muted small" data-part="interview-ended">
+                    ${
+                        interview.status === "withdrawn"
+                            ? t("Pi withdrew these questions: {reason}", { reason: interview.reason ?? "" })
+                            : interview.by
+                              ? t("This interview ended ({status}, by {who}).", { status: interview.status, who: interview.by })
+                              : t("This interview ended ({status}).", { status: interview.status })
+                    }
+                </p>`
+            }
             ${questions.map(
                 (question) => html`<${QuestionCard}
                     key=${question.id}

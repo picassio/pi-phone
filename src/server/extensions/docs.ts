@@ -44,9 +44,12 @@ export default function createDocs(host: PocketHost, web: ExtensionWeb) {
         log: (line) => host.notice("warning", line),
     });
 
-    // The Documents page (`docs-web/`): this pi-phone's person's.
+    // The Documents page (`docs-web/`): this pi-phone's person's. Drop-ins reach them too, for that person (PP-702).
     web.client("docs-web");
+    const unprovide = host.documents.provide(docs);
+
     web.onDispose(() => {
+        unprovide();
         docs.close();
         projects.close();
     });

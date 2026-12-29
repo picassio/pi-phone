@@ -244,7 +244,8 @@ theme palettes use. The web app's chat, composer, transcript,
 diffs, files and changes, sessions, session tree, subagents board, sheets for those, and the `pocket` and
 `lantern` themes.
 
-Removed, and staying out (the owner's decision, 2026-10-17): PiP, Agent Teams and linked sessions, memory, triggers
+Removed, and staying out (the owner's decision, 2026-10-17; lines a person draws on the Grid route messages with answers
+back since PP-702, built against what went wrong with linked sessions: section 4, "Lines that carry messages"): PiP, Agent Teams and linked sessions, memory, triggers
 (GitHub watches, repository watches, webhooks), the built-in browser, the extension gallery, Lancet
 Guard (ONNX), Web Push, the share target, the launcher (access modes, tunnels, QR), and the repo extras (docs
 site, nix, lint config).
@@ -1495,11 +1496,60 @@ so Pi changes them through the settings tools; "the last session" is the one the
     Tidy (`tidied`), collapse. "See on the grid" is a `sessionMenu` row with `row` and `running`, opening the page with
     `{ focus }`.
   - **Tools**: `grid_view`, `grid_place` (deferred: `deferred-tools.ts` names them).
+  - **Acting on it** (PP-702; the owner's form TyjUJXMd; PP-712 brings Kurowire's large cards, so each piece is one
+    component in `grid/act.js`, the message box `Composer` among them, for the card to hold later): a finger held on the
+    empty grid (`gestures.js` `hold`, or a mouse's right button) opens New session here… (`POST start`:
+    `host.sessions.create` for the person, the card at that point or beside it) or Note here; the empty grid's Start
+    starts one with the goal as its first message. A card's menu is a list the page builds (`itemsOf`). Stop, Archive and
+    Take off ask first: `GET loss` names what ends (`run`, `subagents:n`, `answers:n`, `held:n`, `unanswered:n`,
+    `waits:n`, `lines:n`, `cards:n`), and Cancel has the focus; Archive and Take off have an Undo (a stop has none).
+    Everything done is noted per person (`host.data` `activity`, the newest 300) for the Activity's Everything; its Tasks
+    are the app's messages along lines.
+  - **Lines that carry messages** are the app's (`session-routes.ts`, below), drawn and cut here (`POST connect`, `cut`,
+    `withdraw`, `release`), heard by `host.sessions.on(…, "routes")`. `linesOf` puts them first (kind `route`); a line's
+    words are its newest message between the two (`labelOf`: blue out, green Answered, amber ended), a 40 px button at
+    its middle that opens its history; a message leaving and its answer coming back each travel it as a dot.
+  - **Notes** (`n<n>` cards, `host.data` `notes`): each a page in Documents (`host.documents`, the person's: a board's grid
+    in `project:<KEY>`, the other in `mine`), a title kept free with a number. Who is told (`linked`: joined by a note
+    line; `grid`; `global`: every session on the person's grids): `host.annotateTurns("grid-notes")` names them once,
+    again only when the set or a page's save time changed (in memory; a restart tells once more).
+  - Each card's next schedule (`GET schedules`, `host.schedules.list`, read as the page shows and comes back into sight),
+    and Answer for Pi's questions (the entry's `interview`, `pocket.openInterview`).
+  - Tests: `test/grid-act.test.ts` (start, send, lines and answers, loss, archive, notes told once, schedules),
+    `test/grid-act-ui.test.ts` (Chrome: hold to make a session, right-click a note saved to Documents, Connect to… with a
+    buzz, blue then green words and a dot each way, the line's history, cut and Undo, the Activity, a stop asked with
+    Cancel first, a schedule, Answer opening the form, nothing spills at 390/1280/1920).
   - Tests: `test/grid.test.ts` (geometry, motion, gestures), `test/grid-model.test.ts`, `test/grid-server.test.ts`
     (bundled and off, tools, one grid, refusals), `test/grid-ui.test.ts` (Chrome at 390/1280/1920: add with Tick all and
     Undo, faces, collapsed, lines, fold, menu and Undo, find, tidy, pan, pinch, held drag kept, tap opens, mouse and
     wheel, far glance, motion on the clock and still with reduced motion, a message's dot, See on the grid, nothing
     spills, 60 cards' frame times).
+- **Lines that carry messages** (PP-702, `session-routes.ts`; the owner's form ACAGNWAQ, 2026-12-29: a line drawn on the
+  Grid lets two sessions message each other, the answer coming back along it). The owner removed pi-pocket's linked
+  sessions and Agent Teams on 2026-10-17 (section 3); their reports came back by themselves from every started session,
+  sat in a lead's queue where a stop, a failed run, a spend limit or a restart lost or doubled them (pi-pocket #557, #558,
+  #578, #586), and a lead started teams on its own. This is built against each:
+  - **Only a drawn line routes**, between two sessions the person sees and steers; `session_send` along it is still
+    `session_send` (its description unchanged; its answer says it went along a line). A cut is kept (`cuts`): Pi never
+    draws it again (`SessionControl.connect` from a session refuses it); only a person does.
+  - **One message out at a time to each session, in a run of its own**: one whose answer comes back waits on the line
+    (`waiting`) until its session is idle with nothing of ours `delivered` there, then goes as a follow-up (`route-<n>`
+    request id). Pi reads queued messages together and answers once, so one answer for several would be no one's.
+  - **The answer is the durable submission's** (`SubmissionRecord.answer`), read when `Submission.wait` settles, and sent to
+    the sender with request id `route-answer-<n>` *before* the ledger says `answered`: a restart in between sends it again
+    and finds the first. `delivering` (the message itself) works the same way; delivered messages are watched again at a
+    start. The storm test sends 36 messages among four sessions and restarts the router halfway: each answer once, to its
+    sender.
+  - **Ends are told**: `aborted` tells the sender it was stopped and holds the rest for that session (`held`) until it runs
+    again (busy without one of ours) or the person presses Go on; any other unanswered end tells why. A sender session
+    takes its message back with `session_unsend` (its number from `session_send`), a person from the Grid: one not
+    delivered is never seen, one delivered tells the other side (steered in) that nobody waits for it. A cut withdraws
+    what is out the same way. A session gone or archived fails what waits for it, and its sender is told.
+  - **Spend**: each message counts toward the sender's hourly limit; answers and notices count toward none.
+  - Kept in `<data>/session-routes.json` (lines, cuts, held, the newest 500 messages and every one still out), written
+    whole. Drop-ins: `host.sessions.routes/connect/cut/withdraw/release`, `on(…, "routes")`; and acting for a person
+    (`{ person }` as the source: `create`, `send` as their own words, `stop`, `fork`, `update`), `host.documents`,
+    `pocket.openInterview`. Tests: `test/session-routes.test.ts`.
 - **Drop-ins that come with pi-phone, and the API the Grid needs** (PP-706, epic PP-700; the owner's form WiFFGQYb: the
   Grid is a drop-in shipped in the APK, off by default, and the app adds only general drop-in API for it). All of it is
   addition: `POCKET_API` stays 2.
@@ -1578,6 +1628,9 @@ so Pi changes them through the settings tools; "the last session" is the one the
   saved (`Workspace.placeUploads`), and Pi gets its path there. `async: true` returns at once with a short id; a
   durable background task (`pocket.interview`) holds the approval instead, and once it ends sends the outcome as a
   follow-up starting "Interview <id> finished." (`src/server/deliver.ts`, shared with `watch_ci`). Allowed in plan mode.
+  `interview_withdraw` (deferred; PP-702, Kurowire's withdraw) ends such an open interview as `withdrawn` with Pi's
+  reason: its card is answered, the task ends without a follow-up (Pi knows), and the form says "Pi withdrew these
+  questions" with the reason. A waiting call's interview cannot be withdrawn: Pi is in the call.
   **Helpers** (`src/server/interview-helpers.ts`, `POST /api/c/<id>/interview-helpers`), for single and multiple choice
   questions while the interview waits, for those who steer, on the session's own model (`src/server/side-model.ts`,
   shared with titles: spend counted, held-back sessions ask nothing): More options (up to 3, added to the question),

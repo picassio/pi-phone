@@ -21,7 +21,8 @@ import { HttpError } from "./errors.ts";
 import { clip, defang, quoted } from "./fence.ts";
 import type { SessionsApi, SessionStart } from "./host.ts";
 import { formatPlace } from "./places.ts";
-import { checkScope, type SessionEntry, type SessionLink, type SessionScope, type SessionSend, type SessionSource } from "./session-feed.ts";
+import { checkScope, type FeedEvent, type SessionEntry, type SessionLink, type SessionScope, type SessionSend, type SessionSource } from "./session-feed.ts";
+import type { RouteLine, RouteMessage, RouteView } from "./session-routes.ts";
 import type { SessionGroup, SessionGroupsRequest, SessionGroupsView } from "./session-groups.ts";
 import type { RemovalOutcome, RemovalPlan } from "./session-remove.ts";
 
@@ -107,20 +108,38 @@ export class SessionControl implements SessionsApi {
         this.#app = app;
     }
 
-    /** The person the calling session works for now, and the session it is part of. */
-    #caller(caller: ConversationId): { user: User; root: ConversationId } {
-        const userId = this.#app.attribution.requesterOf(caller);
+    /**
+     * The person the calling session works for now, and the session it is part of; or, from a drop-in's route
+     * (`{ person }`, PP-702: the Grid acting for the person who pressed), that person, and no session.
+     */
+    #caller(caller: SessionSource): { user: User; root: ConversationId | undefined } {
+        if (typeof caller === "object") {
+            return { user: this.#app.sessionFeed.person(caller), root: undefined };
+        }
+
+        const userId = this.#app.attribution.requesterOf(caller as ConversationId);
         const user = userId === undefined ? undefined : this.#app.config.userById(userId);
 
         if (user === undefined) {
             throw new Error("Nobody asked for this work, so there is nobody to act for in other sessions.");
         }
 
-        return { user, root: this.#app.rootOf(caller) };
+        return { user, root: this.#app.rootOf(caller as ConversationId) };
+    }
+
+    /** The calling session, for what only a session does (it starts, it counts toward a limit). */
+    #session(caller: SessionSource): { user: User; root: ConversationId } {
+        const { user, root } = this.#caller(caller);
+
+        if (root === undefined) {
+            throw new Error("Only a session does this.");
+        }
+
+        return { user, root };
     }
 
     /** A session the person may see, or with `subagents` a subagent of one (PP-697): not this one when `acting`. */
-    #target(caller: ConversationId, id: number, acting: boolean, subagents = false): { user: User; root: ConversationId; target: ConversationId } {
+    #target(caller: SessionSource, id: number, acting: boolean, subagents = false): { user: User; root: ConversationId | undefined; target: ConversationId } {
         const { user, root } = this.#caller(caller);
         const target = id as unknown as ConversationId;
 
@@ -209,11 +228,12 @@ export class SessionControl implements SessionsApi {
 
     /**
      * Hear what changes among the sessions the person `source` means may see (PP-706): `changed` (an entry), `removed`
-     * (`{ id }`), `sent` (`{ from, to, at }`, a message between two of them). Answers how to stop.
+     * (`{ id }`), `sent` (`{ from, to, at }`, a message between two of them), `routes` (PP-702: the lines that carry
+     * messages as they change, `{ kind: "lines" }`, and each message along them, `{ kind: "message" }`). Answers how to stop.
      */
-    on(source: SessionSource, event: "changed" | "removed" | "sent", run: (value: unknown) => void, options: { scope?: SessionScope } = {}): () => void {
-        if (event !== "changed" && event !== "removed" && event !== "sent") {
-            throw new Error("host.sessions.on hears changed, removed or sent.");
+    on(source: SessionSource, event: FeedEvent, run: (value: unknown) => void, options: { scope?: SessionScope } = {}): () => void {
+        if (event !== "changed" && event !== "removed" && event !== "sent" && event !== "routes") {
+            throw new Error("host.sessions.on hears changed, removed, sent or routes.");
         }
 
         if (typeof run !== "function") {
@@ -348,7 +368,7 @@ export class SessionControl implements SessionsApi {
         caller: ConversationId,
         request: { cwd: string; message: string; title?: string; key: string },
     ): Promise<{ id: number }> {
-        const { user, root } = this.#caller(caller);
+        const { user, root } = this.#session(caller);
 
         this.#spend(root);
         // Linked to the session that started it (PP-157): it shows under that one, and its spend counts toward its limit.
@@ -417,7 +437,7 @@ export class SessionControl implements SessionsApi {
         caller: ConversationId,
         request: { machineId?: string; path: string; folder?: string },
     ): Promise<{ id: number; cwd: string; title: string; model?: string; kept?: string }> {
-        const { user, root } = this.#caller(caller);
+        const { user, root } = this.#session(caller);
         const pi = this.#app.piSessions;
         const local =
             request.machineId !== undefined
@@ -464,11 +484,33 @@ export class SessionControl implements SessionsApi {
         return this.#app.piHandoff.bringBack(user, target, asNew);
     }
 
-    /** Send a message; answers its number, by which `unsend` takes it back while it waits in the queue. */
-    async send(caller: ConversationId, id: number, message: string, now: boolean, key: string): Promise<number> {
+    /**
+     * Send a message; answers its number, by which `unsend` takes it back while it waits. Along a line whose answers come
+     * back (PP-702, `session-routes.ts`), it waits on the line for a run of its own there, and its answer comes back as a
+     * message; along a line without, it goes as any message and the line notes it. From a drop-in for a person
+     * (`{ person }`): the person's own words, as the composer sends them.
+     */
+    async send(caller: SessionSource, id: number, message: string, now: boolean, key: string): Promise<number> {
         const { user, root, target } = this.#target(caller, id, true);
 
+        if (root === undefined) {
+            const { submissionId } = await this.#app.commands.submit(target, user, { text: message, requestId: key, mode: now ? "steer" : "followUp" });
+
+            return Number(submissionId);
+        }
+
         this.#spend(root);
+        const routes = this.#app.sessionRoutes;
+        const line = routes.lineBetween(Number(root), Number(target));
+
+        if (line?.replies === true) {
+            const routed = await routes.queue({ from: Number(root), to: Number(target), by: user.id, text: message, key });
+
+            this.#app.sessionFeed.sent(Number(root), Number(target));
+
+            return routed.id;
+        }
+
         const { submissionId } = await this.#app.commands.submit(
             target,
             user,
@@ -478,17 +520,98 @@ export class SessionControl implements SessionsApi {
 
         this.#app.sessionFeed.sent(Number(root), Number(target));
 
+        if (line !== undefined) {
+            await routes.queue({ from: Number(root), to: Number(target), by: user.id, text: message, key, submission: Number(submissionId) });
+        }
+
         return Number(submissionId);
+    }
+
+    /** Whether a line joins the calling session and session `id`, and whether answers come back along it (PP-702). */
+    lineTo(caller: SessionSource, id: number): { replies: boolean } | undefined {
+        const { root } = this.#caller(caller);
+        const line = root === undefined ? undefined : this.#app.sessionRoutes.lineBetween(Number(root), id);
+
+        return line === undefined ? undefined : { replies: line.replies };
     }
 
     /**
      * Take back a message this session sent that still waits in that session's queue (PP-344: the composer's Edit for
-     * Pi): its words and files, to send again changed.
+     * Pi): its words and files, to send again changed. One along a line (PP-702) is taken back from there: `read` when
+     * Pi there had it already, and is told nobody waits for its answer.
      */
-    async unsend(caller: ConversationId, id: number, message: number): Promise<{ text: string; attachments: Attachment[] }> {
+    async unsend(caller: SessionSource, id: number, message: number): Promise<{ text: string; attachments: Attachment[]; read?: boolean }> {
         const { user, root, target } = this.#target(caller, id, true);
+        const routed = root === undefined ? undefined : this.#app.sessionRoutes.message(message);
+
+        if (routed !== undefined && routed.from === Number(root) && routed.to === Number(target) && routed.wants) {
+            const was = await this.#app.sessionRoutes.withdraw({ user, from: Number(root) }, message);
+
+            return { text: was.text, attachments: [], read: was.state !== "waiting" };
+        }
 
         return await this.#app.commands.editQueued(target, user, message, root);
+    }
+
+    // ─── Lines that carry messages (PP-702, `session-routes.ts`): for drop-ins, for a person ───
+
+    /** The lines between sessions the person sees, their cuts, the stopped sessions holding messages, and the messages. */
+    routes(source: SessionSource, limit = 200): RouteView {
+        return this.#app.sessionRoutes.view(this.#caller(source).user, limit);
+    }
+
+    /**
+     * Draw a line between two sessions, or change whether answers come back along it. A person draws any line; a session
+     * (Pi) never one a person cut.
+     */
+    async connect(source: SessionSource, a: number, b: number, replies: boolean): Promise<RouteLine> {
+        const { user, root } = this.#caller(source);
+
+        if (root !== undefined && this.#app.sessionRoutes.isCut(a, b)) {
+            throw new Error(`Your person cut the line between #${a} and #${b}: only they draw it again.`);
+        }
+
+        return await this.#app.sessionRoutes.connect(user, a, b, replies === true);
+    }
+
+    /** Cut a line: Pi does not draw it again; what waits on it is withdrawn, and its senders told. */
+    async cut(source: SessionSource, line: string): Promise<{ line: RouteLine; withdrawn: number }> {
+        return await this.#app.sessionRoutes.cut(this.#caller(source).user, String(line));
+    }
+
+    /** Let a stopped session's waiting messages go to it again. */
+    async release(source: SessionSource, to: number): Promise<void> {
+        await this.#app.sessionRoutes.release(this.#caller(source).user, to);
+    }
+
+    /** Take a message on a line back, as a person: one not delivered is never seen; one delivered, nobody waits for it. */
+    async withdraw(source: SessionSource, message: number): Promise<RouteMessage> {
+        const { user, root } = this.#caller(source);
+
+        return await this.#app.sessionRoutes.withdraw(root === undefined ? { user } : { user, from: Number(root) }, message);
+    }
+
+    /**
+     * A new session for a person, as New session makes it (`{ person }`, from a drop-in: the Grid's New session): in
+     * `cwd` (the app's default without one), with its first message as their own words. Answers its id.
+     */
+    async create(source: SessionSource, request: { cwd?: string; title?: string; message?: string; key: string }): Promise<{ id: number }> {
+        const { user, root } = this.#caller(source);
+
+        if (root !== undefined) {
+            throw new Error("A session starts sessions with session_start.");
+        }
+
+        const { id } = await this.#app.commands.createSession(user, {
+            ...(request.cwd === undefined || request.cwd.trim() === "" ? {} : { cwd: request.cwd }),
+            ...(request.title === undefined || request.title.trim() === "" ? {} : { title: request.title }),
+        });
+
+        if (request.message !== undefined && request.message.trim() !== "") {
+            await this.#app.commands.submit(id, user, { text: request.message, requestId: request.key });
+        }
+
+        return { id: Number(id) };
     }
 
     /**

@@ -51,6 +51,8 @@ export const DEFERRED_TOOLS: readonly string[] = [
     "session_archive",
     "session_remove",
     "session_unsend",
+    // Pi's own open questions, closed again (PP-702).
+    "interview_withdraw",
     "session_groups",
     "session_group_create",
     "session_group_rename",

@@ -123,7 +123,7 @@ test("on: a change, a removal and a message between sessions, each told only to 
         stop();
     }
 
-    assert.throws(() => host().on(me(), "nothing" as never, () => {}), /changed, removed or sent/);
+    assert.throws(() => host().on(me(), "nothing" as never, () => {}), /changed, removed, sent or routes/);
 });
 
 test("lastLines: the end of each session's last answer, read once and kept", async () => {

@@ -102,13 +102,13 @@ test("the Grid hears sessions change only while a page of it is open: its listen
     const before = app.sessionFeed.listening();
 
     assert.deepEqual(await gridRoute("POST", "watch", { tab: "tab-one-0001" }), { fresh: true });
-    assert.equal(app.sessionFeed.listening(), before + 3, "changed, removed and sent");
+    assert.equal(app.sessionFeed.listening(), before + 4, "changed, removed, sent and the lines that carry messages (PP-702)");
     assert.deepEqual(await gridRoute("POST", "watch", { tab: "tab-two-0002" }), { fresh: true });
     assert.deepEqual(await gridRoute("POST", "watch", { tab: "tab-one-0001" }), { fresh: false }, "a page's half-minute word");
-    assert.equal(app.sessionFeed.listening(), before + 3, "once a person, however many tabs");
+    assert.equal(app.sessionFeed.listening(), before + 4, "once a person, however many tabs");
 
     await gridRoute("POST", "unwatch", { tab: "tab-one-0001" });
-    assert.equal(app.sessionFeed.listening(), before + 3, "another tab still shows it");
+    assert.equal(app.sessionFeed.listening(), before + 4, "another tab still shows it");
     await gridRoute("POST", "unwatch", { tab: "tab-two-0002" });
     assert.equal(app.sessionFeed.listening(), before, "no page open: nothing listens, so a beat of the list reads nothing more");
 
@@ -119,7 +119,7 @@ test("what is no grid, no card, too far, or no session of theirs is refused, say
     const one = await session();
 
     assert.match(await use("grid_place", { place: "PP", cards: [{ card: `s${one}`, x: 0, y: 0 }] }), /loose .* or project:<KEY>/);
-    assert.match(await use("grid_place", { place: "loose", cards: [{ card: `x${one}`, x: 0, y: 0 }] }), /s<session> or a<subagent>/);
+    assert.match(await use("grid_place", { place: "loose", cards: [{ card: `x${one}`, x: 0, y: 0 }] }), /s<session>, a<subagent> or n<note>/);
     assert.match(await use("grid_place", { place: "loose", cards: [{ card: `s${one}`, x: 5e6, y: 0 }] }), /within a million/);
     assert.match(await use("grid_place", { place: "loose", cards: [{ card: "s999999", x: 0, y: 0 }] }), /no session or subagent s999999/);
     assert.match(await use("grid_place", { place: "loose" }), /Give cards to put, or remove/);

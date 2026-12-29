@@ -62,6 +62,8 @@ newest loaded wins, and `extension_inspect` says whose shows. Setting `--o-*` re
   `pocket.openPageOf(module, id)` (another module's page). A page's `props` (an object, JSON only: `{ focus: 12 }`)
   come to its component beside `pocket` and `close`, as a sheet's do; a link (`?page=`) opens it without.
 - `pocket.showRunning()`: opens the app's Running now, as its rail button does.
+- `pocket.openInterview(conversationId, callId)`: opens Pi's questions in the app's form (answers saved as one goes,
+  Submit with some left out), as `host.sessions.list` gives them in an entry's `interview`.
 - `pocket.serverNow()`: the server's clock now, in milliseconds: times from `host.sessions` are the server's.
 - `pocket.unseen(sessionId)`: whether this browser has not seen how a session's last run ended, or the person marked it
   unread (the session list's bold title and dot; kept in each browser, so the server does not know it).

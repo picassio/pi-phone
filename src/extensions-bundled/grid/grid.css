@@ -7,6 +7,9 @@
  * and its title, in letters scaled against the zoom (`--grid-unzoom`). Colours and corners are the theme's.
  */
 .grid-page {
+    /* A message on its way along a drawn line is blue; its answer coming back, green (PP-702, Kurowire's colours). */
+    --grid-out: var(--hl-fn);
+    --grid-answer: var(--ok);
     display: flex;
     flex-direction: column;
     min-height: 0;
@@ -756,11 +759,13 @@
     border-radius: var(--r-row);
     text-align: left;
     font-size: 14px;
+    line-height: 20px;
     color: var(--text);
 }
 
 .grid-menu small {
     font-size: 12px;
+    line-height: 16px;
     color: var(--muted);
 }
 
@@ -958,6 +963,423 @@
 :root[data-motion="reduced"] .grid-kuro,
 :root[data-motion="reduced"] .grid-kuro > svg {
     animation: none;
+}
+
+/* ─── Acting on the grid (PP-702) ─── */
+
+/* A line a person drew carries messages: solid, a little heavier; with a message at work its dashes flow, in blue. */
+.grid-line.route {
+    stroke: color-mix(in srgb, var(--grid-out) 60%, transparent);
+    stroke-width: 2px;
+}
+
+.grid-line.route.live {
+    stroke: var(--grid-out);
+}
+
+.grid-line.note {
+    stroke: var(--warn-line);
+    stroke-dasharray: 2 4;
+}
+
+.grid-glow.out {
+    background: var(--grid-out);
+    box-shadow: 0 0 14px 5px color-mix(in srgb, var(--grid-out) 30%, transparent);
+}
+
+.grid-glow.answer {
+    background: var(--grid-answer);
+    box-shadow: 0 0 14px 5px var(--ok-soft);
+}
+
+/* A drawn line's words at its middle: a 40 px tap target, its pill smaller inside; as large on screen when zoomed out
+   (`--grid-label`, the inverse of the zoom under 100%, set by the page), where it is a dot in its colour that fits
+   between two cards (`data-small-labels`): its words are in its name. */
+.grid-line-label {
+    position: absolute;
+    left: 0;
+    top: 0;
+    display: grid;
+    place-items: center;
+    min-width: 40px;
+    min-height: 40px;
+    padding: 0;
+    border: 0;
+    background: none;
+    cursor: pointer;
+}
+
+.grid-line-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    max-width: 220px;
+    min-height: 24px;
+    padding: 0 8px;
+    overflow: hidden;
+    border: 1px solid var(--hair-2);
+    border-radius: var(--r-tag);
+    background: var(--raised);
+    font-size: 12px;
+    line-height: 24px;
+    color: var(--text);
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.grid-line-label.empty .grid-line-pill {
+    min-width: 16px;
+    min-height: 16px;
+    padding: 0;
+    border-radius: 50%;
+    border-color: color-mix(in srgb, var(--grid-out) 60%, transparent);
+}
+
+.grid-line-label.out .grid-line-pill {
+    border-color: var(--grid-out);
+    color: var(--grid-out);
+}
+
+.grid-line-label.answered .grid-line-pill {
+    border-color: var(--grid-answer);
+    color: var(--grid-answer);
+}
+
+.grid-line-label.ended .grid-line-pill {
+    border-color: var(--warn-line);
+    color: var(--warn);
+}
+
+.grid-line-pill b {
+    font-weight: 600;
+}
+
+.grid-stage[data-small-labels] .grid-line-words {
+    display: none;
+}
+
+.grid-stage[data-small-labels] .grid-line-pill {
+    justify-content: center;
+    min-width: 16px;
+    min-height: 16px;
+    padding: 0 4px;
+    border-width: 2px;
+    font-size: 12px;
+    line-height: 16px;
+}
+
+.grid-stage[data-small-labels] .grid-line-label:not(.empty) .grid-line-pill {
+    background: currentColor;
+}
+
+.grid-stage[data-small-labels] .grid-line-pill b {
+    color: var(--raised);
+}
+
+.grid-menu button.danger {
+    color: var(--err);
+}
+
+/* What a card waits on or plans: its next schedule, and Answer for Pi's questions; the card keeps its height. */
+.grid-card-near:has(.grid-card-foot) {
+    gap: 4px;
+}
+
+.grid-card:has(.grid-card-foot) .grid-card-last {
+    -webkit-line-clamp: 1;
+    line-clamp: 1;
+}
+
+.grid-card-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-width: 0;
+    height: 28px;
+}
+
+.grid-card-schedule {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    overflow: hidden;
+    font-size: 12px;
+    color: var(--muted);
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.grid-answer {
+    height: 28px;
+    min-height: 28px;
+    padding: 0 12px;
+    margin-left: auto;
+    border-color: var(--warn-line);
+    color: var(--warn);
+}
+
+/* A note: amber, as Kurowire's, edited where it is. */
+.grid-note {
+    --grid-mood: var(--warn-line);
+    gap: 4px;
+    background: color-mix(in srgb, var(--warn) 8%, var(--card));
+    cursor: grab;
+}
+
+.grid-note-head {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.grid-note-title,
+.grid-note-body {
+    box-sizing: border-box;
+    min-width: 0;
+    border: 0;
+    border-radius: var(--r-seg);
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+}
+
+.grid-note-title {
+    flex: 1;
+    height: 40px;
+    padding: 0 4px;
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.grid-note-body {
+    flex: none;
+    width: 100%;
+    height: 52px;
+    padding: 4px;
+    font-size: 12px;
+    line-height: 16px;
+    resize: none;
+    cursor: text;
+}
+
+.grid-note-title:focus-visible,
+.grid-note-body:focus-visible {
+    outline: 1px solid var(--focus-ring);
+}
+
+.grid-note-tell,
+.grid-note-gone {
+    margin: 0;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--muted);
+}
+
+/* Far out, a note's glance: its title, as large as near letters at this zoom; its words wait for a nearer look. */
+.grid-stage[data-far] .grid-note :is(.grid-note-body, .grid-note-tell, .grid-card-more) {
+    display: none;
+}
+
+.grid-stage[data-far] .grid-note {
+    justify-content: center;
+}
+
+.grid-stage[data-far] .grid-note-title {
+    height: auto;
+    font-size: min(calc(var(--grid-unzoom) * 13px), 28px);
+    text-align: center;
+}
+
+/* While a line is drawn: what to tap, whether answers come back, Cancel. */
+.grid-connect {
+    position: absolute;
+    z-index: 3;
+    top: 64px;
+    left: 50%;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 8px 12px;
+    width: max-content;
+    max-width: calc(100% - 24px);
+    padding: 4px 4px 4px 16px;
+    box-sizing: border-box;
+    border: 1px solid var(--grid-out);
+    border-radius: var(--r-control);
+    background: var(--raised);
+    box-shadow: var(--pop);
+    font-size: 14px;
+    color: var(--text);
+    transform: translateX(-50%);
+    cursor: default;
+}
+
+.grid-connect-replies {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    color: var(--body);
+}
+
+/* The boxes over the grid: a new session, a message, a question, a line's sheet, the Activity. */
+.grid-dialog {
+    z-index: 4;
+    overflow: hidden;
+}
+
+.grid-field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 13px;
+    color: var(--body);
+}
+
+.grid-composer {
+    display: flex;
+    align-items: flex-end;
+    gap: 8px;
+}
+
+.grid-composer textarea {
+    flex: 1;
+    box-sizing: border-box;
+    min-width: 0;
+    padding: 8px 12px;
+    border: 1px solid var(--hair-2);
+    border-radius: var(--r-control);
+    background: var(--card);
+    color: var(--text);
+    font: inherit;
+    font-size: 15px;
+    resize: none;
+}
+
+.grid-loss {
+    margin: 0;
+    padding-left: 20px;
+    font-size: 14px;
+    line-height: 20px;
+    color: var(--text);
+}
+
+.grid-loss li + li {
+    margin-top: 4px;
+}
+
+.grid-line-help {
+    margin: 0;
+    font-size: 12px;
+}
+
+.grid-held {
+    border: 1px solid var(--warn-line);
+    padding: 4px 8px;
+}
+
+.grid-tabs {
+    display: flex;
+    gap: 4px;
+    border-bottom: 1px solid var(--hair);
+}
+
+.grid-tabs button {
+    min-height: 40px;
+    padding: 0 12px;
+    border-bottom: 2px solid transparent;
+    font-size: 14px;
+    color: var(--muted);
+}
+
+.grid-tabs button.on {
+    border-bottom-color: var(--accent);
+    color: var(--text);
+}
+
+.grid-history {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-height: 56vh;
+}
+
+.grid-message {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    padding: 8px 12px;
+    border-left: 2px solid var(--hair-2);
+    font-size: 13px;
+    color: var(--text);
+}
+
+.grid-message[data-tone="out"] {
+    border-left-color: var(--grid-out);
+}
+
+.grid-message[data-tone="answered"] {
+    border-left-color: var(--grid-answer);
+}
+
+.grid-message[data-tone="ended"] {
+    border-left-color: var(--warn-line);
+}
+
+.grid-message-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+    font-size: 12px;
+}
+
+.grid-message-head .link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 40px;
+    text-align: left;
+}
+
+.grid-message-state {
+    font-weight: 600;
+}
+
+.grid-message[data-tone="out"] .grid-message-state {
+    color: var(--grid-out);
+}
+
+.grid-message[data-tone="answered"] .grid-message-state {
+    color: var(--grid-answer);
+}
+
+.grid-message-text,
+.grid-message-answer {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 4;
+    line-clamp: 4;
+    overflow-wrap: anywhere;
+}
+
+.grid-message-why {
+    font-size: 12px;
+}
+
+.grid-did {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 40px;
+    padding: 0 12px;
+    text-align: left;
+    font-size: 13px;
+    color: var(--text);
 }
 
 @media (max-width: 699px) {

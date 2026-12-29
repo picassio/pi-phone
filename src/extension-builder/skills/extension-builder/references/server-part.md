@@ -126,15 +126,16 @@ without a tool description saying it. A section about one of its tools looks for
   "subagent"), title, parent? (a subagent's session), folder, machine?, model?, board? ({ key, title, role: "lead" |
   "task" }), forkOf?, startedFrom?, state, waitingFor?, failure?, step? ({ text, at, eta? }), lastLine?, createdAt?,
   startedAt?, endedAt?, lastActivityAt, subagents? ({ working, waiting, failed, done }), asked?, answeredAt?,
-  reporting? }`. `state` is `idle`, `working`, `limited` (waiting for a provider's limit), `waiting-approval`,
+  reporting?, interview? ({ conversationId, callId }: Pi's questions it waits on, for `pocket.openInterview`) }`. `state` is `idle`, `working`, `limited` (waiting for a provider's limit), `waiting-approval`,
   `waiting-interview`, `failed`, `settled`, `archived` (only when named by id), and for subagents `stopped` or `done`.
   `source` is whose eyes: a session (the person Pi works for there, usually `api.conversationId`) or `{ person:
   request.user.id }` in a route. `scope`: a board's key (`"PP"`), `"none"` (sessions in no board), session ids, or
   none for all. Times are the server's (`pocket.serverNow()` in the browser).
-- `host.sessions.on(source, "changed" | "removed" | "sent", fn, { scope? })`: as they happen, only what that person may
-  see: `changed` gives an entry as `list` does (a new one too), `removed` `{ id }` (gone, archived, or no longer
-  theirs), `sent` `{ from, to, at }` (a session sent another a message, or started it). Answers how to stop: pass it to
-  `web.onDispose`. To tell a person's browser part, keep one listener for each person while a page of theirs is open
+- `host.sessions.on(source, "changed" | "removed" | "sent" | "routes", fn, { scope? })`: as they happen, only what that
+  person may see: `changed` gives an entry as `list` does (a new one too), `removed` `{ id }` (gone, archived, or no
+  longer theirs), `sent` `{ from, to, at }` (a session sent another a message, or started it), `routes` the lines that
+  carry messages (`{ kind: "lines", lines, cuts, held }`) or one message along them (`{ kind: "message", message }`).
+  Answers how to stop: pass it to `web.onDispose`. To tell a person's browser part, keep one listener for each person while a page of theirs is open
   (`web.send(event, data, { to: person })`), and stop it as the page closes: each listener reads every session at
   each change of the session list. The page says it watches as it opens and every half minute, and unwatches as it
   closes; let a tab go that said nothing for a while (the Grid's `grid/watches.js`).
@@ -143,6 +144,23 @@ without a tool description saying it. A section about one of its tools looks for
   between them in the last half hour.
 - `host.sessions.lastLines(source, ids)`: the end of each one's last answer (160 characters, secrets hidden), by id; up
   to 12 at a time, as each is read from its context the first time. Ask for those in sight only.
+- Lines between two sessions that carry their messages (PP-702): `host.sessions.routes(source, limit?)` answers `{
+  lines: [{ id, a, b, replies, by, at }], cuts: [{ a, b }], messages, held }` (each message `{ id, line, from, to, text,
+  state, wants, answer?, why?, at }`; `state` waiting, delivering, delivered, answered, failed, stopped, withdrawn or
+  sent; `held`: stopped sessions whose messages wait). `connect(source, a, b, replies)` draws one (or turns answers on
+  or off): from then on a session's `session_send` to the other goes along it, and with `replies` each message waits for
+  a run of its own there and its answer comes back to the sender once. `cut(source, lineId)` (a session never draws a
+  cut line again), `withdraw(source, messageId)`, `release(source, sessionId)`. A person's source is `{ person:
+  request.user.id }`.
+- Acting for a person (`{ person: request.user.id }`, with their rights, as their own pressing): `host.sessions.create(
+  source, { cwd?, title?, message?, key })` a new session (answers `{ id }`), `send(source, id, text, now, key)` their
+  own words, `stop(source, id)`, `fork(source, id, undefined)` (to its end; a subagent becomes a session), `update(
+  source, id, { archived })` (answers `{ repeating }`, the repeating schedules that go on). Refusals carry `status`
+  (403, 409).
+- `host.documents.scopes(person)`, `host.documents.call(person, scope, method, args)`: the person's documents (this
+  pi-phone's person only), as the Documents page reaches them: `mine`, `team`, `project:<KEY>`; methods `tree`,
+  `page`, `byTitle`, `write` (`{ id?, title, body }`), `edit`, `remove`, `restore`, `history`.
+- `host.schedules.list(conversationId)`: a session's schedules, soonest first (`{ id, text, next, every?, paused? }`).
 - `host.data`: the drop-in's own data for each person, JSON by key: `get(person, key)`, `set(person, key, value)`,
   `remove(person, key)`, `keys(person)`. Kept in its data folder (`extension-data/<name>/people/`), so removing the
   drop-in with its data takes it too; a key is 1 to 128 of letters, digits and `. _ : -`, a value at most 256 KB, at
