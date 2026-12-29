@@ -72,6 +72,7 @@ function make(options: { sign?: string; machines?: ComputerMachine[]; idleEndMs?
 }
 
 const DEMO = { label: "Pi OCU Demo", name: "demo_app.py" };
+const SESSION_BASE = { machine: "m1", machineName: "sandbox-01", conversationId: 7, session: 7, approvedBy: "owner", apps: [DEMO], reason: "greet", minutes: 15 };
 const start = (control: ComputerControl, extra: { follow?: boolean; apps?: { label: string; name: string }[]; conversationId?: number } = {}) =>
     control.start({
         machine: "m1",
@@ -120,21 +121,25 @@ test("the outline: elements with frames, password fields, the focus, the window'
     assert.equal(typesCharacter("Return") || typesCharacter("ctrl+a") || typesCharacter("BackSpace"), false);
 });
 
-test("a machine must be connected, Linux or Windows, with ocu; its desktop setup line runs before ocu", async () => {
+test("a machine must be connected, Linux with ocu, Windows or macOS with the computer-use driver at pi-phone's version; its desktop setup line runs before ocu", async () => {
     const { control } = make({
         machines: [
             SANDBOX,
-            { id: "m2", name: "laptop", platform: "windows", connected: true, tools: { ocu: "1.1.2-pp.1" } },
+            { id: "m2", name: "laptop", platform: "windows", connected: true, tools: { ocu: "1.1.2-pp.1", "cu-driver": "pp.1" } },
             { id: "m3", name: "devbox", platform: "linux", connected: true, tools: {} },
             { id: "m4", name: "off", connected: false },
             { id: "m5", name: "mac", platform: "darwin", connected: true, tools: { ocu: "1.1.2-pp.1" } },
+            { id: "m6", name: "old-laptop", platform: "windows", connected: true, tools: { "cu-driver": "pp.0" } },
+            { id: "m7", name: "phone", platform: "android", connected: true, tools: {} },
         ],
     });
 
     assert.equal(control.machine("SANDBOX-01").id, "m1");
-    // Windows through pi-phone's task (PP-179, computer-windows.test.ts).
+    // Windows and macOS on the computer-use driver (PP-692, computer-driver.test.ts); ocu is not asked for there.
     assert.equal(control.machine("laptop").id, "m2");
-    assert.throws(() => control.machine("mac"), /Computer control runs on Linux and Windows machines; mac is darwin/);
+    assert.throws(() => control.machine("mac"), /The computer-use driver is not installed on mac: install it in Settings › Machines › mac › Install tools \(Computer use driver\)/);
+    assert.throws(() => control.machine("old-laptop"), /The computer-use driver on old-laptop is pp\.0, not pp\.1/);
+    assert.throws(() => control.machine("phone"), /Computer control runs on Linux, Windows and macOS machines; phone is android/);
     assert.throws(() => control.machine("devbox"), /ocu\) is not installed on devbox: install it in Settings › Machines › Install tools/);
     assert.throws(() => control.machine("off"), /off is not connected/);
     assert.throws(() => control.machine("nope"), /There is no machine nope/);
@@ -216,32 +221,32 @@ test("Pi reads and acts in its apps only; never a password field; [n] only while
     const { text } = await control.screen(session, "Pi OCU Demo");
 
     assert.match(text, /3 password text \[password\]/);
-    await control.act(session, undefined, { op: "set_value", index: 2, value: "Tuan" }, NO_ASK);
-    const greeted = await control.act(session, undefined, { op: "click", index: 5 }, NO_ASK);
+    await control.act(session, undefined, { op: "type", index: 2, text: "Tuan", replace: true }, NO_ASK);
+    const greeted = await control.act(session, undefined, { op: "press", index: 5 }, NO_ASK);
 
     assert.match(greeted.text, /label Hello, Tuan!/);
-    assert.equal(greeted.did, "Clicked [5] push button Greet.");
+    assert.equal(greeted.did, "Pressed [5] push button Greet.");
     // The picture after it, with the box on Greet (window fractions).
     const last = frames.at(-1)!;
 
     assert.equal(last.app, "demo_app.py");
     assert.deepEqual([last.width, last.height], [420, 220]);
-    assert.deepEqual(last.hit, { x: 12 / 420, y: 125 / 220, width: 396 / 420, height: 34 / 220, label: "click [5]" });
+    assert.deepEqual(last.hit, { x: 12 / 420, y: 125 / 220, width: 396 / 420, height: 34 / 220, label: "press [5]" });
 
     // Password fields: refused here, before ocu gets them.
     const before = calls().length;
 
-    await assert.rejects(control.act(session, undefined, { op: "set_value", index: 3, value: "hunter2" }, NO_ASK), /\[3\] is a password field: Pi never types a password as text\. Fill it with a saved secret by name/);
-    await control.act(session, undefined, { op: "press_key", key: "Tab" }, NO_ASK);
-    await assert.rejects(control.act(session, undefined, { op: "type_text", text: "hunter2" }, NO_ASK), /The field in focus is a password field: Pi never types a password as text/);
-    await assert.rejects(control.act(session, undefined, { op: "press_key", key: "h" }, NO_ASK), /a key at a time either/);
+    await assert.rejects(control.act(session, undefined, { op: "type", index: 3, text: "hunter2", replace: true }, NO_ASK), /\[3\] is a password field: Pi never types a password as text\. Fill it with a saved secret by name/);
+    await control.act(session, undefined, { op: "key", key: "Tab" }, NO_ASK);
+    await assert.rejects(control.act(session, undefined, { op: "type", text: "hunter2" }, NO_ASK), /The field in focus is a password field: Pi never types a password as text/);
+    await assert.rejects(control.act(session, undefined, { op: "key", key: "h" }, NO_ASK), /a key at a time either/);
     assert.deepEqual(calls().slice(before).map((each) => each.tool), ["press_key"], "only Tab reached ocu");
-    await control.act(session, undefined, { op: "press_key", key: "Return" }, NO_ASK);
+    await control.act(session, undefined, { op: "key", key: "Return" }, NO_ASK);
     // Pi's own calls never tell ocu it may type into a password field: only a saved secret by name does (its name in
     // what Pi is told, its value in the field).
     assert.equal(calls().filter((each) => "allow_password_input" in each.args).length, 0);
     await control.screen(session, "demo_app.py");
-    const filled = await control.act(session, undefined, { op: "set_value", index: 3, value: "s3cret-55", secret: "DEMO_PW" }, NO_ASK);
+    const filled = await control.act(session, undefined, { op: "type", index: 3, text: "s3cret-55", secret: "DEMO_PW", replace: true }, NO_ASK);
 
     assert.equal(filled.did, "Set [3] password text [password] to [secret DEMO_PW].");
     assert.deepEqual(calls().at(-1), { tool: "set_value", args: { app: "demo_app.py", element_index: "3", value: "s3cret-55", allow_password_input: true } });
@@ -251,7 +256,37 @@ test("Pi reads and acts in its apps only; never a password field; [n] only while
     // The ticker's numbers move with each read: after the panel read it again, Pi's [1] is no longer its [1].
     await control.screen(session, "ticker");
     await control.setTab(7, "ticker");
-    await assert.rejects(control.act(session, "ticker", { op: "click", index: 1 }, NO_ASK), /\[1\] in Ticker is no longer what you read \(the window changed\): read it again/);
+    await assert.rejects(control.act(session, "ticker", { op: "press", index: 1 }, NO_ASK), /\[1\] in Ticker is no longer what you read \(the window changed\): read it again/);
+    await control.end("m1", "test over");
+});
+
+test("on Linux the driver's vocabulary maps onto ocu: a label finds an element in Pi's newest read (several fit: refused, numbered); what ocu cannot do is refused before it is asked", async () => {
+    const { control, calls } = make();
+    const session = await start(control);
+
+    await assert.rejects(control.act(session, undefined, { op: "press", label: "Greet" }, NO_ASK), /Read Pi OCU Demo first \(computer_screen\): a label is found in your newest read/);
+    await control.screen(session, "demo_app.py");
+    const greeted = await control.act(session, undefined, { op: "press", label: "greet", role: "Button" }, NO_ASK);
+
+    assert.equal(greeted.did, "Pressed [5] push button Greet.");
+    assert.deepEqual(calls().at(-1), { tool: "click", args: { app: "demo_app.py", element_index: "5" } });
+
+    const before = calls().length;
+
+    await assert.rejects(control.act(session, undefined, { op: "press", label: "nothing like it" }, NO_ASK), /Nothing in Pi OCU Demo is labelled "nothing like it": nothing was done/);
+    await assert.rejects(control.act(session, undefined, { op: "press", label: "e", role: "push button" }, NO_ASK), /Several elements in Pi OCU Demo fit "e" \(push button\): \[5\] push button Greet, \[7\] push button Help\. Nothing was done: name one by its number/);
+    await assert.rejects(control.act(session, undefined, { op: "press", index: 5, label: "Greet" }, NO_ASK), /by its number \(index\) or by its label \(and role\), not both/);
+    await assert.rejects(control.act(session, undefined, { op: "press", menu: "File > Save" }, NO_ASK), /menu and choose work with the computer-use driver \(Windows, macOS\); on Linux, press the menu/);
+    await assert.rejects(control.act(session, undefined, { op: "type", index: 2, text: "x" }, NO_ASK), /On Linux, ocu puts text into an element in place of what is there: say replace: true/);
+    await assert.rejects(control.act(session, undefined, { op: "key", index: 2, key: "a" }, NO_ASK), /On Linux, ocu presses keys in the field in focus: press \[2\] first/);
+    await assert.rejects(control.act(session, undefined, { op: "key", key: "Tab", count: 3 }, NO_ASK), /presses a key once a call/);
+    await assert.rejects(control.act(session, undefined, { op: "scroll", direction: "down" }, NO_ASK), /On Linux, scroll needs the element to scroll/);
+    await assert.rejects(control.screen(session, "demo_app.py", false, "2"), /window works with the computer-use driver \(Windows, macOS\)/);
+    assert.equal(calls().length, before, "none of them reached ocu");
+
+    // A context menu is ocu's right click.
+    await control.act(session, undefined, { op: "press", index: 5, contextMenu: true }, NO_ASK);
+    assert.deepEqual(calls().at(-1), { tool: "click", args: { app: "demo_app.py", element_index: "5", mouse_button: "right" } });
     await control.end("m1", "test over");
 });
 
@@ -301,7 +336,7 @@ test("following along: an app the named one opens joins, one step", async () => 
     const session = await start(control, { follow: true, apps: [DEMO] });
 
     await control.screen(session, "demo_app.py");
-    const done = await control.act(session, undefined, { op: "click", index: 7 }, NO_ASK);
+    const done = await control.act(session, undefined, { op: "press", index: 7 }, NO_ASK);
 
     assert.deepEqual(done.joined, [{ label: "Help", name: "help-viewer" }]);
     assert.deepEqual(session.followed, [{ label: "Help", name: "help-viewer" }]);
@@ -429,10 +464,10 @@ test("an element whose states changed (focus moved, a tick) is still the element
     await control.input(7, { type: "tap", x: 100, y: 70 });
     control.takeOver(7, false);
     assert.doesNotMatch(control.outlineOf(session, DEMO)!.elements.find((each) => each.index === 2)!.what, /focused/);
-    await control.act(session, undefined, { op: "set_value", index: 2, value: "Tuan" }, NO_ASK);
+    await control.act(session, undefined, { op: "type", index: 2, text: "Tuan", replace: true }, NO_ASK);
     assert.deepEqual(calls().at(-1), { tool: "set_value", args: { app: "demo_app.py", element_index: "2", value: "Tuan" } });
     // A tick shows as a state of the same element.
-    const ticked = await control.act(session, undefined, { op: "click", index: 4 }, NO_ASK);
+    const ticked = await control.act(session, undefined, { op: "press", index: 4 }, NO_ASK);
 
     assert.match(ticked.text, /4 check box Shout Secondary Actions: click States: checked/);
     assert.deepEqual(control.outlineOf(session, DEMO)!.elements.find((each) => each.index === 4)!.states, ["checked"]);
@@ -452,11 +487,11 @@ test("an action names the newest read of its app (the panel's too), and the wind
     const newest = control.outlineOf(session, DEMO)!.snapshot;
 
     assert.ok(pis !== undefined && newest !== undefined && pis !== newest);
-    await control.act(session, undefined, { op: "set_value", index: 2, value: "Tuan" }, NO_ASK);
+    await control.act(session, undefined, { op: "type", index: 2, text: "Tuan", replace: true }, NO_ASK);
     assert.deepEqual(rawCalls().at(-1), { tool: "set_value", args: { app: "demo_app.py", element_index: "2", value: "Tuan", snapshot_id: newest } });
     // Viewer's name matches two windows: the action names the one read.
     await control.screen(session, "viewer");
-    await control.act(session, "viewer", { op: "click", index: 1 }, NO_ASK);
+    await control.act(session, "viewer", { op: "press", index: 1 }, NO_ASK);
     assert.equal(rawCalls().at(-1)!.args.window_id, control.outlineOf(session, VIEWER)!.windowId);
     assert.match(String(rawCalls().at(-1)!.args.window_id), /^4242:\d+$/);
     // Reads name no snapshot.
@@ -472,7 +507,7 @@ test("a read of the panel's sent just before Pi acts: the action takes its turn 
     // The tab starts watching: its read goes to ocu at once, and Pi's click comes before ocu has answered it. The click
     // names that read (ocu's newest), not Pi's, which ocu would refuse as stale.
     control.watch(7, true);
-    const greeted = await control.act(session, undefined, { op: "click", index: 5 }, NO_ASK);
+    const greeted = await control.act(session, undefined, { op: "press", index: 5 }, NO_ASK);
 
     assert.match(greeted.text, /label Hello, stranger!/);
     assert.deepEqual(
@@ -488,7 +523,7 @@ test("a read of the panel's sent just before Pi acts: the action takes its turn 
     // refused before ocu gets it.
     assert.match((await control.screen(session, "ticker")).text, /2 push button OK/);
     control.watch(7, true);
-    await assert.rejects(control.act(session, "ticker", { op: "click", index: 2 }, NO_ASK), /^Error: \[2\] in Ticker is no longer what you read \(the window changed\): read it again with computer_screen\.$/);
+    await assert.rejects(control.act(session, "ticker", { op: "press", index: 2 }, NO_ASK), /^Error: \[2\] in Ticker is no longer what you read \(the window changed\): read it again with computer_screen\.$/);
     assert.deepEqual(
         rawCalls()
             .filter((each) => each.args.app === "ticker")
@@ -505,7 +540,7 @@ test("ocu's stale_ref (the window changed under the read): Pi is told plainly to
 
     await control.screen(session, "demo_app.py");
     writeFileSync(staleFile, "");
-    const refused = await control.act(session, undefined, { op: "click", index: 5 }, NO_ASK).then(
+    const refused = await control.act(session, undefined, { op: "press", index: 5 }, NO_ASK).then(
         () => assert.fail("the click went through"),
         (error: Error) => error.message,
     );
@@ -516,19 +551,34 @@ test("ocu's stale_ref (the window changed under the read): Pi is told plainly to
     await control.end("m1", "test over");
 });
 
-test("Pi's click at a point is refused before ocu (the real-mouse mode, PP-267); only the owner's Take over taps send headed", async () => {
+test("Pi's click at a point needs the session's real-mouse mode (the owner's yes on the card): without it refused before ocu; with it, headed", async () => {
     const { control, calls } = make();
     const session = await start(control);
 
     await control.screen(session, "demo_app.py");
-    await assert.rejects(control.act(session, undefined, { op: "click", x: 200, y: 140 }, NO_ASK), /Clicking a point \(200,140\) needs the real-mouse mode, which is not on yet \(PP-267\): click an element by its index/);
+    await assert.rejects(
+        control.act(session, undefined, { op: "click", x: 200, y: 140 }, NO_ASK),
+        /Clicking a point \(200,140\) needs the real-mouse mode, which this session has not got: press an element by its number or label instead, ask for a session with real_mouse: true/,
+    );
     assert.equal(calls().filter((each) => each.tool === "click").length, 0, "no click reached ocu");
+    // An element's click is ocu's own, in the background: no real-mouse mode needed on Linux.
     await control.act(session, undefined, { op: "click", index: 5 }, NO_ASK);
     assert.equal(calls().at(-1)!.args.headed, undefined);
     control.takeOver(7, true);
     await control.input(7, { type: "tap", x: 200, y: 140 });
     assert.equal(calls().at(-1)!.args.headed, true);
+    control.takeOver(7, false);
     await control.end("m1", "test over");
+
+    const mouse = make();
+    const real = await mouse.control.start({ ...SESSION_BASE, realMouse: true });
+
+    await mouse.control.screen(real, "demo_app.py");
+    const clicked = await mouse.control.act(real, undefined, { op: "click", x: 200, y: 140, count: 2 }, NO_ASK);
+
+    assert.equal(clicked.did, "Double-clicked (200,140).");
+    assert.deepEqual(mouse.calls().at(-1), { tool: "click", args: { app: "demo_app.py", x: 200, y: 140, headed: true, click_count: 2 } });
+    await mouse.control.end("m1", "test over");
 });
 
 test("a covered window: black parts listed in the picture, the panel's note; a minimised one: ocu's reason, no picture", async () => {
@@ -557,24 +607,25 @@ test("computer_act on Send asks the owner first (PP-455): denied, ocu never gets
     const denied = answering("Tuan denied it on the card:");
 
     await assert.rejects(
-        control.act(session, undefined, { op: "click", index: 1 }, { tool: "computer_act", approve: denied }),
-        /^Error: Tuan denied it on the card: nothing was done \(the action: Clicked \[1\] push button Send; it may pay, send, book or delete: send\)\.$/,
+        control.act(session, undefined, { op: "press", index: 1 }, { tool: "computer_act", approve: denied }),
+        /^Error: Tuan denied it on the card: nothing was done \(the action: Pressed \[1\] push button Send; it may pay, send, book or delete: send\)\.$/,
     );
     assert.deepEqual(denied.asked, [{ tool: "computer_act", control: "push button Send", risk: { word: "send", found: "name" }, where: "Mail \u2014 Mail", place: "computer" }]);
-    // Enter on the focused Send, and its secondary action, ask as a click does.
-    await assert.rejects(control.act(session, undefined, { op: "press_key", key: "Return" }, { tool: "computer_act", approve: denied }), /nothing was done/);
-    await assert.rejects(control.act(session, undefined, { op: "secondary_action", index: 1, name: "click" }, { tool: "computer_act", approve: denied }), /nothing was done/);
+    // Enter on the focused Send, its click, and a press found by its label, ask as a press does.
+    await assert.rejects(control.act(session, undefined, { op: "key", key: "Return" }, { tool: "computer_act", approve: denied }), /nothing was done/);
+    await assert.rejects(control.act(session, undefined, { op: "click", index: 1 }, { tool: "computer_act", approve: denied }), /nothing was done/);
+    await assert.rejects(control.act(session, undefined, { op: "press", label: "Send" }, { tool: "computer_act", approve: denied }), /nothing was done/);
     assert.equal(calls().filter((each) => each.tool !== "get_app_state").length, 0, "ocu got none of them");
     assert.match((await control.screen(session, "mail")).text, /label Draft/);
 
     const approve = answering();
-    const sent = await control.act(session, undefined, { op: "click", index: 1 }, { tool: "computer_run", approve });
+    const sent = await control.act(session, undefined, { op: "press", index: 1 }, { tool: "computer_run", approve });
 
     assert.match(sent.text, /label Sent/);
     assert.deepEqual(approve.asked.map((step) => step.tool), ["computer_run"]);
-    await control.act(session, undefined, { op: "click", index: 1 }, { tool: "computer_act", approve });
+    await control.act(session, undefined, { op: "press", index: 1 }, { tool: "computer_act", approve });
     assert.equal(approve.asked.length, 2, "each Send asks again");
     assert.equal(calls().filter((each) => each.tool === "click").length, 2);
-    await control.act(session, undefined, { op: "click", index: 2 }, NO_ASK);
+    await control.act(session, undefined, { op: "press", index: 2 }, NO_ASK);
     await control.end("m1", "test over");
 });

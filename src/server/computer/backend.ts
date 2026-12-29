@@ -27,7 +27,8 @@ export type DriverStatus = {
     readonly fields: Readonly<Record<string, unknown>>;
 };
 
-export type DriverWindow = { readonly window: string; readonly title: string; readonly at: Rect; readonly onScreen: boolean };
+/** A window as the drivers name it: its number (a request's `window` takes it as text), title, frame on the screen in points. */
+export type DriverWindow = { readonly window: number; readonly title: string; readonly at: Rect; readonly onScreen: boolean };
 
 export type DriverApp = {
     readonly app: string;
@@ -55,7 +56,9 @@ export type DriverElement = {
 
 export type DriverTree = {
     readonly app: string;
-    readonly window: string;
+    readonly window: DriverWindow;
+    /** The screen was locked as it read (pi-phone's fork reads while locked, PP-690). */
+    readonly locked?: boolean;
     readonly elements: readonly DriverElement[];
     readonly more?: number;
     readonly scrolledOut?: number;
@@ -66,7 +69,7 @@ export type DriverScreenshot = {
     /** The picture's bytes (`mimeType`, PNG). */
     readonly bytes: Uint8Array;
     readonly mimeType: string;
-    readonly window: string;
+    readonly window: DriverWindow;
     readonly width: number;
     readonly height: number;
     readonly region: Rect;
@@ -78,7 +81,8 @@ export type Surroundings = {
     readonly front: string;
     readonly keyboard: string;
     readonly pointer: readonly [number, number];
-    readonly windowOrder: readonly string[];
+    /** The windows' numbers, the top one first (the first few). */
+    readonly windowOrder: readonly number[];
 };
 
 /** An action's answer: what it did, and everything else the driver said (`changes`, `menu`, `arrived`, ...). */
@@ -110,6 +114,8 @@ export interface ComputerBackend {
     keep(): () => void;
     /** Ends the driver; the next request starts another. */
     stop(): void;
+    /** Heard when this machine's driver ends (its refs name nothing any more): why. */
+    onEnd(listener: (why: string) => void): () => void;
 }
 
 export type { ActionOptions, DriverHello, ElementName, Rect, Target };
@@ -132,6 +138,12 @@ export function driverBackend(clients: DriverClients, machine: string): Computer
         act: async (action, options) => actionOf(action.do, await ask(action, options)),
         keep: () => clients.keep(machine),
         stop: () => clients.stop(machine),
+        onEnd: (listener) =>
+            clients.onEnd((end) => {
+                if (end.machine === machine) {
+                    listener(end.why);
+                }
+            }),
     };
 }
 
@@ -165,8 +177,8 @@ function appsOf({ fields }: DriverAnswer): readonly DriverApp[] {
 }
 
 function treeOf({ fields }: DriverAnswer): DriverTree {
-    if (typeof fields.app !== "string" || !Array.isArray(fields.elements)) {
-        throw broken("tree", "app and elements");
+    if (typeof fields.app !== "string" || !Array.isArray(fields.elements) || !isWindow(fields.window)) {
+        throw broken("tree", "app, window and elements");
     }
 
     return fields as unknown as DriverTree;
@@ -181,7 +193,7 @@ function screenshotOf(fields: Readonly<Record<string, unknown>>, bytes: Uint8Arr
 
     if (
         typeof mimeType !== "string" ||
-        typeof window !== "string" ||
+        !isWindow(window) ||
         typeof width !== "number" ||
         typeof height !== "number" ||
         !Array.isArray(region) ||
@@ -192,6 +204,13 @@ function screenshotOf(fields: Readonly<Record<string, unknown>>, bytes: Uint8Arr
     }
 
     return { bytes, mimeType, window, width, height, region: region as unknown as Rect, pixelsPerPoint };
+}
+
+/** A window as the protocol answers one (`{ window, title, at, onScreen }`). */
+function isWindow(value: unknown): value is DriverWindow {
+    const window = value as Partial<DriverWindow> | null;
+
+    return typeof window === "object" && window !== null && typeof window.window === "number" && typeof window.title === "string" && Array.isArray(window.at);
 }
 
 function actionOf(request: string, { fields, picture }: DriverAnswer): ActionResult {

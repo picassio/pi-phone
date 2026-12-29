@@ -2376,7 +2376,15 @@ function ComputerControlCard({ approval }) {
             <dt>${t("Machine")}</dt>
             <dd>
                 <div><span>${form.machineName}</span></div>
-                <div class="muted small">${[form.platform === "linux" ? "Linux" : form.platform, form.ocu && `ocu ${form.ocu}`].filter(Boolean).join(" · ")}</div>
+                <div class="muted small">
+                    ${[
+                        { linux: "Linux", windows: "Windows", darwin: "macOS" }[form.platform] ?? form.platform,
+                        form.ocu && `ocu ${form.ocu}`,
+                        form.driver && t("computer-use driver {version}", { version: form.driver }),
+                    ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                </div>
             </dd>
             <dt>${t("Apps")}</dt>
             <dd>
@@ -2392,8 +2400,14 @@ function ComputerControlCard({ approval }) {
                 <div class="muted small">${t("as Pi asked; for more, Pi asks again")}</div>
             </dd>
         </dl>
+        ${
+            form.realMouse &&
+            html`<div class="phone-control-follow" data-part="computer-real-mouse">
+                ${t("Pi also asks to click, which you may notice: a window may come to the front, the pointer may move.")}
+            </div>`
+        }
         <div class="muted small">
-            ${t("Pi reads these windows and clicks, types and scrolls only in them, never in a password field. A window on the machine shows it, with Stop. pi-phone, banking apps, password managers and your Never list stay out.")}
+            ${t("Pi reads these windows and presses, types and scrolls only in them, never in a password field. A window on the machine shows it, with Stop. pi-phone, banking apps, password managers and your Never list stay out.")}
         </div>
         ${
             me?.role !== "owner"

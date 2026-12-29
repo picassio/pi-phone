@@ -341,6 +341,11 @@ export function ComputerPanel({ leaving = false }) {
             }
         </div>
         ${open && coverNote(panel.cover) !== null && html`<div class="pb-cover" data-part="computer-cover" role="status">${coverNote(panel.cover)}</div>`}
+        ${
+            open &&
+            panel.moved &&
+            html`<div class="pb-cover" data-part="computer-moved" role="status">${t("Pi's last action changed what is around it: {what}.", { what: panel.moved })}</div>`
+        }
         <div class="pb-body">
             ${
                 open

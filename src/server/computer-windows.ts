@@ -67,13 +67,16 @@ export function describeWindowsState(name: string, state: WindowsState | (Omit<W
  * service, can, from the owner's phone.
  */
 export function lockedNote(name: string, crd: CrdWord): string {
-    const locked = "its screen is locked: ocu reads windows, but clicks and keys do not reach them until the owner unlocks it";
+    return `its screen is locked: Pi reads windows, but clicks and keys do not reach them until the owner unlocks it. ${unlockAdvice(name, crd)}`;
+}
 
+/** How the owner unlocks a locked Windows screen from their phone (Chrome Remote Desktop, PP-263), as Pi is told. */
+export function unlockAdvice(name: string, crd: CrdWord): string {
     if (crd === "connected") {
-        return `${locked}. Ask the owner to unlock it with Chrome Remote Desktop from their phone (it is connected on ${name}: the Chrome Remote Desktop app or remotedesktop.google.com/access, with their PIN)`;
+        return `Ask the owner to unlock it with Chrome Remote Desktop from their phone (it is connected on ${name}: the Chrome Remote Desktop app or remotedesktop.google.com/access, with their PIN)`;
     }
 
-    return `${locked}. Offer to set up Chrome Remote Desktop, so the owner can unlock it from their phone: ${
+    return `Offer to set up Chrome Remote Desktop, so the owner can unlock it from their phone: ${
         crd === "not installed" ? 'computer_control setup with crd: "install", then crd: "connect"' : 'it is installed but not connected: computer_control setup with crd: "connect"'
     }, each on a card`;
 }

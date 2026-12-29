@@ -432,10 +432,11 @@ test("Pi's browser names the secrets it types, for the folder and ask-first rule
     assert.equal(browserSecretNames("browser_run", { goal: "Search", values: { q: "lamp" } }), undefined);
     assert.equal(browserSecretNames("bash", { command: "echo $LOGIN" }), undefined);
     // Pi's computer fills a field with a saved secret by name the same way (PP-178).
-    assert.deepEqual(browserSecretNames("computer_act", { action: "set_value", index: 3, app: "Pi OCU Demo", secret: "LOGIN" }), {
+    assert.deepEqual(browserSecretNames("computer_act", { action: "type", index: 3, app: "Pi OCU Demo", secret: "LOGIN", replace: true }), {
         names: ["LOGIN"],
         subject: "Fill [secret LOGIN] into [3] of Pi OCU Demo on the computer",
     });
-    assert.equal(browserSecretNames("computer_act", { action: "type_text", secret: "LOGIN" })?.subject, "Fill [secret LOGIN] into the field in focus on the computer");
-    assert.equal(browserSecretNames("computer_act", { action: "type_text", text: "hello" }), undefined);
+    assert.equal(browserSecretNames("computer_act", { action: "type", secret: "LOGIN" })?.subject, "Fill [secret LOGIN] into the field in focus on the computer");
+    assert.equal(browserSecretNames("computer_act", { action: "type", label: "Password", secret: "LOGIN" })?.subject, 'Fill [secret LOGIN] into "Password" on the computer');
+    assert.equal(browserSecretNames("computer_act", { action: "type", text: "hello" }), undefined);
 });

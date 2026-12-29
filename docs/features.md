@@ -1110,15 +1110,23 @@ You watch it live in the Browser panel (beside the conversation on wide screens,
   alone; not on the team server.
 
 ## Your machines' apps
-- **Pi uses desktop apps on your machines** (Linux and Windows). In a control session you approve on one card
+- **Pi uses desktop apps on your machines** (Linux, Windows and macOS). In a control session you approve on one card
   (the machine, the apps it names by their windows, for the minutes Pi asks for, 5 to 60; for more it asks again), Pi
-  reads a window as numbered elements and clicks, sets values, types, presses keys and scrolls, and takes pictures of
-  it (`computer_control`, `computer_screen`, `computer_act`, `computer_screenshot`, `computer_sign_in`), through
-  Computer use (ocu, a machine tool) running there over the app's own ssh. For one concrete goal in an app ("turn on
+  reads a window as numbered elements and presses, types, presses keys and scrolls, and takes pictures of it
+  (`computer_control`, `computer_screen`, `computer_act`, `computer_screenshot`, `computer_sign_in`), through a machine
+  tool: Computer use (ocu) on Linux, over the app's own ssh; the Computer use driver on Windows and macOS (badlogic's
+  pi-roam-computer-use drivers, from pi-phone's fork), which acts in the background, never in the app in front (someone
+  uses it), and says after each action whether the app in front, the keyboard, the pointer or the windows' order
+  changed (the panel says so too). Pi names an element by its number or by its label and role ("Save", Button); when
+  several fit, nothing is done and Pi gets them numbered. On Windows and macOS Pi also presses a menu by its path ("File
+  > Save") and takes an item of a menu it opens. Clicks you may notice (a point of the picture, and any click on Windows
+  and macOS) need the real-mouse mode, which Pi asks for on the card (`real_mouse`) and you allow by approving it. A
+  locked Windows screen is still read, but Pi acts only once you unlock it (Chrome Remote Desktop, below), and apps that
+  run as an administrator are left alone. For one concrete goal in an app ("turn on
   Dark mode in Settings") Pi can hand the steps to `computer_run`, which decides each with the same run model as
-  `browser_run` (Settings › Pi's browser) and stops with a reason when it cannot go on. A click, a secondary action, or
-  Enter or Space on an element that may pay, send, book or delete (`computer_act`, `computer_run`'s steps) waits for
-  your card first, as in Pi's browser. A small window on the machine says Pi is using it, with **Stop**;
+  `browser_run` (Settings › Pi's browser) and stops with a reason when it cannot go on. A press, a click, or
+  Enter or Space on an element (or a menu item) that may pay, send, book or delete (`computer_act`, `computer_run`'s
+  steps) waits for your card first, as in Pi's browser. A small window on the machine says Pi is using it, with **Stop**;
   the session ends at its time, soon after Pi's turn ends, or on Stop. Following along (when Pi asks) lets an app the
   named ones open join. Password fields are marked in what Pi reads, and Pi never types a password as text: it fills one
   with a saved secret by name (`computer_act` with `secret`, the same folder and ask-first rules as everywhere; the value
@@ -1129,9 +1137,9 @@ You watch it live in the Browser panel (beside the conversation on wide screens,
   the field is blacked out of the pictures Pi gets, and a value too short to hide keeps the window from Pi while it
   shows. You can also type it yourself on Take over.
   Pi reads each element's state too (checked, focused, disabled…), and acts on elements by their number: if the window
-  changed since Pi read it, nothing is done and Pi reads it again. Parts of the window under another window are black
-  in the pictures; a minimised or hidden window has none until you bring it back. Clicking a point of the picture is
-  yours alone for now, on Take over.
+  changed since Pi read it, nothing is done and Pi reads it again. On Linux, parts of the window under another window
+  are black in the pictures, and a minimised or hidden window has none until you bring it back; the driver pictures a
+  window also while others cover it.
   pi-phone itself, banking and payment apps, password managers and authenticators, and the apps on your Never list are
   never read or touched.
 - **Pi's computer**, a panel like Pi's browser: the top bar's monitor button opens it beside the conversation (on a
@@ -1140,14 +1148,12 @@ You watch it live in the Browser panel (beside the conversation on wide screens,
   what Pi acted on (a line says when another window covers part of it); the foot has the minutes left and Stop. **Take over**: Pi waits; tap the picture to click there, and
   your keys go to the field in focus, a password field too (the keyboard is in password mode there, and what you type
   is never shown to Pi, kept in the panel, or logged), until you **Hand back**.
-- **Computer control on Windows.** Windows' ssh has no desktop, so ocu runs in your signed-in desktop through
-  **pi-phone's task**: a scheduled task as you, "pi-phone ocu", run only while you are signed in (no password, never as
-  administrator or SYSTEM), at your sign-in and when a session starts. It runs a small bridge (Windows PowerShell, in
-  `~/.pi/mobile/computer`) that listens on 127.0.0.1 only, with a new random token in a file only you can read; pi-phone
-  reaches it through its own ssh. The window that says Pi is using the computer, with **Stop**, is the bridge's, on top.
-  **Set up** and **Remove** are in Menu › Computer control; Pi asks with `computer_control setup` (`task: install` or
-  `remove`) on a card that shows what is made. A machine shows as ready, not set up, or not logged on (nobody signed in:
-  sign in on the computer first); with its screen locked, ocu reads windows but clicks and keys do not reach them.
+- **Computer control on Windows and macOS.** Install the Computer use driver on the machine (Settings › Machines ›
+  Install tools; it is checked against its sha256 before every start). Windows' ssh has no desktop, so the driver starts
+  itself in your signed-in desktop with a scheduled task that runs once and is deleted; nothing stays there. The window
+  that says Pi is using the computer, with **Stop**, starts the same way (a small window on top, never taking the focus).
+  Someone must be signed in at the screen. pi-phone's old ocu task is no longer used there: Pi removes it with
+  `computer_control setup` (`task: remove`) on a card. macOS is not tried yet (no Mac among the owner's machines).
 - **Chrome Remote Desktop: unlock and see a Windows machine from your phone** (Windows x64 for now; Linux and macOS
   later). Pi's computer use cannot pass the Windows lock screen; Google's Chrome Remote Desktop host, a service, can.
   Tick it under Settings › Machines › Install tools (or on the `machine_add` card; it is not ticked by default): the
@@ -1162,9 +1168,10 @@ You watch it live in the Browser panel (beside the conversation on wide screens,
   Desktop app with your PIN. **Remove** stops and uninstalls it. Pi asks with `computer_control setup` (`crd: install`,
   `connect` or `remove`), each on a card; when Pi finds a Windows screen locked, it asks you to unlock it this way, or
   offers to set it up.
-- **Menu › Computer control**: each machine and where it stands, a line run before ocu starts for a Linux machine whose
-  desktop needs its environment set (with **Check**, what ocu reads there), Windows' **Set up** and **Remove**, the Never
-  list, and how cards work. The owner's alone; not on the team server.
+- **Menu › Computer control**: each machine and where it stands (ocu's or the driver's version, or what to install), a
+  line run before ocu starts for a Linux machine whose desktop needs its environment set, **Check** (what ocu or the
+  driver reads there, the app in front and those Pi never touches marked), the Never list, and how cards work. The
+  owner's alone; not on the team server.
 
 ## People, devices and voice
 - **Other devices and people** over your Tailscale network (Settings › Access): your laptop's browser signs in as you

@@ -60,9 +60,16 @@ const text = (value: unknown) => (typeof value === "string" ? value : JSON.strin
 
 /**
  * Element roles, as ocu names them on Linux (AT-SPI: "push button", "entry") and Windows (UI Automation's localized
- * names: "button", "edit"), longest first so "password text" wins over "text".
+ * names: "button", "edit"), and as the computer-use drivers do on Windows and macOS (macOS's roles without `AX`, one word:
+ * "Button", "TextField", PP-692), longest first so "password text" wins over "text".
  */
+const DRIVER_ROLES = [
+    "textfield", "textarea", "searchfield", "combobox", "popupbutton", "menubutton", "menubaritem", "menuitem", "checkbox", "radiobutton",
+    "incrementor", "statictext", "webarea", "tabgroup", "progressindicator", "scrollbar", "scrollarea", "menubar", "toolbar", "outline",
+    "slider", "row", "cell", "button", "link", "image", "heading", "group", "window", "table", "list", "menu", "tab",
+];
 const ROLES = [
+    ...DRIVER_ROLES,
     "password text", "push button", "toggle button", "split button", "radio button", "check box", "combo box", "spin button", "menu item",
     "check menu item", "radio menu item", "page tab", "tab item", "list item", "tree item", "table cell", "data item", "header item",
     "scroll pane", "layered pane", "root pane", "split pane", "title bar", "scroll bar", "menu bar", "tool bar", "status bar", "page tab list",
@@ -75,11 +82,14 @@ const CONTAINERS = new Set([
     "frame", "window", "panel", "pane", "filler", "group", "viewport", "section", "scroll pane", "layered pane", "root pane", "split pane",
     "application", "title bar", "scroll bar", "menu bar", "tool bar", "status bar", "separator", "thumb", "list", "tree", "table",
     "tree table", "data grid", "page tab list",
+    // The drivers'.
+    "webarea", "tabgroup", "progressindicator", "scrollbar", "scrollarea", "menubar", "toolbar", "outline",
 ]);
 /** Roles that take typed text (Linux's "text" is a field, with a value or an action; Windows' "text" is a label). */
-const EDITABLE = new Set(["entry", "edit", "password text", "combo box", "spin button", "spinner", "terminal"]);
-const SCROLLABLE = new Set(["list", "tree", "table", "tree table", "data grid", "document", "scroll pane", "viewport"]);
+const EDITABLE = new Set(["entry", "edit", "password text", "combo box", "spin button", "spinner", "terminal", "textfield", "textarea", "searchfield", "combobox", "incrementor"]);
+const SCROLLABLE = new Set(["list", "tree", "table", "tree table", "data grid", "document", "scroll pane", "viewport", "webarea", "scrollarea", "outline"]);
 
+/** An element's role, lower case (`push button`, `textfield`), from the start of its name; empty when none is known. */
 export const roleOf = (element: ComputerElement): string => ROLES.find((role) => element.name.toLowerCase() === role || element.name.toLowerCase().startsWith(`${role} `)) ?? "";
 
 type Target = { index: number; label: string };
@@ -197,11 +207,11 @@ export function computerQuestions(space: ReturnType<typeof computerSpace>, goal:
 
 // ─── The loop ──────────────────────────────────────────────────────────────────────────────────────────────────
 
-/** An action of the run, as `ComputerControl.act` takes it. */
+/** An action of the run, as `ComputerControl.act` takes it: a press, a field's text replaced, a key, a scroll. */
 export type ComputerRunAction =
-    | { op: "click"; index: number }
-    | { op: "set_value"; index: number; value: string; secret?: string }
-    | { op: "press_key"; key: string }
+    | { op: "press"; index: number }
+    | { op: "type"; index: number; text: string; replace: true; secret?: string }
+    | { op: "key"; key: string }
     | { op: "scroll"; index: number; direction: "up" | "down" };
 
 /** What the loop needs of the window (the session's `ComputerControl` gives these): read it, and act in it. */
@@ -334,7 +344,7 @@ export async function runOnComputer(window: RunWindow, decider: Decider, options
             const target = space.targets[operation][key]!;
 
             if (operation === "CLICK") {
-                action = { op: "click", index: target.index };
+                action = { op: "press", index: target.index };
             } else {
                 const name = answers.value_for_field?.choice;
 
@@ -345,10 +355,10 @@ export async function runOnComputer(window: RunWindow, decider: Decider, options
                 const secret = secretNames.includes(name);
 
                 typed = secret ? `[secret ${name}]` : options.values[name];
-                action = { op: "set_value", index: target.index, value: options.values[name]!, ...(secret ? { secret: name } : {}) };
+                action = { op: "type", index: target.index, text: options.values[name]!, replace: true, ...(secret ? { secret: name } : {}) };
             }
         } else if (operation === "PRESS_ENTER" || operation === "PRESS_TAB" || operation === "PRESS_ESCAPE") {
-            action = { op: "press_key", key: KEYS[operation] };
+            action = { op: "key", key: KEYS[operation] };
         } else if ((operation === "SCROLL_DOWN" || operation === "SCROLL_UP") && space.scroller !== undefined) {
             action = { op: "scroll", index: space.scroller, direction: operation === "SCROLL_DOWN" ? "down" : "up" };
         } else {

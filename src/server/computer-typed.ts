@@ -15,7 +15,7 @@ export type TypedFill = { what: string; value: string; password: boolean; mask: 
 
 /** What Pi gets instead of the window while a short value from a card shows in it (`shortTypedShowing`). */
 export const SHORT_TYPED_NOTE =
-    "The window is not shown: a field shows what the owner typed on the card, too short to hide from you. Submit it (computer_act press_key Return, or a click on the sign-in button by its number from your read before the card), or ask the owner to; then read the window again.";
+    "The window is not shown: a field shows what the owner typed on the card, too short to hide from you. Submit it (computer_act key return, or a press on the sign-in button by its number from your read before the card), or ask the owner to; then read the window again.";
 
 /** `text` with every value from a card (long enough to find) read as its mask, the longest first. */
 export function hideTyped(text: string, fills: readonly TypedFill[]): string {

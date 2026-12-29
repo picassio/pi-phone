@@ -180,7 +180,7 @@ test("the card offers the machine tools, ticked, Computer use (ocu) with them; a
     assert.deepEqual(tools.map((tool) => tool.id), ["officecli", "rg", "fd", "chrome", "ocu", "cu-driver", "ffmpeg", "hyperframes", "tlc", "crd"]);
     assert.equal(tools.find((tool) => tool.id === "ocu")?.desktop, true);
     // ffmpeg, HyperFrames (PP-246), TLC (PP-316) and Chrome Remote Desktop (PP-263, Windows only) are offered but not
-    // ticked: the card leaves them to the owner; the computer-use driver (PP-690) neither, until computer use runs on it.
+    // ticked: the card leaves them to the owner; the computer-use driver (PP-690) neither: Linux has no build of it yet.
     assert.deepEqual(tools.filter((tool) => tool.optIn).map((tool) => tool.id), ["cu-driver", "ffmpeg", "hyperframes", "tlc", "crd"]);
     await assert.rejects(app.answerApproval(card.id, true, owner(app), false, { tools: "ocu,nope" }), /The card offers no tool nope/);
     await app.answerApproval(card.id, true, owner(app), false, { tools: "" });
