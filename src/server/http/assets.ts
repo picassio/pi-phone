@@ -37,6 +37,28 @@ export const VENDOR: Record<string, string> = {
 export const KATEX = join(MODULES, "katex", "dist");
 
 /**
+ * Chord's delta (`@earendil-works/chord/delta`, PP-715): the browser applies a card's conversation sent as what changed
+ * with its `applyImmutable`, so what did not change keeps its objects and is not drawn again. Served from the package
+ * as it is built: `delta/<file>.js` and the `json.js` its tracker imports.
+ */
+export const CHORD = join(MODULES, "@earendil-works", "chord", "dist");
+
+/** A file of Chord's delta as the browser imports it (`/vendor/chord/delta/index.js`), or undefined for anything else. */
+export function chordFile(parts: readonly string[]): string | undefined {
+    const [first, second] = parts;
+
+    if (parts.length === 1 && first === "json.js") {
+        return join(CHORD, first);
+    }
+
+    if (parts.length === 2 && first === "delta" && /^[a-z][a-z-]*\.js$/.test(second ?? "") && existsSync(join(CHORD, "delta", second!))) {
+        return join(CHORD, "delta", second!);
+    }
+
+    return undefined;
+}
+
+/**
  * The Intelligent UI frame's files (`scripts/intelligent-ui.ts`, built into `web/vendor/intelligent-ui/`): a path under
  * it, or undefined for one that leaves it or names nothing there. They are served with `Access-Control-Allow-Origin: *`,
  * as the frame loads them as modules from its opaque origin; they are public code, nothing of anyone's.
@@ -226,6 +248,12 @@ function readNow(file: string): ReadFile {
 
 /** Where a module address (`/chat.js`, `/vendor/preact.mjs`) is on disk. */
 function moduleFile(address: string): string | undefined {
+    const chord = /^\/vendor\/chord\/(.+)$/.exec(address)?.[1];
+
+    if (chord !== undefined) {
+        return chordFile(chord.split("/"));
+    }
+
     const vendor = /^\/vendor\/([^/]+)$/.exec(address)?.[1];
 
     if (vendor !== undefined) {

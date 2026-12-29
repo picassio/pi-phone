@@ -670,3 +670,98 @@ test("60 cards: a pan and a zoom keep their frames short, measured in the page",
     assert.ok(near.p50 < 25, `half the frames under 25 ms: ${near.p50}`);
     assert.ok(near.p95 < 60, `95% under 60 ms: ${near.p95}`);
 });
+
+// PP-715, after Chord's cost guards: the work of one hop, counted in the page (`grid/work.js`), which does not depend on
+// the machine as frame times do. Runs on the 60 cards the test above put on the grid.
+test("60 cards, counted: a pan works out no box, face or card; one session's change one face; a new message only its items", real, async () => {
+    type Work = Record<string, number>;
+    const work = () => inPage<Work>(`return JSON.stringify(window.piGridWork())`);
+    const since = (before: Work, after: Work) =>
+        Object.fromEntries(Object.keys({ ...before, ...after }).flatMap((name) => ((after[name] ?? 0) === (before[name] ?? 0) ? [] : [[name, (after[name] ?? 0) - (before[name] ?? 0)]])));
+    const idOf = (title: string) => app.sessions(owner(app)).find((item) => item.title === title)!.id;
+
+    await page.setViewport(VIEWPORTS.mobile);
+    await openGrid();
+    await see(`return JSON.stringify(document.querySelectorAll("[data-card]").length >= 60)`, "60 cards", 20_000);
+    await showAll();
+    // The last lines of the cards in sight come in: then nothing changes.
+    await pause(1500);
+
+    // A finger pans for 30 frames: each frame moves the plane, and looks for the cards in sight once.
+    const before = await work();
+    const frames = await inPage<number>(`
+        const stage = document.querySelector(".grid-stage");
+        const box = stage.getBoundingClientRect();
+        const [cx, cy] = [box.width / 2, box.height / 2];
+        const fire = (type, x, y) => stage.dispatchEvent(new PointerEvent(type, { pointerId: 61, pointerType: "touch", clientX: box.left + x, clientY: box.top + y, bubbles: true, cancelable: true }));
+        let frame = 0;
+        fire("pointerdown", cx, cy);
+        await new Promise((done) => {
+            const step = () => {
+                frame += 1;
+                fire("pointermove", cx + 80 * Math.sin((frame / 30) * Math.PI), cy + frame);
+                if (frame < 30) requestAnimationFrame(step); else (fire("pointerup", cx, cy + frame), done());
+            };
+            requestAnimationFrame(step);
+        });
+        await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+        return JSON.stringify(frame);
+    `);
+    const pan = since(before, await work());
+
+    console.log(`grid work, a pan of ${frames} frames over ${await inPage<number>(`return JSON.stringify(document.querySelectorAll("[data-card]").length)`)} cards: ${JSON.stringify(pan)}`);
+
+    assert.equal(pan.box ?? 0, 0, `a pan works out no card's box: ${JSON.stringify(pan)}`);
+    assert.equal(pan.face ?? 0, 0, `nor a face: ${JSON.stringify(pan)}`);
+    assert.equal(pan.card ?? 0, 0, `nor draws a card: ${JSON.stringify(pan)}`);
+    assert.ok((pan.cull ?? 0) >= 1 && (pan.cull ?? 0) <= frames + 2, `it looks for the cards in sight at most once a frame: ${JSON.stringify(pan)}`);
+
+    // One session's change: its face is worked out again, and only its card drawn.
+    const renamed = idOf("Card 5");
+    const texts = () => inPage<Record<string, string>>(`return JSON.stringify(Object.fromEntries([...document.querySelectorAll("[data-card]")].map((card) => [card.dataset.card, card.textContent])))`);
+    const textsBefore = await texts();
+    const beforeChange = await work();
+
+    await app.commands.updateSession(renamed as unknown as ConversationId, owner(app), { title: "Card 5, renamed" });
+    await see(`return JSON.stringify(document.querySelector('[data-card="s${renamed}"]')?.textContent.includes("Card 5, renamed") === true)`, "the new title");
+    await pause(300);
+    const change = since(beforeChange, await work());
+
+    console.log(`grid work, one session's change: ${JSON.stringify(change)}`);
+    // A card whose time turned over to the next minute meanwhile ("2 min ago") is drawn again too.
+    const textsAfter = await texts();
+    const ticked = Object.keys(textsAfter).filter((card) => card !== `s${renamed}` && textsAfter[card] !== textsBefore[card]).length;
+
+    assert.equal(change.face, 1, `one face worked out: ${JSON.stringify(change)}`);
+    assert.ok((change.card ?? 0) >= 1 && (change.card ?? 0) <= 1 + ticked, `only that card drawn (and ${ticked} whose time turned over): ${JSON.stringify(change)}`);
+    assert.ok((change.page ?? 0) <= 3, `the page drawn once or twice for it: ${JSON.stringify(change)}`);
+
+    // Near a card with its conversation: a new message draws its own items, not those it had.
+    await click('[data-part="grid-find-open"]');
+    await page.evaluate(`
+        const input = document.querySelector('[data-part="grid-find"] input');
+        input.value = "Card 10";
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        return "true";
+    `);
+    await see(`return JSON.stringify(document.querySelector('[data-part="grid-find"] .grid-find-title')?.textContent === "Card 10")`, "found");
+    await click('[data-part="grid-find"] .grid-find-row');
+    const talker = idOf("Card 10");
+    const shown = `document.querySelectorAll('[data-card="s${talker}"] [data-part="grid-talk"] :is([data-part="grid-msg-user"], [data-part="grid-msg-pi"])').length`;
+
+    await see(`return JSON.stringify(${shown} === 2)`, "near, its conversation", 10_000);
+    await pause(1500);
+    const beforeTalk = await work();
+
+    await app.commands.submit(talker as unknown as ConversationId, owner(app), { text: "card 10, once more", requestId: "card-10-again" });
+    await see(`return JSON.stringify(${shown} === 4)`, "the new message and its answer in the card", 10_000);
+    await until(() => !app.isBusy(talker as unknown as ConversationId), "answered");
+    await pause(2500);
+    const talk = since(beforeTalk, await work());
+
+    console.log(`grid work, a new message in a card near: ${JSON.stringify(talk)}`);
+
+    assert.ok((talk.talk ?? 0) >= 1, `its conversation drawn again: ${JSON.stringify(talk)}`);
+    assert.ok((talk["talk.item"] ?? 0) >= 2 && (talk["talk.item"] ?? 0) <= 3, `only the new items drawn (the message, the answer): ${JSON.stringify(talk)}`);
+    assert.equal(talk.markdown, 1, `one answer's Markdown, not the ones before it: ${JSON.stringify(talk)}`);
+});

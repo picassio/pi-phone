@@ -10,6 +10,7 @@ import type { PocketApp, SubagentEntry } from "./app.ts";
 import type { User } from "./config.ts";
 import { parsePlace } from "./places.ts";
 import type { RouteEvent } from "./session-routes.ts";
+import { countWork } from "./work.ts";
 
 /** What a session or a subagent is doing, in a word. */
 export type SessionState =
@@ -458,10 +459,14 @@ export class SessionFeed {
 
             const user = this.#app.config.userById(listener.person);
             const key = `${listener.person}\0${JSON.stringify(listener.scope ?? null)}`;
-            const entries =
-                lists.get(key) ?? (user === undefined ? [] : this.list(user, listener.scope, now).map((entry) => ({ entry, json: JSON.stringify(entry) })));
+            let entries = lists.get(key);
 
-            lists.set(key, entries);
+            if (entries === undefined) {
+                entries = user === undefined ? [] : this.list(user, listener.scope, now).map((entry) => ({ entry, json: JSON.stringify(entry) }));
+                countWork("feed.list");
+                countWork("feed.entries", entries.length);
+                lists.set(key, entries);
+            }
 
             const seen = new Set<number>();
 
@@ -486,6 +491,10 @@ export class SessionFeed {
                     }
                 }
             }
+        }
+
+        if (lists.size > 0) {
+            countWork("feed.beat");
         }
     }
 }

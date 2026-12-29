@@ -10,7 +10,7 @@ import { describe, HttpError } from "./errors.ts";
 import { createApi } from "./http/api.ts";
 import { artifact } from "./http/artifacts.ts";
 import { extensionFile } from "./http/extension-routes.ts";
-import { intelligentUiFile, katexFile, serveApp, serveFile, TYPES, VENDOR, WEB } from "./http/assets.ts";
+import { chordFile, intelligentUiFile, katexFile, serveApp, serveFile, TYPES, VENDOR, WEB } from "./http/assets.ts";
 import { type HttpOptions, json } from "./http/io.ts";
 import { join as joinPage, login, recover, sharePage } from "./http/sign-in.ts";
 import { themeFile } from "./http/theme-routes.ts";
@@ -95,6 +95,14 @@ export function createHandler(options: HttpOptions) {
 
                 if (file !== undefined) {
                     return await serveFile(request, response, file, TYPES[extname(file)] ?? "application/octet-stream");
+                }
+            }
+
+            if (parts[0] === "vendor" && parts[1] === "chord") {
+                const file = chordFile(parts.slice(2));
+
+                if (file !== undefined) {
+                    return await serveFile(request, response, file, "text/javascript; charset=utf-8");
                 }
             }
 

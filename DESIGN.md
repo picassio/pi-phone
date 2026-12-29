@@ -1477,7 +1477,15 @@ so Pi changes them through the settings tools; "the last session" is the one the
     list's own work, and stayed for good once the page had opened. A page watches with its own `tab` key as it opens
     and every 30 s, unwatches as it closes, and a tab silent for 90 s is let go, `grid/watches.js`; `fresh` tells a
     page let go to read its view again), `POST change`, `GET
-    lines` (`lastLines`, for idle cards in sight). Unseen is `pocket.unseen` (each browser's), times via
+    lines` (`lastLines`, for idle cards in sight). One drop-in event goes to each tab of its person made JSON once
+    (`Client.send`'s `json`, PP-715), not once a tab.
+  - **Work counters** (PP-715, after Chord's cost guards, its design §30): the server counts what grows with what is
+    open (`work.ts`: lists read a beat, events made JSON and sent, conversations worked out, diffed, sent whole or as
+    ops, held), the page what it draws (`grid/work.js`, `window.piGridWork()`: page draws, models, faces, boxes, culls,
+    cards, conversations, their items and Markdown). Always on; tests assert counts per hop beside the frame-time
+    tests, which depend on the machine (`test/grid-work.test.ts`, grid-ui's "counted"). A card's face is worked out
+    again only as its entry (the server sends a new object only for one that changed), mood, last line or session's
+    title does; its time at each draw. Boxes are worked out once a model, so a pan's frames work out none. Unseen is `pocket.unseen` (each browser's), times via
     `pocket.serverNow`.
   - **Kuro's moods** (`model.js moodOf`): needs you > at work (working, limited) > waits (subagents at work, or
     `linkedAtWork`) > asleep (settled, archived) > failed > glad (unseen) > ready; subagents: calls, works, hurt, glad
@@ -1604,9 +1612,15 @@ so Pi changes them through the settings tools; "the last session" is the one the
     most `MAX_TALKS` 12, sessions and subagents the person may see), and the room of each sends `talk` events at the
     peek tiles' pace (once a second at most): `talkOf` in `projection.ts`, the newest 30 items (user, assistant as
     Markdown, a run of steps counted as one, events), each text cut at 2000 characters, all within 24 kB, from the newest
-    400 entries; `start` when they reach the conversation's own start; `live` (busy, the words so far, steps). The items
-    go again only when they changed, else only `live`. Events skip the store (`onTalk`), so a streaming answer redraws
-    one card. A hidden tab asks for none. And `pocket.useDictation`/`MicButton`, the composer's dictation for a
+    400 entries; `start` when they reach the conversation's own start; `live` (busy, the words so far, steps). After the
+    first whole, a tab of protocol 5 (`TALK_OPS_PROTOCOL`) gets what changed as Chord's delta ops (PP-715,
+    `diffRevisions` on the server from what the tab has, `applyImmutable` in `talks.js`, served from the package as
+    `/vendor/chord/delta/`): a new message is a splice of the items, a streaming answer an append to `live.text`, and
+    the items a card had stay the same objects, so the Grid draws only the new ones (`TalkItem`, its element kept by
+    item). Tabs that have the same are diffed once a beat, each update made JSON once; whole when ops would be larger. A
+    tab with more than 256 kB not taken yet (`TALK_BACKLOG`) is held, and gets what changed meanwhile as one update
+    (folded) once it catches up. Older tabs get the items whole when they changed, else only `live`. Events skip the
+    store (`onTalk`), so a streaming answer redraws one card. A hidden tab asks for none. And `pocket.useDictation`/`MicButton`, the composer's dictation for a
     drop-in's own box (shown as Menu › Dictation shows the composer's mic). Tests: `test/talks.test.ts`.
   - **pocket**: `openPage(id, props)` (props in `state.page.props`, JSON only), a page's `bare: true` (no app head; the
     drop-in draws it all, a canvas), `sessionMenu`'s `running: true` (a button on each session of Running now,

@@ -3,6 +3,7 @@
  * small updates for every browser tab attached to it, and who is here and typing (memory only).
  */
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import { diffRevisions, type JsonValue } from "@earendil-works/chord/delta";
 import type {
     AgentState,
     Conversation,
@@ -76,6 +77,7 @@ import {
 } from "./projection.ts";
 
 import { describeRepeat } from "./when.ts";
+import { countWork, encodeEvent } from "./work.ts";
 
 const context = BACKGROUND_CONTEXT;
 
@@ -104,6 +106,16 @@ export const ROOM_DOCS = new Set(
 const TYPING_MS = 6000;
 /** Peek tiles change at most this often: they are glanced at, and a streaming answer changes every 90 ms. */
 const PEEK_MS = 1000;
+/**
+ * A tab of this protocol (`PROTOCOL` in `web/store.js`) takes a card's conversation, after the first whole, as what
+ * changed (`ops`, Chord's delta: PP-715); below it, the items whole whenever they changed.
+ */
+export const TALK_OPS_PROTOCOL = 5;
+/**
+ * A tab with this much not taken yet gets no update of a card's conversation until it catches up: what changed meanwhile
+ * goes as one update, from what it had to what is now (folded), or whole when that is smaller.
+ */
+export const TALK_BACKLOG = 256 * 1024;
 
 /** A Getting started checklist as the view shows it, or undefined while the session has none. */
 const guideOf = (doc: { items?: GuideItem[]; finished?: boolean } | null | undefined) =>
@@ -154,6 +166,8 @@ export type PeekSummary = {
 
 /** A session's conversation as a card shows it (PP-712): `items` and `start` are left out of an update when unchanged. */
 export type TalkSummary = { conversationId: ConversationId; items: TalkItem[]; start: boolean; live: TalkLive };
+/** A conversation as a card has it: what the ops of a `talk` update change (PP-715). */
+export type TalkValue = { items: TalkItem[]; start: boolean; live: TalkLive };
 
 /** One browser tab's event stream. */
 export interface Client {
@@ -161,7 +175,11 @@ export interface Client {
     readonly user: User;
     /** The conversation this tab watches; cleared when the person may not (or no longer may) see it. */
     conversationId: ConversationId | undefined;
-    send(event: string, data: unknown): void;
+    /**
+     * Send the tab an event. `json`: `data` as JSON already, when the same event goes to several tabs: made once
+     * (`work.ts` `encodeEvent`), not once a tab (PP-715).
+     */
+    send(event: string, data: unknown, json?: string): void;
     /** End this tab's connection, for someone who was removed. */
     close?(): void;
     /** False while the tab is hidden: the person is away, and push notifications may reach them. */
@@ -446,8 +464,14 @@ export class Room {
      * the pace of peek tiles, and no presence.
      */
     readonly talkers = new Set<Client>();
-    /** What each talker last got, as JSON: its items and what Pi writes now, so only what changed goes again. */
-    readonly #talkSent = new WeakMap<Client, { items: string; live: string }>();
+    /** The conversation as each talker has it (whole or by what changed), so only what changed goes again. */
+    readonly #talkSent = new WeakMap<Client, TalkValue>();
+    /** A conversation's items and what Pi writes now as JSON, for tabs below `TALK_OPS_PROTOCOL`: made once each. */
+    readonly #talkJson = new WeakMap<TalkValue, { items: string; live: string }>();
+    /** The conversation as a card shows it, and the view it was worked out from. */
+    #talkMemo: { view: ActiveView; talk: TalkSummary } | undefined;
+    /** Each conversation as its talkers have it, by what it was worked out as (`TalkSummary`): one object for all of them. */
+    readonly #talkValues = new WeakMap<TalkSummary, TalkValue>();
     readonly #app: PocketApp;
     #view: ActiveView | undefined;
     #watch: ConversationWatch | undefined;
@@ -1176,12 +1200,9 @@ export class Room {
 
             const talk = this.talkers.size === 0 ? undefined : this.talk();
 
-            if (talk !== undefined) {
-                const json = { items: JSON.stringify(talk.items), live: JSON.stringify(talk.live) };
-
-                for (const client of this.talkers) {
-                    this.#sendTalk(client, talk, json);
-                }
+            if (talk !== undefined && this.#sendTalks([...this.talkers], talk)) {
+                // A tab that did not keep up gets what changed meanwhile, folded, once it has taken what it had.
+                this.schedulePeek();
             }
         }, PEEK_MS);
         this.#peekTimer.unref();
@@ -1193,25 +1214,114 @@ export class Room {
 
         if (talk !== undefined) {
             this.#talkSent.delete(client);
-            this.#sendTalk(client, talk, { items: JSON.stringify(talk.items), live: JSON.stringify(talk.live) });
+            this.#sendTalks([client], talk, true);
         }
     }
 
-    /** A talker gets the items only when they changed, and what Pi writes now only when that did. */
-    #sendTalk(client: Client, talk: TalkSummary, json: { items: string; live: string }): void {
-        const sent = this.#talkSent.get(client);
+    /**
+     * Each talker gets what changed since what it has (PP-715): a tab of `TALK_OPS_PROTOCOL` as Chord's delta ops (whole
+     * when they would be larger), an older tab the items only when they changed and what Pi writes now only when that
+     * did. Tabs that have the same are diffed once, and each update is made JSON once. A tab that has more than
+     * `TALK_BACKLOG` not taken yet is held (`now` sends anyway). Answers whether one was held.
+     */
+    #sendTalks(clients: readonly Client[], talk: TalkSummary, now = false): boolean {
+        let value = this.#talkValues.get(talk);
 
-        if (sent?.items === json.items && sent.live === json.live) {
-            return;
+        if (value === undefined) {
+            value = { items: talk.items, start: talk.start, live: talk.live };
+            this.#talkValues.set(talk, value);
         }
 
-        this.#talkSent.set(client, json);
-        client.send(
-            "talk",
-            sent?.items === json.items
-                ? { conversationId: talk.conversationId, live: talk.live }
-                : { conversationId: talk.conversationId, items: talk.items, start: talk.start, live: talk.live },
-        );
+        const made = new Map<TalkValue | undefined, { payload: unknown; json: string; kind: "talk.whole" | "talk.ops" | "talk.live" } | null>();
+        const madeOld = new Map<TalkValue | undefined, { payload: unknown; json: string; kind: "talk.whole" | "talk.live" } | null>();
+        let held = false;
+
+        for (const client of clients) {
+            if (!now && (client.backlog?.() ?? 0) > TALK_BACKLOG) {
+                countWork("talk.held");
+                held = true;
+                continue;
+            }
+
+            const had = this.#talkSent.get(client);
+            const byOps = (client.protocol ?? 1) >= TALK_OPS_PROTOCOL;
+            const cache = byOps ? made : madeOld;
+
+            if (!cache.has(had)) {
+                cache.set(had, byOps ? this.#talkOps(talk.conversationId, had, value) : this.#talkWhole(talk.conversationId, had, value));
+            }
+
+            const update = cache.get(had);
+
+            this.#talkSent.set(client, value);
+
+            if (update !== null && update !== undefined) {
+                countWork(update.kind);
+                countWork("talk.bytes", update.json.length);
+                countWork("send:talk");
+                client.send("talk", update.payload, update.json);
+            }
+        }
+
+        return held;
+    }
+
+    /** The update from `had` to `value` as ops: the whole conversation for a tab that has none, nothing when it is the same. */
+    #talkOps(conversationId: ConversationId, had: TalkValue | undefined, value: TalkValue) {
+        const whole = () => {
+            const payload = { conversationId, ...value };
+
+            return { payload, json: encodeEvent("talk", payload), kind: "talk.whole" as const };
+        };
+
+        if (had === undefined) {
+            return whole();
+        }
+
+        if (had === value) {
+            return null;
+        }
+
+        countWork("talk.diff");
+        // A conversation is strict JSON (`talkOf` leaves out what it does not have, never undefined).
+        const ops = diffRevisions(had as unknown as JsonValue, value as unknown as JsonValue);
+
+        if (ops.length === 0) {
+            return null;
+        }
+
+        if (ops[0]![0] === "r") {
+            return whole();
+        }
+
+        const payload = { conversationId, ops };
+
+        return { payload, json: encodeEvent("talk", payload), kind: "talk.ops" as const };
+    }
+
+    /** The update from `had` to `value` for a tab below `TALK_OPS_PROTOCOL`: the items when they changed, else what Pi writes now. */
+    #talkWhole(conversationId: ConversationId, had: TalkValue | undefined, value: TalkValue) {
+        const json = this.#talkJsonOf(value);
+        const was = had === undefined ? undefined : this.#talkJsonOf(had);
+
+        if (was?.items === json.items && was.live === json.live) {
+            return null;
+        }
+
+        const payload = was?.items === json.items ? { conversationId, live: value.live } : { conversationId, ...value };
+
+        return { payload, json: encodeEvent("talk", payload), kind: was?.items === json.items ? ("talk.live" as const) : ("talk.whole" as const) };
+    }
+
+    #talkJsonOf(value: TalkValue): { items: string; live: string } {
+        let json = this.#talkJson.get(value);
+
+        if (json === undefined) {
+            json = { items: JSON.stringify(value.items), live: JSON.stringify(value.live) };
+            this.#talkJson.set(value, json);
+        }
+
+        return json;
     }
 
     /**
@@ -1225,6 +1335,13 @@ export class Room {
             return undefined;
         }
 
+        // What a card shows follows only the view (its entries, and the live run in its documents), which is a new object
+        // with each change: worked out once for it, however many tabs start showing it (PP-715).
+        if (this.#talkMemo?.view === view) {
+            return this.#talkMemo.talk;
+        }
+
+        countWork("talk.compute");
         const recent: ClientEntry[] = [];
         let index = view.entries.length - 1;
 
@@ -1241,7 +1358,11 @@ export class Room {
         // Its start shows only when the first entry is the conversation's own, not a compaction's summary of what was before.
         const whole = index < 0 && recent[0]?.kind !== "compaction" && recent[0]?.kind !== "reset";
 
-        return { conversationId: this.id, ...talkOf(recent, this.#projectLive(view.docs["pi.live"] as LiveState | undefined), whole) };
+        const talk = { conversationId: this.id, ...talkOf(recent, this.#projectLive(view.docs["pi.live"] as LiveState | undefined), whole) };
+
+        this.#talkMemo = { view, talk };
+
+        return talk;
     }
 
     /** Send one peeker the tile now, as it starts showing it. */
@@ -1260,7 +1381,8 @@ export class Room {
         }
 
         this.#peekSent.set(client, json);
-        client.send("peek", summary);
+        countWork("send:peek");
+        client.send("peek", summary, json);
     }
 
     /** This session as a peek tile shows it, from the newest few entries: cheap however long the session is. */

@@ -318,6 +318,7 @@ import { Transcripts } from "./transcripts.ts";
 import { machineTempFolders, phoneTempFolders } from "./ui-reminder.ts";
 import { Workspace } from "./workspace.ts";
 import { whyUnanswered } from "./subagent-runs.ts";
+import { countWork, encodeEvent } from "./work.ts";
 
 const context = BACKGROUND_CONTEXT;
 
@@ -1613,13 +1614,20 @@ export class PocketApp {
         });
         this.webs = new ExtensionWebs({
             changed: (access) => this.#websChanged(access),
+            // One event of a drop-in's goes to each tab of whom it is for, made JSON once (PP-715): a person with three
+            // tabs open costs one encode, not three.
             deliver: (part, access, event, data, to) => {
+                const payload = { module: part.module, event, data };
+                let json: string | undefined;
+
                 for (const client of this.#clients) {
                     if (
                         (to === undefined || client.user.id === to) &&
                         mayUse(client.user, access)
                     ) {
-                        client.send("ext", { module: part.module, event, data });
+                        json ??= encodeEvent("ext", payload);
+                        countWork("send:ext");
+                        client.send("ext", payload, json);
                     }
                 }
             },
@@ -7201,7 +7209,7 @@ export class PocketApp {
         this.#sessionsTimer = setTimeout(() => {
             this.#sessionsTimer = undefined;
             const all = this.sessions();
-            const allJson = JSON.stringify(all);
+            const allJson = encodeEvent("sessions", all);
             let board: SubagentEntry[] | undefined;
 
             for (const client of this.#clients) {
@@ -7237,7 +7245,7 @@ export class PocketApp {
     #sendSessions(
         client: Client,
         sessions: ReturnType<PocketApp["sessions"]>,
-        json = JSON.stringify(sessions),
+        json = encodeEvent("sessions", sessions),
     ): void {
         if (json === client.sessionsSent) {
             return;
@@ -7246,7 +7254,8 @@ export class PocketApp {
         const held = client.sessionsSent === undefined && client.sessionsHeld !== undefined && client.sessionsHeld === listHash(json);
 
         client.sessionsSent = json;
-        client.send("sessions", held ? null : sessions);
+        // The list made JSON once a beat for every tab that gets it (PP-715), not again by each tab's stream.
+        client.send("sessions", held ? null : sessions, held ? undefined : json);
     }
 
     /** The session list, with who is in each session and its newest chat message. Scoped people see only theirs. */

@@ -72,6 +72,7 @@ import {
     stepOf,
 } from "./model.js";
 import { PING_MS } from "./watches.js";
+import { countWork } from "./work.js";
 
 /** The grid this device showed last. */
 export const PLACE_KEY = "pi-phone.grid.place";
@@ -183,10 +184,53 @@ const keeping = new Set();
 const asked = new Set();
 
 /**
- * What a card says: its title, where it works, its model and last line; at a glance its job, the step it is at and its
- * time (how long it works, or since when it rests; a step's time once it has gone on past a minute).
+ * Each entry's face as last worked out, with what it was worked out from: an entry that did not change (the server sends
+ * a new object only for one that did) keeps its face (PP-715: one session's change works out one face, not all).
  */
-function faceOf(entry, { mood, lines, now, parent }) {
+const faces = new WeakMap();
+
+/** What a card says, worked out again only as its entry, its mood, its last line or its session's title changed. */
+function faceFor(entry, { mood, lines, parent }) {
+    const line = entry.lastLine ?? lines[entry.id];
+    const key = `${mood}\0${line ?? ""}\0${parent?.title ?? ""}\0${pocket.language()}`;
+    const kept = faces.get(entry);
+
+    if (kept?.key === key) {
+        return kept.face;
+    }
+
+    const face = faceOf(entry, { mood, line, parent });
+
+    faces.set(entry, { key, face });
+
+    return face;
+}
+
+/**
+ * A card's time, worked out at each draw: the step it is at, whether it went on past a minute, and how long it works or
+ * since when it rests (a step's time once it has gone on past a minute).
+ */
+function timeOf(entry, now) {
+    const busy = entry.state === "working" || entry.state === "limited";
+    const step = stepOf(entry, now, toLocal);
+
+    return {
+        step: step === null ? undefined : step.text,
+        stuck: step?.stuck === true,
+        time:
+            step?.stuck === true
+                ? pocket.formatDuration(now - step.since)
+                : busy && entry.startedAt !== undefined
+                  ? pocket.formatDuration(Math.max(0, now - toLocal(entry.startedAt)))
+                  : entry.lastActivityAt === undefined
+                    ? ""
+                    : pocket.formatAgo(toLocal(entry.lastActivityAt)),
+    };
+}
+
+/** What a card says: its title, where it works, its model and last line; at a glance its job. */
+function faceOf(entry, { mood, line, parent }) {
+    countWork("face");
     const busy = entry.state === "working" || entry.state === "limited";
     const waitsFor =
         entry.state === "waiting-interview"
@@ -197,8 +241,6 @@ function faceOf(entry, { mood, lines, now, parent }) {
                   : t("Approve: {what}", { what: entry.waitingFor })
               : null;
     const failure = entry.state === "failed" ? (entry.failure ? t("Run failed: {why}", { why: entry.failure }) : t("The run failed")) : null;
-    const step = stepOf(entry, now, toLocal);
-    const line = entry.lastLine ?? lines[entry.id];
     const agent = entry.kind === "subagent";
 
     return {
@@ -210,16 +252,6 @@ function faceOf(entry, { mood, lines, now, parent }) {
         maker: makerOf(entry.model),
         last: waitsFor ?? (busy ? (agent ? (entry.step?.text ?? t("Working…")) : (line ?? t("Working…"))) : (failure ?? (agent ? (entry.asked ?? "") : (line ?? "")))),
         job: waitsFor ?? failure ?? (busy ? t("Working…") : agent ? (entry.asked ?? "") : [entry.machine, entry.folder].filter(Boolean).join(" · ")),
-        step: step === null ? undefined : step.text,
-        stuck: step?.stuck === true,
-        time:
-            step?.stuck === true
-                ? pocket.formatDuration(now - step.since)
-                : busy && entry.startedAt !== undefined
-                  ? pocket.formatDuration(Math.max(0, now - toLocal(entry.startedAt)))
-                  : entry.lastActivityAt === undefined
-                    ? ""
-                    : pocket.formatAgo(toLocal(entry.lastActivityAt)),
         label: moodWords(mood, agent),
         pill: pillWords(mood, agent),
         // What its commands left running (PP-704): how many, and the first port, on a chip that opens Running now.
@@ -237,6 +269,7 @@ function faceOf(entry, { mood, lines, now, parent }) {
 }
 
 function GridPage({ close, place: wanted, focus }) {
+    countWork("page");
     // What the server says (`view`): every session and subagent this person may see, by id, where they put the cards of
     // each grid, and the messages of the last half hour; then kept up by its events.
     const [view, setView] = useState(null);
@@ -401,6 +434,7 @@ function GridPage({ close, place: wanted, focus }) {
 
     // Everything on this grid, worked out again only as what it rests on changes.
     const model = useMemo(() => {
+        countWork("model");
         const at = serverNow();
         const members = membersOf(all[place]);
         const cards = cardsOf(list, members);
@@ -427,11 +461,26 @@ function GridPage({ close, place: wanted, focus }) {
         [model.cards, model.cells],
     );
     const spotOf = (id) => (drag?.card === id ? drag : model.spots.get(id));
+    /**
+     * Each card's box as worked out for this model (PP-715): a frame of a pan or a pinch reads them, and works out none
+     * again; the card being dragged is worked out where it is now.
+     */
+    const boxCache = useMemo(() => new Map(), [model]);
     /** A card's box on the grid: where it stands, as large as it is now. */
     const boxOf = (id) => {
-        const spot = spotOf(id);
+        if (drag?.card !== id && boxCache.has(id)) {
+            return boxCache.get(id);
+        }
 
-        return spot === undefined ? undefined : { x: spot.x, y: spot.y, ...model.sizeOf(id), id };
+        countWork("box");
+        const spot = spotOf(id);
+        const box = spot === undefined ? undefined : { x: spot.x, y: spot.y, ...model.sizeOf(id), id };
+
+        if (drag?.card !== id) {
+            boxCache.set(id, box);
+        }
+
+        return box;
     };
 
     // Cells, new on the grid, are kept where they first stood (beside their session).
@@ -1141,11 +1190,14 @@ function GridPage({ close, place: wanted, focus }) {
             return;
         }
 
+        countWork("cull");
         const view = viewOf(cam, size.current);
         const margin = MARGIN / cam.zoom;
         const wide = { x: view.x - margin, y: view.y - margin, w: view.w + margin * 2, h: view.h + margin * 2 };
         const want = [];
         const { model: now, boxOf: box } = geometry.current;
+
+        countWork("cull.cards", now.cards.length);
 
         for (const card of now.cards) {
             const at = box(card.id);
@@ -1171,6 +1223,8 @@ function GridPage({ close, place: wanted, focus }) {
             const around = { x: view.x - view.w * TALK_MARGIN, y: view.y - view.h * TALK_MARGIN, w: view.w * (1 + 2 * TALK_MARGIN), h: view.h * (1 + 2 * TALK_MARGIN) };
             const middle = { x: view.x + view.w / 2, y: view.y + view.h / 2 };
             const near = [];
+
+            countWork("cull.cards", now.cards.length + now.cells.length);
 
             for (const card of [...now.cards, ...now.cells]) {
                 const at = box(card.id);
@@ -1715,7 +1769,7 @@ function GridPage({ close, place: wanted, focus }) {
         const spot = spotOf(card.id);
         const role = roleOf(entry);
         const mood = moodOf(entry, entry.kind === "session" ? { unseen: pocket.unseen(entry.id), linkedWork: model.linked.has(entry.id) } : {});
-        const face = faceOf(entry, { mood, lines: lastLines, now, parent: entry.parent === undefined ? undefined : entries.get(entry.parent) });
+        const face = faceFor(entry, { mood, lines: lastLines, parent: entry.parent === undefined ? undefined : entries.get(entry.parent) });
 
         counts[mood] = (counts[mood] ?? 0) + 1;
 
@@ -1726,16 +1780,16 @@ function GridPage({ close, place: wanted, focus }) {
                 : `${t("Next in {time}", { time: pocket.formatDuration(Math.max(0, planned.next - serverNow())) })}${planned.count > 1 ? ` · ${planned.count}` : ""}`;
         const asks = entry.interview !== undefined;
 
-        return { id: card.id, session: entry.id, spot, mood, role, fold: model.folds.get(entry.id), folded: folded.has(entry.id), schedule, asks, ...face };
+        return { id: card.id, session: entry.id, spot, mood, role, fold: model.folds.get(entry.id), folded: folded.has(entry.id), schedule, asks, ...face, ...timeOf(entry, now) };
     });
     // Each session's subagents' cell (PP-712): a row for each, the first `CELL_ROWS`, the rest counted.
     const cellsShown = model.cells.map((cell) => {
         const rows = cell.members.slice(0, CELL_ROWS).map((entry) => {
             const mood = moodOf(entry);
-            const step = stepOf(entry, now, toLocal);
-            const face = faceOf(entry, { mood, lines: lastLines, now, parent: entries.get(cell.lead) });
+            const face = faceFor(entry, { mood, lines: lastLines, parent: entries.get(cell.lead) });
+            const time = timeOf(entry, now);
 
-            return { card: agentCard(entry.id), title: entry.title, mood, label: face.label, model: face.model, task: step?.text ?? entry.waitingFor ?? entry.asked ?? "", time: face.time, stuck: face.stuck };
+            return { card: agentCard(entry.id), title: entry.title, mood, label: face.label, model: face.model, task: time.step ?? entry.waitingFor ?? entry.asked ?? "", time: time.time, stuck: time.stuck };
         });
         const mood = cellMood(cell.members);
 
