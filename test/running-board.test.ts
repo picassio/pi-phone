@@ -30,6 +30,15 @@ const route: FauxResponseStep = (request) => {
         return fauxAssistantMessage([fauxToolCall("bash", { command: "sleep 6" })], { stopReason: "toolUse" });
     }
 
+    // PP-704: a server left running, its output in a file.
+    const leave = /^leave a server on (\d+)$/.exec(text);
+
+    if (leave !== null) {
+        const server = `require("http").createServer((q, r) => r.end("ok")).listen(${leave[1]}, "127.0.0.1", () => console.log("ready on http://localhost:${leave[1]}/"))`;
+
+        return fauxAssistantMessage([fauxToolCall("bash", { command: `(setsid node -e '${server}' > server.log 2>&1 &); sleep 1; echo started` })], { stopReason: "toolUse" });
+    }
+
     return fauxAssistantMessage([fauxText(`echo: ${text}`)]);
 };
 
@@ -103,6 +112,47 @@ test("a schedule set by someone who can no longer steer is held, and says why", 
         await app.commands.cancelSchedule(id, owner(app), schedule.id);
         app.config.removeUser(user.id);
     }
+});
+
+test("a server Pi left running shows on the board and in the session list, with its port and output, until Stop ends it (PP-704)", async () => {
+    const id = await newSession(app);
+    const port = 20000 + Math.floor(Math.random() * 20000);
+    const ours = async () => (await runningBoard(app, owner(app))).sessions.find((each) => each.id === Number(id));
+
+    await app.commands.submit(id, owner(app), { text: `leave a server on ${port}`, requestId: "left-1" });
+    await until(() => !app.isBusy(id), "the run's end");
+    await until(async () => (await ours())?.processes?.[0]?.ports.length === 1, "the server on the board", 20_000);
+
+    const session = (await ours())!;
+    const [left] = session.processes!;
+
+    assert.equal(session.busy, false, "on the board for what it left running alone");
+    assert.match(left!.command, /^node -e /);
+    assert.deepEqual(left!.ports, [port]);
+    assert.match(left!.file ?? "", /server\.log$/);
+    assert.match(left!.tail ?? "", /ready on http:\/\/localhost:\d+\//);
+    assert.deepEqual(app.sessions(owner(app)).find((each) => each.id === Number(id))?.processes, { count: 1, ports: [port] });
+
+    // Someone who may not see the session sees none of it.
+    const other = await newSession(app);
+    const scoped = app.config.addUser("Lee", "guest", [String(other)]).user;
+
+    try {
+        assert.equal((await runningBoard(app, scoped)).sessions.some((each) => each.id === Number(id)), false);
+    } finally {
+        app.config.removeUser(scoped.id);
+    }
+
+    const stop = await fetch(`${base}/api/c/${id}/processes/stop`, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${app.config.ownerToken}`, "x-pocket": "1" },
+        body: JSON.stringify({ key: left!.key }),
+    });
+
+    assert.equal(stop.status, 200, await stop.clone().text());
+    assert.deepEqual(await stop.json(), { stopped: true, left: 0 });
+    assert.equal((await ours())?.processes, undefined);
+    await until(() => app.sessions(owner(app)).find((each) => each.id === Number(id))?.processes === undefined, "the list without it");
 });
 
 test(

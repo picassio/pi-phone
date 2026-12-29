@@ -7,6 +7,9 @@ import { type ConversationId, LiveDoc, type TaskGraphNode } from "@earendil-work
 import type { PocketApp } from "./app.ts";
 import type { User } from "./config.ts";
 import { ScheduleDoc, SubagentsDoc, subagentNameOf } from "./docs.ts";
+import { PHONE } from "./background.ts";
+import { HttpError } from "./errors.ts";
+import type { LeftProcessView, ProcessesHost } from "./host.ts";
 import { COMMAND_TASK } from "./extension-commands.ts";
 import { projectEntry } from "./projection.ts";
 import { describeMoment, describeRepeat, nextRepeat, type Repeat } from "./when.ts";
@@ -48,6 +51,25 @@ export type BoardSession = RunningSession & {
     approval?: { tool: string; subject: string; since: number };
     /** The last message sent to it, which its run works on: who sent it, when, and its text, cut at `PROMPT_CHARS`. */
     prompt?: BoardPrompt;
+    /** What its commands (its subagents' too) left running (PP-704). */
+    processes?: BoardProcess[];
+};
+
+/** A process tree a session's command left running, as Running now shows it (`background.ts`). */
+export type BoardProcess = {
+    key: string;
+    pid: number;
+    /** How many processes the tree has. */
+    count: number;
+    command: string;
+    since: number;
+    ports: number[];
+    /** The machine's name, when it runs on one: Stop asks first there. */
+    machine?: string;
+    /** The subagent whose command left it. */
+    subagent?: string;
+    file?: string;
+    tail?: string;
 };
 
 export type BoardPrompt = { text: string; from?: string; at?: number };
@@ -349,6 +371,114 @@ async function lastPrompt(app: PocketApp, id: ConversationId): Promise<BoardProm
     return prompt;
 }
 
+/**
+ * Stop a process tree session `id`'s commands left running (PP-704), for someone who may steer it. One on a machine
+ * stops only with `confirm` (the person said yes to the app's question): a dev server there may be someone else's work.
+ */
+export async function stopLeftProcess(app: PocketApp, user: User, id: ConversationId, body: { key?: unknown; confirm?: unknown }): Promise<{ stopped: boolean; left: number }> {
+    app.requireSee(user, id);
+    app.requireSteer(user);
+    const found = typeof body.key === "string" ? app.background.find(body.key) : undefined;
+
+    if (found === undefined || found.session !== Number(app.rootOf(id))) {
+        throw new HttpError(404, "Nothing with that id is left running in this session: it may have ended.");
+    }
+
+    if (found.place !== PHONE && body.confirm !== true) {
+        throw new HttpError(409, `It runs on ${found.machine ?? "a machine"}: say yes to stop it there (confirm).`);
+    }
+
+    return await app.background.stop(found.key);
+}
+
+/** What sessions' commands left running, for Pi's tool (`host.processes`, PP-704), as the person Pi works for may see it. */
+export function processesHost(app: PocketApp): ProcessesHost {
+    const titleOf = (session: number): string => app.sessionCatalogue()[String(session)]?.title ?? "New session";
+    const view = (session: number, each: BoardProcess): LeftProcessView => ({ ...each, session, title: titleOf(session) });
+
+    return {
+        async list(source, all) {
+            const person = app.sessionFeed.person(source);
+            const root = Number(app.rootOf(source));
+
+            await app.background.lookAll();
+            const processes: LeftProcessView[] = [];
+
+            for (const [session, list] of await leftOf(app, person)) {
+                if (all || session === root) {
+                    processes.push(...list.map((each) => view(session, each)));
+                }
+            }
+
+            return {
+                processes,
+                problems: app.background.problems().map((each) => `${each.machine ?? "this phone"}: ${each.error}`),
+            };
+        },
+        find(source, key) {
+            const person = app.sessionFeed.person(source);
+            const found = app.background.find(key);
+
+            if (found === undefined || !app.canSee(person, found.session as unknown as ConversationId)) {
+                throw new Error(`Nothing left running has the id ${key}: it may have ended. List them again.`);
+            }
+
+            app.requireSteer(person);
+
+            return {
+                key: found.key,
+                session: found.session,
+                title: titleOf(found.session),
+                ...(found.machine === undefined ? {} : { machine: found.machine }),
+                pid: found.pid,
+                count: found.pids.length,
+                command: found.command,
+                since: found.since,
+                ports: found.ports,
+            };
+        },
+        stop: (key) => app.background.stop(key),
+    };
+}
+
+/** What the sessions this person may see left running, by session, oldest first. */
+async function leftOf(app: PocketApp, user: User): Promise<Map<number, BoardProcess[]>> {
+    const left = new Map<number, BoardProcess[]>();
+
+    const catalogue = app.sessionCatalogue();
+
+    for (const each of app.background.all().sort((a, b) => a.since - b.since)) {
+        // A session removed since keeps no row; its processes stay Pi's to stop with a command.
+        if (catalogue[String(each.session)] === undefined || !app.canSee(user, each.session as unknown as ConversationId)) {
+            continue;
+        }
+
+        const parent = each.conversation === each.session ? undefined : app.parentOf(each.conversation as unknown as ConversationId);
+        const subagent =
+            parent === undefined
+                ? undefined
+                : subagentNameOf(await app.harness.snapshot(SubagentsDoc, parent, context), each.conversation as unknown as ConversationId);
+
+        left.set(each.session, [
+            ...(left.get(each.session) ?? []),
+            {
+                key: each.key,
+                pid: each.pid,
+                count: each.pids.length,
+                command: each.command,
+                since: each.since,
+                ports: each.ports,
+                ...(each.machine === undefined ? {} : { machine: each.machine }),
+                ...(subagent === undefined ? {} : { subagent }),
+                ...(each.file === undefined ? {} : { file: each.file }),
+                ...(each.tail === undefined ? {} : { tail: each.tail }),
+            },
+        ]);
+    }
+
+    return left;
+}
+
 /** A repeat's next times after `next`, up to `UPCOMING` of them within `UPCOMING_MS`. */
 function upcomingOf(id: string, next: number, every: Repeat | undefined, zone: string): number[] {
     if (every === undefined) {
@@ -387,9 +517,20 @@ function upcomingOf(id: string, next: number, every: Repeat | undefined, zone: s
  */
 export async function runningBoard(app: PocketApp, user: User): Promise<RunningBoard> {
     // A scheduled message waits, it does not work: it is in the schedules, and a session with nothing else is not at work.
-    const running = (await runningNow(app, user))
+    const at = (await runningNow(app, user))
         .map((session) => ({ ...session, tasks: session.tasks.filter((task) => task.scheduleId === undefined) }))
         .filter((session) => session.busy || session.approvals > 0 || session.tasks.length > 0);
+    // What sessions' commands left running (PP-704): a session with nothing else at work is on the board for it. Places
+    // not looked at lately are looked at again; this board shows the last look.
+    app.background.refresh();
+    const left = await leftOf(app, user);
+    const running: RunningSession[] = [...at];
+
+    for (const id of left.keys()) {
+        if (!running.some((session) => session.id === id)) {
+            running.push({ id, title: await app.conversationTitle(id as unknown as ConversationId), busy: false, approvals: 0, tasks: [] });
+        }
+    }
     const listed = new Map(app.sessions(user).map((session) => [session.id, session]));
     const oldest = new Map<number, { tool: string; subject: string; since: number }>();
 
@@ -413,7 +554,8 @@ export async function runningBoard(app: PocketApp, user: User): Promise<RunningB
         }
     }
 
-    const prompts = await Promise.all(running.map((session) => lastPrompt(app, session.id as unknown as ConversationId)));
+    // A session on the board only for what it left running works on no message.
+    const prompts = await Promise.all(running.map((session) => (at.includes(session) ? lastPrompt(app, session.id as unknown as ConversationId) : undefined)));
     const sessions: BoardSession[] = running.map((session, index) => {
         const meta = listed.get(session.id);
         const approval = oldest.get(session.id);
@@ -426,6 +568,7 @@ export async function runningBoard(app: PocketApp, user: User): Promise<RunningB
             spent: app.spend.sessionSpent(session.id as unknown as ConversationId),
             ...(approval === undefined ? {} : { approval }),
             ...(prompt === undefined ? {} : { prompt }),
+            ...(left.has(session.id) ? { processes: left.get(session.id)! } : {}),
         };
     });
     const schedules: BoardSchedule[] = [];

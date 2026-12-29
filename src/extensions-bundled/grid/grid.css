@@ -343,6 +343,22 @@
     }
 }
 
+/* What its commands left running (PP-704): its first port (or how many), opening Running now. */
+.grid-card-left {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 20px;
+    padding: 0 8px 0 4px;
+    border-radius: var(--r-tag);
+    background: var(--ok-soft);
+    color: var(--ok);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
 /* A board's main session leads: teal, as Kurowire's operators (red read as an error, 0.8.0). */
 .grid-card.role-lead {
     --grid-mood: color-mix(in srgb, #2bb3a3 55%, transparent);

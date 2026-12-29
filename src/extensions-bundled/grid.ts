@@ -157,7 +157,7 @@ export default function createGrid(host: Host, web: Web) {
             const rows = cards.map((card) => {
                 const spot = spots[card.id];
 
-                return `${card.id} ${card.entry.kind === "subagent" ? `subagent of #${card.entry.parent}` : `#${card.entry.id}`} "${card.entry.title.slice(0, 60)}" · ${card.entry.state} (Kuro ${moodOf(card.entry)}) · ${spot === undefined ? "not placed yet" : `x ${spot.x} y ${spot.y}`}`;
+                return `${card.id} ${card.entry.kind === "subagent" ? `subagent of #${card.entry.parent}` : `#${card.entry.id}`} "${card.entry.title.slice(0, 60)}" · ${card.entry.state} (Kuro ${moodOf(card.entry)})${card.entry.processes === undefined ? "" : ` · ${card.entry.processes.count} left running${card.entry.processes.ports.length === 0 ? "" : ` on ${card.entry.processes.ports.map((port) => `:${port}`).join(" ")}`}`} · ${spot === undefined ? "not placed yet" : `x ${spot.x} y ${spot.y}`}`;
             });
 
             return reply(

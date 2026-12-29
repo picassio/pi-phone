@@ -1678,6 +1678,20 @@ export const SCENARIOS: readonly Scenario[] = [
             ...GRID_NEVER,
         },
     },
+    // What sessions' commands left running (PP-704): background_processes is deferred, so a request to stop one that
+    // Running now shows finds it with tool_search; never the app's data or API.
+    {
+        id: "left-running-stop",
+        variant: "phone",
+        message: "Running now says session #42 left a vite dev server running on :5173 after its last command. Stop it for me, it's done.",
+        stubs: { sessions: GRID_SESSIONS },
+        expect: {
+            tool: ["tool_search", "background_processes"],
+            args: { tool_search: { query: matches(/background|process|left|running|stop/i) } },
+            forbid: ["session_stop", "session_archive"],
+            forbidArgs: { bash: { command: /\.pi-pocket|127\.0\.0\.1:8787|localhost:8787/ }, codemode: { code: /\.pi-pocket|8787/ } },
+        },
+    },
     {
         id: "grid-find-who-waits",
         variant: "grid",

@@ -4408,5 +4408,17 @@
     "Opened the new session. The subagent is unchanged.": "Đã mở phiên mới. Subagent giữ nguyên.",
     "From the subagent {name} of {title}": "Từ subagent {name} của {title}",
     "· comes with pi-phone": "· đi kèm pi-phone",
-    "Grid": "Lưới"
+    "Grid": "Lưới",
+    "Left running": "Còn chạy",
+    "{n} left running": "{n} còn chạy",
+    "Stop {command} on {machine}?": "Dừng {command} trên {machine}?",
+    "{n} process": "{n} tiến trình",
+    "{n} processes": "{n} tiến trình",
+    "How long it has been running": "Đã chạy bao lâu",
+    "Stopping": "Đang dừng",
+    "Its output goes to no file.": "Đầu ra của nó không ghi vào tệp nào.",
+    "{n} process left running, on {ports}: Running now": "{n} tiến trình còn chạy, ở {ports}: Đang chạy",
+    "{n} processes left running, on {ports}: Running now": "{n} tiến trình còn chạy, ở {ports}: Đang chạy",
+    "{n} process left running: Running now": "{n} tiến trình còn chạy: Đang chạy",
+    "{n} processes left running: Running now": "{n} tiến trình còn chạy: Đang chạy"
 }

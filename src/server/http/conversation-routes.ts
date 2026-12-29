@@ -14,6 +14,7 @@ import { HttpError } from "../errors.ts";
 import type { CommandRequest } from "../extension-commands.ts";
 import { prepareModelImage } from "../model-images.ts";
 import { parsePlace } from "../places.ts";
+import { stopLeftProcess } from "../running.ts";
 import { serveImage, serveLocalVideo, serveVideo, TYPES, VIDEO_TYPES } from "./assets.ts";
 import { type ApiRequest, json, readJson, send } from "./io.ts";
 
@@ -810,6 +811,11 @@ export async function conversationRoutes(
 
     if (third === "shell" && fourth === undefined && method === "POST") {
         return json(response, 200, await app.shell.start(id, user, await readJson(request)));
+    }
+
+    // A process tree the session's commands left running (PP-704): `{ key, confirm? }`, confirm for one on a machine.
+    if (third === "processes" && fourth === "stop" && method === "POST") {
+        return json(response, 200, await stopLeftProcess(app, user, id, (await readJson<{ key?: unknown; confirm?: unknown }>(request)) ?? {}));
     }
 
     if (third === "shell" && fourth !== undefined && parts[4] === "stop" && method === "POST") {

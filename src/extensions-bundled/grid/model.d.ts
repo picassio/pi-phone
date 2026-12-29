@@ -16,6 +16,7 @@ export type Entry = {
     reporting?: boolean;
     subagents?: { working: number; waiting: number; failed: number; done: number };
     step?: { text: string; at: number; eta?: number };
+    processes?: { count: number; ports: number[] };
     createdAt?: number;
     lastActivityAt: number;
 };

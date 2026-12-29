@@ -510,8 +510,36 @@ export interface SessionsApi {
     start(source: ConversationId, request: SessionStart, key: string): Promise<{ session: ConversationId }>;
 }
 
+/** A process tree a session's command left running (PP-704, `background.ts`), with its session's title. */
+export type LeftProcessView = {
+    key: string;
+    session: number;
+    title: string;
+    subagent?: string;
+    machine?: string;
+    pid: number;
+    count: number;
+    command: string;
+    since: number;
+    ports: number[];
+    file?: string;
+    tail?: string;
+};
+
+/** What sessions' commands left running, for Pi's `background_processes` (PP-704), as the person Pi works for may see it. */
+export interface ProcessesHost {
+    /** Looked at now: what this session left running, or (`all`) every session the person may see; and the places that could not be looked at. */
+    list(source: ConversationId, all: boolean): Promise<{ processes: LeftProcessView[]; problems: string[] }>;
+    /** The tree `key`, when the person may steer its session; an error says why not. */
+    find(source: ConversationId, key: string): LeftProcessView;
+    /** Stop it: SIGTERM, then SIGKILL to what is still there. */
+    stop(key: string): Promise<{ stopped: boolean; left: number }>;
+}
+
 export interface PocketHost {
     readonly approvals: Approvals;
+    /** What sessions' commands left running (PP-704). */
+    readonly processes: ProcessesHost;
     /**
      * A drop-in's own data, kept for each person (PP-706, `extension-data.ts`): the loader gives each drop-in its own as
      * `host.data`; built-in modules keep theirs in the app's documents.

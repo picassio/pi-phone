@@ -992,5 +992,7 @@
     "The session is working: wait until it is idle, or stop it, then fork it.": "会话正在工作：请等它空闲，或先停止它，再分叉。",
     "The subagent {1} is working: wait until it is idle, or stop it, then fork it.": "子代理 {1} 正在工作：请等它空闲，或先停止它，再分叉。",
     "The subagent {1} has no history yet.": "子代理 {1} 还没有历史。",
-    "Only sessions and subagents can be forked": "只有会话和子代理可以分叉"
+    "Only sessions and subagents can be forked": "只有会话和子代理可以分叉",
+    "Nothing with that id is left running in this session: it may have ended.": "此会话中没有该 id 的进程仍在运行：它可能已结束。",
+    "It runs on {1}: say yes to stop it there (confirm).": "它在 {1} 上运行：确认后才会在那里停止它（confirm）。"
 }

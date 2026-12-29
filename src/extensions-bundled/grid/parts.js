@@ -74,6 +74,8 @@ function Card({
     step,
     stuck,
     time,
+    left,
+    leftLabel,
     lifted,
     collapsed,
     fold,
@@ -117,6 +119,13 @@ function Card({
             </div>
             <div class="grid-card-state">
                 <span class="grid-pill" data-mood=${mood}>${label}</span>
+                ${
+                    // What its commands left running (PP-704): Running now shows each, with Stop.
+                    left !== undefined &&
+                    html`<button class="grid-card-left" data-part="grid-card-left" aria-label=${leftLabel} title=${leftLabel} onClick=${() => pocket.showRunning()}>
+                        <${Icon} name="terminal" size=${16} />${left}
+                    </button>`
+                }
                 ${collapsed ? html`<span class="grid-card-model"></span>` : html`<span class="grid-card-model">${model}</span>`}
                 <span class=${`grid-card-time ${stuck ? "stuck" : ""}`} title=${stuck ? t("This step has gone on for over a minute") : undefined}>${time}</span>
             </div>

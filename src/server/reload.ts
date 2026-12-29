@@ -279,6 +279,7 @@ export const BUILT_IN_TOOLS: ReadonlySet<string> = new Set([
     "session_group_order",
     "session_group_move",
     "session_group_delete",
+    "background_processes",
     "artifacts_list",
     "team_providers",
     "team_provider_add",

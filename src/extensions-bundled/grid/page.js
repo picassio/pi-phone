@@ -168,6 +168,17 @@ function faceOf(entry, { mood, lines, now, parent }) {
                     ? ""
                     : pocket.formatAgo(toLocal(entry.lastActivityAt)),
         label: moodWords(mood, agent),
+        // What its commands left running (PP-704): how many, and the first port, on a chip that opens Running now.
+        ...(entry.processes === undefined
+            ? {}
+            : {
+                  // Its first port when it has one (the count is in its label), else the count: the chip fits beside the longest state.
+                  left: entry.processes.ports.length > 0 ? `:${entry.processes.ports[0]}` : String(entry.processes.count),
+                  leftLabel:
+                      entry.processes.ports.length > 0
+                          ? tn(entry.processes.count, "{n} process left running, on {ports}: Running now", "{n} processes left running, on {ports}: Running now", { ports: entry.processes.ports.map((port) => `:${port}`).join(" ") })
+                          : tn(entry.processes.count, "{n} process left running: Running now", "{n} processes left running: Running now"),
+              }),
     };
 }
 
@@ -739,7 +750,7 @@ function GridPage({ close, place: wanted, focus }) {
             }
 
             // The page's own controls over the grid keep their presses.
-            if (event.target.closest?.(".grid-tools, .grid-top, .grid-panel, .grid-find, .grid-menu, .grid-toast, .grid-welcome, .grid-card-more, .grid-fold")) {
+            if (event.target.closest?.(".grid-tools, .grid-top, .grid-panel, .grid-find, .grid-menu, .grid-toast, .grid-welcome, .grid-card-more, .grid-card-left, .grid-fold")) {
                 return;
             }
 
@@ -1006,6 +1017,8 @@ function GridPage({ close, place: wanted, focus }) {
                         step: card.step,
                         stuck: card.stuck,
                         time: card.time,
+                        left: card.left,
+                        leftLabel: card.leftLabel,
                         collapsed,
                         fold: card.fold === undefined ? undefined : `${card.fold.count}:${card.fold.works}:${card.fold.calls}:${card.fold.hurt}`,
                         folds: card.fold,

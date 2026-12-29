@@ -297,6 +297,8 @@ import { Schedules } from "./schedules.ts";
 import { Goals } from "./goals.ts";
 import { listHash } from "./list-hash.ts";
 import { Shell } from "./shell.ts";
+import { BackgroundProcesses } from "./background.ts";
+import { processesHost } from "./running.ts";
 import {
     loadSessionSkills,
     machineToolSkills,
@@ -910,6 +912,8 @@ export class PocketApp {
     #boards: Projects | undefined;
     /** Where sessions work, here or on a machine, and each place's execution environment (`places.ts`). */
     readonly places: Places;
+    /** What sessions' commands left running (`background.ts`, PP-704). */
+    readonly background: BackgroundProcesses;
     /** Pictures kept as files beside the database, or on a session's machine (PP-587, `media-store.ts`). */
     readonly media: MediaStore;
     /** Machines' pictures: pushed there from the outbox, fetched back (`media-sync.ts`). */
@@ -1083,6 +1087,22 @@ export class PocketApp {
             void this.#refreshClients().catch((error: unknown) => this.log(`machines not sent to the tabs: ${describe(error)}`));
         });
         this.places = new Places(this.machines, () => this.#toolPath());
+        // What sessions' commands leave running (PP-704): their marks on every command, and Stop.
+        this.background = new BackgroundProcesses({
+            dataDir: options.dataDir,
+            rootOf: (conversation) => Number(this.rootOf(conversation as unknown as ConversationId)),
+            machineOf: (cwd) => parsePlace(cwd).machineId,
+            envOf: (cwd) => this.places.env(cwd),
+            machine: (id) => {
+                const machine = this.machines.find(id);
+
+                return machine === undefined ? undefined : { name: machine.name, ...(machine.remote === undefined ? {} : { platform: machine.remote.platform }) };
+            },
+            redact: (text, conversation) => this.secrets.redact(text, conversation),
+            ownPort: () => this.serverPort,
+            changed: () => this.sessionsChanged(),
+            log: (line) => this.log(line),
+        });
         this.media = new MediaStore(options.dataDir);
         this.mediaSync = new MachineMedia({ store: this.media, machines: this.machines, places: this.places, dataDir: options.dataDir, log: (line) => this.log(line) });
         this.media.remote = this.mediaSync;
@@ -1901,6 +1921,8 @@ export class PocketApp {
         );
         const host: PocketHost = {
             approvals: this.approvals,
+            // What sessions' commands left running (PP-704), for background_processes.
+            processes: processesHost(this),
             // Each drop-in's own data, kept for each person (PP-706): the loader gives a drop-in its own as `host.data`.
             dataFor: (module) => this.dataFor(module),
             pendingApprovals: pendingApprovalsFor({
@@ -2456,6 +2478,8 @@ export class PocketApp {
         this.sessionSearch.start();
         // Machines' pictures that wait on the phone go to their machines (PP-587).
         this.mediaSync.start();
+        // What sessions' commands left running before the restart, found again (PP-704).
+        this.background.start();
         // Tabs nobody uses cost memory (a WebView, a Chrome tab: 50–150 MB each): closed after a while.
         this.#browserSweep = setInterval(() => void this.sweepBrowsers(Date.now()), BROWSER_SWEEP_MS);
         this.#browserSweep.unref();
@@ -2973,10 +2997,15 @@ export class PocketApp {
      * streams, and what extensions add to each command's environment (`host.commandEnv`).
      */
     #wrapped(id: ConversationId, cwd: string): ExecutionEnv {
-        // A command quiet for the owner's limit is stopped, as timed out (`deadline.ts`, PP-569).
-        return withQuietLimit(
-            this.commandEnvs.wrap(this.secrets.guard(this.places.env(cwd), Number(id)), Number(id), cwd),
-            () => this.config.commandQuietMinutes * 60_000,
+        // A command quiet for the owner's limit is stopped, as timed out (`deadline.ts`, PP-569). Each command carries the
+        // session's marks, which find what it leaves running (`background.ts`, PP-704).
+        return this.background.wrap(
+            withQuietLimit(
+                this.commandEnvs.wrap(this.secrets.guard(this.places.env(cwd), Number(id)), Number(id), cwd),
+                () => this.config.commandQuietMinutes * 60_000,
+            ),
+            Number(id),
+            cwd,
         );
     }
 
@@ -7144,6 +7173,8 @@ export class PocketApp {
         const people = new Map<string, Map<string, string>>();
         const subagents = this.#subagentsBySession();
         const oldest = this.#oldestAsks();
+        // What each session's commands left running (PP-704): how many, and the ports they listen on.
+        const left = this.background.counts();
         // The sessions in a wait for a provider's limit, their subagents' included: when the next request goes out.
         const limited = new Map<string, number>();
 
@@ -7234,6 +7265,7 @@ export class PocketApp {
                     ...(here.length === 0 ? {} : { people: here }),
                     ...(chat === undefined ? {} : { chatAt: chat.at, chatBy: chat.userId }),
                     ...(counts === undefined ? {} : { subagents: counts }),
+                    ...(left.has(Number(id)) ? { processes: left.get(Number(id))! } : {}),
                 };
             })
             .sort((a, b) => b.updatedAt - a.updatedAt);
@@ -10833,6 +10865,7 @@ export class PocketApp {
             // The session search's build stops, its batch that runs ends, before the storage closes (PP-588).
             const searchClosed = this.sessionSearch.close();
             this.mediaSync.close();
+            this.background.close();
             this.phoneControl.close();
             this.computerControl.close();
 
