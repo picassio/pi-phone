@@ -287,6 +287,62 @@ test("a stop asks first, naming what ends, with Cancel the default; Pi's questio
     await see(exists(".sheet.interview"), "Pi's questions in the app's form");
 });
 
+test("a line drawn from a card's dot to another card joins their sessions (PP-712)", real, async () => {
+    await page.setViewport(VIEWPORTS.desktop);
+    await openGrid();
+    await click('.grid-tools [aria-label="Show every card"]');
+    await pause(700);
+    assert.equal(app.sessionControl.lineTo(asker, Number(worker)), undefined, "not joined yet");
+
+    // Near enough to read the cards (zoomed in with Ctrl and the wheel between the two), with both in view.
+    for (let step = 0; step < 6 && Number((await inPage<string>(`return JSON.stringify(document.querySelector(".grid-zoom-words").textContent)`)).replace("%", "")) < 62; step++) {
+        const between = await inPage<{ x: number; y: number }>(`
+            const [a, b] = [document.querySelector('[data-card="s${asker}"]').getBoundingClientRect(), document.querySelector('[data-card="s${worker}"]').getBoundingClientRect()];
+            return JSON.stringify({ x: (a.right + b.left) / 2, y: (a.top + a.bottom + b.top + b.bottom) / 4 });
+        `);
+
+        await page.cdp("Input.dispatchMouseEvent", { type: "mouseWheel", x: between.x, y: between.y, deltaX: 0, deltaY: -20, modifiers: 2 });
+        await pause(200);
+    }
+
+    // A press selects the card: its dots show and take a press (a mouse's pointing does too, where the screen hovers).
+    const card = await inPage<{ x: number; y: number }>(`const box = document.querySelector('[data-card="s${worker}"] [data-grip]').getBoundingClientRect(); return JSON.stringify({ x: box.left + 24, y: box.top + box.height / 2 });`);
+
+    await page.input([
+        { type: "mouse", action: "move", x: card.x, y: card.y },
+        { type: "mouse", action: "down", x: card.x, y: card.y },
+        { type: "mouse", action: "up", x: card.x, y: card.y },
+    ]);
+    await see(`return JSON.stringify(document.querySelector('[data-card="s${worker}"]').classList.contains("selected"))`, "selected");
+
+    // From the worker's lower dot to the asker's card, below and to the left of it.
+    const port = await inPage<{ x: number; y: number }>(`const box = document.querySelector('[data-card="s${worker}"] [data-port="bottom"]').getBoundingClientRect(); return JSON.stringify({ x: box.left + box.width / 2, y: box.top + box.height / 2 });`);
+    const target = await inPage<{ x: number; y: number }>(`const box = document.querySelector('[data-card="s${asker}"]').getBoundingClientRect(); return JSON.stringify({ x: box.right - 40, y: box.top + 40 });`);
+
+    await page.input([
+        { type: "mouse", action: "move", x: port.x, y: port.y },
+        { type: "mouse", action: "down", x: port.x, y: port.y },
+        { type: "mouse", action: "move", x: port.x + 40, y: port.y - 20, pressed: true },
+    ]);
+    await see(exists(".grid-line.drawing"), "the line being drawn").catch(async (error: unknown) => {
+        console.log(
+            "port:",
+            JSON.stringify(port),
+            await inPage<unknown>(
+                `const at = document.elementFromPoint(${port.x}, ${port.y}); const dot = document.querySelector('[data-card="s${worker}"] [data-port="bottom"]'); return JSON.stringify({ at: at?.outerHTML.slice(0, 120), events: getComputedStyle(dot).pointerEvents, opacity: getComputedStyle(dot).opacity, hover: matchMedia("(hover: hover)").matches, stage: document.querySelector(".grid-stage").getAttributeNames() })`,
+            ),
+        );
+        throw error;
+    });
+    await page.input([
+        { type: "mouse", action: "move", x: target.x, y: target.y, pressed: true },
+        { type: "mouse", action: "up", x: target.x, y: target.y },
+    ]);
+    await until(() => app.sessionControl.lineTo(asker, Number(worker)) !== undefined, "joined", 10_000);
+    await see(`return JSON.stringify(document.querySelector(".grid-line.drawing") === null)`, "the drawn line gone, the real one there");
+    await page.setViewport(VIEWPORTS.mobile);
+});
+
 test("nothing spills at 390, 1280 and 1920 pixels with the line's sheet open; pictures of each when asked", real, async () => {
     for (const viewport of [VIEWPORTS.mobile, VIEWPORTS.desktop, { ...VIEWPORTS.desktop, width: 1920, height: 1080 }]) {
         await page.setViewport(viewport);
