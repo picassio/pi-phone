@@ -470,6 +470,8 @@ function GridPage({ close, place: wanted, focus }) {
     const flight = useRef(0);
     /** The view was fitted by itself and nobody moved it since. */
     const fitting = useRef(false);
+    /** The stage or the visual viewport changed size: the card written in is kept in view at the next paint. */
+    const keepWriting = useRef(false);
     const dots = useRef(null);
     const zoomWords = useRef(null);
     const mapView = useRef(null);
@@ -911,9 +913,9 @@ function GridPage({ close, place: wanted, focus }) {
         element.toggleAttribute("data-far", far);
         element.toggleAttribute("data-mid", mid);
 
-        // Letters below near are as large as near ones at this zoom, in steps of 5%: set only there, and only as it
-        // changes, as every card's style is worked out again with it (near, with every conversation, it stays put).
-        if (far || mid) {
+        // Letters far out are as large as near ones at this zoom, in steps of 5% (a collapsed card's glance, a note's
+        // title): set only far out, and only as it changes, as every card's style is worked out again with it.
+        if (far) {
             const unzoom = Math.exp(Math.round(Math.log(1 / cam.zoom) / Math.log(1.05)) * Math.log(1.05)).toFixed(3);
 
             if (painted.current.unzoom !== unzoom) {
@@ -939,6 +941,16 @@ function GridPage({ close, place: wanted, focus }) {
 
         paintMap();
         cull();
+
+        if (keepWriting.current) {
+            keepWriting.current = false;
+
+            const writing = writingIn();
+
+            if (writing !== undefined) {
+                keepInView(writing);
+            }
+        }
     };
     const schedule = () => {
         frame.current ||= requestAnimationFrame(paint);
@@ -976,6 +988,14 @@ function GridPage({ close, place: wanted, focus }) {
 
             setCamera(flightAt(from, to, t, size.current));
             flight.current = t < 1 ? requestAnimationFrame(step) : 0;
+
+            // Where it was flying to was worked out for the stage as it was: a keyboard that came meanwhile leaves the
+            // card written in behind it, so it comes into view again as the flight lands.
+            const writing = t < 1 ? undefined : writingIn();
+
+            if (writing !== undefined) {
+                keepInView(writing);
+            }
         };
 
         flight.current = requestAnimationFrame(step);
@@ -1021,7 +1041,11 @@ function GridPage({ close, place: wanted, focus }) {
         const top = stage.current.getBoundingClientRect().top;
         const shown = Math.min(size.current.height, (visualViewport?.height ?? innerHeight) + (visualViewport?.offsetTop ?? 0) - top);
         const [from, to] = [toView(cam, box), toView(cam, { x: box.x + box.w, y: box.y + box.h })];
-        const dy = to.y > shown - 8 ? to.y - (shown - 8) : from.y < 8 ? from.y - 8 : 0;
+        // The message box is at the card's foot: its foot comes above the keyboard first. Its head comes into view only
+        // when the whole card fits; else a second call (the stage's size comes a moment after the keyboard's) would
+        // bring the head back down, and the box under the keyboard with it.
+        const fits = to.y - from.y <= shown - 16;
+        const dy = to.y > shown - 8 ? to.y - (shown - 8) : from.y < 8 && fits ? from.y - 8 : 0;
         const dx = from.x < 8 ? from.x - 8 : to.x > size.current.width - 8 ? Math.min(to.x - (size.current.width - 8), from.x - 8) : 0;
 
         if (dx !== 0 || dy !== 0) {
@@ -1199,21 +1223,14 @@ function GridPage({ close, place: wanted, focus }) {
                 camera.current = fitted(boxes(), size.current, room(), 1);
             }
 
+            // The keyboard came or went while one writes in a card: the card stays in view, once the next frame has
+            // the stage's new size laid out (a resize comes in steps, and a flight may be landing).
+            keepWriting.current = true;
             schedule();
-
-            // The keyboard came or went while one writes in a card: the card stays in view.
-            const writing = writingIn();
-
-            if (writing !== undefined) {
-                keepInView(writing);
-            }
         });
         const viewport = () => {
-            const writing = writingIn();
-
-            if (writing !== undefined) {
-                keepInView(writing);
-            }
+            keepWriting.current = true;
+            schedule();
         };
 
         resize.observe(element);
@@ -1243,11 +1260,26 @@ function GridPage({ close, place: wanted, focus }) {
         /** The last tap, for a second one on the same card; a conversation's fling going on. */
         let lastTap = { card: null, at: 0 };
         let fling = 0;
+        /**
+         * Where the stage is on the screen: read as a press starts and as the stage changes size, never at each move. Read
+         * at each move, it laid the page out again before every move of every finger, after the zoom had changed what the
+         * cards look like: most of a pinch's time on a slow machine (Build APK #653, measured with a CPU profile).
+         */
+        let stageBox = null;
         const local = (event) => {
-            const box = element.getBoundingClientRect();
+            stageBox ??= element.getBoundingClientRect();
 
-            return { x: event.clientX - box.left, y: event.clientY - box.top };
+            return { x: event.clientX - stageBox.left, y: event.clientY - stageBox.top };
         };
+        const moved = new ResizeObserver(() => {
+            stageBox = null;
+        });
+        const forget = () => {
+            stageBox = null;
+        };
+
+        moved.observe(element);
+        addEventListener("resize", forget);
         const arm = () => {
             clearTimeout(timer);
 
@@ -1431,6 +1463,11 @@ function GridPage({ close, place: wanted, focus }) {
                 return;
             }
 
+            // A press starts a gesture: where the stage is now holds for it.
+            if (gestures.mode === "idle") {
+                stageBox = null;
+            }
+
             // The page's own controls over the grid keep their presses, and so do a card's: its buttons, its message box,
             // its rows, a link in its conversation.
             if (
@@ -1500,6 +1537,7 @@ function GridPage({ close, place: wanted, focus }) {
             }
 
             event.preventDefault();
+            stageBox = null;
 
             const at = local(event);
 
@@ -1589,6 +1627,8 @@ function GridPage({ close, place: wanted, focus }) {
             clearTimeout(timer);
             cancelAnimationFrame(dragFrame);
             cancelAnimationFrame(fling);
+            moved.disconnect();
+            removeEventListener("resize", forget);
             element.removeEventListener("pointerdown", down);
             element.removeEventListener("pointermove", move);
             element.removeEventListener("pointerup", up);

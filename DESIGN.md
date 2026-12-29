@@ -1493,12 +1493,16 @@ so Pi changes them through the settings tools; "the last session" is the one the
     26 rated an in-card composer a medium fit for phones); the owner wanted the original. Kept light: a conversation is
     asked for only by the cards in sight and near (zoom ≥ `NEAR` 0.6, `NEAR_PHONE` 0.8; a quarter of the view around),
     12 at most, nearest the middle first, plus the one written in (`cull` sets `talking`); each gets its newest 30 items
-    (`pocket.useTalk`, below). Under near and above far (0.5) an open card is the compact card scaled to 100 % letters
-    (`.grid-card-glance`, `--grid-unzoom`, set only below near so a zoom among conversations restyles nothing);
+    (`pocket.useTalk`, below). Under near and above far (0.5) an open card is the compact card, laid out once and
+    scaled by 5/3 (`.grid-card-glance`); far out a large card's title is 44 px, a cell's 36 px, at every zoom. Nothing a
+    pinch changes lays a card out again: Build APK #653 failed on GitHub's 2-vCPU runner (60 cards, p95 66–167 ms) when
+    the glance's size and the far title followed `--grid-unzoom` step by step, and every pointer move read the
+    stage's place (`getBoundingClientRect`, a forced layout each time; now read as a press starts and on a resize);
     collapsed (per card: `{ all, but }`, per device, Kurowire's) it is `SMALL` 300×140 at any zoom. A tap selects;
     on a card too small to read it flies there (`goTo`, filling a phone's width, centred in what the controls leave);
-    a second tap opens the session. Writing in a card keeps it above the keyboard (`keepInView` on focus and on the
-    stage's or the visual viewport's resize). A view fitted by itself fits again when the stage's size changes until
+    a second tap opens the session. Writing in a card keeps it above the keyboard (`keepInView`: its foot first, its
+    head only when the whole card fits, so the stage's resize coming after the visual viewport's does not move it back;
+    on focus, at the next paint after the stage's or the visual viewport's resize, and as a flight lands). A view fitted by itself fits again when the stage's size changes until
     someone moves it (the stylesheet can come after the first draw). Cards are elements made again only when what they
     show changed (`cardNode`), so a drag redraws one card; a card's conversation redraws only itself.
   - **Cells**: a session's subagents are one card (`c<id>`, kept on the server like a session's, `cellsOf`): name,

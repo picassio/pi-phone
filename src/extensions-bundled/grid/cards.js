@@ -201,8 +201,8 @@ export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
         html`<button class="grid-head-button" data-part=${part} title=${label} aria-label=${label} aria-pressed=${pressed} onClick=${onClick}>${children}</button>`;
 
     /** Its state in a word, with its model and how long it works or rests, and what its commands left running. */
-    const StateRow = ({ mood, label, model, time, stuck, left, leftLabel, showModel }) => html`<div class="grid-card-state">
-        <span class="grid-pill" data-mood=${mood}>${label}</span>
+    const StateRow = ({ mood, label, pill, model, time, stuck, left, leftLabel, showModel }) => html`<div class="grid-card-state">
+        <span class="grid-pill" data-mood=${mood} title=${label}>${pill}</span>
         ${
             left !== undefined &&
             html`<button class="grid-card-left" data-part="grid-card-left" aria-label=${leftLabel} title=${leftLabel} onClick=${() => pocket.showRunning()}>
@@ -280,7 +280,7 @@ export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
             drafts,
         } = props;
         const tags = [...badges, model].filter(Boolean).join(" · ");
-        const state = html`<${StateRow} mood=${mood} label=${label} model=${model} time=${time} stuck=${stuck} left=${left} leftLabel=${leftLabel} showModel=${!collapsed} />`;
+        const state = html`<${StateRow} mood=${mood} label=${label} pill=${pill} model=${model} time=${time} stuck=${stuck} left=${left} leftLabel=${leftLabel} showModel=${!collapsed} />`;
         const compact = html`<${Who} mood=${mood} title=${title} maker=${maker} tags=${collapsed ? tags : where} />
             ${state}
             <div class="grid-card-last">${collapsed ? (step ?? job) : last}</div>

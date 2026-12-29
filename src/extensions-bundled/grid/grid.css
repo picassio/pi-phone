@@ -1732,7 +1732,7 @@
     color: var(--accent);
 }
 
-/* Between near and far, an open card is the compact card in letters as large as at 100 % (--grid-unzoom). */
+/* Between near and far, an open card is the compact card, in letters about as large as at 100 %. */
 .grid-card-glance {
     display: none;
 }
@@ -1749,11 +1749,16 @@
     flex-direction: column;
     gap: 8px;
     box-sizing: border-box;
-    width: calc(100% / var(--grid-unzoom));
-    height: calc(100% / var(--grid-unzoom));
+    /*
+     * One layout at every zoom, scaled by 5/3: letters at 100 % at a zoom of 0.6, a little smaller or larger either
+     * side. Not the zoom's own factor: that laid every card in sight out again at each step of a pinch, which a
+     * machine without a GPU could not keep up with (Build APK #653).
+     */
+    width: 60%;
+    height: 60%;
     padding: 12px;
     overflow: hidden;
-    transform: scale(var(--grid-unzoom));
+    transform: scale(1.6667);
     transform-origin: 0 0;
 }
 
@@ -1885,14 +1890,17 @@
     height: 1.8em;
 }
 
-/* A large card has room for larger letters far out: its title still reads with every card of a big grid in view. */
+/*
+ * A large card has room for larger letters far out: its title still reads with every card of a big grid in view. One
+ * size at every far zoom (the layer's scale makes them smaller as one goes out), so a pinch lays out nothing again.
+ */
 .grid-stage[data-far] .grid-card.agent.open > .grid-card-far {
-    font-size: min(calc(var(--grid-unzoom) * 13px), 56px);
+    font-size: 44px;
 }
 
 /* A cell is shorter and says more ("3 subagents"): a little smaller, so its words keep inside it. */
 .grid-stage[data-far] .grid-card.grid-cell > .grid-card-far {
-    font-size: min(calc(var(--grid-unzoom) * 13px), 40px);
+    font-size: 36px;
 }
 
 .grid-cell-goal {
