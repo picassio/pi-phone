@@ -56,9 +56,11 @@ export type Scenario = {
      * `mcp`: a session on the phone in a Godot project an MCP server (`gopeak`) serves; `mcp-loaded`: the same after a
      * turn whose tool_search loaded the server's scene tools (PP-526). `subagent`: a subagent's first request, the
      * message its brief (PP-600). `browser-loaded`: a session on the phone after a turn whose tool_search loaded
-     * browser_size (PP-619). `relay`: a session on the phone while the setting browser.relay is on (PP-636).
+     * browser_size (PP-619). `relay`: a session on the phone while the setting browser.relay is on (PP-636). `grid`: a
+     * session on the phone with the Grid on (PP-701), its tools deferred; `grid-loaded`: the same after a turn whose
+     * tool_search loaded grid_view and grid_place.
      */
-    variant: "phone" | "machine" | "pinned" | "mcp" | "mcp-loaded" | "browser-loaded" | "relay" | "subagent";
+    variant: "phone" | "machine" | "pinned" | "mcp" | "mcp-loaded" | "browser-loaded" | "relay" | "subagent" | "grid" | "grid-loaded";
     message: string;
     expect: Expect;
     /** Earlier turns, from the person's request to Pi's last words before the message: user, assistant, user, … assistant. */
