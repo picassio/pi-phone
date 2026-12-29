@@ -60,6 +60,10 @@ test("a stopped call of the session tools starts, sends, stops, archives and reg
     const host = {
         text: { quoted: (text: string) => text },
         approvals: { request: async () => ({ allow: true, by: "Alex" }) },
+        processes: {
+            find: () => ({ key: "m1.42.7", session: 9, title: "t", machine: "devbox", pid: 42, count: 1, command: "vite", since: 0, ports: [] }),
+            stop: wrote("processes stop", { stopped: true, left: 0 }),
+        },
         sessions: {
             status: () => "",
             startLinked: wrote("start", { id: 9 }),
@@ -103,6 +107,7 @@ test("a stopped call of the session tools starts, sends, stops, archives and reg
         ["session_group_order", { groups: ["g1"] }],
         ["session_group_move", { sessions: [9], group: "g1" }],
         ["session_group_delete", { group: "g1", reason: "unused" }],
+        ["background_processes", { action: "stop", id: "m1.42.7", reason: "done" }],
     ];
 
     for (const [name, args] of calls) {

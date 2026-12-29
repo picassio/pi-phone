@@ -197,6 +197,46 @@ function Prompt({ prompt }) {
     </button>`;
 }
 
+/**
+ * What a session's commands left running (PP-704): each process tree's command, how long it has run, the ports it listens
+ * on and where, folded to that until tapped, when the end of its output shows; Stop, after a question for one on a machine.
+ */
+function LeftProcess({ process, sessionId, steer, now }) {
+    const [open, setOpen] = useState(false);
+    const [stopping, setStopping] = useState(false);
+    const stop = () => {
+        if (process.machine && !confirm(t("Stop {command} on {machine}?", { command: process.command, machine: process.machine }))) {
+            return;
+        }
+
+        setStopping(true);
+        void attempt(() => api(`c/${sessionId}/processes/stop`, { key: process.key, confirm: process.machine !== undefined })).finally(() => setStopping(false));
+    };
+    const where = [
+        process.machine ?? t("this phone"),
+        process.subagent,
+        process.count > 1 ? tn(process.count, "{n} process", "{n} processes") : null,
+    ].filter(Boolean);
+
+    return html`<div class="rb-process" data-part="running-process" data-key=${process.key}>
+        <div class="running-task">
+            <${Icon} name="terminal" size=${16} />
+            <button class="grow rb-process-command mono" aria-expanded=${open} title=${process.command} onClick=${() => setOpen(!open)}>${process.command}</button>
+            ${process.ports.map((port) => html`<span class="rb-port small" key=${port} data-part="running-port">:${port}</span>`)}
+            <span class="muted small rb-since" data-part="running-elapsed" title=${t("How long it has been running")}>${span(now - process.since)}</span>
+            ${steer && html`<button class="link small" disabled=${stopping} data-part="running-process-stop" onClick=${stop}>${stopping ? t("Stopping") : t("Stop")}</button>`}
+        </div>
+        ${
+            open &&
+            html`<div class="rb-process-more">
+                ${process.command.length > 40 && html`<code class="rb-process-full mono small" data-part="running-command">${process.command}</code>`}
+                <div class="rb-process-facts muted small">${[...where, `pid ${process.pid}`, process.file].filter(Boolean).map((fact) => html`<span key=${fact}>${fact}</span>`)}</div>
+                ${process.tail ? html`<pre class="rb-process-tail mono small" data-part="running-tail">${process.tail}</pre>` : html`<div class="muted small">${t("Its output goes to no file.")}</div>`}
+            </div>`
+        }
+    </div>`;
+}
+
 /** Everything at work in the sessions you can see: open one, stop a run, or cancel a scheduled message. */
 export function RunningSheet() {
     const [board, setBoard] = useState(null);
@@ -238,6 +278,9 @@ export function RunningSheet() {
     };
     const sessions = board?.sessions ?? [];
     const schedules = board?.schedules ?? [];
+    const left = sessions.reduce((sum, session) => sum + (session.processes?.length ?? 0), 0);
+    // A session on the board only for what its commands left running is not at work.
+    const atWork = sessions.filter((session) => session.busy || session.approvals > 0 || session.tasks.length > 0).length;
     // Drop-ins' actions on each session (`pocket.sessionMenu` with `running: true`, PP-706): the Grid's See on the grid.
     const actions = extensionRunningActions();
 
@@ -247,7 +290,9 @@ export function RunningSheet() {
         ${
             board !== null &&
             html`<p class="muted small rb-counts" data-part="running-counts">
-                ${tn(sessions.length, "{n} session at work", "{n} sessions at work")} · ${tn(schedules.length, "{n} scheduled message", "{n} scheduled messages")}
+                ${tn(atWork, "{n} session at work", "{n} sessions at work")} · ${tn(schedules.length, "{n} scheduled message", "{n} scheduled messages")}${
+                    left > 0 ? html` · <span data-part="running-left-count">${tn(left, "{n} left running", "{n} left running")}</span>` : ""
+                }
             </p>`
         }
         ${board !== null && sessions.length === 0 && html`<p class="muted">${t("Nothing is running.")}</p>`}
@@ -302,6 +347,13 @@ export function RunningSheet() {
                         }
                     </div>`,
                 )}
+                ${
+                    session.processes?.length > 0 &&
+                    html`<div class="rb-left" data-part="running-left">
+                        <span class="muted small">${t("Left running")}</span>
+                        ${session.processes.map((process) => html`<${LeftProcess} key=${process.key} process=${process} sessionId=${session.id} steer=${steer} now=${now} />`)}
+                    </div>`
+                }
             </div>`,
         )}
         ${schedules.length > 0 && html`<${Scheduled} schedules=${schedules} now=${now} steer=${steer} go=${go} />`}

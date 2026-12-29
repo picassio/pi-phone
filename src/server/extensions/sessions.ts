@@ -397,6 +397,73 @@ export default function createSessions(host: PocketHost) {
         },
     });
 
+    // ─── What sessions' commands left running (PP-704), as Running now's Stop does ───
+    const ago = (since: number): string => {
+        const minutes = Math.max(0, Math.round((Date.now() - since) / 60_000));
+
+        return minutes < 60 ? `${minutes} min` : minutes < 2880 ? `${Math.floor(minutes / 60)} h ${minutes % 60} min` : `${Math.floor(minutes / 1440)} days`;
+    };
+    const processes = defineTool({
+        name: "background_processes",
+        description:
+            "What sessions' commands left running in the background (dev servers, watchers, test runs, tunnels), on this phone and Linux machines: command, since, ports, the end of its output; Running now shows them, with Stop. " +
+            "list: this session's (all: every session's you may see). stop: one by its id (on a machine, asks your person on a card first).",
+        parameters: obj(
+            {
+                action: union([literal("list"), literal("stop")]),
+                all: opt(bool({ description: "list: every session's, not only this one's" })),
+                id: opt(str({ description: "stop: its id, from list" })),
+                reason: opt(str({ description: "stop on a machine: why, in a sentence: shown on the card" })),
+            },
+            { open: true },
+        ),
+        execute: async (args, api, context) => {
+            if (args.action === "list") {
+                const { processes: found, problems } = await host.processes.list(api.conversationId, args.all === true);
+                const lines = found.map((each) =>
+                    [
+                        `${each.key}: ${each.command}`,
+                        `  ${args.all === true ? `session #${each.session} ${host.text.quoted(each.title)}, ` : ""}${each.subagent === undefined ? "" : `subagent ${each.subagent}, `}on ${each.machine ?? "this phone"}, pid ${each.pid}${each.count > 1 ? ` (+${each.count - 1} under it)` : ""}, for ${ago(each.since)}${each.ports.length === 0 ? "" : `, listening on ${each.ports.map((port) => `:${port}`).join(" ")}`}`,
+                        ...(each.file === undefined ? [] : [`  output: ${each.file}`]),
+                        ...(each.tail === undefined || each.tail === "" ? [] : [`  last lines:\n${each.tail.split("\n").map((line) => `    ${line}`).join("\n")}`]),
+                    ].join("\n"),
+                );
+
+                return reply(
+                    [
+                        lines.length === 0 ? `Nothing ${args.all === true ? "that sessions' commands started" : "this session's commands started"} is left running.` : lines.join("\n"),
+                        ...problems.map((problem) => `Not looked at: ${problem}`),
+                    ].join("\n"),
+                );
+            }
+
+            if (args.id === undefined) {
+                throw new Error("stop needs its id, from list.");
+            }
+
+            const found = host.processes.find(api.conversationId, args.id);
+
+            if (found.machine !== undefined) {
+                const answer = await asked(
+                    api,
+                    context,
+                    "background_processes",
+                    `Stop ${found.command} on ${found.machine} (pid ${found.pid}${found.count > 1 ? `, with ${found.count - 1} under it` : ""}), left running by #${found.session} ${host.text.quoted(found.title)}`,
+                    args.reason ?? "Pi asks to stop it.",
+                );
+
+                if (!answer.allow) {
+                    return reply(`${answer.by} said no: it runs on.`);
+                }
+            }
+
+            stopped(context);
+            const result = await host.processes.stop(found.key);
+
+            return reply(result.stopped ? `Stopped ${found.command}.` : `${result.left} of its processes are still there after SIGTERM and SIGKILL.`);
+        },
+    });
+
     // ─── Folder groups in the session list (PP-76), the person's own ───
     type Groups = Awaited<ReturnType<typeof host.sessions.groups>>;
     const groupRef = str({ description: "A group's id or name, from session_groups" });
@@ -559,7 +626,7 @@ export default function createSessions(host: PocketHost) {
 
     return defineExtension({
         name: "pocket-sessions",
-        tools: [list, artifacts, read, search, entries, sketch, facts, start, send, unsend, wait, stop, settle, archive, remove, fork, newContext, compact, approvals, groupsList, groupCreate, groupRename, groupPin, groupFold, groupOrder, groupMove, groupDelete],
+        tools: [list, artifacts, read, search, entries, sketch, facts, start, send, unsend, wait, stop, settle, archive, remove, fork, newContext, compact, approvals, processes, groupsList, groupCreate, groupRename, groupPin, groupFold, groupOrder, groupMove, groupDelete],
         sections: [section("sessions", () => GUIDE)],
     });
 }

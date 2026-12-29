@@ -11540,6 +11540,88 @@ textarea.notes {
     margin-top: 16px;
 }
 
+/* What a session's commands left running (PP-704): a label, then a row each, its output's end under it when tapped. */
+.rb-left {
+    border-top: 1px solid var(--hair);
+}
+
+.rb-left > .muted {
+    display: block;
+    padding: 8px 16px 0;
+}
+
+.rb-left .running-task {
+    border-top: 0;
+}
+
+.rb-process + .rb-process {
+    border-top: 1px solid var(--hair);
+}
+
+/* The command, cut to a line until tapped; its tap reaches over the row's padding, as a thumb needs. */
+.rb-process-command {
+    min-width: 0;
+    align-self: stretch;
+    padding-block: 8px;
+    margin-block: -8px;
+    overflow: hidden;
+    color: var(--text);
+    font-size: 13px;
+    line-height: 20px;
+    text-align: left;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+@media (max-width: 699px) {
+    .rb-process-command {
+        padding-block: 12px;
+        margin-block: -12px;
+    }
+}
+
+.rb-process-full {
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+}
+
+.rb-since {
+    font-variant-numeric: tabular-nums;
+}
+
+.rb-process-facts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+}
+
+.rb-port {
+    padding: 0 8px;
+    border-radius: var(--r-pill);
+    background: var(--ok-soft);
+    color: var(--ok);
+    font-variant-numeric: tabular-nums;
+    line-height: 20px;
+}
+
+.rb-process-more {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 0 16px 8px 40px;
+    overflow-wrap: anywhere;
+}
+
+.rb-process-tail {
+    max-height: 200px;
+    margin: 0;
+    padding: 8px;
+    overflow: auto;
+    border-radius: var(--r-mark);
+    background: var(--card);
+    white-space: pre-wrap;
+}
+
 .rb-section-head {
     display: flex;
     align-items: center;

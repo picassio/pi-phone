@@ -400,6 +400,15 @@ what Pi changes with `setting_change`, after you approve a card.
   then every scheduled message on a timeline (the next 24 hours or 8 days, a lane per session, a mark each time one goes
   out), with a countdown, its repeat, who set it, Cancel, and a held one saying why and that it is cancelled (a repeat
   held by a spend limit: skipped) at its time unless that changes first. Times move each second.
+- **Left running.** What a session's commands start in the background and leave running (a dev server, a watcher, a
+  test run, an ssh tunnel), on the phone and on Linux machines (macOS and Windows machines not yet): each one in Running
+  now under its session, with what it runs, since when, the ports it listens on, and (a tap) where its output goes and
+  its last lines, keys hidden; Stop sends it SIGTERM, then SIGKILL a few seconds later, after a question for one on a
+  machine. A chip in the session's top bar and on its Grid card says how many, with a port, and opens Running now. Pi
+  has `background_processes` (found with `tool_search`): the list, and Stop, which asks you on a card for a machine.
+  Every command a session runs carries `PI_PHONE_SESSION` and `PI_PHONE_RUN` in its environment, which is how its
+  processes are found; on the phone, Android hides which ports a process listens on, so the ports it names (in its
+  command or its output) count when they answer.
 - **Other sessions.** Pi can list, read, start, message, wait for, and stop the app's other sessions, as the person it
   works for. When a session's run failed, what Pi reads there says why (the provider's error, such as a spent weekly
   limit). It can also get a stuck session going again, each time after you say yes on a card: fork it before the
@@ -439,6 +448,7 @@ what Pi changes with `setting_change`, after you approve a card.
   why it failed). **Collapsed** (the button by the zoom, or C; on a phone at first, kept on each device) it says the job,
   not the words: the step a subagent is at, and that step's time in amber once it has gone on past a minute. Far out,
   each card shows Kuro and its title, large. A board's main session is teal; a dot by the name says who makes the model.
+  A green chip counts what the session's commands left running, with its first port, and opens Running now.
 - **Lines** run at right angles between a subagent and its session, a fork and its origin, a task session and its
   board's main session, a session and the one that started it, and two sessions that messaged each other in the last
   half hour; a line with work on it flows, slowly, and a message passing (`session_send`, `session_start`) travels it as

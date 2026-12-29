@@ -991,5 +991,7 @@
     "The session is working: wait until it is idle, or stop it, then fork it.": "Phiên đang chạy: chờ đến khi nó rảnh, hoặc dừng nó, rồi rẽ nhánh.",
     "The subagent {1} is working: wait until it is idle, or stop it, then fork it.": "Subagent {1} đang chạy: chờ đến khi nó rảnh, hoặc dừng nó, rồi rẽ nhánh.",
     "The subagent {1} has no history yet.": "Subagent {1} chưa có lịch sử.",
-    "Only sessions and subagents can be forked": "Chỉ phiên và subagent mới rẽ nhánh được"
+    "Only sessions and subagents can be forked": "Chỉ phiên và subagent mới rẽ nhánh được",
+    "Nothing with that id is left running in this session: it may have ended.": "Phiên này không còn gì đang chạy với id đó: có thể nó đã kết thúc.",
+    "It runs on {1}: say yes to stop it there (confirm).": "Nó chạy trên {1}: hãy đồng ý để dừng nó ở đó (confirm)."
 }

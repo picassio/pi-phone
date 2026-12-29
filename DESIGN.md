@@ -1523,6 +1523,25 @@ so Pi changes them through the settings tools; "the last session" is the one the
   - Tests: `test/extension-loader.test.ts` (bundled), `test/session-feed.test.ts` (list, scopes, rights per listener,
     sends, lastLines, host.data), `test/drop-in-api-ui.test.ts` (Chrome: Running now's button opens a bare page with
     props, tick in view and gone under reduced motion, serverNow, unseen, changes heard, data kept).
+- **Left running** (PP-704, `background.ts`): what a session's commands start in the background and leave running.
+  Every command of a session's environment (`PocketApp.#wrapped`, outermost) carries `PI_PHONE_SESSION` (its
+  conversation) and `PI_PHONE_RUN` (this pi-phone's id, kept in `<data>/background.json`, so another pi-phone's processes
+  on the same machine are not its; this server start's; a counter); every process it starts inherits them.
+  Once the command ended, the processes still carrying a run's marks are left running: found in `/proc` (the phone and
+  the server edition read it directly; a Linux machine runs `LINUX_SCRIPT` through its pi-env daemon, one `grep -z` over
+  the environments), grouped into trees from the process whose parent is not left, zombies out. Chosen over wrapping
+  each command (`setsid` tricks, pid files) because it needs nothing of the command and survives restarts: a run of an
+  earlier start is never at work, so after a restart everything marked shows. Ports: Linux matches socket inodes with
+  `/proc/net/tcp{,6}`; Android denies apps that file and netlink, so on the phone the ports a process names (command,
+  `PORT`, its output's addresses) count when a connection to 127.0.0.1 answers. The output's end is the file its fd 1
+  points to. A place is looked at 1.5 s after a command there ends, every 15 s (phone) or 60 s (machine) while something
+  is left there, and when Running now asks and the look is older than 4 s / 30 s; machines with something left are kept
+  in `<data>/background.json` too. Stop: SIGTERM to the tree's processes that are still the ones seen (pid and
+  start), SIGKILL 3 s later; one on a machine only after a yes (`confirm` from the app's question, an approval card for
+  `background_processes`). macOS and Windows machines are not looked at yet. Shown in Running now (`BoardSession.processes`,
+  a session with only that is on the board, with no prompt), the session list (`processes: { count, ports }`, the top
+  bar's chip) and `host.sessions.list` (the Grid's card chip). Tests: `test/background.test.ts` (parsers, trees, ports,
+  and a real server left running, found with its port and output, stopped), `test/running-board.test.ts`.
 - **Diagrams** (`web/rich.js`, pele 1.6.0 pinned): a ```mermaid block in any Markdown (replies, wiki pages, later
   interview questions) is a rich block of kind `mermaid` (`richKind` in `ui.js`), shown as **Diagram** with its code a
   tab away. pele is one 0.7 MB module, served as `/vendor/pele.mjs` and imported the first time a diagram shows.

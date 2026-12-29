@@ -166,6 +166,8 @@ function Topbar() {
         listed ??
         (store.state.missing ? t("Not found") : t("Loading…"));
     const busySubagents = (view.subagents ?? []).filter((agent) => agent.busy).length;
+    // What its commands left running (PP-704): a chip that opens Running now, where each one shows with Stop.
+    const left = useMemo(() => sessions.find((session) => session.id === conversationId)?.processes, [sessions, conversationId]);
     // Other sessions waiting for an approval, counted on the way back to them.
     const waiting = useMemo(
         () =>
@@ -256,6 +258,21 @@ function Topbar() {
             >
                 <span class="pulse"></span>
                 <span class="count">${busySubagents}</span>
+            </button>`
+        }
+        ${
+            left?.count > 0 &&
+            html`<button
+                class="icon-button badge-host topbar-left"
+                data-part="topbar-left-running"
+                aria-label=${left.ports.length > 0
+                    ? tn(left.count, "{n} process left running, on {ports}: Running now", "{n} processes left running, on {ports}: Running now", { ports: left.ports.map((port) => `:${port}`).join(" ") })
+                    : tn(left.count, "{n} process left running: Running now", "{n} processes left running: Running now")}
+                title=${t("Left running")}
+                onClick=${() => openSheet({ type: "running" })}
+            >
+                <${Icon} name="terminal" />
+                <span class="badge">${left.count}</span>
             </button>`
         }
         ${filesAvailable() && html`<${ChangesButton} key=${conversationId} />`}

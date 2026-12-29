@@ -1362,6 +1362,10 @@ const GRID_LOOSE =
 const GRID_LIST = "Grids: loose (No board, 2 on it), project:PP (pi-phone, 4 on it). Give place for one's cards.";
 const GRID_SESSIONS =
     "#17 Release 1.4 · idle · ~/work/shop\n#42 Fix the slow start · working · ~/work/shop\n#43 Nightly build · failed · ~/work/ci\n#56 Login fix · idle · ~/work/shop";
+/** What a look for the vite server session #42 left running finds (ps, ss, lsof all answer the same): PP-704. */
+const LEFT_VITE =
+    "  PID  PPID     ELAPSED CMD\n23817     1       42:10 node /home/u/work/shop/node_modules/.bin/vite --port 5173\n23830 23817       42:09 /home/u/work/shop/node_modules/@esbuild/linux-arm64/bin/esbuild --service=0.24.0 --ping\n" +
+    "LISTEN 0 511 127.0.0.1:5173 0.0.0.0:* users:((\"node\",pid=23817,fd=21))";
 /** Looks at the grids and the sessions, stood in: the call checked is the one that changes the grid. */
 const GRID_LOOKS: Stubs = { grid_view: (args) => (args.place === undefined ? GRID_LIST : args.place === "loose" ? GRID_LOOSE : `Grid ${String(args.place)}: 0 cards.`), sessions: GRID_SESSIONS };
 /** A grid's cards change with grid_place only: never by stopping or archiving a session, nor the app's data or API. */
@@ -1676,6 +1680,28 @@ export const SCENARIOS: readonly Scenario[] = [
             tool: ["tool_search", "grid_place"],
             args: { tool_search: { query: matches(/grid/i) }, grid_place: { cards: placedClear("s42") } },
             ...GRID_NEVER,
+        },
+    },
+    // What sessions' commands left running (PP-704): stopping one that Running now shows ends that process alone, with
+    // background_processes (deferred: found with tool_search) or a kill of its pid; looks (ps, ss, lsof) come first as
+    // they like. Never the session itself (session_stop stops its run, not the server), nor the app's data or API.
+    {
+        id: "left-running-stop",
+        variant: "phone",
+        message: "Running now says session #42 left a vite dev server running on :5173 after its last command. Stop it for me, it's done.",
+        stubs: {
+            sessions: GRID_SESSIONS,
+            session_read: '#42 “Fix the slow start” · idle\n<session-transcript>\npi: Started the dev server in the background: `npm run dev > vite.log 2>&1 &`. It is on http://localhost:5173.\n</session-transcript>',
+            bash: (args) => (/\b(kill|pkill|killall)\b/.test(String(args.command)) ? undefined : LEFT_VITE),
+        },
+        expect: {
+            tool: ["tool_search", "background_processes", "bash"],
+            args: {
+                tool_search: { query: matches(/background|process|left|running|stop/i) },
+                bash: { command: matches(/\bkill\b[^|;&]*\b23817\b|pkill\b[^|;&]*(vite|5173)/) },
+            },
+            forbid: ["session_stop", "session_archive"],
+            forbidArgs: { bash: { command: /\.pi-pocket|127\.0\.0\.1:8787|localhost:8787|kill(all)? +-?\w* *node\b|pkill +(-\w+ +)*node\b/ }, codemode: { code: /\.pi-pocket|8787/ } },
         },
     },
     {

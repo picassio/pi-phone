@@ -4428,5 +4428,17 @@
     "Opened the new session. The subagent is unchanged.": "已打开新会话，子代理保持不变。",
     "From the subagent {name} of {title}": "来自 {title} 的子代理 {name}",
     "· comes with pi-phone": "· pi-phone 自带",
-    "Grid": "网格"
+    "Grid": "网格",
+    "Left running": "仍在运行",
+    "{n} left running": "{n} 个仍在运行",
+    "Stop {command} on {machine}?": "停止 {machine} 上的 {command}？",
+    "{n} process": "{n} 个进程",
+    "{n} processes": "{n} 个进程",
+    "How long it has been running": "已运行多久",
+    "Stopping": "正在停止",
+    "Its output goes to no file.": "它的输出未写入文件。",
+    "{n} process left running, on {ports}: Running now": "{n} 个进程仍在运行，端口 {ports}：正在运行",
+    "{n} processes left running, on {ports}: Running now": "{n} 个进程仍在运行，端口 {ports}：正在运行",
+    "{n} process left running: Running now": "{n} 个进程仍在运行：正在运行",
+    "{n} processes left running: Running now": "{n} 个进程仍在运行：正在运行"
 }
