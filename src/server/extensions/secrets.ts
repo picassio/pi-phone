@@ -83,7 +83,7 @@ function redactJson(value: JsonValue, redact: (text: string) => string): JsonVal
 }
 
 /**
- * The secrets a browser call (PP-32) or a computer call (`computer_act`'s set_value and type_text, PP-178; computer_run's values) types by
+ * The secrets a browser call (PP-32) or a computer call (`computer_act`'s type, PP-178, PP-692; computer_run's values) types by
  * name, or a screenshot's or redline's steps (PP-500), and a line saying so for an approval card; undefined for any other call, or one
  * that names none.
  */
@@ -93,7 +93,7 @@ export function browserSecretNames(tool: string, args: Record<string, unknown>):
     }
 
     if (tool === "computer_act" && typeof args.secret === "string") {
-        const where = args.action === "set_value" ? `[${String(args.index)}]` : "the field in focus";
+        const where = args.index !== undefined ? `[${String(args.index)}]` : typeof args.label === "string" ? JSON.stringify(args.label) : "the field in focus";
 
         return { names: [args.secret], subject: `Fill [secret ${args.secret}] into ${where}${typeof args.app === "string" ? ` of ${args.app}` : ""} on the computer` };
     }

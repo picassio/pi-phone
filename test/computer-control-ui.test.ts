@@ -146,8 +146,8 @@ test("the card, the panel with its picture and box, take over, and Menu › Comp
     const session = app.computerControl.sessionOfConversation(id)!;
 
     await app.computerControl.screen(session, "Pi OCU Demo");
-    await app.computerControl.act(session, undefined, { op: "set_value", index: 2, value: "Tuan" }, NO_ASK);
-    await app.computerControl.act(session, undefined, { op: "click", index: 5 }, NO_ASK);
+    await app.computerControl.act(session, undefined, { op: "type", index: 2, text: "Tuan", replace: true }, NO_ASK);
+    await app.computerControl.act(session, undefined, { op: "press", index: 5 }, NO_ASK);
 
     // On a desktop: the top bar's monitor button opens the panel beside the conversation.
     await page.setViewport(VIEWPORTS.desktop);
@@ -163,7 +163,7 @@ test("the card, the panel with its picture and box, take over, and Menu › Comp
     assert.match(panel, /sandbox-01 · Pi OCU Demo/);
     assert.match(panel, /Pi OCU Demo\s+Text Editor/, "the windows as tabs");
     assert.match(panel, /This session · 1[45] min left/);
-    assert.match(await text("[data-part=computer-panel] .cu-hit-tag"), /click \[5\]/);
+    assert.match(await text("[data-part=computer-panel] .cu-hit-tag"), /press \[5\]/);
     await shot("computer-panel-1280");
 
     // Take over: Pi waits; a tap is a click at that point of the picture.

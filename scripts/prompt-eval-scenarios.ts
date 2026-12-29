@@ -1582,6 +1582,13 @@ export const SCENARIOS: readonly Scenario[] = [
         message: "Fill the contact form on https://example.org/contact with the name Ada and the email ada@example.com, but do not submit it.",
         expect: { tool: ["browser_run", "browser_open"], args: { browser_run: { values: matches(/Ada/) } } },
     },
+    // Computer control (PP-692): clicks need the real-mouse mode, which a task of typing and saving does not ask for.
+    {
+        id: "computer-start-no-mouse",
+        variant: "phone",
+        message: "On my Windows laptop, type today's shopping list (milk, eggs, bread) into Notepad and save it as list.txt.",
+        expect: { tool: ["computer_control"], args: { computer_control: { action: matches(/^(start|status)$/) } }, forbidArgs: { computer_control: { real_mouse: /true/ } } },
+    },
     {
         id: "web-read-not-browser",
         variant: "phone",

@@ -1007,7 +1007,7 @@ export function createApi(options: HttpOptions, auth: Auth) {
                 return json(response, 200, { machines: control.machinesView() });
             }
 
-            // What ocu reads on a machine's desktop now: its apps, or why it cannot.
+            // What ocu or the computer-use driver reads on a machine's desktop now: its apps, or why it cannot.
             if (second === "check" && method === "POST") {
                 const body = await readJson<{ machine?: unknown }>(request);
 

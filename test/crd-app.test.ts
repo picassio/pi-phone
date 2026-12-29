@@ -6,11 +6,15 @@
 // finds a Windows screen locked, Pi is told to unlock it with Chrome Remote Desktop, or to offer to set it up.
 import { type App, cleanUp, context, lastText, modelTexts, newSession, openApp, owner, root, scriptedModel, until } from "./helpers.ts";
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import { lstatSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import type { FauxResponseStep } from "@earendil-works/pi-ai";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
+import { Connection, localDaemon } from "@earendil-works/pi-env";
+import { driverBackend } from "../src/server/computer/backend.ts";
+import { DriverClients } from "../src/server/computer/driver-client.ts";
 import { installPlan, removePlan } from "../src/server/crd.ts";
 import { CONNECTED, fakeCrd, NOT_INSTALLED } from "./support/fake-crd.ts";
 import { type FakeWindows, fakeWindows } from "./support/fake-windows.ts";
@@ -45,18 +49,27 @@ const route: FauxResponseStep = (request) => {
 let app: App;
 let windows: FakeWindows;
 let laptop: string;
+const connection = new Connection({ command: [localDaemon()] });
+const folder = mkdtempSync(join(root, "crd-app-"));
+// The laptop's computer-use driver (PP-692): its screen locked.
+const drivers = new DriverClients({
+    connection: () => connection,
+    command: async () => ({ cwd: folder, argv: [process.execPath, join(import.meta.dirname, "support", "fake-driver.ts")], env: { FAKE_DRIVER_LOCKED: "1" } }),
+});
 
 before(async () => {
-    windows = await fakeWindows({ ocuLog: join(mkdtempSync(join(root, "crd-app-")), "calls.jsonl") });
+    windows = await fakeWindows({ ocuLog: join(folder, "calls.jsonl") });
     app = await openApp(scriptedModel(route), dataDir, undefined, {
         log: (line: string) => logs.push(line),
         crdRun: crd.run,
         computer: {
-            machines: () => [{ id: laptop, name: "laptop-01", platform: "windows", connected: true, tools: { ocu: "1.1.2-pp.2" }, user: "Picassio" }],
+            machines: () => [{ id: laptop, name: "laptop-01", platform: "windows", connected: true, tools: { "cu-driver": "pp.1" }, user: "Picassio" }],
             launch: windows.launch,
             run: windows.run,
             writeFile: windows.writeFile,
             forward: windows.forward,
+            driver: (machine) => driverBackend(drivers, machine),
+            open: async () => spawn(process.execPath, [join(import.meta.dirname, "support", "fake-ocu.ts"), "sign"], { stdio: ["pipe", "pipe", "pipe"] }),
             idleEndMs: 60_000,
             refreshMs: 60_000,
         },
@@ -73,6 +86,8 @@ before(async () => {
 after(async () => {
     app.computerControl.close();
     await app?.close();
+    drivers.close();
+    connection.close();
     await windows.close();
     cleanUp();
 });
@@ -182,9 +197,8 @@ test("a Linux machine is not offered it: refused with no card, nothing run", asy
 test("computer control on a locked Windows screen tells Pi to unlock it with Chrome Remote Desktop, or to offer to set it up", async () => {
     const id = await newSession(app);
 
-    windows.state = { task: true, loggedOn: true, locked: true, running: true };
-    windows.crd = "connected";
+    crd.state = { ...CONNECTED };
     assert.match((await turn(id, "how is it")).said, /its screen is locked.*Ask the owner to unlock it with Chrome Remote Desktop from their phone/);
-    windows.crd = "not installed";
+    crd.state = { ...NOT_INSTALLED };
     assert.match((await turn(id, "how is it")).said, /its screen is locked.*Offer to set up Chrome Remote Desktop/);
 });

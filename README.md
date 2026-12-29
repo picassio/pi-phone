@@ -110,7 +110,8 @@ Each line links to its part of [docs/features.md](docs/features.md), which has t
 ### Machines and control
 - Sessions on other machines over SSH (Linux, macOS, Termux, Windows), with tools installed from the app, and Pi and
   Claude Code sessions continued from them. [Other machines](docs/features.md#other-machines)
-- Pi operates apps on this phone, and desktop apps on your Linux and Windows machines, in sessions you approve on a card.
+- Pi operates apps on this phone, and desktop apps on your Linux, Windows and macOS machines (in the background on
+  Windows and macOS, by an element's number or its label), in sessions you approve on a card.
   [Phone apps](docs/features.md#this-phones-apps), [desktop apps](docs/features.md#your-machines-apps)
 
 ### People and the app

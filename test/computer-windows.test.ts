@@ -1,8 +1,8 @@
-// Computer control on Windows (PP-179), with a stand-in Windows machine and bridge (`test/support/fake-windows.ts`) and
-// the stand-in ocu behind it: the task is registered as the user, run only while they are signed in, with no password;
-// the bridge listens on 127.0.0.1 with a token only the user can read; a session speaks ocu's MCP and shows the sign
-// through the bridge's connection, over the app's forward, with every check of Linux's; a machine says whether it is
-// ready, not set up, or not logged on; Pi's setup waits for the owner's card; Linux runs as before.
+// pi-phone's old ocu task on Windows (PP-179), with a stand-in Windows machine and bridge (`test/support/fake-windows.ts`):
+// the task is registered as the user, run only while they are signed in, with no password; the bridge listens on
+// 127.0.0.1 with a token only the user can read; a machine says whether it is ready, not set up, or not logged on; Pi's
+// setup waits for the owner's card; Linux runs as before. Sessions on Windows run on the computer-use driver now
+// (PP-692, computer-driver.test.ts); the task stays only to be removed (PP-694).
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -24,7 +24,6 @@ import {
     windowsStateWord,
 } from "../src/server/computer-windows.ts";
 import { type FakeWindows, fakeWindows } from "./support/fake-windows.ts";
-import { NO_ASK } from "./no-card.ts";
 
 const FAKE = join(import.meta.dirname, "support", "fake-ocu.ts");
 const root = mkdtempSync(join(tmpdir(), "pi-phone-computer-windows-"));
@@ -45,16 +44,6 @@ after(async () => {
 
     rmSync(root, { recursive: true, force: true });
 });
-
-async function eventually(check: () => boolean, what: string): Promise<void> {
-    for (const started = Date.now(); !check(); ) {
-        if (Date.now() - started > 10_000) {
-            throw new Error(`Timed out waiting for ${what}`);
-        }
-
-        await new Promise((resolve) => setTimeout(resolve, 50));
-    }
-}
 
 const LAPTOP: ComputerMachine = { id: "w1", name: "laptop-01", platform: "windows", connected: true, tools: { ocu: "1.1.2-pp.2" }, user: "Picassio" };
 
@@ -99,8 +88,6 @@ async function make(options: { sign?: string } = {}) {
 }
 
 const DEMO = { label: "Pi OCU Demo", name: "demo_app.py" };
-const start = (control: ComputerControl) =>
-    control.start({ machine: "w1", machineName: "laptop-01", conversationId: 7, session: 7, approvedBy: "owner", apps: [DEMO], follow: false, reason: "greet", minutes: 15 });
 
 test("the task: as the user, only while they are signed in, no password, never SYSTEM or elevated; at logon and on demand; on battery, with no time limit", () => {
     const register = registerCommands();
@@ -165,16 +152,16 @@ test("the bridge: 127.0.0.1 only, a new random token in a file only the user may
     assert.match(powershellOf(statusScript()), /Write-Output \('state ' \+ \(ConvertTo-Json @\{ task = \[bool\]\$task; loggedOn = \$sessions\.Count -gt 0; locked = \[bool\]\$locked; running = \[bool\]\(Alive\); crd = \$\(if \(-not \$crdProduct\) \{ 'not installed' \} elseif \(\$crdService -and \[string\]\$crdService\.Status -eq 'Running' -and \$crdConfig\) \{ 'connected' \} else \{ 'installed, not connected' \}\) \} -Compress\)\)$/);
 });
 
-test("a machine is ready, not set up, or not logged on; without a signed-in desktop the bridge cannot run, and starting says so", async () => {
+test("a machine is ready, not set up, or not logged on; sessions there need the computer-use driver, not the task", async () => {
     const { control, windows } = await make();
 
     windows.state = { task: false, loggedOn: true, locked: false, running: false };
     assert.equal(windowsStateWord(await control.windowsState("laptop-01")), "not set up");
-    await assert.rejects(control.apps("w1"), /not set up: pi-phone's task "pi-phone ocu" is not on laptop-01 \(computer_control setup with task: "install"/);
+    await assert.rejects(control.apps("w1"), /The computer-use driver is not installed on laptop-01: install it in Settings › Machines › laptop-01 › Install tools/);
 
     windows.state = { task: true, loggedOn: false, locked: false, running: false };
     assert.equal(windowsStateWord(await control.windowsState("w1")), "not logged on");
-    await assert.rejects(control.apps("w1"), /not logged on: nobody is signed in to laptop-01's desktop, so pi-phone's task \(and ocu with it\) cannot run there/);
+    assert.ok(!windows.scripts.some((each) => each.kind === "connect"), "the bridge is never asked for");
 
     windows.state = { task: true, loggedOn: true, locked: true, running: false };
     const state = await control.windowsState("w1");
@@ -185,66 +172,6 @@ test("a machine is ready, not set up, or not logged on; without a signed-in desk
     assert.throws(() => parseWindowsState("Get-ScheduledTask : Access is denied"), /did not say how it stands: Get-ScheduledTask : Access is denied/);
     // No desktop setup line on Windows: ocu runs in the desktop already.
     assert.throws(() => control.setPrepare("w1", ". ~/env.sh"), /A desktop setup line is for Linux/);
-});
-
-test("a Windows session: ocu's MCP and the sign through the bridge, over the forward, with the token; every check as on Linux; the end closes them", async () => {
-    const { control, windows, calls, lines } = await make();
-    const apps = await control.apps("w1");
-
-    assert.ok(apps.some((app) => app.name === "demo_app.py"));
-    assert.ok(apps.find((app) => app.name === "1password")?.never === "a password manager or authenticator");
-    await eventually(() => windows.open() === 0, "the listing's connection to close");
-    assert.equal(windows.forwards.closed, 1, "its forward closes after its last connection");
-
-    const session = await start(control);
-
-    assert.deepEqual(
-        windows.hellos.slice(-2).map((each) => each.run),
-        ["sign", "mcp"],
-    );
-    assert.match(String(windows.hellos.at(-2)?.text), /^Pi is using this computer until \d\d:\d\d \(pi-phone\)$/);
-    assert.equal(windows.hellos.at(-1)?.ocu, "1.1.2-pp.2");
-    assert.equal(windows.open(), 2);
-    assert.ok(windows.forwards.opened.every((port) => port === windows.port()));
-
-    const read = await control.screen(session, "Pi OCU Demo");
-
-    assert.match(read.text, /3 password text \[password\]/);
-    await control.act(session, undefined, { op: "set_value", index: 2, value: "Tuan" }, NO_ASK);
-    assert.deepEqual(calls().at(-1), { tool: "set_value", args: { app: "demo_app.py", element_index: "2", value: "Tuan" } });
-    // Pi's guards hold: plain text into a password field, and an app outside the card.
-    await assert.rejects(control.act(session, undefined, { op: "set_value", index: 3, value: "hunter2" }, NO_ASK), /password field: Pi never types a password as text/);
-    assert.throws(() => control.app(session, "1Password"), /is not in this session/);
-    assert.ok(!calls().some((each) => each.args.value === "hunter2"));
-    // What the owner types on a computer_sign_in card goes through the bridge too, into the field Pi named, and stays
-    // out of what Pi reads.
-    await control.screen(session, "Pi OCU Demo");
-    await control.fill(session, "Pi OCU Demo", [{ name: "password", index: 3, value: "owner-secret-1" }]);
-    assert.deepEqual(calls().at(-1), { tool: "set_value", args: { app: "demo_app.py", element_index: "3", value: "owner-secret-1", allow_password_input: true } });
-    assert.ok(!(await control.screen(session, "Pi OCU Demo")).text.includes("owner-secret-1"));
-    // The token reached the bridge alone: never a script, the log, or what Pi reads; nothing went through ssh's own shell.
-    assert.ok(!windows.scripts.some((each) => each.script.includes(windows.token)));
-    assert.ok(!lines.some((line) => line.includes(windows.token)));
-
-    await control.end("w1", "Pi stopped it");
-    await eventually(() => windows.open() === 0, "the session's connections to close");
-    await eventually(() => windows.forwards.closed === 2, "the session's forward to close");
-});
-
-test("Stop on the Windows sign ends the session; a wrong token is refused", async () => {
-    const stopped = await make({ sign: "stop" });
-
-    // Stop may come while ocu still starts: then start says so, and it is stopped all the same.
-    await start(stopped.control).catch((error: Error) => assert.match(error.message, /Stop was pressed on laptop-01 as the session started/));
-    await eventually(() => stopped.control.view().length === 0, "Stop to end it");
-    assert.match(stopped.control.noSession("w1"), /Stop on the computer/);
-    await eventually(() => stopped.windows.open() === 0, "its connections to close");
-
-    const wrong = await make();
-
-    wrong.windows.bridgeToken = "b".repeat(64);
-    await assert.rejects(start(wrong.control), /pi-phone's bridge on laptop-01: it refused: wrong token/);
-    assert.equal(wrong.control.view().length, 0);
 });
 
 test("Pi's setup makes or removes the task only after the owner's card, which shows what changes", async () => {

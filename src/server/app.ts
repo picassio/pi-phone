@@ -179,7 +179,7 @@ import { Para } from "./para.ts";
 import { CAPTURE_EXTENSION, ParaCapture } from "./para-capture.ts";
 import { PiSessions } from "./pi-sessions.ts";
 import { type Machine, Machines } from "./machines.ts";
-import { exportsOf, MachineTools, machineSkillsDir, RELAY_TOOL, sessionEnvOf, TOOLS_BIN, toolsOffered } from "./machine-tools.ts";
+import { cuDriverStart, exportsOf, MachineTools, machineSkillsDir, RELAY_TOOL, sessionEnvOf, TOOLS_BIN, toolsOffered } from "./machine-tools.ts";
 import {
     EXTENSION_WAIT_MS,
     type ExtensionState,
@@ -231,6 +231,9 @@ import { PhoneRequests } from "./phone-requests.ts";
 import { requestPerson } from "./requests.ts";
 import { PhoneControl } from "./phone-control.ts";
 import { ComputerControl, type ComputerControlOptions, shellWord } from "./computer-control.ts";
+import { driverBackend } from "./computer/backend.ts";
+import { DriverClients } from "./computer/driver-client.ts";
+import { openProgram } from "./computer/sign.ts";
 import { askSessionModel, chargeSession } from "./side-model.ts";
 import { OfficeCli, type OfficeCliOptions } from "./officecli.ts";
 import { isRemote, parsePlace, Places } from "./places.ts";
@@ -571,7 +574,7 @@ export interface OpenOptions {
     /** Where the release notes are (`whatsnew/<version>.md`, PP-235); tests give their own. Default: the app's. */
     whatsNewDir?: string;
     /** Computer control's machines, how it runs a script on one (PP-178) and opens a port of one (PP-179): the app's machines, ssh and forwards, unless a test gives its own. */
-    computer?: Pick<ComputerControlOptions, "machines" | "launch" | "forward" | "run" | "writeFile" | "idleEndMs" | "refreshMs">;
+    computer?: Pick<ComputerControlOptions, "machines" | "launch" | "forward" | "run" | "writeFile" | "idleEndMs" | "refreshMs" | "driver" | "open">;
     /** How Chrome Remote Desktop's scripts run on a machine (PP-263): its pi-env daemon, unless a test stands in a machine. */
     crdRun?: CrdRun;
     /** The owner token to have (`ConfigStore`): the server edition's gateway gives each person's container its own. */
@@ -934,6 +937,8 @@ export class PocketApp {
     /** Pi controls phones (`phone-control.ts`, PP-141): control sessions, the Never list, the phone's service channel. */
     readonly phoneControl: PhoneControl;
     readonly computerControl: ComputerControl;
+    /** The computer-use driver of each Windows and macOS machine (PP-691, PP-692): one each, started by its first use. */
+    readonly #drivers: DriverClients;
     /** The PARA wiki (`para.ts`). */
     readonly para: Para;
     /** The Jev models OpenRouter offers (`jev.ts`): Menu › Wiki's and Menu › Pi's browser's lists. */
@@ -1440,7 +1445,20 @@ export class PocketApp {
                 }
             }
         });
-        // Pi controls computers (PP-178): one `ocu mcp`, and the window that says so, per session, through the app's ssh.
+        // The computer-use drivers (PP-691): over each machine's pi-env connection, started from the cu-driver machine tool,
+        // which checks the driver's sha256 before every start (PP-690).
+        this.#drivers = new DriverClients({
+            connection: (id) => this.places.processConnection(id),
+            command: async (id) => {
+                const machine = this.machines.ready(id);
+
+                return { cwd: machine.remote!.home, argv: cuDriverStart(machine) };
+            },
+            name: (id) => this.machines.list().find((machine) => machine.id === id)?.name ?? id,
+            log: (line) => this.log(line),
+        });
+        // Pi controls computers (PP-178): one `ocu mcp` (Linux) or the machine's computer-use driver (Windows, macOS;
+        // PP-692), and the window that says so, per session.
         this.computerControl = new ComputerControl({
             dataDir: options.dataDir,
             gateway: this.gateway,
@@ -1457,6 +1475,8 @@ export class PocketApp {
                 })),
             launch: (id, script) =>
                 spawn("ssh", [...sshArguments(this.machines.target(this.machines.ready(id))), `sh -c ${shellWord(script)}`], { stdio: ["pipe", "pipe", "pipe"] }),
+            driver: (id) => driverBackend(this.#drivers, id),
+            open: (id, argv) => openProgram(this.places.processConnection(id), this.machines.ready(id).remote!.home, argv),
             refreshTools: async (id) => {
                 await this.machineTools.status(id);
             },
@@ -10904,6 +10924,7 @@ export class PocketApp {
             this.background.close();
             this.phoneControl.close();
             this.computerControl.close();
+            this.#drivers.close();
 
             // The Chrome relay's hosts end with pi-phone, their tokens with them (PP-636).
             for (const host of this.#relays.values()) {

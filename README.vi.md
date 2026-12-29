@@ -113,7 +113,8 @@ Mỗi dòng dẫn tới mục tương ứng trong [docs/features.md](docs/featur
 ### Máy khác và điều khiển
 - Phiên chạy trên máy khác qua SSH (Linux, macOS, Termux, Windows), cài công cụ từ ứng dụng, và tiếp tục phiên Pi hay
   Claude Code có sẵn trên máy đó. [Máy khác](docs/features.md#other-machines)
-- Pi thao tác ứng dụng trên điện thoại này, và ứng dụng desktop trên máy Linux, Windows, trong phiên điều khiển được duyệt
+- Pi thao tác ứng dụng trên điện thoại này, và ứng dụng desktop trên máy Linux, Windows, macOS (chạy nền trên Windows và
+  macOS, theo số hoặc nhãn của phần tử), trong phiên điều khiển được duyệt
   trên thẻ. [Ứng dụng điện thoại](docs/features.md#this-phones-apps), [ứng dụng desktop](docs/features.md#your-machines-apps)
 
 ### Người dùng và ứng dụng

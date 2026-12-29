@@ -65,6 +65,30 @@ test("the window's elements become targets by role, on Linux and on Windows (PP-
     assert.deepEqual(Object.keys(windows.targets.CLICK), ["1", "2", "3", "4", "5"]);
     assert.equal(windows.scroller, 5);
     assert.match((computerQuestions(windows, "goal", {}, false).click_target!.criteria as Record<string, string>)["4"]!, /check box Match case \(checked\)/);
+
+    // The computer-use driver's reads (PP-692): macOS's roles, one word each.
+    const driver = computerSpace(
+        parseOutline(
+            [
+                "App=Notepad (pid 4242)",
+                'Window: "Untitled - Notepad", App: Notepad.',
+                "Window id: 1",
+                "\t1 TextArea Text editor Value: notes States: focused Frame: {x: 0, y: 40, width: 800, height: 500}",
+                "\t2 Button Save Frame: {x: 700, y: 0, width: 80, height: 30}",
+                "\t3 TextField Password [password] Frame: {x: 0, y: 560, width: 300, height: 30}",
+                "\t4 StaticText Ln 1, Col 1 Frame: {x: 0, y: 590, width: 100, height: 20}",
+                "\t5 Group Status Frame: {x: 0, y: 590, width: 800, height: 20}",
+                "\t6 CheckBox Word wrap States: checked Frame: {x: 320, y: 560, width: 120, height: 30}",
+                "\t7 List Files Frame: {x: 0, y: 40, width: 200, height: 500}",
+                "\t8 Button Print States: disabled Frame: {x: 600, y: 0, width: 80, height: 30}",
+            ].join("\n"),
+        ),
+    );
+
+    assert.deepEqual(Object.keys(driver.targets.SET_VALUE), ["1", "3"], "the text area and the password field");
+    assert.deepEqual(Object.keys(driver.targets.CLICK), ["1", "2", "3", "4", "6"], "no Group, no List, nothing disabled");
+    assert.equal(driver.scroller, 7);
+    assert.deepEqual(driver.elements.find((each) => each.index === "3"), { index: "3", role: "textfield", label: "TextField Password [password]", operations: ["SET_VALUE", "CLICK"] });
 });
 
 /** A decider that answers each step from a script, and keeps what it was given. */
@@ -102,13 +126,13 @@ function demoWindow(options: { staleOnce?: boolean } = {}) {
 
                 acted.push(action);
 
-                if (action.op === "set_value" && action.index === 2) {
-                    name = action.value;
-                } else if (action.op === "click" && action.index === 4) {
+                if (action.op === "type" && action.index === 2) {
+                    name = action.text;
+                } else if (action.op === "press" && action.index === 4) {
                     greeting = `Hello ${name}`;
                 }
 
-                return { did: action.op === "set_value" ? `Set [${action.index}] to ${action.secret === undefined ? JSON.stringify(action.value) : `[secret ${action.secret}]`}.` : `Did ${action.op}.`, text: linux(name, greeting) };
+                return { did: action.op === "type" ? `Set [${action.index}] to ${action.secret === undefined ? JSON.stringify(action.text) : `[secret ${action.secret}]`}.` : `Did ${action.op}.`, text: linux(name, greeting) };
             },
             wait: async () => {},
         },
@@ -129,11 +153,11 @@ test("a run fills a field with a supplied value, clicks, and ends done when the 
 
     assert.equal(result.status, "done");
     // The first set_value met a window that changed: read again, decided again, then done.
-    assert.deepEqual(demo.acted, [{ op: "set_value", index: 2, value: "Ada" }, { op: "click", index: 4 }]);
+    assert.deepEqual(demo.acted, [{ op: "type", index: 2, text: "Ada", replace: true }, { op: "press", index: 4 }]);
     assert.equal(result.decisions, 4);
     assert.deepEqual(
         result.steps.map((each) => each.did),
-        ['Set [2] to "Ada"', "Did click"],
+        ['Set [2] to "Ada"', "Did press"],
     );
     assert.match(result.window, /label Hello Ada/);
     // The run model was offered the window's operations, keys among them, and the supplied value by name.
@@ -163,9 +187,9 @@ test("a secret goes into the field by name: the run model never gets its value, 
             act: async (action) => {
                 acted.push(action);
 
-                if (action.op === "set_value") {
+                if (action.op === "type") {
                     // A window that echoes it in a plain field.
-                    shown = action.value;
+                    shown = action.text;
                 }
 
                 return { did: `Did ${action.op}.`, text: linux(shown) };
@@ -177,7 +201,7 @@ test("a secret goes into the field by name: the run model never gets its value, 
     );
 
     assert.equal(result.status, "done");
-    assert.deepEqual(acted, [{ op: "set_value", index: 3, value: "hunter2-very-secret", secret: "password" }, { op: "press_key", key: "Return" }]);
+    assert.deepEqual(acted, [{ op: "type", index: 3, text: "hunter2-very-secret", replace: true, secret: "password" }, { op: "key", key: "Return" }]);
     assert.equal(decider.seen.some((each) => each.includes("hunter2")), false, "never sent to the run model");
     assert.match(decider.seen[0]!, /password: a secret \(its value is never shown\)/);
     assert.match(decider.seen[1]!, /\[secret password\]/);

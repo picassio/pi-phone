@@ -19,12 +19,13 @@
 import { arr, bool, int, num, obj, opt, str, union } from "@earendil-works/pi-schema";
 import { literal, record } from "../tool-schema.ts";
 import { defineExtension, defineTool, section } from "@earendil-works/pi-durable";
-import type { ComputerApp, ComputerSession } from "../computer-control.ts";
-import { MINUTES } from "../computer-control.ts";
+import type { ComputerAction, ComputerApp, ComputerSession } from "../computer-control.ts";
+import { ComputerLocked, engineOf, MINUTES } from "../computer-control.ts";
 import { runOnComputer } from "../computer-run.ts";
 import { approveFor } from "../risky.ts";
 import { runModelFor } from "../run-model-card.ts";
-import { lockedNote } from "../computer-windows.ts";
+import { lockedNote, unlockAdvice } from "../computer-windows.ts";
+import { CU_DRIVER_TOOL } from "../machine-tools.ts";
 import { report, runDecider } from "../browser/run.ts";
 import { ChromeRemoteDesktop, CRD_HEADLESS, crdConnected, crdWord, installPlan, removePlan } from "../crd.ts";
 import type { DesktopApp } from "../computer-outline.ts";
@@ -46,7 +47,7 @@ export const SIGN_IN_LABELS = { username: "Username", password: "Password", code
 export const signInSecret = (machineName: string, app: string) => `LOGIN_${`${machineName}_${app}`.toUpperCase().replace(/[^A-Z0-9]+/g, "_").replace(/^_+|_+$/g, "")}`;
 
 /** In every prompt while the module is on. */
-export const COMPUTER = `Computer control: you can see and operate desktop apps on the owner's machines (Linux, and Windows with pi-phone's task: computer_control status says), in a control session the owner approves on a card. computer_control start names the machine, the apps (as computer_control status or the card's error lists them: their window titles or names) and the minutes you need (5 to 60; ask again with a new card for more); only those apps may be read or touched, so ask with a new card for another, or with follow: true when the work opens other apps (a dialog of another program). Then computer_screen reads an app's window as numbered elements (with States: checked, focused, disabled and the like when they hold), computer_act clicks, sets values, types, presses keys and scrolls, and answers with the window after it (use the newest numbers), and computer_screenshot shows the window as a picture. computer_run carries out one concrete goal in an app on its own, a step at a time (a goal, every text to put in values, a secret as { secret: NAME }), as browser_run does in Pi's browser: faster and cheaper than driving each step yourself; when it stops (needs_value, blocked, stuck_loop, unverified_done), read why and go on yourself or run again. Act on elements by their index: clicking a point needs the real-mouse mode, not on yet. When an action says the window changed since it was read, nothing was done: read it again and use the new numbers. A Covered: line means other windows are on top of parts of it, which are black in its picture; with the whole window covered or minimised there is no picture. Never type a password or a one-time code as text: fill a password field ([password] in the outline) with set_value or type_text and secret: "NAME" (one of the owner's saved secrets you may use, secrets_list), whose value goes into the field and never to you; otherwise call computer_sign_in with the fields' numbers (username, password, code): the owner types them on a card, they go straight into the window, and you read [password for <app>] and the like in their place. Never ask for a password or a code in the chat. pi-phone itself, banking and payment apps, password managers and the owner's Never list are never read or controlled. While the owner has taken the computer over (the panel's Take over), wait until they hand it back. Ask the owner before anything that pays, sends, books, or deletes. Stop the session with computer_control stop as soon as you are done; it also ends shortly after your turn ends. A window on the machine shows that you are using it, with Stop. Say plainly what you read or did, and what you could not.`;
+export const COMPUTER = `Computer control: you can see and operate desktop apps on the owner's machines (Linux, Windows, macOS: computer_control status says), in a control session the owner approves on a card. computer_control start names the machine, the apps (as computer_control status or the card's error lists them: their window titles or names) and the minutes you need (5 to 60; ask again with a new card for more); only those apps may be read or touched, so ask with a new card for another, or with follow: true when the work opens other apps (a dialog of another program). Then computer_screen reads an app's window as numbered elements (with States: checked, focused, disabled and the like when they hold), computer_act presses, types, presses keys and scrolls (an element by its number, or its label and role), and answers with the window after it (use the newest numbers), and computer_screenshot shows the window as a picture. computer_run carries out one concrete goal in an app on its own, a step at a time (a goal, every text to put in values, a secret as { secret: NAME }), as browser_run does in Pi's browser: faster and cheaper than driving each step yourself; when it stops (needs_value, blocked, stuck_loop, unverified_done), read why and go on yourself or run again. Clicks need the real-mouse mode (real_mouse on start). When an action says the window changed since it was read, nothing was done: read it again. An app in front is refused (someone uses it); a locked screen is read, not acted on. Never type a password or a one-time code as text: fill a password field ([password] in the outline) with type and secret: "NAME" (one of the owner's saved secrets you may use, secrets_list), whose value goes into the field and never to you; otherwise call computer_sign_in with the fields' numbers (username, password, code): the owner types them on a card, they go straight into the window, and you read [password for <app>] and the like in their place. Never ask for a password or a code in the chat. pi-phone itself, banking and payment apps, password managers and the owner's Never list are never read or controlled. While the owner has taken the computer over (the panel's Take over), wait until they hand it back. Ask the owner before anything that pays, sends, books, or deletes. Stop the session with computer_control stop as soon as you are done; it also ends shortly after your turn ends. A window on the machine shows that you are using it, with Stop. Say plainly what you read or did, and what you could not.`;
 
 export default function createComputer(host: PocketHost) {
     const control = host.computer;
@@ -91,7 +92,7 @@ export default function createComputer(host: PocketHost) {
     const footer = (session: ComputerSession) => `(Computer control on ${session.machineName}: ${left(session)}.)`;
 
     /** An app of the machine's list by window title or name: exact, else the one that contains it. */
-    const findApp = (apps: readonly DesktopApp[], wanted: string): DesktopApp | DesktopApp[] => {
+    const findApp = <T extends DesktopApp>(apps: readonly T[], wanted: string): T | T[] => {
         const name = wanted.trim().toLowerCase();
         const exact = apps.find((each) => each.name.toLowerCase() === name) ?? apps.find((each) => each.window.toLowerCase() === name) ?? apps.find((each) => each.id.toLowerCase() === name);
 
@@ -112,6 +113,23 @@ export default function createComputer(host: PocketHost) {
 
     /** How Chrome Remote Desktop stands on a Windows machine, in words, or why that is unknown. */
     const crdLine = (id: string) => host.machineTools.crd.status(id).then(crdWord, (error: unknown) => `unknown (${message(error)})`);
+
+    /** How the owner unlocks a machine's locked screen (on Windows, Chrome Remote Desktop from their phone, PP-263). */
+    const unlocking = async (id: string, name: string, full: boolean): Promise<string> => {
+        const windows = host.machineStore.list().find((each) => each.id === id)?.remote?.platform === "windows";
+        const crd = windows ? await host.machineTools.crd.status(id).then(crdWord, () => undefined) : undefined;
+
+        if (crd === undefined) {
+            return full ? `${name}'s screen is locked: Pi reads windows, but clicks and keys wait until the owner unlocks it.` : `Ask the owner to unlock ${name}.`;
+        }
+
+        return full ? `${name}'s ${lockedNote(name, crd)}.` : `${unlockAdvice(name, crd)}.`;
+    };
+    const lockedLine = (id: string, name: string) => unlocking(id, name, true);
+
+    /** An error in Pi's words: a locked screen with how the owner unlocks it. */
+    const said = async (error: unknown, session?: ComputerSession): Promise<string> =>
+        error instanceof ComputerLocked ? `${error.message} ${await unlocking(error.machine, session?.machineName ?? error.machine, false)}` : message(error);
 
     /**
      * `computer_control setup` with crd (PP-263): the owner's card first, each time. Install and remove show what changes
@@ -195,12 +213,12 @@ export default function createComputer(host: PocketHost) {
     const controlTool = defineTool({
         name: "computer_control",
         description:
-            "Start, stop, or check a computer control session: Pi reads and operates desktop apps on one of the owner's machines (Linux and Windows) through Computer use (ocu, a machine tool). " +
+            "Start, stop, or check a computer control session: Pi reads and operates desktop apps on one of the owner's machines, through machine tools: ocu on Linux, the computer-use driver on Windows and macOS. " +
             "start shows the owner one card with the machine, the apps (their window titles or names, as status lists them) and the minutes you need (5 to 60; for more, ask again); on Approve, a window on the machine says Pi is using it, with Stop. " +
-            "Only those apps may be read or touched; another needs a new card, unless you ask with follow: true, which lets an app the named ones open while you act in them join (one step). pi-phone itself, banking and payment apps, password managers and the owner's Never list are refused either way. " +
-            "status: each machine's state and its apps (with machine). setup: the shell line run on a machine before ocu starts, for its desktop (e.g. a virtual desktop's environment script), as the owner may set it in Menu › Computer control; a new line waits for the owner to approve it on a card. " +
-            "On Windows, ocu runs in the owner's signed-in desktop through pi-phone's task (a per-user scheduled task and a bridge on 127.0.0.1): setup with task: install makes it, task: remove removes it, each after the owner approves a card that shows what changes. " +
-            "ocu cannot pass Windows' lock screen; Chrome Remote Desktop (Google's host, a service) can, from the owner's phone: setup with crd: install installs it, crd: connect shows the owner a card where they paste Google's code and choose a PIN (you never see either), crd: remove removes it, each on a card. " +
+            "real_mouse: true also asks for clicks, which the person there may notice. " +
+            "Only those apps may be read or touched; another needs a new card, unless you ask with follow: true, which lets an app the named ones open while you act in them join (one step). pi-phone itself, banking and payment apps, password managers, administrators' apps and the owner's Never list are refused either way. " +
+            "status: each machine's state and its apps (with machine). setup: the shell line run on a Linux machine before ocu starts, for its desktop (e.g. a virtual desktop's environment script), as the owner may set it in Menu › Computer control; a new line waits for the owner to approve it on a card. task: remove takes pi-phone's old ocu task off a Windows machine, on a card. " +
+            "A locked Windows screen is read but not acted on; Chrome Remote Desktop (Google's host) unlocks it from the owner's phone: setup with crd: install installs it, crd: connect shows the owner a card where they paste Google's code and choose a PIN (you never see either), crd: remove removes it, each on a card. " +
             "It ends at its time, on Stop (on the machine, in the panel or the menu), with stop, or shortly after your turn ends. Owner only.",
         parameters: obj({
             action: union([literal("start"), literal("stop"), literal("status"), literal("setup")]),
@@ -208,9 +226,10 @@ export default function createComputer(host: PocketHost) {
             apps: opt(arr(str(), { description: "start: the apps, by window title or name as status lists them" })),
             minutes: opt(int({ minimum: MINUTES.min, maximum: MINUTES.max, description: `start: how long you need, ${MINUTES.min} to ${MINUTES.max}` })),
             follow: opt(bool({ description: "start: also the apps the named ones open while you act in them (default false)" })),
+            real_mouse: opt(bool({ description: "start: also clicks the person at the computer may notice (default false)" })),
             reason: opt(str({ description: "start and setup: what you will do, in a sentence: shown on the card" })),
             prepare: opt(str({ description: "setup: one shell line run before ocu starts (empty: none)" })),
-            task: opt(union([literal("install"), literal("remove")], { description: "setup on Windows: make or remove pi-phone's task there" })),
+            task: opt(literal("remove", { description: "setup on Windows: remove pi-phone's old ocu task there" })),
             crd: opt(union([literal("install"), literal("connect"), literal("remove")], { description: "setup on Windows: install, connect (to the owner's Google account) or remove Chrome Remote Desktop there" })),
         }, { open: true }),
         execute: async (args, api, context) => {
@@ -226,15 +245,21 @@ export default function createComputer(host: PocketHost) {
                 if (args.action === "status") {
                     const lines = await Promise.all(
                         control.machinesView().map(async (each) => {
+                            const crd = each.platform === "windows" ? `; Chrome Remote Desktop: ${await crdLine(each.id)}` : "";
                             const state = !each.connected
                                 ? "not connected"
-                                : each.platform !== "linux" && each.platform !== "windows"
+                                : each.engine === null
                                   ? `${each.platform ?? "unknown system"}: not yet`
-                                  : each.ocu === null
-                                    ? `ocu not installed (Settings › Machines › Install tools)${each.platform === "windows" ? `; Chrome Remote Desktop: ${await crdLine(each.id)}` : ""}`
-                                    : each.platform === "windows"
-                                      ? `Windows, ocu ${each.ocu}, ${await control.windowsState(each.id).then((found) => `${control.describeWindows(control.machine(each.id), found)}; Chrome Remote Desktop: ${found.crd}`, (error: unknown) => `its state unknown: ${message(error)}`)}`
-                                      : `ocu ${each.ocu}${each.prepare === "" ? "" : `, desktop setup: ${each.prepare}`}`;
+                                  : each.engine === "ocu"
+                                    ? each.ocu === null
+                                        ? "ocu not installed (Settings › Machines › Install tools)"
+                                        : `ocu ${each.ocu}${each.prepare === "" ? "" : `, desktop setup: ${each.prepare}`}`
+                                    : !each.ready
+                                      ? `${each.driver === null ? "computer-use driver not installed" : `computer-use driver ${each.driver}, not ${CU_DRIVER_TOOL.version}`} (Settings › Machines › Install tools)${crd}`
+                                      : await control.driverState(each.id).then(
+                                            async (found) => `${found.line}${crd}${found.locked ? `. ${await unlocking(each.id, each.name, false)}` : ""}`,
+                                            (error: unknown) => `its state unknown: ${message(error)}${crd}`,
+                                        );
                             const session = each.session === null ? "" : `; session #${each.session.session} controls it until ${clockText(each.session.until)}`;
 
                             return `- ${each.name}: ${state}${session}`;
@@ -245,7 +270,14 @@ export default function createComputer(host: PocketHost) {
                         const found = await control.ready(args.machine);
                         const apps = await control.apps(found.id);
 
-                        lines.push(`Apps with a window on ${found.name}: ${apps.filter((each) => each.running).map((each) => `${each.window || each.name} (${each.name})${each.never === null ? "" : ` - never: ${each.never}`}`).join(", ") || "none"}.`);
+                        lines.push(
+                            `Apps with a window on ${found.name}: ${
+                                apps
+                                    .filter((each) => each.running)
+                                    .map((each) => `${each.window || each.name} (${each.name})${each.never === null ? "" : ` - never: ${each.never}`}${each.inFront === true ? " - in front: someone uses it" : ""}`)
+                                    .join(", ") || "none"
+                            }.`,
+                        );
                     }
 
                     return reply(lines.join("\n") || "No machines: add one in Settings › Machines.");
@@ -344,8 +376,8 @@ export default function createComputer(host: PocketHost) {
                     available = await control.apps(found.id);
                 } catch (error) {
                     return reply(
-                        found.platform === "windows"
-                            ? `ocu could not read ${found.name}'s desktop: ${message(error)}`
+                        engineOf(found.platform) === "driver"
+                            ? `The computer-use driver could not read ${found.name}'s desktop: ${message(error)}`
                             : `ocu could not read ${found.name}'s desktop: ${message(error)}\nIt needs a signed-in (or virtual) desktop session there. If its desktop needs its environment set first, the owner sets that line in Menu › Computer control (or you, with computer_control setup).`,
                         true,
                     );
@@ -365,7 +397,8 @@ export default function createComputer(host: PocketHost) {
                         );
                     }
 
-                    const never = control.neverReason(app);
+                    // The Never list, or an app the driver keeps away from (an administrator's).
+                    const never = app.never ?? control.neverReason(app);
 
                     if (never !== undefined) {
                         return reply(`${app.window || app.name} (${app.name}) is ${never}: Pi never reads or controls it.`, true);
@@ -377,6 +410,8 @@ export default function createComputer(host: PocketHost) {
                 }
 
                 const follow = args.follow === true;
+                const realMouse = args.real_mouse === true;
+                const engine = engineOf(found.platform);
                 const answer = await host.approvals.request(
                     {
                         id: `computer_control-${String(api.conversationId)}-${String(api.callId)}`,
@@ -384,17 +419,19 @@ export default function createComputer(host: PocketHost) {
                         taskId: api.taskId as never,
                         ...(api.callId === undefined ? {} : { callId: api.callId }),
                         tool: "computer_control",
-                        subject: `Control ${found.name} for ${minutes} min: ${apps.map((each) => each.label).join(", ")}${follow ? ", and the apps these open" : ""}`,
+                        subject: `Control ${found.name} for ${minutes} min: ${apps.map((each) => each.label).join(", ")}${follow ? ", and the apps these open" : ""}${realMouse ? "; clicks you may notice too" : ""}`,
                         reason: args.reason ?? "",
                         form: {
                             type: "computer",
                             machine: found.id,
                             machineName: found.name,
                             platform: found.platform ?? "",
-                            ocu: found.tools?.ocu ?? "",
+                            ocu: engine === "ocu" ? (found.tools?.ocu ?? "") : "",
+                            driver: engine === "driver" ? (found.tools?.[CU_DRIVER_TOOL.id] ?? "") : "",
                             apps,
                             minutes,
                             follow,
+                            realMouse,
                         },
                         createdAt: Date.now(),
                     },
@@ -413,17 +450,18 @@ export default function createComputer(host: PocketHost) {
                     approvedBy: host.requesterOf(conversationId as never) ?? "",
                     apps,
                     follow,
+                    ...(realMouse ? { realMouse } : {}),
                     reason: args.reason ?? "",
                     minutes,
                 });
 
-                // A locked Windows screen takes no clicks or keys (PP-263): Pi hears how the owner can unlock it.
-                const locked = found.platform === "windows" ? await control.windowsState(found.id) : undefined;
+                // A locked screen takes no clicks or keys (PP-263): Pi hears how the owner can unlock it.
+                const locked = engine === "driver" && (await control.locked(found.id)) ? await lockedLine(found.id, found.name) : "";
 
                 // Its screen tools, offered from Pi's next call when they load with tool_search (PP-276).
                 return {
                     ...reply(
-                    `Computer control is on for ${minutes} minutes (until ${clockText(session.until)}) on ${found.name}: ${apps.map((each) => `${each.label} (${each.name})`).join(", ")}${follow ? ", and apps these open while you act in them" : ""}. A window there shows it, with Stop. Read a window with computer_screen.${locked?.locked === true ? ` Note: ${found.name}'s ${lockedNote(found.name, locked.crd)}.` : ""}`,
+                    `Computer control is on for ${minutes} minutes (until ${clockText(session.until)}) on ${found.name}: ${apps.map((each) => `${each.label} (${each.name})`).join(", ")}${follow ? ", and apps these open while you act in them" : ""}. ${realMouse ? "Clicks are allowed (the real-mouse mode). " : ""}A window there shows it, with Stop. Read a window with computer_screen.${locked === "" ? "" : ` Note: ${locked}`}`,
                     ),
                     control: { addTools: [...COMPUTER_TOOLS] },
                 };
@@ -433,21 +471,26 @@ export default function createComputer(host: PocketHost) {
         },
     });
 
+    const windowParam = opt(str({ description: "Windows and macOS: one of the app's windows, by its number or part of its title (Other windows: lists them); default its main window" }));
+
     const screenTool = defineTool({
         name: "computer_screen",
         description:
-            "Read an app's window in a computer control session: its elements numbered ([5] push button Greet Frame: {x, y, width, height} in the window), values, password fields marked [password], their states (States: checked, selected, expanded, collapsed, focused, disabled, readonly, secure), the element in focus, and the session's time left. " +
+            "Read an app's window in a computer control session: its elements numbered ([5] Button Greet, or push button Greet on Linux; Frame: {x, y, width, height} in the window), values, password fields marked [password], their states (States: checked, selected, expanded, collapsed, focused, disabled, readonly, secure), the element in focus, and the session's time left. " +
+            "A number names the same element for the session (Windows, macOS) or until the next read (Linux). Other windows: lists the app's other windows; Screen locked and In front say why actions wait. " +
             "Covered: [{x, y, width, height}] lists the parts other windows cover (black in its picture); Screenshot omitted says why it has none. Apps outside the session are not read. full: the whole text of long fields.",
-        parameters: obj({ machine, app: appParam, full: opt(bool({ description: "The whole text of long fields (default: 500 characters each)" })) }, { open: true }),
+        parameters: obj({ machine, app: appParam, window: windowParam, full: opt(bool({ description: "The whole text of long fields (default: 500 characters each), and more elements" })) }, { open: true }),
         execute: async (args, api) => {
+            let session: ComputerSession | undefined;
+
             try {
-                const session = sessionOf(api.conversationId, args.machine);
-                const { text } = await control.screen(session, args.app, args.full === true);
+                session = sessionOf(api.conversationId, args.machine);
+                const { text } = await control.screen(session, args.app, args.full === true, args.window);
 
                 // What the window shows reaches Pi fenced as data (PP-204, S5.2); an error can quote it too.
                 return reply(`${fencedScreen(text)}\n${footer(session)}`);
             } catch (error) {
-                return reply(fencedScreen(message(error)), true);
+                return reply(fencedScreen(await said(error, session)), true);
             }
         },
     });
@@ -455,142 +498,103 @@ export default function createComputer(host: PocketHost) {
     const actTool = defineTool({
         name: "computer_act",
         description:
-            "Act in an app's window in a computer control session, then answer with the window after it (use its numbers next). " +
-            "click / double_click / right_click: an element by index (from the newest computer_screen); a point x, y in the window's picture needs the real-mouse mode, which is not on yet. " +
-            "If the window changed since it was read (that element is no longer there, or the window was replaced), nothing is done: read it again with computer_screen. " +
-            "set_value: value into the element index (a text field, a slider): prefer it to typing. type_text: text into the field in focus. " +
-            "Either takes secret: \"NAME\" (one of the owner's saved secrets, secrets_list) instead of value or text: its value goes into the field and never to you; a password field takes only that. " +
-            "press_key: key, like Return, Tab, Escape, ctrl+a, Down. " +
-            "scroll: the element index, direction up, down, left or right, pages. secondary_action: the element's action name (from its Secondary Actions). wait: seconds (default 2, at most 10). " +
-            "Never type a password as text: a saved secret by name, or the owner types it on a card (computer_sign_in). Only in the session's apps.",
+            "Act in an app's window in a computer control session, then answer with the window after it (use its numbers next); on Windows and macOS also with what changed around it (the app in front, the keyboard, the pointer). " +
+            "Name the element by index (from the newest computer_screen) or by label and role (the same label wins over one that starts with it, over one that holds it; several that fit come back numbered, nothing done). " +
+            'press: the element (a button, link, check box, tab, row, menu item), in the background; menu: a menu bar\'s item by its path ("File > Save"); choose: the item to take of the menu the press opens; context_menu: its context menu (menu and choose on Windows and macOS). ' +
+            'type: text into the element (replace: true puts it in place of what is there) or the field in focus; secret: "NAME" (one of the owner\'s saved secrets, secrets_list) instead of text: its value goes into the field and never to you; a password field takes only that. ' +
+            "key: a key or chord (return, tab, escape, ctrl+a, down), count times. scroll: the element (or the window) up, down, left or right, pages. " +
+            "click: an element, or a point x, y in the window's picture; button, count (2: a double click). Only with the real-mouse mode: prefer press. wait: seconds (default 2, at most 10). " +
+            "If the window changed since it was read, nothing is done: read it again with computer_screen. Never type a password as text: a saved secret by name, or the owner types it on a card (computer_sign_in). Only in the session's apps.",
         parameters: obj({
-            action: union([
-                literal("click"),
-                literal("double_click"),
-                literal("right_click"),
-                literal("set_value"),
-                literal("type_text"),
-                literal("press_key"),
-                literal("scroll"),
-                literal("secondary_action"),
-                literal("wait"),
-            ]),
+            action: union([literal("press"), literal("type"), literal("key"), literal("scroll"), literal("click"), literal("wait")]),
             machine,
             app: appParam,
+            window: windowParam,
             index: opt(int({ minimum: 0, description: "An element's number from the newest computer_screen" })),
-            x: opt(num({ description: "A point in the window's picture, in pixels from the left (needs the real-mouse mode, not on yet)" })),
-            y: opt(num({ description: "A point in the window's picture, in pixels from the top (needs the real-mouse mode, not on yet)" })),
-            value: opt(str({ description: "set_value: the value" })),
-            text: opt(str({ description: "type_text: the text" })),
-            secret: opt(str({ description: "set_value / type_text: a saved secret's name (secrets_list), filled in instead of value or text" })),
-            key: opt(str({ description: "press_key: the key or chord" })),
+            label: opt(str({ description: "An element by the label it shows, instead of index" })),
+            role: opt(str({ description: "With label: its role as computer_screen shows it (Button, TextField, MenuItem; push button, entry on Linux)" })),
+            menu: opt(str({ description: 'press: a menu bar\'s item by its path, "File > Save", instead of an element' })),
+            choose: opt(str({ description: 'press: the item to take of the menu it opens, "Green" or "Font > Bold"' })),
+            context_menu: opt(bool({ description: "press: open the element's context menu instead of pressing it" })),
+            text: opt(str({ description: "type: the text" })),
+            replace: opt(bool({ description: "type: in place of the element's text (default: added to it)" })),
+            secret: opt(str({ description: "type: a saved secret's name (secrets_list), typed instead of text" })),
+            key: opt(str({ description: "key: the key or chord, modifiers first" })),
+            count: opt(int({ minimum: 1, maximum: 100, description: "key: how often; click: 2 for a double click" })),
             direction: opt(union([literal("up"), literal("down"), literal("left"), literal("right")])),
             pages: opt(num({ minimum: 0.1, maximum: 10, description: "scroll: how many pages (default 1)" })),
-            name: opt(str({ description: "secondary_action: the action's name" })),
+            x: opt(num({ description: "click: a point in the window's picture, in pixels from the left" })),
+            y: opt(num({ description: "click: a point in the window's picture, in pixels from the top" })),
+            button: opt(union([literal("left"), literal("right")])),
             seconds: opt(num({ minimum: 0, maximum: 10, description: "wait: how long" })),
         }, { open: true }),
         execute: async (args, api, context) => {
+            let session: ComputerSession | undefined;
+
             try {
-                const session = sessionOf(api.conversationId, args.machine);
-                // A click or key that may pay, send, book or delete: the owner's card first (PP-455).
+                session = sessionOf(api.conversationId, args.machine);
+                // A press, click or key that may pay, send, book or delete: the owner's card first (PP-455).
                 const ask = { tool: "computer_act", approve: approveFor(host, api, context) };
 
                 if (args.action === "wait") {
                     await pause(Math.max(0, Math.min(10, args.seconds ?? 2)) * 1000);
-                    const { text } = await control.screen(session, args.app);
+                    const { text } = await control.screen(session, args.app, false, args.window);
 
                     return reply(`${fencedScreen(`Waited.\n\n${text}`)}\n${footer(session)}`);
                 }
 
-                const needIndex = (what: string): number => {
-                    if (args.index === undefined) {
-                        throw new Error(`${what} needs index, an element's number from the newest computer_screen.`);
-                    }
-
-                    return args.index;
-                };
-                let done: Awaited<ReturnType<typeof control.act>>;
-                /** A saved secret by name, for set_value and type_text: its value, never shown. The secrets module checked first. */
-                const secretValue = (given: string | undefined): { value: string; secret: string } | { error: string } => {
-                    const name = args.secret!;
-
-                    if (given !== undefined) {
-                        return { error: `Give ${args.action === "set_value" ? "value" : "text"}, or a saved secret's name (secret), not both.` };
-                    }
-
-                    const value = host.secrets.value(name);
-
-                    if (value === undefined) {
-                        return { error: `There is no secret ${name}: secrets_list says which you may use.` };
-                    }
-
-                    host.secrets.used([name]);
-
-                    return { value, secret: name };
-                };
-
-                if (args.secret !== undefined && args.action !== "set_value" && args.action !== "type_text") {
-                    return reply("secret goes with set_value or type_text.", true);
+                if (args.secret !== undefined && args.action !== "type") {
+                    return reply("secret goes with type.", true);
                 }
 
+                const aim = { ...(args.index === undefined ? {} : { index: args.index }), ...(args.label === undefined ? {} : { label: args.label }), ...(args.role === undefined ? {} : { role: args.role }) };
+                let action: ComputerAction;
+
                 switch (args.action) {
-                    case "click":
-                    case "double_click":
-                    case "right_click":
-                        done = await control.act(session, args.app, {
-                            op: "click",
-                            ...(args.index === undefined ? { x: args.x, y: args.y } : { index: args.index }),
-                            ...(args.action === "double_click" ? { count: 2 } : {}),
-                            ...(args.action === "right_click" ? { button: "right" as const } : {}),
-                        }, ask);
+                    case "press":
+                        action = {
+                            op: "press",
+                            ...aim,
+                            ...(args.menu === undefined ? {} : { menu: args.menu }),
+                            ...(args.choose === undefined ? {} : { choose: args.choose }),
+                            ...(args.context_menu === true ? { contextMenu: true } : {}),
+                        };
                         break;
 
-                    case "set_value": {
-                        if (args.secret !== undefined) {
-                            const found = secretValue(args.value);
+                    case "type": {
+                        const replace = args.replace === true ? { replace: true } : {};
 
-                            if ("error" in found) {
-                                return reply(found.error, true);
+                        if (args.secret !== undefined) {
+                            if (args.text !== undefined) {
+                                return reply("Give text, or a saved secret's name (secret), not both.", true);
                             }
 
-                            done = await control.act(session, args.app, { op: "set_value", index: needIndex("set_value"), value: found.value, secret: found.secret }, ask);
-                            break;
-                        }
+                            // A saved secret by name: its value, never shown. The secrets module checked the call first.
+                            const value = host.secrets.value(args.secret);
 
-                        if (args.value === undefined) {
-                            return reply("set_value needs value (or secret, a saved secret's name).", true);
-                        }
-
-                        done = await control.act(session, args.app, { op: "set_value", index: needIndex("set_value"), value: args.value }, ask);
-                        break;
-                    }
-
-                    case "type_text": {
-                        if (args.secret !== undefined) {
-                            const found = secretValue(args.text);
-
-                            if ("error" in found) {
-                                return reply(found.error, true);
+                            if (value === undefined) {
+                                return reply(`There is no secret ${args.secret}: secrets_list says which you may use.`, true);
                             }
 
-                            done = await control.act(session, args.app, { op: "type_text", text: found.value, secret: found.secret }, ask);
+                            host.secrets.used([args.secret]);
+                            action = { op: "type", ...aim, text: value, secret: args.secret, ...replace };
                             break;
                         }
 
                         if (args.text === undefined) {
-                            return reply("type_text needs text (or secret, a saved secret's name).", true);
+                            return reply("type needs text (or secret, a saved secret's name).", true);
                         }
 
-                        done = await control.act(session, args.app, { op: "type_text", text: args.text }, ask);
+                        action = { op: "type", ...aim, text: args.text, ...replace };
                         break;
                     }
 
-                    case "press_key":
+                    case "key":
                         if (args.key === undefined || args.key.trim() === "") {
-                            return reply("press_key needs key, like Return, Tab or ctrl+a.", true);
+                            return reply("key needs key, like return, tab or ctrl+a.", true);
                         }
 
-                        done = await control.act(session, args.app, { op: "press_key", key: args.key.trim() }, ask);
+                        action = { op: "key", ...aim, key: args.key.trim(), ...(args.count === undefined ? {} : { count: args.count }) };
                         break;
 
                     case "scroll":
@@ -598,24 +602,28 @@ export default function createComputer(host: PocketHost) {
                             return reply("scroll needs a direction: up, down, left, or right.", true);
                         }
 
-                        done = await control.act(session, args.app, { op: "scroll", index: needIndex("scroll"), direction: args.direction, ...(args.pages === undefined ? {} : { pages: args.pages }) }, ask);
+                        action = { op: "scroll", ...aim, direction: args.direction, ...(args.pages === undefined ? {} : { pages: args.pages }) };
                         break;
 
-                    case "secondary_action":
-                        if (args.name === undefined) {
-                            return reply("secondary_action needs name, one of the element's Secondary Actions.", true);
-                        }
-
-                        done = await control.act(session, args.app, { op: "secondary_action", index: needIndex("secondary_action"), name: args.name }, ask);
+                    case "click":
+                        action = {
+                            op: "click",
+                            ...aim,
+                            ...(args.x === undefined ? {} : { x: args.x }),
+                            ...(args.y === undefined ? {} : { y: args.y }),
+                            ...(args.button === undefined ? {} : { button: args.button }),
+                            ...(args.count === undefined ? {} : { count: args.count }),
+                        };
                         break;
                 }
 
+                const done = await control.act(session, args.app, action, ask, args.window);
                 const joined = done.joined.length === 0 ? "" : `\n${done.joined.map((each) => `${each.label} (${each.name})`).join(", ")} opened from it and joined the session.`;
 
                 // What Pi did names the element by the window's words: inside the fence, with the window.
                 return reply(`${fencedScreen(`${done.did}${joined}\n\n${done.text}`)}\n${footer(session)}`);
             } catch (error) {
-                return reply(fencedScreen(message(error)), true);
+                return reply(fencedScreen(await said(error, session)), true);
             }
         },
     });
@@ -702,7 +710,7 @@ export default function createComputer(host: PocketHost) {
                             const done = await control.act(
                                 session,
                                 args.app,
-                                action.op === "set_value" && action.secret !== undefined ? { ...action, secret: secretName(action.secret) } : action,
+                                action.op === "type" && action.secret !== undefined ? { ...action, secret: secretName(action.secret) } : action,
                                 // A step that may pay, send, book or delete: the owner's card first; a Deny stops the run, blocked (PP-455).
                                 ask,
                             );
@@ -722,17 +730,18 @@ export default function createComputer(host: PocketHost) {
                 return reply(`${report(result, runModel.label(), result.window, fencedScreen, "The window now:")}\n${footer(session)}`, result.status !== "done");
             } catch (error) {
                 // A failed read or step can quote the window: fenced as the report is.
-                return reply(fencedScreen(message(error)), true);
+                return reply(fencedScreen(await said(error, session)), true);
             }
         },
     });
 
     const shotTool = defineTool({
         name: "computer_screenshot",
-        description: `See an app's window as a picture in a computer control session; parts other windows cover are black (and listed), and a minimised or wholly covered window has no picture (ocu says why). With path, also save it (.png) where this session works. ${MARKS_NOTE} Each mark is on an element (index, from the newest computer_screen) or an area in the picture's pixels.`,
+        description: `See an app's window as a picture in a computer control session; on Linux parts other windows cover are black (and listed), and a minimised or wholly covered window has no picture (ocu says why). With path, also save it (.png) where this session works. ${MARKS_NOTE} Each mark is on an element (index, from the newest computer_screen) or an area in the picture's pixels.`,
         parameters: obj({
             machine,
             app: appParam,
+            window: windowParam,
             path: opt(str({ description: "Save it here too, ending in .png: absolute or relative to this session's folder" })),
             marks: opt(arr(obj({ index: opt(int({ minimum: 0, description: "An element, by its number" })), area: opt(AREA), ...MARK_STYLE }, { open: true }), {
                     maxItems: 40,
@@ -740,16 +749,18 @@ export default function createComputer(host: PocketHost) {
                 })),
         }, { open: true }),
         execute: async (args, api, context) => {
+            let session: ComputerSession | undefined;
+
             try {
-                const session = sessionOf(api.conversationId, args.machine);
+                session = sessionOf(api.conversationId, args.machine);
 
                 if (args.path !== undefined && !/\.png$/i.test(args.path)) {
                     return reply("Give a path ending in .png.", true);
                 }
 
-                const shot = await control.picture(session, args.app);
-                const window = control.outlineOf(session, shot.app)?.size;
-                const scale = window === undefined ? 1 : shot.width / window.width;
+                const shot = await control.picture(session, args.app, args.window);
+                const scale = shot.scale;
+                const current = session;
                 const marks: Mark[] = (args.marks ?? []).map((mark) => {
                     const { index, area, ...style } = mark;
 
@@ -761,7 +772,7 @@ export default function createComputer(host: PocketHost) {
                         return { ...style, area };
                     }
 
-                    const frame = control.element(session, shot.app, index!).frame;
+                    const frame = control.element(current, shot.app, index!).frame;
 
                     if (frame === undefined) {
                         throw new Error(`[${index}] has no frame in the outline to mark.`);
@@ -806,7 +817,7 @@ export default function createComputer(host: PocketHost) {
                     ],
                 };
             } catch (error) {
-                return reply(message(error), true);
+                return reply(await said(error, session), true);
             }
         },
     });
@@ -816,7 +827,7 @@ export default function createComputer(host: PocketHost) {
         description:
             "Ask the owner to sign in in an app's window of a computer control session: they type the username, the password or a one-time code on a card (or use a sign-in kept in Secrets), and each goes straight into the element you name, by its number from the newest computer_screen. " +
             "You never see them: what you read of the window shows [username for <app>], [password for <app>] or [code for <app>] instead. " +
-            "Use it whenever a window asks for a password or a code and no saved secret of yours fits; never ask for one in the chat. The owner can say Not now. Then submit the form yourself (its sign-in button, or computer_act press_key Return).",
+            "Use it whenever a window asks for a password or a code and no saved secret of yours fits; never ask for one in the chat. The owner can say Not now. Then submit the form yourself (its sign-in button, or computer_act key return).",
         parameters: obj({
             machine,
             app: appParam,
@@ -888,7 +899,7 @@ export default function createComputer(host: PocketHost) {
                 }
 
                 return reply(
-                    `The owner filled in the card's fields; you never see what. Submit the form yourself (its sign-in button, or computer_act press_key Return).\n${fencedScreen(`Filled ${named.map((field) => `[${field.name} for ${app.label}] into [${field.index}]`).join(", ")}.\n\n${window}`)}\n${footer(session)}`,
+                    `The owner filled in the card's fields; you never see what. Submit the form yourself (its sign-in button, or computer_act key return).\n${fencedScreen(`Filled ${named.map((field) => `[${field.name} for ${app.label}] into [${field.index}]`).join(", ")}.\n\n${window}`)}\n${footer(session)}`,
                 );
             } catch (error) {
                 return reply(fencedScreen(message(error)), true);

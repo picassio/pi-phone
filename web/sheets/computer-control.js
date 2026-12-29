@@ -1,7 +1,8 @@
 // Menu › Computer control (PP-178): Pi operating desktop apps on the owner's machines (src/server/computer-control.ts),
 // built as Menu › Phone control is (phone-control.js): how a machine is set up for it, each machine and where it stands
-// (with its desktop's setup line, what ocu reads there now, and Stop), the apps Pi never touches, and how cards work.
-// Only the owner changes the Never list, here: no tool changes it.
+// (with its desktop's setup line, what ocu or the computer-use driver reads there now, and Stop), the apps Pi never
+// touches, and how cards work. Linux runs on ocu; Windows and macOS on the computer-use driver (PP-692), which needs no
+// setup there beyond its machine tool. Only the owner changes the Never list, here: no tool changes it.
 import { useEffect, useState } from "preact/hooks";
 import { t } from "../i18n.js";
 import { api, attempt, closeSheet, openSheet } from "../store.js";
@@ -27,71 +28,44 @@ function machineState(machine) {
         return t("not connected");
     }
 
-    if (machine.platform === "windows") {
-        return machine.ocu === null ? t("Windows · ocu not installed") : t("Windows · ocu {version}", { version: machine.ocu });
+    if (machine.engine === "driver") {
+        const system = machine.platform === "darwin" ? "macOS" : "Windows";
+
+        if (machine.driver === null) {
+            return t("{system} · computer-use driver not installed", { system });
+        }
+
+        return machine.ready
+            ? t("{system} · computer-use driver {version}", { system, version: machine.driver })
+            : t("{system} · computer-use driver {version}: install it again", { system, version: machine.driver });
     }
 
-    if (machine.platform !== "linux") {
+    if (machine.engine !== "ocu") {
         return t("{system} · not yet", { system: machine.platform ?? t("unknown system") });
     }
 
     return machine.ocu === null ? t("Linux · ocu not installed") : t("Linux · ocu {version}", { version: machine.ocu });
 }
 
-/** A Windows machine's state for computer control (PP-179), in words. */
-function windowsWords(state) {
-    if (!state.task) {
-        return t("pi-phone's task is not set up");
-    }
+/** What Check found on a machine's desktop, in a line: the apps with a window, those Pi never touches marked. */
+function readWords(machine, checked) {
+    const apps =
+        checked.apps
+            .filter((app) => app.running)
+            .map((app) => (app.never ? `${app.window || app.name} (${t("never")})` : app.inFront ? `${app.window || app.name} (${t("in front")})` : app.window || app.name))
+            .join(", ") || t("no windows");
 
-    if (!state.loggedOn) {
-        return t("not logged on: sign in on the computer");
-    }
-
-    return state.locked ? t("ready, but its screen is locked") : t("ready");
+    return machine.engine === "driver" ? t("The driver reads: {apps}", { apps }) : t("ocu reads: {apps}", { apps });
 }
 
-/**
- * A Windows machine with ocu: how pi-phone's task in its desktop session (a scheduled task as you, run only while you
- * are signed in, and a bridge on 127.0.0.1) stands, asked when the row shows, and Set up or Remove (your tap is your
- * yes): `{ state, problem, busy, ask }`.
- */
-function useWindowsTask(machine, on) {
-    const [state, setState] = useState(null);
-    const [busy, setBusy] = useState("");
-    const [problem, setProblem] = useState("");
-    const ask = (task) =>
-        attempt(async () => {
-            setBusy(task ?? "check");
-            setProblem("");
-
-            try {
-                setState((await api("computer-control/windows", task === undefined ? { machine: machine.id } : { machine: machine.id, task })).state);
-            } catch (error) {
-                setProblem(error instanceof Error ? error.message : String(error));
-            } finally {
-                setBusy("");
-            }
-        });
-
-    useEffect(() => {
-        if (on) {
-            ask();
-        }
-    }, [machine.id, on]);
-
-    return { state, problem, busy, ask };
-}
-
-/** One machine: its state, its desktop's setup line (Linux with ocu), what ocu reads there, and its session's Stop. */
+/** One machine: its state, its desktop's setup line (Linux with ocu), what ocu or the driver reads there, and its session's Stop. */
 function MachineRow({ machine, onChanged }) {
     const [prepare, setPrepare] = useState(machine.prepare);
     const [checked, setChecked] = useState(null);
     const [busy, setBusy] = useState(false);
-    const linux = machine.connected && machine.platform === "linux" && machine.ocu !== null;
-    const onWindows = machine.connected && machine.platform === "windows" && machine.ocu !== null;
-    const windows = useWindowsTask(machine, onWindows);
-    const ready = linux || (onWindows && windows.state !== null && windows.state.task && windows.state.loggedOn);
+    const linux = machine.connected && machine.engine === "ocu" && machine.ready;
+    const driver = machine.connected && machine.engine === "driver" && machine.ready;
+    const ready = linux || driver;
     const check = () =>
         attempt(async () => {
             setBusy(true);
@@ -111,20 +85,6 @@ function MachineRow({ machine, onChanged }) {
                 ${machine.session && ` · ${t("in use by session #{n} until {time}", { n: machine.session.session, time: clockTime(new Date(machine.session.until)) })}`}
             </div>
             ${
-                onWindows &&
-                html`<div class=${`small ${windows.problem ? "machine-problem" : "muted"}`} data-part="computer-windows">
-                    ${windows.problem || (windows.state === null ? t("Checking…") : windowsWords(windows.state))}
-                </div>`
-            }
-            ${
-                onWindows &&
-                windows.state !== null &&
-                !windows.state.task &&
-                html`<div class="muted small">
-                    ${t("Set up makes a scheduled task as you, run only while you are signed in (no password, never as administrator), and a bridge on 127.0.0.1 only, in ~/.pi/mobile/computer there.")}
-                </div>`
-            }
-            ${
                 linux &&
                 html`<label class="field">
                     <span class="label">${t("Before ocu starts (one shell line, for its desktop)")}</span>
@@ -134,37 +94,13 @@ function MachineRow({ machine, onChanged }) {
             ${
                 checked &&
                 ready &&
-                html`<div class=${`small ${checked.ok ? "muted" : "machine-problem"}`}>
-                    ${
-                        checked.ok
-                            ? t("ocu reads: {apps}", {
-                                  apps: checked.apps.filter((app) => app.running).map((app) => (app.never ? `${app.window || app.name} (${t("never")})` : app.window || app.name)).join(", ") || t("no windows"),
-                              })
-                            : checked.problem
-                    }
-                </div>`
+                html`<div class=${`small ${checked.ok ? "muted" : "machine-problem"}`} data-part="computer-check">${checked.ok ? readWords(machine, checked) : checked.problem}</div>`
             }
         </div>
         ${
-            (ready || machine.session || (onWindows && windows.state !== null)) &&
+            (ready || machine.session) &&
             html`<div class="provider-actions">
-                ${
-                    onWindows &&
-                    windows.state !== null &&
-                    !windows.state.task &&
-                    html`<button class="button small primary" disabled=${windows.busy !== ""} onClick=${() => windows.ask("install")}>
-                        ${windows.busy === "install" ? t("Setting up…") : t("Set up")}
-                    </button>`
-                }
-                ${onWindows && ready && html`<button class="button small" disabled=${busy} onClick=${check}>${busy ? t("Checking…") : t("Check")}</button>`}
-                ${
-                    onWindows &&
-                    windows.state !== null &&
-                    windows.state.task &&
-                    html`<button class="button small" disabled=${windows.busy !== ""} onClick=${() => windows.ask("remove")}>
-                        ${windows.busy === "remove" ? t("Removing…") : t("Remove")}
-                    </button>`
-                }
+                ${driver && html`<button class="button small" disabled=${busy} onClick=${check}>${busy ? t("Checking…") : t("Check")}</button>`}
                 ${
                     linux &&
                     html`<button
@@ -219,7 +155,7 @@ export function ComputerControlSheet() {
         return html`<${Sheet} title=${t("Computer control")} onClose=${closeSheet}><${Loader} /><//>`;
     }
 
-    const installed = state.machines.some((each) => each.ocu !== null);
+    const installed = state.machines.some((each) => each.ready);
 
     return html`<${Sheet} title=${t("Computer control")} onClose=${closeSheet} className="phone-control-sheet computer-control-sheet">
         <p class="muted small">
@@ -231,15 +167,15 @@ export function ComputerControlSheet() {
             <${Step}
                 number="1"
                 done=${installed}
-                title=${t("Install Computer use (ocu)")}
-                text=${t("Settings › Machines › Install tools: about 2.5 MB into ~/.pi/mobile/tools, checked against its sha256. Ticked by default when you add a machine.")}
+                title=${t("Install computer use")}
+                text=${t("Settings › Machines › Install tools: Computer use (ocu) on Linux, about 2.5 MB; the Computer use driver on Windows and macOS, about 1 MB. Each is checked against its sha256 before it runs.")}
                 open=${() => openSheet({ type: "machines" })}
             />
             <${Step}
                 number="2"
                 done=${false}
                 title=${t("A desktop to work in")}
-                text=${t("Linux: a signed-in desktop session, or a virtual one; if its environment must be set first, give that line below (Check shows what ocu reads). Windows: Set up below makes pi-phone's task, which runs ocu in your desktop while you are signed in.")}
+                text=${t("Linux: a signed-in desktop session, or a virtual one; if its environment must be set first, give that line below (Check shows what ocu reads). Windows and macOS: someone signed in at the screen. A locked screen is read, but Pi acts only once it is unlocked.")}
             />
         </ol>
 

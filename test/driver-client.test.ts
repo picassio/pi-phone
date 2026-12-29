@@ -142,6 +142,8 @@ test("over pi-env's daemon: hello, status, apps, tree, a picture as bytes, actio
         [
             ["Notepad", false],
             ["Calculator", true],
+            ["1Password", false],
+            ["Registry Editor", false],
         ],
     );
 
@@ -151,13 +153,14 @@ test("over pi-env's daemon: hello, status, apps, tree, a picture as bytes, actio
         tree.elements.map((each) => each.ref),
         ["e1", "e2", "e3"],
     );
-    assert.equal(tree.more, 5);
+    assert.equal(tree.more, 9);
+    assert.deepEqual([tree.window.window, tree.window.title], [1, "Untitled - Notepad"], "the window, as the drivers answer it");
 
     const shot = await backend.screenshot({ app: "Notepad" });
 
     assert.equal(shot.bytes.length, 200_000, "the whole picture, put together from its pieces");
     assert.deepEqual([...shot.bytes.subarray(0, 4)], [0x89, 0x50, 0x4e, 0x47]);
-    assert.deepEqual([shot.width, shot.height, shot.mimeType], [800, 600, "image/png"]);
+    assert.deepEqual([shot.width, shot.height, shot.mimeType, shot.window.window], [800, 600, "image/png", 1]);
 
     const typed = await backend.act({ do: "type", app: "Notepad", ref: "e1", text: "hello" });
 
@@ -203,16 +206,17 @@ test("over pi-env's daemon: hello, status, apps, tree, a picture as bytes, actio
     );
 });
 
-test("a locked screen: status answers, the rest is refused with `locked`", async () => {
+test("a locked screen, as pi-phone's fork has it (PP-690): status says so, reads answer marked locked, actions are refused with `locked`", async () => {
     const { clients } = fixture({ FAKE_DRIVER_LOCKED: "1" });
     const backend = driverBackend(clients, "w1");
 
     assert.equal((await backend.status()).locked, true);
+    assert.equal((await backend.tree({ app: "Notepad" })).locked, true);
 
-    const tree = await backend.tree({ app: "Notepad" }).catch((error: unknown) => error);
+    const press = await backend.act({ do: "press", app: "Notepad", ref: "e2" }).catch((error: unknown) => error);
 
-    assert.ok(tree instanceof DriverFailure);
-    assert.equal(tree.code, "locked");
+    assert.ok(press instanceof DriverFailure);
+    assert.equal(press.code, "locked");
 });
 
 test("a caller giving up sends cancel: the driver stops halfway, and the next request is answered at once", async () => {
@@ -250,7 +254,7 @@ test("no answer in time: the request is taken back with cancel, and the driver g
     assert.ok(hung instanceof DriverTimeout);
     assert.match(hung.message, /did not answer press in 0\.4 s: it was told to stop/);
     await until(() => requests().some((each) => typeof each === "object" && each.do === "cancel"), "the cancel reaching the driver");
-    assert.equal((await backend.apps()).length, 2, "the same driver answers the next request");
+    assert.equal((await backend.apps()).length, 4, "the same driver answers the next request");
 });
 
 test("one driver per machine: concurrent first uses share one start; other machines have their own", async () => {
@@ -280,7 +284,7 @@ test("a driver that dies fails the request in flight with its log, and the next 
     const again = await backend.hello();
 
     assert.notEqual(again.pid, first, "a new driver");
-    assert.equal((await backend.apps()).length, 2);
+    assert.equal((await backend.apps()).length, 4);
 });
 
 test("three deaths in five minutes pause the driver, with the last reason, until the first is five minutes old", async () => {

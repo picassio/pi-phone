@@ -100,7 +100,7 @@ pi-phone 把 [Pi](https://github.com/earendil-works/pi) 编程智能体装进一
 ### 机器和操作
 - 通过 SSH 在其他机器上运行会话（Linux、macOS、Termux、Windows），从应用里安装工具，并接着那台机器上的 Pi 或 Claude Code 会话继续。
   [其他机器](docs/features.md#other-machines)
-- 在你卡片批准的控制会话中，Pi 能操作这部手机上的应用，以及 Linux 和 Windows 机器上的桌面应用。
+- 在你卡片批准的控制会话中，Pi 能操作这部手机上的应用，以及 Linux、Windows 和 macOS 机器上的桌面应用（在 Windows 和 macOS 上于后台进行，按元素的编号或标签）。
   [手机应用](docs/features.md#this-phones-apps)、[桌面应用](docs/features.md#your-machines-apps)
 
 ### 人员和应用

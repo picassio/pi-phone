@@ -99,7 +99,20 @@ export interface ApprovalRequest {
          * Pi asks to control a computer (`computer_control`, PP-178): the machine, the apps (by their window titles and
          * names), and the minutes Pi asked for. Approve starts it, and only the owner approves.
          */
-        | { type: "computer"; machine: string; machineName: string; platform: string; ocu: string; apps: ComputerApp[]; minutes: number; follow: boolean }
+        | {
+              type: "computer";
+              machine: string;
+              machineName: string;
+              platform: string;
+              /** ocu's version on Linux, the computer-use driver's on Windows and macOS (PP-692); empty for the other. */
+              ocu: string;
+              driver: string;
+              apps: ComputerApp[];
+              minutes: number;
+              follow: boolean;
+              /** Pi asks for clicks the person at the computer may notice too (the real-mouse mode). */
+              realMouse: boolean;
+          }
         /**
          * Pi asks the owner to sign in in a window of its computer control session (`computer_sign_in`, PP-183): the
          * machine, the app, and the elements (by Pi's numbers) the username, password or code go into, named in the

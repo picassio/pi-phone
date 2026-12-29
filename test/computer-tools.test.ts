@@ -21,14 +21,14 @@ const calls: Record<string, [string, Record<string, unknown>]> = {
     "start no minutes": ["computer_control", { action: "start", machine: "sandbox-01", apps: ["Pi OCU Demo"], reason: "x" }],
     "start it": ["computer_control", { action: "start", machine: "sandbox-01", apps: ["Pi OCU Demo"], minutes: 10, reason: "Greet me" }],
     "read it": ["computer_screen", { app: "Pi OCU Demo" }],
-    "type the password": ["computer_act", { action: "set_value", index: 3, value: "hunter2" }],
-    "fill the name": ["computer_act", { action: "set_value", index: 2, value: "Tuan" }],
-    "fill the password": ["computer_act", { action: "set_value", index: 3, secret: "DEMO_PW" }],
-    "type the secret": ["computer_act", { action: "type_text", secret: "DEMO_PW" }],
-    "fill the other one": ["computer_act", { action: "set_value", index: 3, secret: "ELSEWHERE_PW" }],
-    "fill the asking one": ["computer_act", { action: "set_value", index: 3, secret: "ASK_PW" }],
-    "fill a missing one": ["computer_act", { action: "set_value", index: 3, secret: "NO_SUCH_PW" }],
-    "fill with both": ["computer_act", { action: "set_value", index: 3, secret: "DEMO_PW", value: "x" }],
+    "type the password": ["computer_act", { action: "type", index: 3, text: "hunter2", replace: true }],
+    "fill the name": ["computer_act", { action: "type", index: 2, text: "Tuan", replace: true }],
+    "fill the password": ["computer_act", { action: "type", index: 3, secret: "DEMO_PW", replace: true }],
+    "type the secret": ["computer_act", { action: "type", secret: "DEMO_PW" }],
+    "fill the other one": ["computer_act", { action: "type", index: 3, secret: "ELSEWHERE_PW", replace: true }],
+    "fill the asking one": ["computer_act", { action: "type", index: 3, secret: "ASK_PW", replace: true }],
+    "fill a missing one": ["computer_act", { action: "type", index: 3, secret: "NO_SUCH_PW", replace: true }],
+    "fill with both": ["computer_act", { action: "type", index: 3, secret: "DEMO_PW", text: "x", replace: true }],
     "picture it": ["computer_screenshot", {}],
     "how is it": ["computer_control", { action: "status", machine: "sandbox-01" }],
     "stop it": ["computer_control", { action: "stop" }],
@@ -121,9 +121,11 @@ test("computer_control start: only apps the machine has, never a password manage
         machineName: "sandbox-01",
         platform: "linux",
         ocu: "1.1.2-pp.1",
+        driver: "",
         apps: [{ label: "Pi OCU Demo", name: "demo_app.py" }],
         minutes: 10,
         follow: false,
+        realMouse: false,
     });
     assert.equal(card?.reason, "Greet me");
     assert.match(said, /Computer control is on for 10 minutes \(until \d\d:\d\d\) on sandbox-01: Pi OCU Demo \(demo_app\.py\)/);
@@ -146,14 +148,14 @@ test("computer_control start: only apps the machine has, never a password manage
     // Into a field that shows what it holds (the name): the window Pi reads says [secret DEMO_PW].
     const typed = await turn(id, "type the secret");
 
-    assert.match(typed.said, /Typed \[secret DEMO_PW\]\.[\s\S]*Value: Tuan\[secret DEMO_PW\]/);
+    assert.match(typed.said, /Typed \[secret DEMO_PW\] into the field in focus\.[\s\S]*Value: Tuan\[secret DEMO_PW\]/);
     assert.deepEqual(ocuCalls().at(-1), { tool: "type_text", args: { app: "demo_app.py", text: PASSWORD, allow_password_input: true } });
     // Where it may not be used, unknown, or with a value too: refused before ocu.
     const before = ocuCalls().length;
 
     assert.match((await turn(id, "fill the other one")).said, /\$ELSEWHERE_PW may not be used in this folder/);
     assert.match((await turn(id, "fill a missing one")).said, /There is no secret NO_SUCH_PW: secrets_list says which you may use/);
-    assert.match((await turn(id, "fill with both")).said, /Give value, or a saved secret's name \(secret\), not both/);
+    assert.match((await turn(id, "fill with both")).said, /Give text, or a saved secret's name \(secret\), not both/);
     assert.equal(ocuCalls().length, before, "none of them reached ocu");
     // Ask-first: a card first; on Allow, it is filled in.
     const asking = await turn(id, "fill the asking one", true);

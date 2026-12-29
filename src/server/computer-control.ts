@@ -20,20 +20,30 @@
  * The panel (`web/computer-panel.js`) shows the session's windows: a picture of one after each action and every 3 s while
  * a tab watches, with a box on the element Pi acted on. Only the owner sees it.
  *
- * On Windows (PP-179) ocu runs in the owner's desktop session behind pi-phone's bridge (`computer-windows.ts`), started by
- * a per-user scheduled task the owner allows on a card, and reached through the app's ssh forward; the sign is the
- * bridge's small topmost window. Every check here is the same.
+ * On Windows and macOS (PP-692) a session runs on the machine's computer-use driver instead (badlogic's, from pi-phone's
+ * fork: the cu-driver machine tool, `computer/backend.ts`): its reads are numbered for Pi as ocu's are
+ * (`computer/driver-view.ts`), an element is named by its number or by its label and role (several that fit come back
+ * as numbered candidates, nothing done), and every action says what changed around it (the app in front, the keyboard,
+ * the pointer, the windows' order; the panel shows a change). The driver acts in the background and refuses the app in
+ * front (someone uses it), a locked screen (reads still work: the owner's decision, PP-688) and administrators' apps;
+ * a click, or anything the person at the computer would notice, needs the session's real-mouse mode, which the owner
+ * allows on the card. Every check of pi-phone's above stays the same; a secret or a card's value is typed by the driver
+ * itself. The sign is a small window of its own: on Windows a one-shot scheduled task starts it in the signed-in desktop
+ * (`computer/sign.ts`), on macOS a dialog.
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type ComputerElement, type ComputerOutline, type Cover, type DesktopApp, type Frame, parseApps, parseError, parseOutline, pngSize } from "./computer-outline.ts";
+import type { ActionRequest, ActionResult, ComputerBackend, DriverApp, Target } from "./computer/backend.ts";
+import { DriverFailure } from "./computer/driver-client.ts";
+import { answerNotes, type DriverRead, driverKey, driverRead, elementOf, READ_FULL, READ_LIMIT, RefNumbers, refusalText, surroundingsChange, surroundingsLine } from "./computer/driver-view.ts";
+import { roleOf } from "./computer-run.ts";
+import { signCommand } from "./computer/sign.ts";
+import { CU_DRIVER_TOOL } from "./machine-tools.ts";
 import { hideTyped, SHORT_TYPED_NOTE, shortTypedShowing, type TypedFill, typedAreas } from "./computer-typed.ts";
 import { imageOf, OcuClient, type OcuProcess, type OcuResult, textOf } from "./ocu-client.ts";
 import { type Approve, riskOf, RiskyRefused, riskWords } from "./risky.ts";
 import {
-    CONNECT_EXIT,
-    connectBridge,
-    connectScript,
     describeWindowsState,
     installScript as windowsInstallScript,
     parseWindowsState,
@@ -84,9 +94,57 @@ export type ComputerApp = { label: string; name: string };
 
 export type ComputerMachine = { id: string; name: string; platform?: string; connected: boolean; tools?: Record<string, string>; user?: string };
 
+/** What a machine's sessions run on: ocu on Linux; the computer-use driver on Windows and macOS (PP-692). */
+export type Engine = "ocu" | "driver";
+
+/** The engine of a system (pi-env's `platform`), or undefined where computer control does not run. */
+export function engineOf(platform: string | undefined): Engine | undefined {
+    return platform === "linux" ? "ocu" : platform === "windows" || platform === "darwin" ? "driver" : undefined;
+}
+
+/** A system's name for people. */
+const systemName = (platform: string | undefined) => (platform === "darwin" ? "macOS" : platform === "windows" ? "Windows" : platform === "linux" ? "Linux" : (platform ?? "an unknown system"));
+
+/**
+ * What Pi does in a window (computer_act, computer_run): an element is named by its number from the newest read
+ * (`index`) or by its label and role (several that fit: refused with the candidates, numbered).
+ * - press: the element (a button, link, check box, tab, row, menu item), or a menu bar's item by its path (`menu`:
+ *   "File > Save"); `choose` takes an item of the menu the press opens; `contextMenu` opens the element's context menu.
+ * - type: text into the element, or the field in focus; `replace` puts it in place of what is there. A password field
+ *   takes only a saved secret (`secret`, its name; its value in `text`).
+ * - key: a key or chord, into the element (it gets the focus first) or the field in focus; `count` times.
+ * - scroll: the element (or the window's middle) by pages.
+ * - click: an element or a point of the window's picture; the real-mouse mode (`realMouse`) for a point, and for any
+ *   click on the driver.
+ */
+export type ComputerAction = { index?: number; label?: string; role?: string } & (
+    | { op: "press"; menu?: string; choose?: string; contextMenu?: boolean }
+    | { op: "type"; text: string; replace?: boolean; secret?: string }
+    | { op: "key"; key: string; count?: number }
+    | { op: "scroll"; direction: "up" | "down" | "left" | "right"; pages?: number }
+    | { op: "click"; x?: number; y?: number; button?: "left" | "right"; count?: number }
+);
+
+/** A locked screen refused an action (the driver reads while locked, PP-688): the tools add how the owner unlocks it. */
+export class ComputerLocked extends Error {
+    readonly machine: string;
+
+    constructor(machine: string, machineName: string) {
+        super(`${machineName}'s screen is locked: Pi reads its windows, but clicks, keys and typing are refused until the owner unlocks it. Nothing was done.`);
+        this.machine = machine;
+    }
+}
+
 export type ComputerSession = {
     machine: string;
     machineName: string;
+    /** What runs it: ocu (Linux), or the machine's computer-use driver (Windows, macOS; PP-692). */
+    engine?: Engine;
+    /**
+     * The owner allowed what the person at the computer would notice (the driver's `mayDisturb`): a click, a window coming
+     * up, a menu holding the keyboard; on Linux, ocu's clicks at a point. Off unless the card said so.
+     */
+    realMouse?: boolean;
     /** The conversation whose Pi it is for, and its session (the root, for a subagent's). */
     conversationId: number;
     session: number;
@@ -116,6 +174,8 @@ export type ComputerPanel = {
     open: boolean;
     /** What covers the tab's window in its newest read (PP-270): parts (black in the picture), all of it, minimised; or null. */
     cover: Cover | null;
+    /** What Pi's last action changed around it on the computer (the driver's surroundings, PP-692), or null when nothing. */
+    moved: string | null;
     /**
      * How new it is (PP-278): every change the panel is pushed for counts one up. A tab keeps the newest it has: an
      * answer made before a push, arriving after it, does not take the panel back.
@@ -212,9 +272,27 @@ export function typesCharacter(key: string): boolean {
     return main.length === 1 || main.toLowerCase() === "space" || /^KP_\d$/.test(main);
 }
 
+/** A driver session's own (PP-692): the machine's driver, the numbers of its refs, and what each number names. */
+type DriverLive = {
+    backend: ComputerBackend;
+    numbers: RefNumbers;
+    /** Every element a read or an answer showed, by app and number, and the window it was read in. */
+    known: Map<string, Map<number, { element: ComputerElement; window: string }>>;
+    /** Each app's newest picture's pixels per window point. */
+    scales: Map<string, number>;
+    /** Ends the session's hold on the driver (its pings), and the listener of its end. */
+    release(): void;
+};
+
 type Live = {
-    ocu: OcuClient;
+    engine: Engine;
+    /** ocu's (Linux). */
+    ocu?: OcuClient;
+    /** The driver's (Windows, macOS). */
+    driver?: DriverLive;
     sign: OcuProcess;
+    /** What Pi's last action changed around it (the driver's surroundings), for the panel. */
+    moved: string | null;
     /** The newest read of each app ocu made (its element numbers), and the one Pi read last. */
     outlines: Map<string, ComputerOutline>;
     piOutlines: Map<string, ComputerOutline>;
@@ -249,6 +327,10 @@ export type ComputerControlOptions = {
     run?: (machine: string, script: string, timeoutSeconds: number) => Promise<{ code: number; out: string }>;
     /** Windows: write a file under the machine's home (a `/`-separated path relative to it), its folder made first. */
     writeFile?: (machine: string, path: string, text: string) => Promise<void>;
+    /** The computer-use driver of a machine (Windows, macOS; PP-692): `driverBackend` over the app's `DriverClients`. */
+    driver?: (machine: string) => ComputerBackend;
+    /** Start a program on a machine by pi-env's daemon (no shell): the sign on Windows and macOS. */
+    open?: (machine: string, argv: readonly string[]) => Promise<OcuProcess>;
     now?: () => number;
     log?: (line: string) => void;
     idleEndMs?: number;
@@ -273,8 +355,6 @@ export class ComputerControl {
     /** Tabs watching each machine's panel, and its refresh timer. */
     readonly #watchers = new Map<string, number>();
     readonly #refresh = new Map<string, NodeJS.Timeout>();
-    /** Windows: each bridge's forward here (by machine and port there), and the connections through it; it closes after the last. */
-    readonly #tunnels = new Map<string, { forward: Promise<{ port: number; close(): void }>; users: number }>();
 
     constructor(options: ComputerControlOptions) {
         this.#options = options;
@@ -340,8 +420,8 @@ export class ComputerControl {
 
     // ─── Machines ───────────────────────────────────────────────────────────
 
-    /** A machine by name or id, connected, with ocu installed, on a system computer control runs on: or why not. */
-    machine(wanted: string): ComputerMachine {
+    /** A machine by name or id, connected: or why not. */
+    #connected(wanted: string): ComputerMachine {
         const machines = this.#options.machines();
         const name = wanted.trim().toLowerCase();
         const machine = machines.find((each) => each.id === wanted.trim()) ?? machines.find((each) => each.name.toLowerCase() === name);
@@ -354,20 +434,46 @@ export class ComputerControl {
             throw new Error(`${machine.name} is not connected: connect it in Settings › Machines.`);
         }
 
-        if (machine.platform !== "linux" && machine.platform !== "windows") {
-            throw new Error(`Computer control runs on Linux and Windows machines; ${machine.name} is ${machine.platform ?? "of an unknown system"}.`);
+        return machine;
+    }
+
+    /** Whether a machine has what its engine needs: ocu (Linux), the computer-use driver at pi-phone's version (Windows, macOS). */
+    static hasEngine(machine: Pick<ComputerMachine, "platform" | "tools">): boolean {
+        const engine = engineOf(machine.platform);
+
+        return engine === "ocu" ? machine.tools?.ocu !== undefined : engine === "driver" ? machine.tools?.[CU_DRIVER_TOOL.id] === CU_DRIVER_TOOL.version : false;
+    }
+
+    /**
+     * A machine by name or id, connected, on a system computer control runs on, with its engine installed (ocu on Linux,
+     * the computer-use driver on Windows and macOS): or why not.
+     */
+    machine(wanted: string): ComputerMachine {
+        const machine = this.#connected(wanted);
+        const engine = engineOf(machine.platform);
+
+        if (engine === undefined) {
+            throw new Error(`Computer control runs on Linux, Windows and macOS machines; ${machine.name} is ${machine.platform ?? "of an unknown system"}.`);
         }
 
-        if (machine.tools?.ocu === undefined) {
+        if (engine === "ocu" && machine.tools?.ocu === undefined) {
             throw new Error(`Computer use (ocu) is not installed on ${machine.name}: install it in Settings › Machines › Install tools.`);
+        }
+
+        if (engine === "driver" && !ComputerControl.hasEngine(machine)) {
+            const installed = machine.tools?.[CU_DRIVER_TOOL.id];
+
+            throw new Error(
+                `${installed === undefined ? `The computer-use driver is not installed on ${machine.name}` : `The computer-use driver on ${machine.name} is ${installed}, not ${CU_DRIVER_TOOL.version}`}: install it in Settings › Machines › ${machine.name} › Install tools (${CU_DRIVER_TOOL.name}).`,
+            );
         }
 
         return machine;
     }
 
     /**
-     * `machine`, after asking the machine itself when the app's record says ocu is not there: the record is only as new
-     * as the last look at its tools (Settings › Machines), and ocu may have been installed since.
+     * `machine`, after asking the machine itself when the app's record says its engine is not there: the record is only as
+     * new as the last look at its tools (Settings › Machines), and it may have been installed since.
      */
     async ready(wanted: string): Promise<ComputerMachine> {
         try {
@@ -375,7 +481,7 @@ export class ComputerControl {
         } catch (error) {
             const found = this.#options.machines().find((each) => each.id === wanted.trim() || each.name.toLowerCase() === wanted.trim().toLowerCase());
 
-            if (found === undefined || !found.connected || found.tools?.ocu !== undefined || this.#options.refreshTools === undefined) {
+            if (found === undefined || !found.connected || engineOf(found.platform) === undefined || ComputerControl.hasEngine(found) || this.#options.refreshTools === undefined) {
                 throw error;
             }
 
@@ -383,6 +489,41 @@ export class ComputerControl {
 
             return this.machine(found.id);
         }
+    }
+
+    /** The computer-use driver of a machine (Windows, macOS). */
+    #driverOf(machine: string): ComputerBackend {
+        if (this.#options.driver === undefined) {
+            throw new Error("Computer control on Windows and macOS needs the computer-use drivers' client, which this server has not got.");
+        }
+
+        return this.#options.driver(machine);
+    }
+
+    /** Whether a machine's screen is locked now (its driver says; Linux machines' are not asked): reads work, actions not. */
+    async locked(wanted: string): Promise<boolean> {
+        const machine = this.machine(wanted);
+
+        return engineOf(machine.platform) === "driver" ? (await this.#driverOf(machine.id).status()).locked : false;
+    }
+
+    /** What a machine's driver says of it now, in a line: its system, what stands in the way (`problem`), permissions; and whether its screen is locked. */
+    async driverState(wanted: string): Promise<{ line: string; locked: boolean }> {
+        const machine = this.machine(wanted);
+        const backend = this.#driverOf(machine.id);
+        const status = await backend.status();
+        const hello = await backend.hello();
+
+        return {
+            line: [
+                `${systemName(machine.platform)} ${status.osVersion}, computer-use driver ${hello.version}`,
+                status.problem ?? (status.locked ? "its screen is locked: Pi reads windows, but clicks and keys wait until the owner unlocks it" : "ready"),
+                ...status.permissions
+                    .filter((each) => !each.granted)
+                    .map((each) => `${each.name} not granted${status.holder === undefined ? "" : ` (to ${status.holder.name}, in System Settings › Privacy & Security)`}`),
+            ].join("; "),
+            locked: status.locked && status.problem === undefined,
+        };
     }
 
     /** The shell line run on a machine before ocu starts (its desktop's environment), as the owner set it. */
@@ -420,14 +561,10 @@ export class ComputerControl {
         ].join("\n");
     }
 
-    /** A new ocu on a machine, started (its handshake done): on Windows, through the bridge in its desktop session. */
+    /** A new ocu on a (Linux) machine, started (its handshake done). */
     async #ocu(machine: string, onEnd: (why: string) => void = () => {}): Promise<OcuClient> {
-        const found = this.machine(machine);
-        const process =
-            found.platform === "windows"
-                ? await this.#bridge(found, (token) => ({ token, run: "mcp", ocu: found.tools!.ocu! }))
-                : this.#options.launch(machine, this.#script(machine, `exec ${OCU} mcp`));
-        const client = new OcuClient(process, onEnd);
+        this.machine(machine);
+        const client = new OcuClient(this.#options.launch(machine, this.#script(machine, `exec ${OCU} mcp`)), onEnd);
 
         try {
             await client.start();
@@ -463,7 +600,7 @@ export class ComputerControl {
 
     /** A Windows machine by name or id, or why it is not one. */
     #windows(wanted: string): ComputerMachine {
-        const machine = this.machine(wanted);
+        const machine = this.#connected(wanted);
 
         if (machine.platform !== "windows") {
             throw new Error(`${machine.name} is not a Windows machine: pi-phone's task is for Windows. On Linux, ocu runs in its desktop session itself (with a desktop setup line where needed).`);
@@ -554,66 +691,16 @@ export class ComputerControl {
     }
 
     /**
-     * A connection to the bridge on a Windows machine: its port and token read over ssh (the task started first when the
-     * owner is signed in and it is not running), its port opened here, then what to run said with the token.
+     * The apps with a window on a machine's desktop now, as ocu or its driver lists them (each with why it is never
+     * controlled; the driver also says which one is in front, someone using it, and which run as an administrator).
      */
-    async #bridge(machine: ComputerMachine, hello: (token: string) => Parameters<typeof connectBridge>[1]): Promise<OcuProcess> {
-        if (this.#options.forward === undefined) {
-            throw new Error("Computer control on Windows needs the app's ssh forwards, which this server has not got.");
-        }
-
-        const { code, out } = await this.#run(machine.id, connectScript());
-
-        if (code === CONNECT_EXIT.notSetUp) {
-            throw new Error(describeWindowsState(machine.name, { task: false, loggedOn: false, locked: false, running: false }));
-        }
-
-        if (code === CONNECT_EXIT.notLoggedOn) {
-            throw new Error(describeWindowsState(machine.name, { task: true, loggedOn: false, locked: false, running: false }));
-        }
-
-        const found = /^bridge (\d+) ([0-9a-f]{64})\s*$/m.exec(out);
-
-        if (code !== 0 || found === null) {
-            throw new Error(`pi-phone's bridge on ${machine.name} is not running: ${this.#tail(out, 6) || `exit ${code}`}`);
-        }
-
-        const remote = Number(found[1]);
-        const key = `${machine.id}:${remote}`;
-        let tunnel = this.#tunnels.get(key);
-
-        if (tunnel === undefined) {
-            tunnel = { forward: this.#options.forward(machine.id, remote), users: 0 };
-            this.#tunnels.set(key, tunnel);
-        }
-
-        tunnel.users += 1;
-        const release = () => {
-            const now = this.#tunnels.get(key);
-
-            if (now !== undefined && (now.users -= 1) <= 0) {
-                this.#tunnels.delete(key);
-                void now.forward.then((forward) => forward.close()).catch(() => {});
-            }
-        };
-
-        try {
-            const local = (await tunnel.forward).port;
-            const connection = await connectBridge(local, hello(found[2]!), `pi-phone's bridge on ${machine.name}`);
-
-            connection.once("exit", release);
-
-            return connection;
-        } catch (error) {
-            release();
-
-            throw error;
-        }
-    }
-
-    /** The apps with a window on a machine's desktop now, as ocu lists them (each with why it is never controlled). */
-    async apps(machineId: string): Promise<(DesktopApp & { never: string | null })[]> {
+    async apps(machineId: string): Promise<(DesktopApp & { never: string | null; inFront?: boolean })[]> {
         const machine = this.machine(machineId);
+
+        if (engineOf(machine.platform) === "driver") {
+            return (await this.#driverOf(machine.id).apps()).map((app) => this.#desktopApp(app));
+        }
+
         const ocu = await this.#ocu(machine.id);
 
         try {
@@ -628,6 +715,17 @@ export class ComputerControl {
         } finally {
             ocu.close();
         }
+    }
+
+    /** A driver's app as ocu's list has one, with why Pi never touches it (the Never list, or an administrator's app). */
+    #desktopApp(app: DriverApp): DesktopApp & { never: string | null; inFront: boolean } {
+        const desktop = { name: app.app, id: app.bundle ?? String(app.pid), window: app.windows[0]?.title ?? "", running: app.windows.length > 0 };
+
+        return {
+            ...desktop,
+            never: this.neverReason(desktop) ?? (app.administrator === true ? "run as an administrator, which the computer-use driver keeps away from" : null),
+            inFront: app.inFront,
+        };
     }
 
     // ─── Never ──────────────────────────────────────────────────────────────
@@ -732,20 +830,43 @@ export class ComputerControl {
     }
 
     /**
-     * Start a session the owner approved: the window on the machine first (when the machine cannot show it, nothing
-     * starts: nobody would see that Pi has the computer), then its ocu.
+     * Start a session the owner approved: on Windows and macOS its driver first (it says whether anyone is signed in at
+     * the screen), then the window on the machine (when the machine cannot show it, nothing starts: nobody would see
+     * that Pi has the computer), then ocu on Linux.
      */
-    async start(given: Omit<ComputerSession, "startedAt" | "until"> & { minutes: number }): Promise<ComputerSession> {
+    async start(given: Omit<ComputerSession, "startedAt" | "until" | "engine"> & { minutes: number }): Promise<ComputerSession> {
         const { minutes, ...rest } = given;
 
         if (!Number.isInteger(minutes) || minutes < MINUTES.min || minutes > MINUTES.max) {
             throw new Error(`minutes is a whole number from ${MINUTES.min} to ${MINUTES.max}.`);
         }
 
+        const engine = engineOf(this.machine(given.machine).platform)!;
+
         await this.end(given.machine, "a new session started");
         const startedAt = this.#now();
-        const session: ComputerSession = { ...rest, startedAt, until: startedAt + minutes * 60_000 };
-        // Stop pressed on the machine before ocu is up ends it as soon as it is.
+        const session: ComputerSession = { ...rest, engine, startedAt, until: startedAt + minutes * 60_000 };
+        const backend = engine === "driver" ? this.#driverOf(session.machine) : undefined;
+
+        if (backend !== undefined) {
+            const status = await backend.status().catch((error: unknown) => {
+                throw new Error(`The computer-use driver did not start on ${session.machineName}: ${error instanceof Error ? error.message : String(error)}`);
+            });
+
+            if (status.problem !== undefined) {
+                throw new Error(`${session.machineName}: ${status.problem}`);
+            }
+
+            const missing = status.permissions.filter((each) => !each.granted);
+
+            if (missing.length > 0) {
+                throw new Error(
+                    `${session.machineName} has not granted ${missing.map((each) => each.name).join(" and ")}${status.holder === undefined ? "" : ` to ${status.holder.name}`}: someone at it switches them on in System Settings › Privacy & Security.`,
+                );
+            }
+        }
+
+        // Stop pressed on the machine before the session is up ends it as soon as it is.
         let stopped = false;
         const sign = await this.#sign(session, () => {
             if (this.#sessions.get(session.machine) === session) {
@@ -754,21 +875,52 @@ export class ComputerControl {
                 stopped = true;
             }
         });
-        let ocu: OcuClient;
+        let ocu: OcuClient | undefined;
+        let driver: DriverLive | undefined;
 
-        try {
-            ocu = await this.#ocu(session.machine, (why) => void this.end(session.machine, why));
-        } catch (error) {
-            sign.stdin.end();
-            sign.kill();
+        if (backend !== undefined) {
+            const release = backend.keep();
+            const numbers = new RefNumbers();
+            const known: DriverLive["known"] = new Map();
+            // A driver that ended took its refs with it: a number must never name another element of the next one.
+            const offEnd = backend.onEnd((why) => {
+                const live = this.#live.get(session.machine);
 
-            throw new Error(`ocu did not start on ${session.machineName}: ${error instanceof Error ? error.message : String(error)}`);
+                numbers.clear();
+                known.clear();
+                live?.outlines.clear();
+                live?.piOutlines.clear();
+                this.#log(`Computer control on ${session.machineName}: its computer-use driver ended (${why}); the next call starts it again.`);
+            });
+
+            driver = {
+                backend,
+                numbers,
+                known,
+                scales: new Map(),
+                release: () => {
+                    release();
+                    offEnd();
+                },
+            };
+        } else {
+            try {
+                ocu = await this.#ocu(session.machine, (why) => void this.end(session.machine, why));
+            } catch (error) {
+                sign.stdin.end();
+                sign.kill();
+
+                throw new Error(`ocu did not start on ${session.machineName}: ${error instanceof Error ? error.message : String(error)}`);
+            }
         }
 
         this.#sessions.set(session.machine, session);
         this.#live.set(session.machine, {
-            ocu,
+            engine,
+            ...(ocu === undefined ? {} : { ocu }),
+            ...(driver === undefined ? {} : { driver }),
             sign,
+            moved: null,
             outlines: new Map(),
             piOutlines: new Map(),
             frames: new Map(),
@@ -795,14 +947,32 @@ export class ComputerControl {
         return session;
     }
 
-    /** The window on the machine that says Pi is using it, with Stop: shown, or why not. */
+    /**
+     * The window on the machine that says Pi is using it, with Stop: shown, or why not. Linux: GTK through python3, over
+     * ssh. Windows and macOS: a small program of its own by pi-env's daemon (`computer/sign.ts`): the driver has none.
+     */
     async #sign(session: ComputerSession, onStop: () => void): Promise<OcuProcess> {
         const text = `Pi is using this computer until ${clockText(session.until)} (pi-phone)`;
         const machine = this.machine(session.machine);
-        const windows = machine.platform === "windows";
-        const sign = windows
-            ? await this.#bridge(machine, (token) => ({ token, run: "sign", text }))
-            : this.#options.launch(session.machine, this.#script(session.machine, `exec python3 -c ${q(SIGN)} ${q(text)}`));
+        const platform = machine.platform;
+        let sign: OcuProcess;
+
+        if (platform === "windows" || platform === "darwin") {
+            if (this.#options.open === undefined) {
+                throw new Error("Computer control on Windows and macOS needs pi-env's daemon to show its window there, which this server has not got.");
+            }
+
+            sign = await this.#options.open(session.machine, signCommand(platform, text));
+        } else {
+            sign = this.#options.launch(session.machine, this.#script(session.machine, `exec python3 -c ${q(SIGN)} ${q(text)}`));
+        }
+
+        const needs =
+            platform === "windows"
+                ? "It is a small Windows Forms window, started in the signed-in desktop by a scheduled task that runs once."
+                : platform === "darwin"
+                  ? "It is a dialog of osascript's."
+                  : "It needs python3 with GTK 3 (python3-gi) on its desktop, as ocu does.";
         let said = "";
 
         sign.stderr.on("data", (chunk: Buffer) => {
@@ -818,7 +988,7 @@ export class ComputerControl {
                 sign.kill();
                 reject(
                     new Error(
-                        `${session.machineName} could not show that Pi is using it, so the session did not start: ${said.trim().split("\n").at(-1) || why}. ${windows ? "pi-phone's bridge shows it with Windows Forms, in the signed-in desktop." : "It needs python3 with GTK 3 (python3-gi) on its desktop, as ocu does."}`,
+                        `${session.machineName} could not show that Pi is using it, so the session did not start: ${said.trim().split("\n").at(-1) || why}. ${needs}`,
                     ),
                 );
             };
@@ -880,7 +1050,8 @@ export class ComputerControl {
         this.#save();
 
         if (live !== undefined) {
-            live.ocu.close();
+            live.ocu?.close();
+            live.driver?.release();
             live.sign.stdin.end();
             setTimeout(() => live.sign.kill(), 2000).unref();
         }
@@ -981,6 +1152,11 @@ export class ComputerControl {
     ): Promise<OcuResult> {
         const live = this.#liveOf(session);
 
+        return this.#turn(session, live, app, doing, () => this.#send(session, live, app, tool, args, hit, read));
+    }
+
+    /** One call's turn (ocu's or the driver's): after the calls before it, the panel saying what Pi does meanwhile. */
+    async #turn<T>(session: ComputerSession, live: Live, app: ComputerApp, doing: string | null, work: () => Promise<T>): Promise<T> {
         live.busy += 1;
 
         if (doing !== null) {
@@ -989,7 +1165,7 @@ export class ComputerControl {
             this.#panelChanged(session.machine);
         }
 
-        const turn = live.turn.then(() => this.#send(session, live, app, tool, args, hit, read));
+        const turn = live.turn.then(work);
 
         live.turn = turn.catch(() => undefined);
 
@@ -1019,7 +1195,7 @@ export class ComputerControl {
                       ...(newest.snapshot === undefined ? {} : { snapshot_id: newest.snapshot }),
                       ...(newest.windowId !== undefined && (newest.otherWindows?.length ?? 0) > 0 ? { window_id: newest.windowId } : {}),
                   };
-        const result = await live.ocu.call(tool, { app: app.name, ...args, ...refs });
+        const result = await live.ocu!.call(tool, { app: app.name, ...args, ...refs });
 
         if (!result.isError && textOf(result).startsWith("App=")) {
             const outline = parseOutline(textOf(result));
@@ -1082,12 +1258,226 @@ export class ComputerControl {
         }
     }
 
-    /** Pi reads an app's window: ocu's outline, as Pi then numbers its actions. */
-    async screen(session: ComputerSession, wanted?: string, full = false): Promise<{ app: ComputerApp; text: string }> {
+    // ─── The driver (Windows, macOS; PP-692) ────────────────────────────────────────
+
+    /** A driver's refusal or failure in Pi's words; a locked screen as `ComputerLocked`; what it changed around it to the panel. */
+    #driverError(session: ComputerSession, live: Live, app: ComputerApp, error: unknown): Error {
+        if (!(error instanceof DriverFailure)) {
+            return error instanceof Error ? error : new Error(String(error));
+        }
+
+        if (error.code === "locked") {
+            return new ComputerLocked(session.machine, session.machineName);
+        }
+
+        this.#moved(session, live, error.fields.surroundings as ActionResult["surroundings"]);
+
+        return new Error(hideTyped(refusalText(error, app.label, session.machineName, live.driver!.numbers), live.typed));
+    }
+
+    /** What an action changed around it, for the panel (said again only when it differs). */
+    #moved(session: ComputerSession, live: Live, surroundings: ActionResult["surroundings"]): void {
+        const moved = surroundingsChange(surroundings);
+
+        if (moved !== live.moved) {
+            live.moved = moved;
+            this.#panelChanged(session.machine);
+        }
+    }
+
+    /** Keeps an element a read or an answer showed, by its number, with the window it is in. */
+    #remember(live: Live, app: ComputerApp, element: ComputerElement, window: string): void {
+        const known = live.driver!.known;
+        let byNumber = known.get(app.name);
+
+        if (byNumber === undefined) {
+            byNumber = new Map();
+            known.set(app.name, byNumber);
+        }
+
+        byNumber.set(element.index, { element, window });
+    }
+
+    /** The window to name in a request: the one Pi named, else the one of the element, else the one Pi read last. */
+    #target(live: Live, app: ComputerApp, window: string | undefined, element?: ComputerElement): Target {
+        const of = element === undefined ? undefined : live.driver!.known.get(app.name)?.get(element.index)?.window;
+        const chosen = window ?? of ?? live.outlines.get(app.name)?.windowId;
+
+        return { app: app.name, ...(chosen === undefined ? {} : { window: chosen }) };
+    }
+
+    /** A read of an app's window by its driver, numbered (in a call's turn already). */
+    async #driverReadNow(session: ComputerSession, live: Live, app: ComputerApp, window: string | undefined, full: boolean): Promise<DriverRead> {
+        const driver = live.driver!;
+
+        try {
+            const listed = (await driver.backend.apps(app.name)).find((each) => each.app.toLowerCase() === app.name.toLowerCase());
+            const tree = await driver.backend.tree({ app: app.name, ...(window === undefined ? {} : { window }), limit: full ? READ_FULL : READ_LIMIT });
+            const others = (listed?.windows ?? []).filter((each) => each.window !== tree.window.window).map((each) => ({ window: each.window, title: each.title }));
+            const read = driverRead({ tree, numbers: driver.numbers, ...(listed === undefined ? {} : { pid: listed.pid, inFront: listed.inFront }), others, full });
+
+            for (const element of read.outline.elements) {
+                this.#remember(live, app, element, String(tree.window.window));
+            }
+
+            live.outlines.set(app.name, read.outline);
+
+            return read;
+        } catch (error) {
+            throw this.#driverError(session, live, app, error);
+        }
+    }
+
+    /** A picture of an app's window by its driver, to the tabs that watch (in a call's turn already). */
+    async #driverShotNow(session: ComputerSession, live: Live, app: ComputerApp, window: string | undefined): Promise<{ png: string; width: number; height: number; scale: number }> {
+        try {
+            const shot = await live.driver!.backend.screenshot({ app: app.name, ...(window === undefined ? {} : { window }) });
+            const png = Buffer.from(shot.bytes).toString("base64");
+
+            live.driver!.scales.set(app.name, shot.pixelsPerPoint);
+            this.#frame(session, live, app.name, png);
+
+            return { png, width: shot.width, height: shot.height, scale: shot.pixelsPerPoint };
+        } catch (error) {
+            throw this.#driverError(session, live, app, error);
+        }
+    }
+
+    /** Whether a tab watches the machine's panel now (then an action brings a picture too). */
+    #watched(machine: string): boolean {
+        return (this.#watchers.get(machine) ?? 0) > 0;
+    }
+
+    /**
+     * The driver acts, in a call's turn; then the window is read again (and pictured, while a tab watches). What it did,
+     * its notes and what changed around it, and the window after it.
+     */
+    async #driverAct(
+        session: ComputerSession,
+        live: Live,
+        app: ComputerApp,
+        request: ActionRequest,
+        doing: string,
+        hit: { frame: Frame; label: string } | undefined,
+        window: string | undefined,
+    ): Promise<{ result: ActionResult; text: string; outline: ComputerOutline | undefined }> {
+        return this.#turn(session, live, app, doing, async () => {
+            let result: ActionResult;
+
+            try {
+                result = await live.driver!.backend.act(request);
+            } catch (error) {
+                throw this.#driverError(session, live, app, error);
+            }
+
+            this.#moved(session, live, result.surroundings);
+
+            if (hit !== undefined) {
+                live.hit = { app: app.name, ...hit };
+            }
+
+            const lines = [...answerNotes(result.fields), surroundingsLine(result.surroundings)];
+
+            try {
+                const read = await this.#driverReadNow(session, live, app, window ?? request.window, false);
+
+                if (this.#watched(session.machine)) {
+                    await this.#driverShotNow(session, live, app, window ?? request.window).catch(() => undefined);
+                }
+
+                return { result, text: `${lines.join("\n")}\n\n${read.text}`, outline: read.outline };
+            } catch (error) {
+                return { result, text: `${lines.join("\n")}\n\nThe window could not be read after it: ${error instanceof Error ? error.message : String(error)}`, outline: undefined };
+            }
+        });
+    }
+
+    /**
+     * The element of `app` with this label (and role): the same label wins over one that starts with it, over one that
+     * holds it, in any case. The driver reads the window for it now; ocu's newest read is searched. Several that fit:
+     * refused with them, numbered; none: refused.
+     */
+    async #find(session: ComputerSession, live: Live, app: ComputerApp, label: string, role: string | undefined, window: string | undefined): Promise<ComputerElement> {
+        let candidates: { element: ComputerElement; label: string }[];
+
+        if (live.engine === "driver") {
+            const driver = live.driver!;
+            const tree = await this.#turn(session, live, app, null, async () => {
+                try {
+                    return await driver.backend.tree({ ...this.#target(live, app, window), label, ...(role === undefined ? {} : { role }), limit: 50 });
+                } catch (error) {
+                    throw this.#driverError(session, live, app, error);
+                }
+            });
+
+            candidates = tree.elements.map((each) => {
+                const read = elementOf(driver.numbers.number(app.name, each.ref), each);
+
+                this.#remember(live, app, read, String(tree.window.window));
+
+                return { element: read, label: each.label ?? "" };
+            });
+        } else {
+            const read = live.piOutlines.get(app.name);
+
+            if (read === undefined) {
+                throw new Error(`Read ${app.label} first (computer_screen): a label is found in your newest read.`);
+            }
+
+            const wantedRole = role?.toLowerCase().replace(/\s+/g, "");
+
+            candidates = read.elements
+                .filter((each) => wantedRole === undefined || roleOf(each).replace(/\s+/g, "").endsWith(wantedRole))
+                .map((each) => ({ element: each, label: each.name.slice(roleOf(each).length).replace(" [password]", "").trim() }));
+        }
+
+        const wanted = label.trim().toLowerCase();
+        const exact = candidates.filter((each) => each.label.toLowerCase() === wanted);
+        const starts = candidates.filter((each) => each.label.toLowerCase().startsWith(wanted));
+        const holds = candidates.filter((each) => each.label.toLowerCase().includes(wanted));
+        const fit = exact.length > 0 ? exact : starts.length > 0 ? starts : holds;
+        const named = `${JSON.stringify(label)}${role === undefined ? "" : ` (${role})`}`;
+
+        if (fit.length === 0) {
+            throw new Error(`Nothing in ${app.label} is labelled ${named}: nothing was done. Read the window with computer_screen for its elements.`);
+        }
+
+        if (fit.length > 1) {
+            throw new Error(
+                `Several elements in ${app.label} fit ${named}: ${fit
+                    .slice(0, 12)
+                    .map((each) => `[${each.element.index}] ${each.element.name}`)
+                    .join(", ")}. Nothing was done: name one by its number (index).`,
+            );
+        }
+
+        return fit[0]!.element;
+    }
+
+    /** Pi reads an app's window: ocu's outline, or the driver's read numbered as ocu's, as Pi then names its actions. */
+    async screen(session: ComputerSession, wanted?: string, full = false, window?: string): Promise<{ app: ComputerApp; text: string }> {
         const live = this.#liveOf(session);
 
         this.#mayAct(live);
         const app = this.app(session, wanted);
+
+        if (live.engine === "driver") {
+            const read = await this.#turn(session, live, app, `Reading ${app.label}`, async () => {
+                const done = await this.#driverReadNow(session, live, app, window, full);
+
+                if (this.#watched(session.machine)) {
+                    await this.#driverShotNow(session, live, app, window).catch(() => undefined);
+                }
+
+                return done;
+            });
+
+            live.piOutlines.set(app.name, read.outline);
+
+            return { app, text: shortTypedShowing(live.typed, read.outline) ? SHORT_TYPED_NOTE : hideTyped(read.text, live.typed) };
+        }
+
+        this.#ocuOnly(window);
         const result = await this.#call(session, app, "get_app_state", full ? { text_limit: "max" } : {}, `Reading ${app.label}`);
         const text = textOf(result);
 
@@ -1102,9 +1492,30 @@ export class ComputerControl {
         return { app, text: shortTypedShowing(live.typed, outline) ? SHORT_TYPED_NOTE : hideTyped(text, live.typed) };
     }
 
-    /** An element of the window as Pi read it last, still the same element in ocu's newest read: or why not. */
-    element(session: ComputerSession, app: ComputerApp, index: number) {
+    /** `window` names one of an app's windows, which only the driver does: refused on ocu. */
+    #ocuOnly(window: string | undefined): void {
+        if (window !== undefined) {
+            throw new Error("window works with the computer-use driver (Windows, macOS); on Linux, ocu reads the app's window it finds: leave window out.");
+        }
+    }
+
+    /**
+     * An element of the window as Pi read it last, still the same element in ocu's newest read: or why not. On the
+     * driver, any element a read or an answer numbered (a number names one element while its driver runs).
+     */
+    element(session: ComputerSession, app: ComputerApp, index: number): ComputerElement {
         const live = this.#liveOf(session);
+
+        if (live.engine === "driver") {
+            const found = live.driver!.known.get(app.name)?.get(index);
+
+            if (found === undefined) {
+                throw new Error(`There is no [${index}] in ${app.label} as you read it: read it again with computer_screen.`);
+            }
+
+            return found.element;
+        }
+
         const read = live.piOutlines.get(app.name);
 
         if (read === undefined) {
@@ -1137,165 +1548,325 @@ export class ComputerControl {
     }
 
     /**
-     * Pi acts in an app: checked here first (the app, the owner's hands, password fields, the element still the one read),
-     * then ocu acts and answers with the window after it. With follow, an app that opens from it joins the session.
-     * A password field takes only a saved secret by name (`secret`, `extensions/computer.ts`), never Pi's own text.
-     * A click, a secondary action, or Enter or Space on an element that may pay, send, book or delete waits for the
-     * owner's card first (`ask`, PP-455): a Deny or a timeout throws `RiskyRefused` and ocu is never called.
+     * Pi acts in an app: checked here first (the app, the owner's hands, the element still the one read, password
+     * fields, the real-mouse mode), then ocu or the driver acts and answers with the window after it (the driver also
+     * with what changed around it). With follow, an app that opens from it joins the session. A password field takes only
+     * a saved secret by name (`secret`, `extensions/computer.ts`), never Pi's own text; ocu is told
+     * `allow_password_input` for it alone, the driver types it as any text. A press or click, or Enter or Space, on an
+     * element that may pay, send, book or delete (or a menu item or choice that may) waits for the owner's card first
+     * (`ask`, PP-455): a Deny or a timeout throws `RiskyRefused` and nothing is called.
      */
     async act(
         session: ComputerSession,
         wanted: string | undefined,
-        action:
-            | { op: "click"; index?: number; x?: number; y?: number; count?: number; button?: "left" | "right" | "middle" }
-            | { op: "set_value"; index: number; value: string; secret?: string }
-            | { op: "type_text"; text: string; secret?: string }
-            | { op: "press_key"; key: string }
-            | { op: "scroll"; index: number; direction: "up" | "down" | "left" | "right"; pages?: number }
-            | { op: "secondary_action"; index: number; name: string },
+        action: ComputerAction,
         ask: { tool: string; approve: Approve },
+        window?: string,
     ): Promise<{ app: ComputerApp; did: string; text: string; joined: ComputerApp[] }> {
         const live = this.#liveOf(session);
 
         this.#mayAct(live);
         const app = this.app(session, wanted);
+        const driver = live.engine === "driver";
+
+        if (!driver) {
+            this.#ocuOnly(window);
+        }
+
+        if (action.index !== undefined && action.label !== undefined) {
+            throw new Error("Name the element by its number (index) or by its label (and role), not both.");
+        }
+
+        const element =
+            action.index !== undefined ? this.element(session, app, action.index) : action.label !== undefined ? await this.#find(session, live, app, action.label, action.role, window) : undefined;
         const outline = live.outlines.get(app.name);
-        const element = "index" in action && action.index !== undefined ? this.element(session, app, action.index) : undefined;
         const named = element === undefined ? "" : `[${element.index}] ${element.name}`;
-        let tool: string;
-        let args: Record<string, unknown>;
+        const password = element === undefined ? outline?.focusedPassword === true : element.password;
+        const field = element === undefined ? "The field in focus" : `[${element.index}]`;
+        const passwordNote = 'Fill it with a saved secret by name (secret: "NAME", secrets_list), or ask the owner to type it with computer_sign_in.';
+        const target = driver ? this.#target(live, app, window, element) : undefined;
+        const disturb = session.realMouse === true ? { mayDisturb: true } : {};
+        const ref = (): { ref?: string } => {
+            if (element === undefined) {
+                return {};
+            }
+
+            const found = live.driver!.numbers.ref(app.name, element.index);
+
+            if (found === undefined) {
+                throw new Error(`[${element.index}] in ${app.label} is no longer known (the computer-use driver started again): read it again with computer_screen.`);
+            }
+
+            return { ref: found };
+        };
+        /** The driver's request. */
+        let request: ActionRequest | undefined;
+        /** ocu's tool and arguments. */
+        let tool = "";
+        let args: Record<string, unknown> = {};
         let did: string;
+        /** What may pay, send, book or delete: the element, a menu item, a choice, the element in focus for Enter. */
+        let risky: (string | undefined)[] = [];
 
         switch (action.op) {
-            case "click": {
-                if (element === undefined && (action.x === undefined || action.y === undefined)) {
-                    throw new Error("click needs index, or x and y in the window's picture.");
+            case "press": {
+                if (action.menu !== undefined && element !== undefined) {
+                    throw new Error('press takes an element or menu (a menu bar\'s item by its path, "File > Save"), not both.');
                 }
 
-                // ocu 1.1.2-pp.3 treats a point as real pointer input (`headed`), which only the owner's Take over sends
-                // for now: Pi's points wait for the real-mouse mode (PP-267).
-                if (element === undefined) {
-                    throw new Error(
-                        `Clicking a point (${action.x},${action.y}) needs the real-mouse mode, which is not on yet (PP-267): click an element by its index from computer_screen instead, or ask the owner to click there (Take over).`,
-                    );
+                if (action.menu === undefined && element === undefined) {
+                    throw new Error('press needs an element: index (from the newest computer_screen) or label (and role); or menu, a menu bar\'s item by its path ("File > Save").');
                 }
 
-                tool = "click";
-                args = {
-                    ...(element === undefined ? { x: action.x, y: action.y } : { element_index: String(element.index) }),
-                    ...(action.count === undefined ? {} : { click_count: action.count }),
-                    ...(action.button === undefined ? {} : { mouse_button: action.button }),
-                };
-                did = `${action.count === 2 ? "Double-clicked" : action.button === "right" ? "Right-clicked" : "Clicked"} ${element === undefined ? `(${action.x},${action.y})` : named}`;
+                if (!driver && (action.menu !== undefined || action.choose !== undefined)) {
+                    throw new Error("menu and choose work with the computer-use driver (Windows, macOS); on Linux, press the menu, read the window, then press its item.");
+                }
+
+                did =
+                    action.menu !== undefined
+                        ? `Pressed ${action.menu}`
+                        : `${action.contextMenu === true ? "Opened the context menu of" : "Pressed"} ${named}${action.choose === undefined ? "" : `, choosing ${JSON.stringify(action.choose)}`}`;
+                risky = [element?.name, action.menu?.split(">").at(-1)?.trim(), action.choose?.split(">").at(-1)?.trim()];
+
+                if (driver) {
+                    request = {
+                        do: "press",
+                        ...target!,
+                        ...ref(),
+                        ...(action.menu === undefined ? {} : { menu: action.menu }),
+                        ...(action.choose === undefined ? {} : { choose: action.choose }),
+                        ...(action.contextMenu === true ? { contextMenu: true } : {}),
+                        ...disturb,
+                    };
+                } else {
+                    tool = "click";
+                    args = { element_index: String(element!.index), ...(action.contextMenu === true ? { mouse_button: "right" } : {}) };
+                }
+
                 break;
             }
 
-            // A saved secret by name (`secret`, its value in value or text): the one way Pi fills a password field, and
-            // the only call of Pi's that tells ocu `allow_password_input`. What it did says the name, never the value.
-            case "set_value": {
-                if (element!.password && action.secret === undefined) {
-                    throw new Error(`[${element!.index}] is a password field: Pi never types a password as text. Fill it with a saved secret by name (secret: "NAME", secrets_list), or ask the owner to type it with computer_sign_in.`);
+            // A saved secret by name (`secret`, its value in text): the one way Pi fills a password field. What it did says
+            // the name, never the value.
+            case "type": {
+                if (password && action.secret === undefined) {
+                    throw new Error(`${field} is a password field: Pi never types a password as text. ${passwordNote}`);
                 }
 
-                tool = "set_value";
-                args = { element_index: String(element!.index), value: action.value, ...(action.secret === undefined ? {} : { allow_password_input: true }) };
-                did = `Set ${named} to ${action.secret === undefined ? JSON.stringify(action.value) : `[secret ${action.secret}]`}`;
+                if (!driver && element !== undefined && action.replace !== true) {
+                    throw new Error(`On Linux, ocu puts text into an element in place of what is there: say replace: true, or press [${element.index}] first and type without naming it.`);
+                }
+
+                if (!driver && element === undefined && action.replace === true) {
+                    throw new Error("On Linux, replace needs the element (index or label): ocu cannot clear the field in focus.");
+                }
+
+                const shown = action.secret === undefined ? JSON.stringify(action.text) : `[secret ${action.secret}]`;
+
+                did = action.replace === true ? `Set ${named || "the field in focus"} to ${shown}` : `Typed ${shown} into ${named || "the field in focus"}`;
+
+                if (driver) {
+                    request = { do: "type", ...target!, ...ref(), text: action.text, ...(action.replace === true ? { replace: true } : {}), ...disturb };
+                } else if (element !== undefined) {
+                    tool = "set_value";
+                    args = { element_index: String(element.index), value: action.text, ...(action.secret === undefined ? {} : { allow_password_input: true }) };
+                } else {
+                    tool = "type_text";
+                    args = { text: action.text, ...(action.secret === undefined ? {} : { allow_password_input: true }) };
+                }
+
                 break;
             }
 
-            case "type_text": {
-                if (outline?.focusedPassword === true && action.secret === undefined) {
-                    throw new Error(`The field in focus is a password field: Pi never types a password as text. Fill it with a saved secret by name (secret: "NAME", secrets_list), or ask the owner to type it with computer_sign_in.`);
+            case "key": {
+                if (typesCharacter(action.key) && password) {
+                    throw new Error(`${field} is a password field: Pi never types a password as text, a key at a time either. ${passwordNote}`);
                 }
 
-                tool = "type_text";
-                args = { text: action.text, ...(action.secret === undefined ? {} : { allow_password_input: true }) };
-                did = `Typed ${action.secret === undefined ? JSON.stringify(action.text) : `[secret ${action.secret}]`}`;
-                break;
-            }
-
-            case "press_key": {
-                if (typesCharacter(action.key) && outline?.focusedPassword === true) {
-                    throw new Error(`The field in focus is a password field: Pi never types a password as text, a key at a time either. Fill it with a saved secret by name (secret: "NAME", secrets_list), or ask the owner to type it with computer_sign_in.`);
+                if (!driver && element !== undefined) {
+                    throw new Error(`On Linux, ocu presses keys in the field in focus: press [${element.index}] first, then the key without naming the element.`);
                 }
 
-                tool = "press_key";
-                args = { key: action.key };
-                did = `Pressed ${action.key}`;
+                if (!driver && action.count !== undefined && action.count !== 1) {
+                    throw new Error("On Linux, ocu presses a key once a call: leave count out and press it again.");
+                }
+
+                const count = action.count ?? 1;
+
+                did = `Pressed ${action.key}${count === 1 ? "" : ` ${count} times`}${element === undefined ? "" : ` in ${named}`}`;
+
+                // Enter or Space presses what has the focus (a key's last part: ctrl+Return is Return).
+                if (/^(return|enter|kp_enter|space)$/i.test(action.key.trim().split("+").pop() ?? "")) {
+                    risky = [element?.name ?? outline?.elements.find((each) => each.states?.includes("focused"))?.name ?? outline?.focused];
+                }
+
+                if (driver) {
+                    request = { do: "key", ...target!, ...ref(), key: driverKey(action.key), ...(count === 1 ? {} : { count }), ...disturb };
+                } else {
+                    tool = "press_key";
+                    args = { key: action.key };
+                }
+
                 break;
             }
 
             case "scroll": {
-                tool = "scroll";
-                args = { element_index: String(element!.index), direction: action.direction, pages: action.pages ?? 1 };
-                did = `Scrolled ${named} ${action.direction}`;
+                if (!driver && element === undefined) {
+                    throw new Error("On Linux, scroll needs the element to scroll (index or label): a list, a document, a pane.");
+                }
+
+                const pages = action.pages ?? 1;
+
+                did = `Scrolled ${element === undefined ? "the window" : named} ${action.direction}${pages === 1 ? "" : ` ${pages} pages`}`;
+
+                if (driver) {
+                    const across = action.direction === "left" || action.direction === "right";
+                    const span = element?.frame === undefined ? outline?.size?.[across ? "width" : "height"] : element.frame[across ? "width" : "height"];
+
+                    if (span === undefined) {
+                        throw new Error(`Read ${app.label} first (computer_screen): a page is the height of what scrolls.`);
+                    }
+
+                    const amount = Math.max(1, Math.min(10_000, Math.round(pages * span * 0.9))) * (action.direction === "up" || action.direction === "left" ? -1 : 1);
+
+                    request = { do: "scroll", ...target!, ...ref(), ...(across ? { dx: amount } : { dy: amount }), ...disturb };
+                } else {
+                    tool = "scroll";
+                    args = { element_index: String(element!.index), direction: action.direction, pages };
+                }
+
                 break;
             }
 
-            case "secondary_action": {
-                tool = "perform_secondary_action";
-                args = { element_index: String(element!.index), action: action.name };
-                did = `${action.name} on ${named}`;
+            case "click": {
+                const point = element === undefined;
+
+                if (point && (action.x === undefined || action.y === undefined)) {
+                    throw new Error("click needs an element (index or label), or x and y in the window's picture.");
+                }
+
+                // A point is real pointer input; any click of the driver's may bring the window above the owner's: both need
+                // the session's real-mouse mode, which the owner allows on the card.
+                if ((driver || point) && session.realMouse !== true) {
+                    throw new Error(
+                        `${point ? `Clicking a point (${action.x},${action.y})` : "A click"} needs the real-mouse mode${driver ? " (it can bring the window above the owner's)" : ""}, which this session has not got: ${point ? "press an element by its number or label instead" : `press [${element.index}] instead (press works in the background)`}, ask for a session with real_mouse: true (the owner allows it on the card), or ask the owner to click there (Take over).`,
+                    );
+                }
+
+                did = `${action.count === 2 ? "Double-clicked" : action.button === "right" ? "Right-clicked" : "Clicked"} ${point ? `(${action.x},${action.y})` : named}`;
+                risky = [element?.name];
+                const how = { ...(action.count === undefined ? {} : { count: action.count }), ...(action.button === undefined ? {} : { button: action.button }) };
+
+                if (driver) {
+                    let at = {};
+
+                    if (point) {
+                        const scale = live.driver!.scales.get(app.name);
+
+                        if (scale === undefined) {
+                            throw new Error(`Look at ${app.label} first (computer_screenshot): x and y are in its picture's pixels.`);
+                        }
+
+                        at = { x: action.x! / scale, y: action.y! / scale };
+                    }
+
+                    request = { do: "click", ...target!, ...ref(), ...at, ...how, mayDisturb: true };
+                } else {
+                    tool = "click";
+                    args = {
+                        ...(point ? { x: action.x, y: action.y, headed: true } : { element_index: String(element.index) }),
+                        ...(action.count === undefined ? {} : { click_count: action.count }),
+                        ...(action.button === undefined ? {} : { mouse_button: action.button }),
+                    };
+                }
+
                 break;
             }
         }
 
-        // Ask before paying, sending, booking or deleting (PP-455): the element clicked or acted on, or the one in focus
-        // for Enter or Space (a key's last part: ctrl+Return is Return).
-        const pressed = action.op === "press_key" && /^(return|enter|kp_enter|space)$/i.test(action.key.trim().split("+").pop() ?? "");
-        const target =
-            action.op === "click" || action.op === "secondary_action"
-                ? element?.name
-                : pressed
-                  ? (outline?.elements.find((each) => each.states?.includes("focused"))?.name ?? outline?.focused)
-                  : undefined;
-        const risk = target === undefined ? undefined : riskOf(target);
+        // Ask before paying, sending, booking or deleting (PP-455): one card for the action, on the first risky name.
+        for (const control of risky) {
+            const risk = control === undefined ? undefined : riskOf(control);
 
-        if (target !== undefined && risk !== undefined) {
-            const answer = await ask.approve({ tool: ask.tool, control: target, risk, where: `${app.label} — ${outline?.window ?? ""}`, place: "computer" });
+            if (control !== undefined && risk !== undefined) {
+                const answer = await ask.approve({ tool: ask.tool, control, risk, where: `${app.label} — ${outline?.window ?? ""}`, place: "computer" });
 
-            if (answer !== true) {
-                throw new RiskyRefused(`${answer} nothing was done (the action: ${did}; it may pay, send, book or delete: ${riskWords(risk)}).`);
+                if (answer !== true) {
+                    throw new RiskyRefused(`${answer} nothing was done (the action: ${did}; it may pay, send, book or delete: ${riskWords(risk)}).`);
+                }
+
+                break;
             }
         }
 
         const before = session.follow === true && session.apps.some((each) => each.name === app.name) ? await this.#appNames(live) : undefined;
+        const scale = driver ? (live.driver!.scales.get(app.name) ?? 1) : 1;
         const hit =
             element?.frame !== undefined
-                ? { frame: element.frame, label: `${tool === "click" ? "click" : tool === "set_value" ? "set" : tool === "scroll" ? "scroll" : "act"} [${element.index}]` }
+                ? { frame: element.frame, label: `${action.op} [${element.index}]` }
                 : action.op === "click" && action.x !== undefined && action.y !== undefined && outline?.size !== undefined
-                  ? { frame: { x: action.x - 6, y: action.y - 6, width: 12, height: 12 }, label: "click" }
+                  ? { frame: { x: action.x / scale - 6, y: action.y / scale - 6, width: 12, height: 12 }, label: "click" }
                   : undefined;
-        const result = await this.#call(session, app, tool, args, `${did}`, hit, element);
-        const filled = action.op === "set_value" ? action.value : action.op === "type_text" ? action.text : "";
-        // A secret's value never comes back in what Pi reads (ocu does not read password fields; elsewhere, its name).
-        // What the owner typed on a sign-in card never either (`computer-typed.ts`).
-        const text = hideTyped("secret" in action && action.secret !== undefined && filled !== "" ? textOf(result).split(filled).join(`[secret ${action.secret}]`) : textOf(result), live.typed);
+        const filled = action.op === "type" ? action.text : "";
+        // A secret's value never comes back in what Pi reads (a password field shows none; elsewhere, its name). What the
+        // owner typed on a sign-in card never either (`computer-typed.ts`).
+        const conceal = (text: string) => hideTyped(action.op === "type" && action.secret !== undefined && filled !== "" ? text.split(filled).join(`[secret ${action.secret}]`) : text, live.typed);
+        let text: string;
+        let after: ComputerOutline | undefined;
 
-        if (result.isError) {
-            throw new Error(ocuRefusal(text, app));
+        if (driver) {
+            try {
+                const done = await this.#driverAct(session, live, app, request!, did, hit, window);
+
+                text = conceal(done.text);
+                after = done.outline;
+            } catch (error) {
+                if (error instanceof ComputerLocked || !(error instanceof Error)) {
+                    throw error;
+                }
+
+                throw new Error(conceal(error.message));
+            }
+        } else {
+            const result = await this.#call(session, app, tool, args, did, hit, element);
+
+            text = conceal(textOf(result));
+
+            if (result.isError) {
+                throw new Error(ocuRefusal(text, app));
+            }
+
+            after = parseOutline(textOf(result));
         }
 
-        const after = parseOutline(textOf(result));
+        if (after !== undefined) {
+            live.piOutlines.set(app.name, after);
+        }
 
-        live.piOutlines.set(app.name, after);
         const joined = before === undefined ? [] : await this.#follow(session, live, before);
 
-        return { app, did: `${did}.`, text: shortTypedShowing(live.typed, after) ? SHORT_TYPED_NOTE : text, joined };
+        return { app, did: `${did}.`, text: after !== undefined && shortTypedShowing(live.typed, after) ? SHORT_TYPED_NOTE : text, joined };
+    }
+
+    /** The apps on the machine now, with why Pi never touches each (ocu's list, or the driver's). */
+    async #listed(live: Live): Promise<(DesktopApp & { never: string | null })[]> {
+        if (live.engine === "driver") {
+            return (await live.driver!.backend.apps()).map((app) => this.#desktopApp(app));
+        }
+
+        return parseApps(textOf(await live.ocu!.call("list_apps", {}))).map((app) => ({ ...app, never: this.neverReason(app) ?? null }));
     }
 
     async #appNames(live: Live): Promise<Set<string>> {
-        const result = await live.ocu.call("list_apps", {});
-
-        return new Set(parseApps(textOf(result)).map((app) => app.name));
+        return new Set((await this.#listed(live)).filter((app) => app.running).map((app) => app.name));
     }
 
-    /** Apps that came up after Pi acted in a named app join a session that follows along (never the Never list). */
+    /** Apps that came up after Pi acted in a named app join a session that follows along (never the Never list or an administrator's). */
     async #follow(session: ComputerSession, live: Live, before: Set<string>): Promise<ComputerApp[]> {
-        const now = parseApps(textOf(await live.ocu.call("list_apps", {})));
+        const now = await this.#listed(live);
         const known = new Set([...session.apps, ...(session.followed ?? [])].map((each) => each.name));
         const joined = now
-            .filter((app) => app.running && !before.has(app.name) && !known.has(app.name) && this.neverReason(app) === undefined)
+            .filter((app) => app.running && !before.has(app.name) && !known.has(app.name) && app.never === null)
             .map((app) => ({ label: app.window || app.name, name: app.name }));
 
         if (joined.length > 0) {
@@ -1310,14 +1881,36 @@ export class ComputerControl {
     }
 
     /**
-     * A picture of an app's window (PNG), read now, with the window's size in its picture's pixels, and where it must be
-     * blacked out before a model gets it (`hidden`, window points: what the owner typed on a sign-in card).
+     * A picture of an app's window (PNG), read now, with its size in pixels and its pixels per window point (`scale`), and
+     * where it must be blacked out before a model gets it (`hidden`, window points: what the owner typed on a sign-in card).
      */
-    async picture(session: ComputerSession, wanted?: string): Promise<{ app: ComputerApp; png: string; width: number; height: number; text: string; hidden: Frame[]; covered: Frame[] }> {
+    async picture(
+        session: ComputerSession,
+        wanted?: string,
+        window?: string,
+    ): Promise<{ app: ComputerApp; png: string; width: number; height: number; scale: number; text: string; hidden: Frame[]; covered: Frame[] }> {
         const live = this.#liveOf(session);
 
         this.#mayAct(live);
         const app = this.app(session, wanted);
+
+        if (live.engine === "driver") {
+            // The driver pictures a window also while others cover it: nothing is black.
+            const { read, shot } = await this.#turn(session, live, app, `Looking at ${app.label}`, async () => ({
+                read: await this.#driverReadNow(session, live, app, window, false),
+                shot: await this.#driverShotNow(session, live, app, window),
+            }));
+
+            live.piOutlines.set(app.name, read.outline);
+
+            if (shortTypedShowing(live.typed, read.outline)) {
+                throw new Error(SHORT_TYPED_NOTE);
+            }
+
+            return { app, png: shot.png, width: shot.width, height: shot.height, scale: shot.scale, text: hideTyped(read.text, live.typed), hidden: typedAreas(live.typed, read.outline), covered: [] };
+        }
+
+        this.#ocuOnly(window);
         const result = await this.#call(session, app, "get_app_state", {}, `Looking at ${app.label}`);
         const png = imageOf(result);
         const size = png === undefined ? undefined : pngSize(png);
@@ -1339,7 +1932,15 @@ export class ComputerControl {
             throw new Error(SHORT_TYPED_NOTE);
         }
 
-        return { app, png, ...size, text: hideTyped(textOf(result), live.typed), hidden: typedAreas(live.typed, outline), covered: outline.covered ?? [] };
+        return {
+            app,
+            png,
+            ...size,
+            scale: outline.size === undefined || outline.size.width === 0 ? 1 : size.width / outline.size.width,
+            text: hideTyped(textOf(result), live.typed),
+            hidden: typedAreas(live.typed, outline),
+            covered: outline.covered ?? [],
+        };
     }
 
     /**
@@ -1359,6 +1960,27 @@ export class ComputerControl {
             }
 
             live.typed.push({ what: element.what, value: field.value, password: element.password, mask: `[${field.name} for ${app.label}]` });
+
+            if (live.engine === "driver") {
+                const ref = live.driver!.numbers.ref(app.name, element.index);
+
+                if (ref === undefined) {
+                    throw new Error(`[${element.index}] in ${app.label} is no longer known (the computer-use driver started again): read it again with computer_screen.`);
+                }
+
+                // The driver types it itself, as any text: the owner's own, a password field too.
+                await this.#turn(session, live, app, `Filling in the sign-in in ${app.label}`, async () => {
+                    try {
+                        await live.driver!.backend.act({ do: "type", ...this.#target(live, app, undefined, element), ref, text: field.value, replace: true });
+                    } catch (error) {
+                        throw this.#driverError(session, live, app, error);
+                    }
+
+                    live.hit = { app: app.name, frame: element.frame!, label: `set [${element.index}]` };
+                });
+                continue;
+            }
+
             const result = await this.#call(
                 session,
                 app,
@@ -1392,6 +2014,7 @@ export class ComputerControl {
             until: session.until,
             open: live !== undefined,
             cover: live?.outlines.get(live.tab)?.cover ?? null,
+            moved: live?.moved ?? null,
             seq: this.#seq,
         };
     }
@@ -1477,9 +2100,18 @@ export class ComputerControl {
             return;
         }
 
-        await this.#call(session, app, "get_app_state", {}, null).catch((error: unknown) =>
-            this.#log(`Computer control's panel could not read ${app.label}: ${error instanceof Error ? error.message : String(error)}`),
-        );
+        const failed = (error: unknown) => this.#log(`Computer control's panel could not read ${app.label}: ${error instanceof Error ? error.message : String(error)}`);
+
+        if (live.engine === "driver") {
+            // A picture is enough: the box is on the newest read's frames. The window Pi read last, if it read one.
+            const window = live.outlines.get(app.name)?.windowId;
+
+            await this.#turn(session, live, app, null, () => this.#driverShotNow(session, live, app, window)).catch(failed);
+
+            return;
+        }
+
+        await this.#call(session, app, "get_app_state", {}, null).catch(failed);
     }
 
     /** The panel shows another of the session's windows. */
@@ -1522,6 +2154,19 @@ export class ComputerControl {
 
         const app = this.app(session, live.tab);
         const KEYS: Record<string, string> = { Enter: "Return", Backspace: "BackSpace", Tab: "Tab", Escape: "Escape", ArrowUp: "Up", ArrowDown: "Down", ArrowLeft: "Left", ArrowRight: "Right" };
+
+        if (given.type === "key" && KEYS[given.key] === undefined) {
+            throw new Error(`The keys are ${Object.keys(KEYS).join(", ")}.`);
+        }
+
+        if (given.type === "tap" && (!Number.isFinite(given.x) || !Number.isFinite(given.y))) {
+            throw new Error("A tap needs x and y in the picture.");
+        }
+
+        if (live.engine === "driver") {
+            return this.#driverInput(session, live, app, given, KEYS);
+        }
+
         let result: OcuResult;
 
         if (given.type === "tap") {
@@ -1552,6 +2197,53 @@ export class ComputerControl {
         return { password: live.outlines.get(app.name)?.focusedPassword === true };
     }
 
+    /**
+     * Take over on the driver: the owner's tap is a click at that point (the owner's own, so it may disturb: `mayDisturb`),
+     * text and keys go to the field in focus, typed by the driver. Then the window is read again for where the focus is.
+     */
+    async #driverInput(
+        session: ComputerSession,
+        live: Live,
+        app: ComputerApp,
+        given: { type: "tap"; x: number; y: number } | { type: "text"; text: string } | { type: "key"; key: string },
+        keys: Record<string, string>,
+    ): Promise<{ password: boolean }> {
+        const target = this.#target(live, app, undefined);
+        let request: ActionRequest;
+
+        if (given.type === "tap") {
+            const perPoint = live.driver!.scales.get(app.name);
+
+            if (perPoint === undefined) {
+                throw new Error("There is no picture of the window yet to tap on.");
+            }
+
+            request = { do: "click", ...target, x: given.x / perPoint, y: given.y / perPoint, mayDisturb: true };
+            live.hit = { app: app.name, frame: { x: given.x / perPoint - 6, y: given.y / perPoint - 6, width: 12, height: 12 }, label: "tap" };
+        } else if (given.type === "text") {
+            request = { do: "type", ...target, text: given.text, mayDisturb: true };
+        } else {
+            request = { do: "key", ...target, key: driverKey(keys[given.key]!), mayDisturb: true };
+        }
+
+        return this.#turn(session, live, app, null, async () => {
+            try {
+                await live.driver!.backend.act(request);
+            } catch (error) {
+                const refused = this.#driverError(session, live, app, error);
+
+                // The driver's message, never what was typed.
+                throw given.type === "text" && given.text !== "" ? new Error(refused.message.split(given.text).join("…")) : refused;
+            }
+
+            const read = await this.#driverReadNow(session, live, app, target.window, false);
+
+            await this.#driverShotNow(session, live, app, target.window).catch(() => undefined);
+
+            return { password: read.outline.focusedPassword };
+        });
+    }
+
     /** The sessions as the owner's tabs and Menu › Computer control show them. */
     view(): { machine: string; machineName: string; conversationId: number; session: number; apps: ComputerApp[]; follow: boolean; until: number }[] {
         return this.sessions().map((each) => ({
@@ -1566,7 +2258,22 @@ export class ComputerControl {
     }
 
     /** Each machine as Menu › Computer control lists it: its system, ocu, its desktop's setup line, and its session. */
-    machinesView(): { id: string; name: string; platform: string | null; connected: boolean; ocu: string | null; prepare: string; session: ReturnType<ComputerControl["view"]>[number] | null; ended: Ended | null }[] {
+    machinesView(): {
+        id: string;
+        name: string;
+        platform: string | null;
+        connected: boolean;
+        /** What its sessions run on (ocu on Linux, the computer-use driver on Windows and macOS), or null where none runs. */
+        engine: Engine | null;
+        ocu: string | null;
+        /** The computer-use driver's installed version, if any (current when it is `CU_DRIVER_TOOL.version`). */
+        driver: string | null;
+        /** Its engine is installed, at the version computer control needs. */
+        ready: boolean;
+        prepare: string;
+        session: ReturnType<ComputerControl["view"]>[number] | null;
+        ended: Ended | null;
+    }[] {
         const sessions = this.view();
 
         return this.#options.machines().map((machine) => ({
@@ -1574,7 +2281,10 @@ export class ComputerControl {
             name: machine.name,
             platform: machine.platform ?? null,
             connected: machine.connected,
+            engine: engineOf(machine.platform) ?? null,
             ocu: machine.tools?.ocu ?? null,
+            driver: machine.tools?.[CU_DRIVER_TOOL.id] ?? null,
+            ready: ComputerControl.hasEngine(machine),
             prepare: this.prepareOf(machine.id),
             session: sessions.find((each) => each.machine === machine.id) ?? null,
             ended: this.#kept.ended[machine.id] ?? null,

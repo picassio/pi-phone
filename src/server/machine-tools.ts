@@ -219,7 +219,9 @@ const CU_MACOS = "driver-v7-pp.1";
  * (`docs/protocol.md` there) over the machine's connection. Each OS has its driver's own release tag (`says`); `version`
  * names the set pi-phone takes, raised whenever either changes. The wrapper checks the sha256 before every start; on
  * Windows the driver, started over SSH, brings itself into the signed-in desktop by a scheduled task of its own that runs
- * once and is deleted (no task or bridge of pi-phone's stays). Opt-in until computer use runs on it (PP-692).
+ * once and is deleted (no task or bridge of pi-phone's stays). Computer control on Windows and macOS runs on it (PP-692).
+ * Opt-in: the lists offer it before a machine's system is known, and Linux has no build of it yet (PP-693); computer
+ * control names it, and where to install it, when a Windows or Mac machine lacks it.
  */
 export const CU_DRIVER_TOOL: ToolSpec = {
     id: "cu-driver",
