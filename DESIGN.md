@@ -1485,7 +1485,11 @@ so Pi changes them through the settings tools; "the last session" is the one the
     open (`work.ts`: lists read a beat, events made JSON and sent, conversations worked out, diffed, sent whole or as
     ops, held), the page what it draws (`grid/work.js`, `window.piGridWork()`: page draws, models, faces, boxes, culls,
     cards, conversations, their items and Markdown). Always on; tests assert counts per hop beside the frame-time
-    tests, which depend on the machine (`test/grid-work.test.ts`, grid-ui's "counted"). A card's face is worked out
+    tests, which depend on the machine (`test/grid-work.test.ts`, grid-ui's "counted": a pan, one change, a new message,
+    and a pan near over cards with their conversations, each drawn as it comes in sight, at most twice: from what the
+    tab kept and as the server's whole one comes). The counters gate the build on CI; frame times gate only off GitHub's
+    runners (PP-721, `FRAME_GATE` in `test/helpers.ts`: not with `GITHUB_ACTIONS=true`, 2 vCPUs whose frames come in
+    whole vsyncs, nor `PI_FRAME_GATE=0`; there they are a console line and a diagnostic). A card's face is worked out
     again only as its entry (the server sends a new object only for one that changed), mood, last line or session's
     title does; its time at each draw. Boxes are worked out once a model, so a pan's frames work out none. Unseen is `pocket.unseen` (each browser's), times via
     `pocket.serverNow`.
@@ -1617,7 +1621,7 @@ so Pi changes them through the settings tools; "the last session" is the one the
     (bundled and off, tools, one grid, refusals), `test/grid-ui.test.ts` (Chrome at 390/1280/1920: add with Tick all and
     Undo, faces, collapsed, lines, fold, menu and Undo, find, tidy, pan, pinch, held drag kept, tap opens, mouse and
     wheel, far glance, motion on the clock and still with reduced motion, a message's dot, See on the grid, nothing
-    spills, 60 cards' frame times).
+    spills, 60 cards' frame times, only reported on CI, and their work counted).
 - **Lines that carry messages** (PP-702, `session-routes.ts`; the owner's form ACAGNWAQ, 2026-12-29: a line drawn on the
   Grid lets two sessions message each other, the answer coming back along it). The owner removed pi-pocket's linked
   sessions and Agent Teams on 2026-10-17 (section 3); their reports came back by themselves from every started session,

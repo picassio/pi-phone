@@ -2,9 +2,11 @@
 // this before anything from src/: it points Pi's config at a temporary folder first.
 // No server of a test on a port fetch refuses (PP-404).
 import "./support/safe-ports.ts";
+import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
+import type { TestContext } from "node:test";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { FauxResponseStep } from "@earendil-works/pi-ai";
 import { fauxAssistantMessage, fauxProvider, fauxText } from "@earendil-works/pi-ai/providers/faux";
@@ -133,6 +135,31 @@ export async function until(
 
         await new Promise((resolve) => setTimeout(resolve, 20));
     }
+}
+
+/**
+ * Whether frame times gate the build here (PP-721): not on GitHub's runners (`GITHUB_ACTIONS=true`: 2 vCPUs, frames come
+ * in whole vsyncs, 16.7/33/50/67 ms, and a test went red without a regression), nor with `PI_FRAME_GATE=0`. There they
+ * are only reported; the work counters (`window.piGridWork()`), which do not depend on the machine, gate the build.
+ */
+export const FRAME_GATE = process.env.GITHUB_ACTIONS !== "true" && process.env.PI_FRAME_GATE !== "0";
+
+/**
+ * Frame times of a measured run, held to `p50 < limits.p50` and `p95 < limits.p95` ms where they gate (`FRAME_GATE`);
+ * elsewhere a console line "frame times (not gating on CI): …" and a diagnostic of the test.
+ */
+export function assertFrameTimes(t: TestContext, what: string, frames: { p50: number; p95: number }, limits = { p50: 25, p95: 60 }): void {
+    if (!FRAME_GATE) {
+        const line = `frame times (not gating on CI): ${what}: p50 ${frames.p50.toFixed(1)} ms (limit ${limits.p50}), p95 ${frames.p95.toFixed(1)} ms (limit ${limits.p95})`;
+
+        console.log(line);
+        t.diagnostic(line);
+
+        return;
+    }
+
+    assert.ok(frames.p50 < limits.p50, `${what}: half the frames under ${limits.p50} ms: ${frames.p50}`);
+    assert.ok(frames.p95 < limits.p95, `${what}: 95% under ${limits.p95} ms: ${frames.p95}`);
 }
 
 /** Record `dollars` more of model usage in a conversation, the way a model response does: the scripted model costs nothing. */
