@@ -184,7 +184,16 @@ test("a tab of protocol 4 gets a long view in parts, newest first, which add up 
         assert.ok(JSON.stringify(first.entries).length < 2 * viewParts.bytes);
 
         await until(() => whole(tab), "the whole view");
-        const views = viewsOf(tab);
+        // The parts end with the first view that names no more. An update the room sends after it (a slow machine's
+        // late change: Build APK #656) is no part: it names no more either, and never comes between the parts.
+        const got = viewsOf(tab);
+        const end = got.findIndex((view) => view.more === undefined);
+        const views = got.slice(0, end + 1);
+
+        assert.ok(
+            got.slice(end + 1).every((view) => view.more === undefined && !view.full),
+            `after the whole view only updates: ${JSON.stringify(got.slice(end + 1).map((view) => ({ full: view.full, more: view.more, entries: view.entries.length })))}`,
+        );
 
         assert.ok(views.length > 10, `${views.length} parts`);
 
@@ -199,10 +208,10 @@ test("a tab of protocol 4 gets a long view in parts, newest first, which add up 
             assert.equal(part.more === undefined, index === views.length - 1, "only the last names no more");
         }
 
-        const got = merged(views);
+        const joined = merged(views);
 
-        assert.deepEqual(got.order, all.order, "the same order as the whole view");
-        assert.deepEqual(inOrder(got), inOrder(all), "the same entries");
+        assert.deepEqual(joined.order, all.order, "the same order as the whole view");
+        assert.deepEqual(inOrder(joined), inOrder(all), "the same entries");
         app.detach(tab.client);
     } finally {
         Object.assign(viewParts, sizes);
