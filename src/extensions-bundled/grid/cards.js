@@ -19,6 +19,8 @@ const GLYPHS = {
     collapse: { stroke: "M10 4v6H4M14 20v-6h6M4 10l6-6M20 14l-6 6" },
     expand: { stroke: "M4 10V4h6M20 14v6h-6M4 4l6 6M20 20l-6-6" },
     more: { fill: "M5 10.2a1.8 1.8 0 1 1 0 3.6 1.8 1.8 0 0 1 0-3.6Zm7 0a1.8 1.8 0 1 1 0 3.6 1.8 1.8 0 0 1 0-3.6Zm7 0a1.8 1.8 0 1 1 0 3.6 1.8 1.8 0 0 1 0-3.6Z" },
+    // An eye shut: the cards one hides on a grid (PP-718).
+    hidden: { stroke: "M3 3l18 18M10.6 6.1A9.6 9.6 0 0 1 12 6c5 0 8.5 4.5 9.5 6-.5.8-1.6 2.2-3.1 3.5M6.3 7.8C4.5 9 3.2 10.8 2.5 12c1 1.5 4.5 6 9.5 6 1.6 0 3-.4 4.2-1.1M9.9 9.9a3 3 0 0 0 4.2 4.2" },
 };
 
 /** The sides of a card a line leaves from, where its dots are (Kurowire's ports). */
@@ -221,8 +223,9 @@ export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
         html`<button class="grid-head-button" data-part=${part} title=${label} aria-label=${label} aria-pressed=${pressed} onClick=${onClick}>${children}</button>`;
 
     /** Its state in a word, with its model and how long it works or rests, and what its commands left running. */
-    const StateRow = ({ mood, label, pill, model, time, stuck, left, leftLabel, showModel }) => html`<div class="grid-card-state">
+    const StateRow = ({ mood, label, pill, model, time, stuck, left, leftLabel, showModel, extra }) => html`<div class="grid-card-state">
         <span class="grid-pill" data-mood=${mood} title=${label}>${pill}</span>
+        ${extra}
         ${
             left !== undefined &&
             html`<button class="grid-card-left" data-part="grid-card-left" aria-label=${leftLabel} title=${leftLabel} onClick=${() => pocket.showRunning()}>
@@ -240,6 +243,26 @@ export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
             ${schedule && html`<span class="grid-card-schedule" data-part="grid-schedule" title=${schedule}><${Icon} name="clock" size=${14} /><span>${schedule}</span></span>`}
             ${asks && onAnswer !== undefined && html`<button class="button small grid-answer" data-part="grid-answer" onClick=${(event) => (event.stopPropagation(), onAnswer(id))}>${t("Answer")}</button>`}
         </div>`;
+
+    /**
+     * Its "+N linked" (PP-718): how many sessions are linked to it and not on this grid (forks, the sessions it started, its
+     * board's, those it messaged lately); a press lists them, to put by it. None when there are none. A small mark in its
+     * line of tags (its state's, collapsed), so its title keeps its room; a thumb's 40 to press, beyond the mark.
+     */
+    const LinkedChip = ({ id, title, linked, onLinked }) =>
+        linked > 0 &&
+        onLinked !== undefined &&
+        html`<button
+            class="grid-linked"
+            data-part="grid-linked"
+            title=${tn(linked, "{n} linked session not on this grid", "{n} linked sessions not on this grid")}
+            aria-label=${tn(linked, "{title}: {n} linked session not on this grid", "{title}: {n} linked sessions not on this grid", { title })}
+            onClick=${() => onLinked(id)}
+        >
+            <span class="grid-linked-mark"><${Glyph} name="link" size=${12} />+${linked}</span>
+        </button>`;
+    /** The same number, far out or in a card's glance: words would not read there, and nothing there is pressed. */
+    const LinkedCount = ({ linked }) => linked > 0 && html`<span class="grid-linked-count" aria-hidden="true">+${linked}</span>`;
 
     /** Who it is, as the compact card says it: the face, the title and the maker's mark, its part and model. */
     const Who = ({ mood, title, maker, tags }) => html`<div class="grid-card-head compact">
@@ -290,9 +313,12 @@ export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
             folded,
             schedule,
             asks,
+            faded,
+            linked,
             open,
             onMore,
             onFold,
+            onLinked,
             onAnswer,
             onCollapse,
             onSend,
@@ -301,14 +327,16 @@ export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
             drafts,
         } = props;
         const tags = [...badges, model].filter(Boolean).join(" · ");
-        const state = html`<${StateRow} mood=${mood} label=${label} pill=${pill} model=${model} time=${time} stuck=${stuck} left=${left} leftLabel=${leftLabel} showModel=${!collapsed} />`;
+        const chip = html`<${LinkedChip} id=${id} title=${title} linked=${linked} onLinked=${onLinked} />`;
+        // Collapsed, its "+N" is in its state's line; open, in its head's tags (never in the glance, where nothing is pressed).
+        const state = html`<${StateRow} mood=${mood} label=${label} pill=${pill} model=${model} time=${time} stuck=${stuck} left=${left} leftLabel=${leftLabel} showModel=${!collapsed} extra=${collapsed ? chip : null} />`;
         const compact = html`<${Who} mood=${mood} title=${title} maker=${maker} tags=${collapsed ? tags : where} />
             ${state}
             <div class="grid-card-last">${collapsed ? (step ?? job) : last}</div>
             <${Foot} id=${id} schedule=${schedule} asks=${asks} onAnswer=${onAnswer} />`;
 
         return html`<div
-            class=${`grid-card agent role-${role} ${collapsed ? "collapsed" : "open"} ${lifted ? "lifted" : ""} ${selected ? "selected" : ""}`}
+            class=${`grid-card agent role-${role} ${collapsed ? "collapsed" : "open"} ${lifted ? "lifted" : ""} ${selected ? "selected" : ""} ${faded ? "faded" : ""}`}
             data-card=${id}
             data-mood=${mood}
             style=${`transform:translate(${x}px,${y}px);width:${w}px;height:${h}px`}
@@ -339,6 +367,7 @@ export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
                                   <span class="grid-card-tags">
                                       ${badges.length > 0 && html`<span class="grid-badge">${badges.join(" · ")}</span>`}
                                       <span class="grid-card-model">${model}</span>
+                                      ${chip}
                                   </span>
                               </div>
                               <span class="grid-pill" data-mood=${mood} title=${label}>${pill}</span>
@@ -376,11 +405,12 @@ export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
                               ${talking && steers && html`<${CardComposer} id=${id} session=${session} title=${title} drafts=${drafts} onSend=${onSend} onAdd=${onAdd} onFocus=${onFocus} />`}
                           </div>
                       </div>
-                      <div class="grid-card-glance" aria-hidden="true">${compact}</div>`
+                      <div class="grid-card-glance" aria-hidden="true">${compact}<${LinkedCount} linked=${onLinked === undefined ? 0 : linked} /></div>`
             }
             <div class="grid-card-far" aria-hidden="true">
                 <${Kuro} mood=${mood} />
                 <strong>${title}</strong>
+                <${LinkedCount} linked=${onLinked === undefined ? 0 : linked} />
             </div>
             ${steers && !lifted && html`<${Ports} title=${title} />`}
         </div>`;
@@ -391,14 +421,14 @@ export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
      * lead was last asked (its goal), a row for each (Kuro, name, part, what it does or was asked, its state and time; a
      * press opens its menu), and what can be done: a new subagent, a message to the lead, fold them behind it.
      */
-    function CellCard({ id, lead, leadTitle, x, y, w, h, mood, label, pill, rows, more, goal, selected, lifted, steers, talking, onRow, onMore, onNewAgent, onMessage, onFold }) {
+    function CellCard({ id, lead, leadTitle, x, y, w, h, mood, label, pill, rows, more, goal, selected, lifted, faded, steers, talking, onRow, onMore, onNewAgent, onMessage, onFold }) {
         countWork("card");
         const said = pocket.useTalk(talking ? lead : null);
         const asked = said?.items.findLast((item) => item.kind === "user")?.text ?? goal;
         const count = rows.length + more;
 
         return html`<div
-            class=${`grid-card grid-cell ${lifted ? "lifted" : ""} ${selected ? "selected" : ""}`}
+            class=${`grid-card grid-cell ${lifted ? "lifted" : ""} ${selected ? "selected" : ""} ${faded ? "faded" : ""}`}
             data-card=${id}
             data-mood=${mood}
             style=${`transform:translate(${x}px,${y}px);width:${w}px;height:${h}px`}

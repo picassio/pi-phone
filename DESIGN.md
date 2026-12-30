@@ -1553,6 +1553,22 @@ so Pi changes them through the settings tools; "the last session" is the one the
     go here does not glide, nor anything with reduced motion or a hidden page. Not Kurowire's: no sizes (cards have
     theirs), no `views`/`show` (Pi does not move the person's view), no cells to make (a session's subagents are its
     cell).
+  - **Sessions join by themselves, "+N linked", hiding** (PP-718; the owner, 2026-12-30, #993). The session feed hears
+    a session just made (`host.sessions.on(source, "created")`, `session-feed.ts` `MadeSession`): each beat looks through
+    the list it already read for sessions made in the last 2 minutes (`MADE_MS`) that came, or got their fork, starter
+    or task board, since it looked; told once a beat, as a list, to whoever sees them, and only while someone listens.
+    The Grid listens for each person with cards on a grid (from the app's ready, or their first change). A session
+    whose origin, starter or board main session (the first on a grid) is on a grid the person did not turn it off for
+    (`host.data` `settings`, `{ [grid]: { join } }`) is put by that card (`joinOps`), one change a grid, kept as the
+    change of the session it came from (`pi-changes` kind `join`: the toast, Undo, `grid_undo`, the Activity's
+    `pi-join`). Nothing else is read for one whose card is on no grid (`feed.read` counts reads of the list, PP-715).
+    A card's "+N linked" is `model.js` `linkedOff` (its family as `familyOf` has it, and the sends of the last half hour,
+    each read once for the whole grid): the page lists them (`LinkedPanel`) and puts the ticked ones by it (`spotsBy`,
+    clear of hidden cards too, `addOps` with its Undo). Hidden cards (`host.data` `hidden`, `{ [grid]: [card] }`, per
+    person; `POST hide`, view access) keep their places: the page places every card, then leaves out the hidden ones
+    and their cells (`hiddenOn`, `isHidden`), so their lines go; they are not counted on top, and "N hidden" marks
+    one that needs the person. Show hidden cards (this device) draws them faded, with their lines. A card taken off a
+    grid leaves its hidden list there. Pi's `grid_hide` hides and shows (kept with Undo) and sets `join`.
   - **Acting on it** (PP-702; the owner's form TyjUJXMd; PP-712 brings Kurowire's large cards, so each piece is one
     component in `grid/act.js`, the message box `Composer` among them, for the card to hold later): a finger held on the
     empty grid (`gestures.js` `hold`, or a mouse's right button) opens New session here… (`POST start`:

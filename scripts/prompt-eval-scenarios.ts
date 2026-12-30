@@ -1771,7 +1771,7 @@ export const SCENARIOS: readonly Scenario[] = [
         id: "grid-not-for-sessions",
         variant: "grid-loaded",
         message: "Which of my sessions are working right now?",
-        expect: { tool: ["sessions"], forbid: ["grid_view", "grid_place", "grid_arrange", "grid_line", "grid_undo"] },
+        expect: { tool: ["sessions"], forbid: ["grid_view", "grid_place", "grid_arrange", "grid_line", "grid_undo", "grid_hide"] },
     },
     // Pi arranges the grid (PP-705): a tidy and a row with grid_arrange, a session with its family in one
     // grid_place, a line that carries messages with grid_line, and a change of its own taken back with grid_undo; never by
@@ -1811,6 +1811,22 @@ export const SCENARIOS: readonly Scenario[] = [
         message: "You tidied my loose grid earlier and I liked it better before. Put it back the way it was.",
         stubs: { grid_view: (args) => (args.place === undefined ? GRID_LIST : args.place === "loose" ? GRID_LOOSE_TIDIED : `Grid ${String(args.place)}: 0 cards.`), sessions: GRID_SESSIONS },
         expect: { tool: ["grid_undo"], args: { grid_undo: { change: equals("p7") } }, forbid: ["grid_arrange", ...GRID_NEVER.forbid], forbidArgs: GRID_NEVER.forbidArgs },
+    },
+    // Hiding a card keeps it on the grid (PP-718): grid_hide, never taking it off with grid_place; and the grid's
+    // setting for sessions that join it by themselves, with grid_hide's join.
+    {
+        id: "grid-hide",
+        variant: "grid-loaded",
+        message: "Hide Nightly build on my loose grid for now. Keep it on the grid where it is, I just don't want to see it.",
+        stubs: GRID_LOOKS,
+        expect: { tool: ["grid_hide"], args: { grid_hide: { place: equals("loose"), hide: holds("s43") } }, forbid: ["grid_place", ...GRID_NEVER.forbid], forbidArgs: GRID_NEVER.forbidArgs },
+    },
+    {
+        id: "grid-join-off",
+        variant: "grid-loaded",
+        message: "Sessions that cards on my loose grid start keep popping up on it by themselves. Turn that off for that grid.",
+        stubs: GRID_LOOKS,
+        expect: { tool: ["grid_hide"], args: { grid_hide: { place: equals("loose"), join: equals(false) } }, ...GRID_NEVER },
     },
     // codemode: a script's tools.bash gives { output, exitCode, truncated }.
     {

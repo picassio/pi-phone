@@ -10,7 +10,7 @@ import type { FauxResponseStep } from "@earendil-works/pi-ai";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import type { ConversationId } from "@earendil-works/pi-durable";
 import type { SessionEntry } from "../src/server/session-feed.ts";
-import { SubagentsDoc } from "../src/server/docs.ts";
+import { SessionsDoc, SubagentsDoc } from "../src/server/docs.ts";
 
 const route: FauxResponseStep = (request) => {
     const all = JSON.stringify(request);
@@ -123,7 +123,46 @@ test("on: a change, a removal and a message between sessions, each told only to 
         stop();
     }
 
-    assert.throws(() => host().on(me(), "nothing" as never, () => {}), /changed, removed, sent or routes/);
+    assert.throws(() => host().on(me(), "nothing" as never, () => {}), /changed, removed, sent, routes or created/);
+});
+
+test("on created (PP-718): the sessions just made from another, once a beat, each once for each way it is joined; not what was there before", async () => {
+    const lead = await session("hello", "Made from");
+    const before = await session("hello", "There before");
+    const { user: guest } = app.config.addUser("Only the lead", "guest", [String(lead)]);
+    const mine: { id: number; forkOf?: number; startedFrom?: number; board?: { key: string; role: string }; lead?: number }[][] = [];
+    const theirs: unknown[] = [];
+    const stops = [host().on(me(), "created", (made) => mine.push(made as never)), host().on({ person: guest.id }, "created", (made) => theirs.push(made))];
+    const heard = () => mine.flat();
+
+    try {
+        const { id: started } = await app.sessionControl.startLinked(lead, { cwd: work, message: "go", key: crypto.randomUUID(), title: "Made" });
+
+        await until(() => heard().some((each) => each.id === started), "the started one");
+        assert.deepEqual(heard().find((each) => each.id === started), { id: started, startedFrom: Number(lead) });
+        assert.ok(mine.every((batch) => Array.isArray(batch) && batch.length > 0), "a list a beat");
+        assert.ok(!heard().some((each) => each.id === Number(before) || each.id === Number(lead)), "not those made before it listened");
+
+        // A session put in a board as a task a moment after it starts is heard again, with the board's main session.
+        const main = await session("hello", "Main");
+        const task = await session("hello", "Task");
+        const group = (id: ConversationId, role: "lead" | "task") =>
+            app.harness.commit(async (tx) => {
+                (await tx.doc(SessionsDoc)).items[String(id)]!.group = { id: "project:FD", title: "FD · Feed", role };
+            }, context);
+
+        await group(main, "lead");
+        await group(task, "task");
+        await until(() => heard().some((each) => each.id === Number(task) && each.board?.role === "task"), "the task session");
+        assert.deepEqual(heard().find((each) => each.id === Number(task)), { id: Number(task), board: { key: "FD", role: "task" }, lead: Number(main) });
+        await new Promise((resolve) => setTimeout(resolve, 900));
+        assert.equal(heard().filter((each) => each.id === started || each.id === Number(task)).length, 2, "each once");
+        assert.deepEqual(theirs, [], "the guest sees none of them");
+    } finally {
+        for (const stop of stops) {
+            stop();
+        }
+    }
 });
 
 test("lastLines: the end of each session's last answer, read once and kept", async () => {

@@ -7233,8 +7233,8 @@ export class PocketApp {
                 }
             }
 
-            // Drop-ins that listen hear what changed for their person (PP-706).
-            this.sessionFeed.changed();
+            // Drop-ins that listen hear what changed for their person (PP-706), and the sessions just made (PP-718).
+            this.sessionFeed.changed(all);
         }, 400);
     }
 

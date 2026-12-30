@@ -560,6 +560,109 @@ test("See on the grid, in a session's menu, opens the grid it is on and flies to
     assert.ok(Math.abs(middle.x - stage.x) < 2 && Math.abs(middle.y - stage.y) < 2, JSON.stringify({ middle, stage }));
 });
 
+/** What of the controls over the grid (its chips on top, a list open) spills past the screen, and their buttons smaller than a thumb's 40. */
+const overlays = () =>
+    inPage<{ out: string[]; small: string[] }>(`
+        const each = [...document.querySelectorAll(".grid-top *, .grid-panel *")].filter((node) => node.getClientRects().length > 0);
+        const out = each.filter((node) => { const box = node.getBoundingClientRect(); return box.left < -0.5 || box.right > innerWidth + 0.5 || box.top < -0.5 || box.bottom > innerHeight + 0.5; }).map((node) => node.className || node.tagName);
+        // Half a pixel short is a pixel's rounding at a wide screen's scale, not a smaller button.
+        const small = each.filter((node) => node.tagName === "BUTTON").filter((node) => { const box = node.getBoundingClientRect(); return box.width < 39.5 || box.height < 39.5; }).map((node) => \`\${node.dataset.part || node.className} \${node.getBoundingClientRect().width}x\${node.getBoundingClientRect().height}\`);
+        return JSON.stringify({ out, small });
+    `);
+
+test("a session started from a card joins by it; a card's +N linked puts the rest by it; a card hides and shows, faded on a switch; nothing spills (PP-718)", real, async () => {
+    await page.setViewport(VIEWPORTS.desktop);
+    await openGrid();
+    await showAll();
+
+    // Started from the lead while the grid shows: it joins by the lead, with its line, and a toast with Undo.
+    const extra = (await app.sessionControl.startLinked(lead, { cwd: work, message: "join in", key: "extra", title: "Extra" })).id;
+
+    await see(`return JSON.stringify(document.querySelector('[data-card="s${extra}"]') !== null)`, "the new session's card", 20_000);
+    await see(`return JSON.stringify(document.querySelector('[data-line="started:s${extra}:s${lead}"]') !== null)`, "its line");
+    await see(`return JSON.stringify(document.querySelector('[data-part="grid-toast"]')?.textContent.includes("joined the grid") === true)`, "its toast");
+    await click('[data-part="grid-toast"] [data-part="grid-undo"]');
+    await see(`return JSON.stringify(document.querySelector('[data-card="s${extra}"]') === null)`, "off again");
+    await until(() => spotsNow().loose?.[`s${extra}`] === undefined, "off on the server");
+
+    // Off the grid, the lead's card counts it: the number in its glance, "+1" on its head near; a press lists it.
+    await see(`return JSON.stringify(document.querySelector('[data-card="s${lead}"] .grid-card-glance .grid-linked-count')?.textContent === "+1")`, "+1 in its glance");
+    await page.evaluate(`document.querySelector(".grid-stage").focus(); return "true";`);
+    await page.input([{ type: "key", key: "0" }]);
+    await see(`return JSON.stringify(document.querySelector('[data-card="s${lead}"] [data-part="grid-linked"]')?.getClientRects().length > 0)`, "its chip at 100 %");
+    const chip = await inPage<{ w: number; h: number; text: string }>(
+        `const box = document.querySelector('[data-card="s${lead}"] [data-part="grid-linked"]'); return JSON.stringify({ w: box.getBoundingClientRect().width, h: box.getBoundingClientRect().height, text: box.textContent.trim() });`,
+    );
+    // Its size on screen at 100 %: as drawn, over the zoom it is drawn at.
+    const { zoom } = await camera();
+
+    assert.equal(chip.text, "+1");
+    assert.ok(chip.w / zoom >= 40 && chip.h / zoom >= 40, `a thumb's at 100 %: ${JSON.stringify({ ...chip, zoom })}`);
+    await click(`[data-card="s${lead}"] [data-part="grid-linked"]`);
+    await see(`return JSON.stringify(document.querySelector('[data-part="grid-linked-panel"] [data-session="${extra}"]')?.textContent.includes("it started") === true)`, "the list, why it is linked");
+    await click('[data-part="grid-linked-put"]');
+    await see(`return JSON.stringify(document.querySelector('[data-line="started:s${extra}:s${lead}"]') !== null)`, "put by it, with its line");
+    await until(() => spotsNow().loose?.[`s${extra}`] !== undefined, "kept on the server");
+    await see(`return JSON.stringify(document.querySelector('[data-card="s${lead}"] [data-part="grid-linked"]') === null)`, "no chip with none left off");
+
+    // Hidden from its menu: its card and its lines go, its place stays; the chip on top counts it.
+    const hidden = () => (app.dataFor("grid").get(owner(app).id, "hidden") ?? {}) as Record<string, string[]>;
+    const hide = async () => {
+        await click(`[data-card="s${helper}"] [data-part="grid-card-more"]`);
+        await click('[data-part="grid-hide"]');
+        await see(`return JSON.stringify(document.querySelector('[data-card="s${helper}"]') === null && document.querySelector('[data-line*="s${helper}"]') === null)`, "hidden, its lines with it");
+        await until(() => hidden().loose?.includes(`s${helper}`) === true, "kept hidden on the server");
+    };
+
+    await hide();
+    assert.ok(spotsNow().loose?.[`s${helper}`] !== undefined, "still on the grid");
+    await see(`return JSON.stringify(document.querySelector('[data-part="grid-hidden"]')?.textContent.includes("1") === true)`, "the hidden chip");
+
+    // More › Show hidden cards: faded where it stands; off again, gone.
+    await click('[data-part="grid-tool-more"]');
+    await click('[data-part="grid-show-hidden"]');
+    await see(`return JSON.stringify(document.querySelector('[data-card="s${helper}"]')?.classList.contains("faded") === true)`, "faded");
+    await click('[data-part="grid-tool-more"]');
+    await see(`return JSON.stringify(document.querySelector('[data-part="grid-show-hidden"]')?.getAttribute("aria-checked") === "true")`, "the switch on");
+    await click('[data-part="grid-show-hidden"]');
+    await see(`return JSON.stringify(document.querySelector('[data-card="s${helper}"]') === null)`, "not shown again");
+
+    // The chip's list, at each width: nothing spills, every button a thumb's; Show brings it back where it stood.
+    for (const viewport of [VIEWPORTS.mobile, VIEWPORTS.desktop, { width: 1920, height: 1080, scale: 1, mobile: false }]) {
+        await page.setViewport(viewport);
+        await showGrid();
+        await see(`return JSON.stringify(document.querySelector('[data-part="grid-hidden"]') !== null)`, "the hidden chip", 20_000);
+        await click('[data-part="grid-hidden"]');
+        await see(`return JSON.stringify(document.querySelector('[data-part="grid-hidden-panel"] [data-card="s${helper}"]') !== null)`, "its list");
+        // Once the page has settled from its load (the app's own way in).
+        await pause(500);
+        assert.deepEqual(await overlays(), { out: [], small: [] }, `at ${viewport.width}`);
+        assert.deepEqual(await outside(), [], `at ${viewport.width}`);
+
+        if (shots !== undefined) {
+            mkdirSync(shots, { recursive: true });
+            writeFileSync(join(shots, `grid-hidden-${viewport.width}.jpg`), Buffer.from((await page.screenshot()).data, "base64"));
+        }
+
+        await click('[data-part="grid-hidden-panel"] .grid-panel-head button');
+    }
+
+    const was = spotsNow().loose![`s${helper}`];
+
+    await click('[data-part="grid-hidden"]');
+    await click('[data-part="grid-show-one"]');
+    await see(`return JSON.stringify(document.querySelector('[data-card="s${helper}"]') !== null && document.querySelector('[data-part="grid-hidden"]') === null)`, "shown again");
+    await until(() => hidden().loose === undefined, "shown on the server");
+    assert.deepEqual(spotsNow().loose?.[`s${helper}`], was, "where it stood");
+
+    // The extra session leaves, so the grid is as the tests after it know it.
+    await click(`[data-card="s${extra}"] [data-part="grid-card-more"]`);
+    await click('[data-part="grid-remove"]');
+    await see(`return JSON.stringify(document.querySelector('[data-part="grid-confirm-yes"]')?.disabled === false)`, "what goes, named");
+    await click('[data-part="grid-confirm-yes"]');
+    await until(() => spotsNow().loose?.[`s${extra}`] === undefined, "the extra off the grid");
+});
+
 test("nothing spills at 390, 1280 and 1920 pixels; pictures of each when asked", real, async () => {
     if (shots !== undefined) {
         mkdirSync(shots, { recursive: true });

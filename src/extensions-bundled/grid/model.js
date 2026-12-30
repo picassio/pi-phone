@@ -455,6 +455,91 @@ export function familyOf(entries, id) {
     return family.toSorted((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0) || a.id - b.id).map((entry) => entry.id);
 }
 
+/** Why a session is linked to another (`linkedOff`): its fork or origin, one it started or its starter, its board's task session or main session, a message lately. */
+export const LINKS = ["fork", "origin", "started", "starter", "task", "lead", "sent"];
+
+/**
+ * The sessions linked to each session on grid `place` that are not on it (PP-718, a card's "+N linked"): its family as
+ * `familyOf` has it (forks and origin, the sessions it started and its starter, its board's task sessions or main
+ * session), then those it messaged or was messaged by in the last half hour (`sends`, server times), none archived. By
+ * session id, only those with some: `{ id, why, on }`, oldest first and those only messaged last, `why` one of `LINKS`
+ * (the first that holds) and `on` the grid it is on now (putting it here moves it) or null. Each relation is read once,
+ * not once a card.
+ */
+export function linkedOff(entries, all, place, sends = [], now = Date.now()) {
+    const sessions = sessionsOf(entries).filter((entry) => entry.state !== "archived");
+    const byId = new Map(sessions.map((entry) => [entry.id, entry]));
+    const members = membersOf(all?.[place]);
+    const found = new Map();
+    const add = (from, to, why) => {
+        if (from === to || !members.has(from) || members.has(to) || !byId.has(from) || !byId.has(to)) {
+            return;
+        }
+
+        const links = found.get(from) ?? new Map();
+
+        if (!links.has(to)) {
+            links.set(to, why);
+        }
+
+        found.set(from, links);
+    };
+    const boards = new Map();
+
+    for (const entry of sessions.toSorted((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0) || a.id - b.id)) {
+        if (entry.forkOf !== undefined) {
+            add(entry.forkOf, entry.id, "fork");
+            add(entry.id, entry.forkOf, "origin");
+        }
+
+        if (entry.startedFrom !== undefined) {
+            add(entry.startedFrom, entry.id, "started");
+            add(entry.id, entry.startedFrom, "starter");
+        }
+
+        if (entry.board !== undefined) {
+            const board = boards.get(entry.board.key) ?? { leads: [], tasks: [] };
+
+            (entry.board.role === "lead" ? board.leads : board.tasks).push(entry.id);
+            boards.set(entry.board.key, board);
+        }
+    }
+
+    for (const { leads, tasks } of boards.values()) {
+        for (const lead of leads) {
+            for (const task of tasks) {
+                add(lead, task, "task");
+                add(task, lead, "lead");
+            }
+        }
+    }
+
+    for (const send of sends) {
+        if (now - send.at < SEND_SHOWN_MS) {
+            add(send.from, send.to, "sent");
+            add(send.to, send.from, "sent");
+        }
+    }
+
+    return new Map(
+        [...found].map(([id, links]) => [
+            id,
+            [...links]
+                .toSorted(([a, whyA], [b, whyB]) => Number(whyA === "sent") - Number(whyB === "sent") || (byId.get(a).createdAt ?? 0) - (byId.get(b).createdAt ?? 0) || a - b)
+                .map(([other, why]) => ({ id: other, why, on: gridOf(all, other) ?? null })),
+        ]),
+    );
+}
+
+/**
+ * The cards hidden on grid `place` (PP-718: the person keeps them there, with their places, but does not see them or
+ * their lines; `hidden` theirs, by grid): those still on it.
+ */
+export const hiddenOn = (hidden, all, place) => new Set((hidden?.[place] ?? []).filter((id) => all?.[place]?.[id] !== undefined));
+
+/** Whether a card is hidden (`hidden`, `hiddenOn`'s): a session's card that is, and its subagents' cell with it. */
+export const isHidden = (hidden, card) => hidden.has(card.id) || (card.id.startsWith("c") && hidden.has(card.parent));
+
 /**
  * Ops as a browser sent them, checked (`grid.ts` takes only these): a list of 1 to 50 of `{ place, put?, remove? }`, each
  * place a grid's id, each card's id `s<n>`, `a<n>`, `c<n>` or `n<n>`, each spot whole numbers within a million of the middle. Answers

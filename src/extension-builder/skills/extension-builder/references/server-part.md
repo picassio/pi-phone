@@ -131,10 +131,13 @@ without a tool description saying it. A section about one of its tools looks for
   `source` is whose eyes: a session (the person Pi works for there, usually `api.conversationId`) or `{ person:
   request.user.id }` in a route. `scope`: a board's key (`"PP"`), `"none"` (sessions in no board), session ids, or
   none for all. Times are the server's (`pocket.serverNow()` in the browser).
-- `host.sessions.on(source, "changed" | "removed" | "sent" | "routes", fn, { scope? })`: as they happen, only what that
+- `host.sessions.on(source, "changed" | "removed" | "sent" | "routes" | "created", fn, { scope? })`: as they happen, only what that
   person may see: `changed` gives an entry as `list` does (a new one too), `removed` `{ id }` (gone, archived, or no
   longer theirs), `sent` `{ from, to, at }` (a session sent another a message, or started it), `routes` the lines that
-  carry messages (`{ kind: "lines", lines, cuts, held }`) or one message along them (`{ kind: "message", message }`).
+  carry messages (`{ kind: "lines", lines, cuts, held }`) or one message along them (`{ kind: "message", message }`),
+  `created` the sessions just made from another, once a beat as a list (`[{ id, forkOf?, startedFrom?, board? ({ key,
+  role }), lead? }]`: a fork, one a session started, a task session put in its board, with its main session): a
+  look through the list the app read anyway, so it costs a listener nothing while nothing is made.
   Answers how to stop: pass it to `web.onDispose`. To tell a person's browser part, keep one listener for each person while a page of theirs is open
   (`web.send(event, data, { to: person })`), and stop it as the page closes: each listener reads every session at
   each change of the session list. The page says it watches as it opens and every half minute, and unwatches as it

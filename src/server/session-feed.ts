@@ -92,9 +92,21 @@ export function checkScope(scope: unknown): SessionScope {
 }
 
 type Item = ReturnType<PocketApp["sessions"]>[number];
-/** What a drop-in may hear: entries changed or removed, a message between sessions, the lines that carry messages (PP-702). */
-export type FeedEvent = "changed" | "removed" | "sent" | "routes";
+/**
+ * What a drop-in may hear: entries changed or removed, a message between sessions, the lines that carry messages (PP-702),
+ * and sessions just made from another (PP-718).
+ */
+export type FeedEvent = "changed" | "removed" | "sent" | "routes" | "created";
 type Listener = { person: string; event: FeedEvent; run: (value: unknown) => void; scope: SessionScope; last: Map<number, string> };
+
+/**
+ * A session just made from another (`created`, PP-718): a fork (`forkOf`), one a session started (`startedFrom`), or a
+ * task session of a board (`board`, with the board's main session as `lead`). What the Grid puts by the card it hangs from.
+ */
+export type MadeSession = { id: number; forkOf?: number; startedFrom?: number; board?: { key: string; role: "lead" | "task" }; lead?: number };
+
+/** How new a session is still heard as made: a task session is put in its board a moment after it starts. */
+export const MADE_MS = 120_000;
 
 /** How long a message between sessions is kept, and how many at most. */
 export const SEND_KEEP_MS = 30 * 60_000;
@@ -175,6 +187,8 @@ export class SessionFeed {
     #sends: SessionSend[] = [];
     /** The end of each session's last answer, with the run's end it is of: read once, kept. */
     readonly #lines = new Map<number, { text: string; endedAt: number | undefined }>();
+    /** The sessions made in the last `MADE_MS`, with what they were made from as last told (`created`); none while nobody listens. */
+    readonly #made = new Map<number, { key: string; at: number }>();
 
     constructor(app: PocketApp) {
         this.#app = app;
@@ -212,6 +226,8 @@ export class SessionFeed {
     /** Every session and subagent `user` may see, in `scope`; archived sessions only when named by id. */
     list(user: User, scope: SessionScope, now = Date.now()): SessionEntry[] {
         const app = this.#app;
+
+        countWork("feed.read");
         const items = app.sessions(user);
         const shown = new Set(items.map((item) => item.id));
         const wanted = (item: Item) =>
@@ -425,7 +441,8 @@ export class SessionFeed {
      * Hear changes: `changed` with an entry each time one changes (or comes), `removed` with `{ id }` when one goes from
      * what the person sees (removed, archived out of scope, or no longer theirs to see), `sent` with each message between
      * sessions they see both ends of, `routes` with the lines that carry messages as they change and each message along
-     * them (PP-702, `session-routes.ts`), of the sessions they see. Answers how to stop.
+     * them (PP-702, `session-routes.ts`), of the sessions they see, and `created` with the sessions just made from
+     * another (`MadeSession[]`, PP-718) they may see, once a beat. Answers how to stop.
      */
     on(user: User, event: FeedEvent, run: (value: unknown) => void, scope?: SessionScope): () => void {
         const listener: Listener = { person: user.id, event, run, scope, last: new Map() };
@@ -436,9 +453,108 @@ export class SessionFeed {
             }
         }
 
+        // What was made before anyone listened is not heard as made now.
+        if (event === "created" && ![...this.#listeners].some((each) => each.event === "created")) {
+            this.#made.clear();
+            this.#madeIn(this.#app.sessions(), Date.now());
+        }
+
         this.#listeners.add(listener);
 
         return () => this.#listeners.delete(listener);
+    }
+
+    /**
+     * The sessions of `all` (the app's whole list, as a beat has it) made in the last `MADE_MS` that came, or were joined
+     * to another, since the last look: a fork, one a session started, a task session put in its board. Kept so each is
+     * told once for each way it is joined.
+     */
+    #madeIn(all: readonly Item[], now: number): MadeSession[] {
+        const made: MadeSession[] = [];
+        let leads: Map<string, number> | undefined;
+
+        for (const [id, kept] of this.#made) {
+            if (now - kept.at > MADE_MS) {
+                this.#made.delete(id);
+            }
+        }
+
+        for (const item of all) {
+            const at = item.createdAt ?? 0;
+
+            if (item.archived === true || now - at > MADE_MS) {
+                continue;
+            }
+
+            const forkOf = item.forkedFrom?.id;
+            const startedFrom = item.linkedFrom?.id;
+            const board =
+                item.group?.id.startsWith("project:") === true && (item.group.role === "lead" || item.group.role === "task")
+                    ? { key: item.group.id.slice("project:".length), role: item.group.role }
+                    : undefined;
+            const key = `${forkOf ?? ""}|${startedFrom ?? ""}|${board?.role === "task" ? board.key : ""}`;
+
+            if (this.#made.get(item.id)?.key === key) {
+                continue;
+            }
+
+            this.#made.set(item.id, { key, at });
+
+            if (key === "||") {
+                continue;
+            }
+
+            if (board?.role === "task") {
+                leads ??= new Map(all.filter((each) => each.group?.role === "lead" && each.archived !== true).map((each) => [each.group!.id.slice("project:".length), each.id]));
+            }
+
+            const lead = board?.role === "task" ? leads?.get(board.key) : undefined;
+
+            made.push({
+                id: item.id,
+                ...(forkOf === undefined ? {} : { forkOf }),
+                ...(startedFrom === undefined ? {} : { startedFrom }),
+                ...(board === undefined ? {} : { board }),
+                ...(lead === undefined || lead === item.id ? {} : { lead }),
+            });
+        }
+
+        return made;
+    }
+
+    /** Tell those who hear `created` of the sessions just made, each of what its person may see (an origin too). */
+    #tellMade(all: readonly Item[], now: number): void {
+        const listeners = [...this.#listeners].filter((each) => each.event === "created");
+
+        if (listeners.length === 0) {
+            this.#made.clear();
+
+            return;
+        }
+
+        const made = this.#madeIn(all, now);
+
+        if (made.length === 0) {
+            return;
+        }
+
+        for (const listener of listeners) {
+            const user = this.#app.config.userById(listener.person);
+            const sees = (id: number | undefined) => id !== undefined && user !== undefined && this.#app.canSee(user, id as unknown as ConversationId);
+            const theirs = made
+                .filter((each) => sees(each.id))
+                .map(({ forkOf, startedFrom, lead, ...each }) => ({
+                    ...each,
+                    ...(sees(forkOf) ? { forkOf } : {}),
+                    ...(sees(startedFrom) ? { startedFrom } : {}),
+                    ...(sees(lead) ? { lead } : {}),
+                }));
+
+            if (theirs.length > 0) {
+                countWork("feed.created", theirs.length);
+                safely(() => listener.run(theirs));
+            }
+        }
     }
 
     /** How many listeners there are now (`on` not stopped yet). */
@@ -446,9 +562,17 @@ export class SessionFeed {
         return this.#listeners.size;
     }
 
-    /** The app's sessions changed (its list's own beat): each listener hears what changed for its person. */
-    changed(): void {
+    /**
+     * The app's sessions changed (its list's own beat, with the whole list it read, `all`): each listener hears what
+     * changed for its person, and those who hear `created` the sessions just made (only from a beat's list: a look
+     * through it that reads nothing more).
+     */
+    changed(all?: readonly Item[]): void {
         const now = Date.now();
+
+        if (all !== undefined) {
+            this.#tellMade(all, now);
+        }
         // Each person's list in each scope is read, and each entry made JSON, once a beat, whoever listens to it.
         const lists = new Map<string, { entry: SessionEntry; json: string }[]>();
 

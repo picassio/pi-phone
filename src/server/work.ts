@@ -11,6 +11,9 @@ export type WorkName =
     | "feed.beat"
     | "feed.list"
     | "feed.entries"
+    /** A person's sessions read for a drop-in (`SessionFeed.list`), and sessions just made told to those who hear them (PP-718). */
+    | "feed.read"
+    | "feed.created"
     | "talk.compute"
     | "talk.diff"
     | "talk.whole"

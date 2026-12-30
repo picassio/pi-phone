@@ -3,7 +3,27 @@
 // changes to the grids' places and what undoes them, and the steps, makers and parts cards show.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { applyOps, cardsOf, cellMood, cellsOf, checkOps, gridOf, LOOSE, linesOf, linkedAtWork, membersOf, MOODS, moodOf, placeOf, placesOf, type Entry, type Spots } from "../src/extensions-bundled/grid/model.js";
+import {
+    applyOps,
+    cardsOf,
+    cellMood,
+    cellsOf,
+    checkOps,
+    gridOf,
+    hiddenOn,
+    isHidden,
+    LOOSE,
+    linesOf,
+    linkedAtWork,
+    linkedOff,
+    membersOf,
+    MOODS,
+    moodOf,
+    placeOf,
+    placesOf,
+    type Entry,
+    type Spots,
+} from "../src/extensions-bundled/grid/model.js";
 // @ts-expect-error: functions model.d.ts does not declare, for the browser part only.
 import { addOps, agentShown, candidatesOf, foldsOf, lineOfSend, makerOf, removeOps, roleOf, SEND_SHOWN_MS, shortModel, stepOf, STUCK_MS } from "../src/extensions-bundled/grid/model.js";
 
@@ -196,4 +216,61 @@ test("a card's step, and a step that has gone on past a minute; who makes its mo
     assert.equal(roleOf(entries[1]), "task");
     assert.equal(roleOf(entries[2]), "session");
     assert.equal(roleOf(entries[7]), "subagent");
+});
+
+test("a card's linked sessions off its grid (PP-718): its board's, its forks and started ones, those messaged lately; none archived, none on it", () => {
+    const now = 1_000_000_000;
+    const linked: Entry[] = [
+        entry(1, { title: "Lead", board: board("lead") }),
+        entry(2, { title: "Task", board: board("task") }),
+        entry(3, { title: "Task elsewhere", board: board("task") }),
+        entry(4, { title: "Fork", forkOf: 1 }),
+        entry(5, { title: "Started, archived", startedFrom: 1, state: "archived" }),
+        entry(6, { title: "Started by the fork", startedFrom: 4 }),
+        entry(7, { title: "Talks" }),
+        entry(8, { title: "Told" }),
+        entry(9, { title: "Told long ago" }),
+        entry(10, { title: "Started, on the grid", startedFrom: 1 }),
+        { id: 40, kind: "subagent", title: "scout", parent: 1, state: "working", lastActivityAt: now },
+    ];
+    const spots: Spots = { loose: { s1: { x: 0, y: 0 }, s7: { x: 500, y: 0 }, s10: { x: 0, y: 600 } }, "project:PP": { s3: { x: 0, y: 0 } } };
+    const sends = [
+        { from: 7, to: 8, at: now - 60_000 },
+        { from: 9, to: 1, at: now - SEND_SHOWN_MS - 1 },
+        { from: 1, to: 4, at: now - 1000 },
+    ];
+    const off = linkedOff(linked, spots, LOOSE, sends, now);
+
+    assert.deepEqual(Object.fromEntries(off), {
+        1: [
+            { id: 2, why: "task", on: null },
+            { id: 3, why: "task", on: "project:PP" },
+            { id: 4, why: "fork", on: null },
+        ],
+        7: [{ id: 8, why: "sent", on: null }],
+    }, "oldest first; a fork it messaged is its fork; not the archived, nor the one on the grid, nor one its fork started, nor a message of long ago");
+    assert.deepEqual(Object.fromEntries(linkedOff(linked, spots, "project:PP", [], now)), { 3: [{ id: 1, why: "lead", on: LOOSE }] }, "a task session's board main session");
+    assert.equal(linkedOff(linked, {}, LOOSE, sends, now).size, 0, "nothing on the grid, nothing linked off it");
+});
+
+test("hidden cards (PP-718): those still on the grid; a session's cell hides with it, and every line of theirs goes", () => {
+    const hidden = hiddenOn({ loose: ["s3", "s99"], "project:PP": ["s1"] }, all, LOOSE);
+
+    assert.deepEqual([...hidden], ["s3"], "one taken off the grid is not hidden there");
+    assert.equal(hiddenOn(undefined, all, LOOSE).size, 0);
+
+    const members = membersOf(all.loose);
+    const cards = cardsOf(entries, members);
+    const cells = cellsOf(entries, members, { now: later });
+    const shownCards = cards.filter((card) => !isHidden(hidden, card));
+    const shownCells = cells.filter((card) => !isHidden(hidden, card));
+    const now = 1_000_000_000;
+
+    assert.deepEqual(shownCards.map((card) => card.id), ["s4", "s5", "s7"]);
+    assert.deepEqual(shownCells, [], "its subagents' cell with it");
+    assert.deepEqual(
+        linesOf(shownCards, [{ from: 3, to: 4, at: now }, { from: 4, to: 5, at: now }], now, [{ id: "r1", a: 3, b: 7, replies: false }], [{ id: "n1", links: [3, 7] }], shownCells).map((line) => `${line.kind} ${line.from}→${line.to}`),
+        ["send s4→s5", "note n1→s7"],
+        "no fork, started, drawn, message or note line of the hidden card",
+    );
 });

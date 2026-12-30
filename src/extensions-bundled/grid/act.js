@@ -239,9 +239,13 @@ const piName = (title) => (title ? `Pi (${title})` : "Pi");
  * left in, for a toast that cuts them to fit (PP-717's `titles`).
  */
 const piWords = ({ kind, who: title, count = 1, what: which = "" }, keep = false) => {
-    const [who, what] = keep ? ["{who}", "{what}"] : [piName(title), which];
+    const [who, what] = keep ? ["{who}", "{what}"] : [kind === "join" ? (title ?? "") : piName(title), which];
 
     return ({
+        // Sessions made from a card that joined its grid by themselves (PP-718): `who` is the card they came from, not Pi.
+        join: count === 1 ? t("{what} joined the grid, from {who}", { who, what }) : tn(count, "{n} session joined the grid, from {who}", "{n} sessions joined the grid, from {who}", { who }),
+        hide: tn(count, "{who} hid {n} card", "{who} hid {n} cards", { who }),
+        show: tn(count, "{who} showed {n} hidden card", "{who} showed {n} hidden cards", { who }),
         place: tn(count, "{who} placed {n} card on the grid", "{who} placed {n} cards on the grid", { who }),
         remove: tn(count, "{who} took {n} card off the grid", "{who} took {n} cards off the grid", { who }),
         tidy: t("{who} tidied up the grid", { who }),
@@ -253,7 +257,7 @@ const piWords = ({ kind, who: title, count = 1, what: which = "" }, keep = false
 };
 
 /** A change of Pi's as its toast says it: the words, and the titles the toast cuts to fit. */
-const piToast = (change) => ({ text: piWords(change, true), titles: { who: piName(change.who), what: change.what ?? "" } });
+const piToast = (change) => ({ text: piWords(change, true), titles: { who: change.kind === "join" ? (change.who ?? "") : piName(change.who), what: change.what ?? "" } });
 
 /** Kinds of the grid's own doings, in words, for Everything. */
 const didWords = (entry) =>

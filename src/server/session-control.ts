@@ -229,11 +229,12 @@ export class SessionControl implements SessionsApi {
     /**
      * Hear what changes among the sessions the person `source` means may see (PP-706): `changed` (an entry), `removed`
      * (`{ id }`), `sent` (`{ from, to, at }`, a message between two of them), `routes` (PP-702: the lines that carry
-     * messages as they change, `{ kind: "lines" }`, and each message along them, `{ kind: "message" }`). Answers how to stop.
+     * messages as they change, `{ kind: "lines" }`, and each message along them, `{ kind: "message" }`), `created` (PP-718:
+     * the sessions just made from another, `MadeSession[]`, once a beat). Answers how to stop.
      */
     on(source: SessionSource, event: FeedEvent, run: (value: unknown) => void, options: { scope?: SessionScope } = {}): () => void {
-        if (event !== "changed" && event !== "removed" && event !== "sent" && event !== "routes") {
-            throw new Error("host.sessions.on hears changed, removed, sent or routes.");
+        if (event !== "changed" && event !== "removed" && event !== "sent" && event !== "routes" && event !== "created") {
+            throw new Error("host.sessions.on hears changed, removed, sent, routes or created.");
         }
 
         if (typeof run !== "function") {
