@@ -574,9 +574,14 @@ export class SessionControl implements SessionsApi {
         return await this.#app.sessionRoutes.connect(user, a, b, replies === true);
     }
 
-    /** Cut a line: Pi does not draw it again; what waits on it is withdrawn, and its senders told. */
+    /**
+     * Cut a line: one a person cuts, Pi does not draw again; one a session cuts (Pi, PP-705) it may draw again. What waits
+     * on it is withdrawn, and its senders told.
+     */
     async cut(source: SessionSource, line: string): Promise<{ line: RouteLine; withdrawn: number }> {
-        return await this.#app.sessionRoutes.cut(this.#caller(source).user, String(line));
+        const { user, root } = this.#caller(source);
+
+        return await this.#app.sessionRoutes.cut(user, String(line), root === undefined ? undefined : Number(root));
     }
 
     /** Let a stopped session's waiting messages go to it again. */

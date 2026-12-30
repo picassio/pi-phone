@@ -71,7 +71,9 @@ Done:
 - Other sessions (`session-control.ts`, `extensions/sessions.ts`): Pi lists, reads, starts, messages, waits for,
   and stops other sessions as its person; denies approvals, never allows. Lines a person draws on the Grid carry
   `session_send` messages, each answered in a run of its own and the answer sent back once (`session-routes.ts`,
-  PP-702); the Grid acts on sessions, lines and notes (`src/extensions-bundled/grid/act.js`).
+  PP-702); the Grid acts on sessions, lines and notes (`src/extensions-bundled/grid/act.js`). Pi arranges the Grid with
+  `grid_place`, `grid_arrange`, `grid_line` and `grid_undo` (PP-705, `grid/arrange.js`): each change glides on the page,
+  with Undo.
 - Continue in Pi, and back (`pi-handoff.ts`, `web/sheets/pi-handoff.js`, the dock's Pi bar).
 - `npm run upstream` (`scripts/upstream.ts`): pi packages vs npm (`--bump` pins and installs the newest), and
   pi-pocket / pi-termux-mobile commits since `UPSTREAM.md`'s, with the files this fork still has.

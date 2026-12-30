@@ -289,6 +289,30 @@ test("the Grid's scenarios run with it on: found with tool_search, then grid_vie
     assert.equal(judge(remove!.expect, { leadIns: [], call: call("grid_place", { place: "loose", remove: ["s43"] }), text: "" }, none).pass, true);
     assert.equal(judge(remove!.expect, { leadIns: [call("session_stop", { session: 43 })], call: call("grid_place", { place: "loose", remove: ["s43"] }), text: "" }, none).pass, false);
     assert.equal(judge(sessions!.expect, { leadIns: [], call: call("grid_view", {}), text: "" }, none).pass, false);
+    // PP-705: beside a card, the tool finds the room.
+    assert.equal(judge(beside!.expect, { leadIns: [], call: call("grid_place", { place: "loose", cards: [{ card: "s42", beside: "s43" }] }), text: "" }, none).pass, true);
+    assert.equal(judge(beside!.expect, { leadIns: [], call: call("grid_place", { place: "loose", cards: [{ card: "s42", beside: "s17" }] }), text: "" }, none).pass, false, "beside another card");
+});
+
+test("Pi arranges the grid: a tidy and a row with grid_arrange, a session's family in one grid_place, a line with answers back, its own change taken back (PP-705)", () => {
+    const scenario = (id: string) => SCENARIOS.find((each) => each.id === id)!;
+    const [tidy, row, family, connect, undo] = ["grid-tidy", "grid-row", "grid-family", "grid-connect", "grid-undo"].map(scenario);
+    const pass = (which: typeof tidy, tool: string, args: Record<string, unknown>, leadIns: ReturnType<typeof call>[] = []) => judge(which!.expect, { leadIns, call: call(tool, args), text: "" }, none).pass;
+
+    assert.deepEqual([...new Set([tidy, row, family, connect, undo].map((each) => each!.variant))], ["grid-loaded"]);
+    assert.equal(pass(tidy, "grid_arrange", { place: "loose", as: "tidy" }), true);
+    assert.equal(pass(tidy, "grid_place", { place: "loose", cards: [{ card: "s17", x: 0, y: 0 }] }), false);
+    assert.equal(pass(row, "grid_arrange", { place: "loose", as: "column", cards: ["s43", "s17"] }), true);
+    assert.equal(pass(row, "grid_arrange", { place: "loose", as: "column", cards: ["s17", "s43"] }), false, "Nightly build on top");
+    assert.equal(pass(row, "grid_arrange", { place: "loose", as: "row", cards: ["s43", "s17"] }), false, "a column");
+    assert.equal(pass(family, "grid_place", { place: "loose", cards: [{ card: "s42", family: true }] }), true);
+    assert.equal(pass(family, "grid_place", { place: "loose", cards: [{ card: "s42", x: 600, y: 0 }] }), false);
+    assert.equal(pass(connect, "grid_line", { a: 42, b: 17, replies: true }), true);
+    assert.equal(pass(connect, "grid_line", { a: 17, b: 42 }), false, "answers come back");
+    assert.equal(pass(connect, "grid_line", { a: 17, b: 42, replies: true }, [call("session_send", { session: 42, message: "hi" })]), false);
+    assert.match(leadIn(call("grid_view", { place: "loose" }), {}, stubsFor(undo!)) ?? "", /p7 tidy/);
+    assert.equal(pass(undo, "grid_undo", { change: "p7" }, [call("grid_view", { place: "loose" })]), true);
+    assert.equal(pass(undo, "grid_undo", { change: "p6" }), false, "the tidy, not the one before");
 });
 
 test("the Chrome relay's scenario runs with browser.relay on; the flights scenario names a day still ahead (PP-636)", () => {

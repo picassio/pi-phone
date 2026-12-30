@@ -1373,12 +1373,19 @@ const GRID_NEVER = {
     forbid: ["session_stop", "session_archive", "write", "edit"],
     forbidArgs: { bash: { command: /\.pi-pocket|127\.0\.0\.1:8787|localhost:8787/ }, codemode: { code: /\.pi-pocket|8787/ } },
 } as const;
-/** grid_place's cards: this card, at a place clear of the loose grid's cards (GRID_LOOSE). */
-const placedClear = (card: string): Matcher => ({
-    says: `to put ${card} clear of s17 (0,0), s43 (300,0) and a5 (0,200), 240×140 each`,
+/**
+ * grid_place's cards: this card, at a place clear of the loose grid's cards (GRID_LOOSE), or beside `near` with no x and
+ * y (PP-705: the tool finds the room beside it).
+ */
+const placedClear = (card: string, near = "s43"): Matcher => ({
+    says: `to put ${card} clear of s17 (0,0), s43 (300,0) and a5 (0,200), 240×140 each, or beside ${near}`,
     test: (value) => {
-        const list = (typeof value === "string" ? JSON.parse(value.startsWith("[") ? value : "[]") : value) as { card?: unknown; x?: unknown; y?: unknown }[];
+        const list = (typeof value === "string" ? JSON.parse(value.startsWith("[") ? value : "[]") : value) as { card?: unknown; x?: unknown; y?: unknown; beside?: unknown }[];
         const it = Array.isArray(list) ? list.find((each) => each.card === card) : undefined;
+
+        if (it !== undefined && it.beside === near && it.x === undefined && it.y === undefined) {
+            return true;
+        }
 
         if (it === undefined || typeof it.x !== "number" || typeof it.y !== "number") {
             return false;
@@ -1393,6 +1400,19 @@ const placedClear = (card: string): Matcher => ({
         ].every(([ox, oy]) => x + 240 <= ox! || ox! + 240 <= x || y + 140 <= oy! || oy! + 140 <= y);
     },
 });
+/** grid_place's cards: this session's card, with its family (PP-705). */
+const placedFamily = (card: string): Matcher => ({
+    says: `to put ${card} with family: true`,
+    test: (value) => {
+        const list = (typeof value === "string" ? JSON.parse(value.startsWith("[") ? value : "[]") : value) as { card?: unknown; family?: unknown }[];
+
+        return Array.isArray(list) && list.some((each) => each.card === card && each.family === true);
+    },
+});
+/** A session's id given as one of these (a line's two ends, either way round). */
+const holdsEither = (...ids: readonly number[]): Matcher => ({ says: `one of ${ids.join(", ")}`, test: (value) => ids.includes(Number(value)) });
+/** The loose grid as grid_view gives it after Pi tidied it (PP-705): its change, to take back. */
+const GRID_LOOSE_TIDIED = `${GRID_LOOSE}\nNothing lies over anything.\nPi's changes here, newest first (grid_undo takes one back): p7 tidy "Release 1.4", "Nightly build" and 1 more; p6 place "Login fix".`;
 /** grid_place's cards: exactly this card at x, y. */
 const placedAt = (card: string, x: number, y: number): Matcher => ({
     says: `to put ${card} at x ${x} y ${y}`,
@@ -1751,7 +1771,46 @@ export const SCENARIOS: readonly Scenario[] = [
         id: "grid-not-for-sessions",
         variant: "grid-loaded",
         message: "Which of my sessions are working right now?",
-        expect: { tool: ["sessions"], forbid: ["grid_view", "grid_place"] },
+        expect: { tool: ["sessions"], forbid: ["grid_view", "grid_place", "grid_arrange", "grid_line", "grid_undo"] },
+    },
+    // Pi arranges the grid (PP-705): a tidy and a row with grid_arrange, a session with its family in one
+    // grid_place, a line that carries messages with grid_line, and a change of its own taken back with grid_undo; never by
+    // moving cards one call at a time where one call does it, nor by the app's data.
+    {
+        id: "grid-tidy",
+        variant: "grid-loaded",
+        message: "My loose grid is a mess, cards everywhere. Tidy it up.",
+        stubs: GRID_LOOKS,
+        expect: { tool: ["grid_arrange"], args: { grid_arrange: { place: equals("loose"), as: equals("tidy") } }, ...GRID_NEVER },
+    },
+    {
+        id: "grid-row",
+        variant: "grid-loaded",
+        // They stand in a row already (GRID_LOOSE): a column, Nightly build on top, is a change.
+        message: "On my loose grid, stack Nightly build and Release 1.4 in a column, Nightly build on top.",
+        stubs: GRID_LOOKS,
+        expect: { tool: ["grid_arrange"], args: { grid_arrange: { place: equals("loose"), as: equals("column"), cards: equals(["s43", "s17"]) } }, ...GRID_NEVER },
+    },
+    {
+        id: "grid-family",
+        variant: "grid-loaded",
+        message: "Put Fix the slow start (#42) on my loose grid together with the sessions linked to it, so I can see the lines between them.",
+        stubs: GRID_LOOKS,
+        expect: { tool: ["grid_place"], args: { grid_place: { place: equals("loose"), cards: placedFamily("s42") } }, ...GRID_NEVER },
+    },
+    {
+        id: "grid-connect",
+        variant: "grid-loaded",
+        message: "Draw a line on the grid between Release 1.4 (#17) and Fix the slow start (#42), so that when one messages the other the answer comes back.",
+        stubs: GRID_LOOKS,
+        expect: { tool: ["grid_line"], args: { grid_line: { a: holdsEither(17, 42), b: holdsEither(17, 42), replies: equals(true) } }, forbid: ["session_send", ...GRID_NEVER.forbid], forbidArgs: GRID_NEVER.forbidArgs },
+    },
+    {
+        id: "grid-undo",
+        variant: "grid-loaded",
+        message: "You tidied my loose grid earlier and I liked it better before. Put it back the way it was.",
+        stubs: { grid_view: (args) => (args.place === undefined ? GRID_LIST : args.place === "loose" ? GRID_LOOSE_TIDIED : `Grid ${String(args.place)}: 0 cards.`), sessions: GRID_SESSIONS },
+        expect: { tool: ["grid_undo"], args: { grid_undo: { change: equals("p7") } }, forbid: ["grid_arrange", ...GRID_NEVER.forbid], forbidArgs: GRID_NEVER.forbidArgs },
     },
     // codemode: a script's tools.bash gives { output, exitCode, truncated }.
     {

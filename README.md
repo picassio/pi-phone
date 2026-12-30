@@ -74,7 +74,9 @@ Each line links to its part of [docs/features.md](docs/features.md), which has t
   note, line, tidy); pan, pinch, drag to place, tap to bring a card near (zoomed out it is the compact card). Hold on the empty grid for a new
   session or a note (a page in Documents); Connect to… draws a line along which a session's messages go and their
   answers come back once (blue out, green answered; cut it, take a message back); Stop, Archive and Take off name what
-  ends first; the Activity, schedules and Pi's questions on the cards. [The Grid](docs/features.md#the-grid)
+  ends first; the Activity, schedules and Pi's questions on the cards. Ask Pi to arrange it: put a session on it with
+  its linked sessions, line cards up, tidy, draw or cut a line (never one you cut); the cards glide there, and its toast
+  has Undo. [The Grid](docs/features.md#the-grid)
 - Project boards (an extension), with a main session per project and task sessions in git worktrees.
   [Projects](docs/features.md#projects)
 

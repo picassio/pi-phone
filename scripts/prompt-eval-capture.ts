@@ -10,7 +10,7 @@
  * its description is in the request; `relay` (PP-636): a session on the phone while the setting browser.relay is on, so
  * the prompt names browser_relay (a tree from before the relay captures it as `phone`). `grid` and `grid-loaded`
  * (PP-701): a session on the phone with the Grid on (a drop-in that comes with pi-phone, off until turned on), new, and
- * after a turn whose tool_search loaded grid_view and grid_place (a tree without the Grid captures both as `phone`).
+ * after a turn whose tool_search loaded the Grid's tools (a tree without the Grid captures both as `phone`).
  * Writes `{ phone, machine, pinned, mcp, "mcp-loaded", "browser-loaded", relay, subagent, grid, "grid-loaded", files }`:
  * each variant's request with the
  * message `message`, and the skill files the prompts list (a model may read one first).
@@ -38,6 +38,12 @@ const SPAWN = "Spawn the subagent worker.";
 const LOAD_BROWSER_SIZE = "Load the tool that sizes Pi's browser.";
 /** The `grid-loaded` variant's first turn: the scripted model loads the Grid's tools (PP-701). */
 const LOAD_GRID = "Load the Grid's tools.";
+/**
+ * The Grid's tools in this tree, by name (PP-705 added grid_arrange, grid_line and grid_undo): all of them are loaded, and
+ * nothing else, so a tree before them loads the same two as it did.
+ */
+const GRID_FILE = join(import.meta.dirname, "..", "src", "extensions-bundled", "grid.ts");
+const GRID_TOOLS = existsSync(GRID_FILE) ? [...readFileSync(GRID_FILE, "utf8").matchAll(/name: "(grid_\w+)"/g)].map((found) => found[1]!) : [];
 
 type Request = { messages: { role: string; content: unknown; sections?: Record<string, string | null> }[] };
 
@@ -74,7 +80,7 @@ const app = await openApp(
         }
 
         if (last?.role === "user" && last.content === LOAD_GRID) {
-            return fauxAssistantMessage([fauxToolCall("tool_search", { query: "grid_view grid_place", limit: 2 })], { stopReason: "toolUse" });
+            return fauxAssistantMessage([fauxToolCall("tool_search", { query: GRID_TOOLS.join(" "), limit: GRID_TOOLS.length })], { stopReason: "toolUse" });
         }
 
         if (last?.role === "user" && last.content === LOAD_MCP) {
@@ -256,8 +262,8 @@ const grid = gridded ? await capture() : phone;
 const gridLoaded = gridded ? await capture(undefined, false, LOAD_GRID) : phone;
 const loadedNames = JSON.stringify(gridLoaded.messages.map((message) => (message as { toolsAdded?: { name: string }[] }).toolsAdded?.map((each) => each.name)));
 
-if (gridded && !(loadedNames.includes("grid_view") && loadedNames.includes("grid_place"))) {
-    throw new Error("The grid-loaded request does not carry grid_view and grid_place");
+if (gridded && !GRID_TOOLS.every((name) => loadedNames.includes(`"${name}"`))) {
+    throw new Error(`The grid-loaded request does not carry every tool of the Grid's (${GRID_TOOLS.join(", ")}): ${loadedNames}`);
 }
 
 const remote = await machine();

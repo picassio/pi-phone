@@ -398,6 +398,64 @@ export function applyOps(all, ops) {
 }
 
 /**
+ * The changes that undo `ops` on the grids' places `all` (PP-705: what Pi changed, kept for the person's Undo): each card
+ * they touched goes back where it stood, on whichever grid that was, and one that stood nowhere comes off again. Taking
+ * off comes first, so a session put back on its old grid is on that one only.
+ */
+export function inverseOps(all, ops) {
+    const before = all ?? {};
+    const after = applyOps(before, ops);
+    const touched = [...new Set(ops.flatMap((op) => [...(op.put ?? []).map((put) => put.id), ...(op.remove ?? [])]))];
+    const places = [...new Set([...Object.keys(before), ...Object.keys(after)])];
+    const removes = [];
+    const puts = [];
+
+    for (const place of places) {
+        const [was, now] = [before[place] ?? {}, after[place] ?? {}];
+        const remove = touched.filter((id) => now[id] !== undefined && was[id] === undefined);
+        const put = touched.filter((id) => was[id] !== undefined && (now[id] === undefined || now[id].x !== was[id].x || now[id].y !== was[id].y)).map((id) => ({ id, ...was[id] }));
+
+        if (remove.length > 0) {
+            removes.push({ place, remove });
+        }
+
+        if (put.length > 0) {
+            puts.push({ place, put });
+        }
+    }
+
+    return [...removes, ...puts];
+}
+
+/**
+ * Session `id`'s family (PP-705, the owner's 2026-12-30: one call puts them on the grid, so their lines show; PP-718's
+ * auto-join and its count on a card read it too): its forks and the sessions it started, the one it was forked from or
+ * started by, and, for a board's main session, the board's task sessions (for a task session, its board's main session).
+ * The same relations its lines are drawn from (`cardsOf`, `linesOf`). None archived; oldest first.
+ */
+export function familyOf(entries, id) {
+    const sessions = sessionsOf(entries).filter((entry) => entry.state !== "archived");
+    const me = sessions.find((entry) => entry.id === id);
+
+    if (me === undefined) {
+        return [];
+    }
+
+    const key = me.board?.key;
+    const family = sessions.filter(
+        (entry) =>
+            entry.id !== id &&
+            (entry.forkOf === id ||
+                entry.startedFrom === id ||
+                entry.id === me.forkOf ||
+                entry.id === me.startedFrom ||
+                (key !== undefined && entry.board?.key === key && ((me.board.role === "lead" && entry.board.role === "task") || (me.board.role === "task" && entry.board.role === "lead")))),
+    );
+
+    return family.toSorted((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0) || a.id - b.id).map((entry) => entry.id);
+}
+
+/**
  * Ops as a browser sent them, checked (`grid.ts` takes only these): a list of 1 to 50 of `{ place, put?, remove? }`, each
  * place a grid's id, each card's id `s<n>`, `a<n>`, `c<n>` or `n<n>`, each spot whole numbers within a million of the middle. Answers
  * them clean, or throws saying what is wrong.

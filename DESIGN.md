@@ -1533,6 +1533,26 @@ so Pi changes them through the settings tools; "the last session" is the one the
     Tidy (`tidied`), collapse. "See on the grid" is a `sessionMenu` row with `row` and `running`, opening the page with
     `{ focus }`.
   - **Tools**: `grid_view`, `grid_place` (deferred: `deferred-tools.ts` names them).
+  - **Pi arranges it** (PP-705, after Kurowire's `layout`, `place`, `line_up`, `tidy`, `add_uplink`, `cut_uplink`):
+    `grid_place` (x and y, `beside` a card on a side, or a free spot; `family` puts a session's family by it, `model.js`
+    `familyOf` and `arrange.js` `familyToBring`, and its subagents' cell, so their lines show; one on another grid is
+    left there and named),
+    `grid_arrange` (tidy, or a row, a column or a block of the cards named), `grid_line` (draw or cut a line that carries
+    messages, through `host.sessions.connect`/`cut` as the session, so a person's cut refuses it) and `grid_undo`. Pi
+    does not see the grid: the server lays it out as the page does (`grid/arrange.js`, open card sizes: a phone shows
+    them collapsed, smaller, so the room stays) and tells Pi each place and what lies over what. For PP-718 (a session
+    made from a card joins its grid by it, its family's count on the card, hiding a card) the pieces are kept apart:
+    `familyOf` (the same relations the lines are drawn from), `familyToBring`, `spotsBy` and `joinOps` (the changes
+    that put cards by another, clear of the rest, with their Undo, as `addOps`/`removeOps`/`inverseOps` give them);
+    PP-705 names nothing `hidden` or `linked`. Each change is kept per
+    person (`host.data` `pi-changes`, the newest 20) with what undoes it (`inverseOps`: every card it touched back on the
+    grid it stood on; a line drawn, cut; a line cut, drawn again) and goes in the Activity (`pi-<kind>`, with the
+    session's title). The page hears `pi-change`: a toast with Undo (`POST undo`, the person's; taking back Pi's line
+    is a person's cut). Cards a change from elsewhere moved (Pi, another tab, an Undo, a tidy) glide there: one Web
+    Animations transform from where each was drawn, 420 ms, new ones fading in, the lines fading back after; a drag let
+    go here does not glide, nor anything with reduced motion or a hidden page. Not Kurowire's: no sizes (cards have
+    theirs), no `views`/`show` (Pi does not move the person's view), no cells to make (a session's subagents are its
+    cell).
   - **Acting on it** (PP-702; the owner's form TyjUJXMd; PP-712 brings Kurowire's large cards, so each piece is one
     component in `grid/act.js`, the message box `Composer` among them, for the card to hold later): a finger held on the
     empty grid (`gestures.js` `hold`, or a mouse's right button) opens New session here… (`POST start`:
@@ -1568,7 +1588,8 @@ so Pi changes them through the settings tools; "the last session" is the one the
   #578, #586), and a lead started teams on its own. This is built against each:
   - **Only a drawn line routes**, between two sessions the person sees and steers; `session_send` along it is still
     `session_send` (its description unchanged; its answer says it went along a line). A cut is kept (`cuts`): Pi never
-    draws it again (`SessionControl.connect` from a session refuses it); only a person does.
+    draws it again (`SessionControl.connect` from a session refuses it); only a person does. A cut Pi makes itself
+    (`grid_line`, PP-705) is kept with its session (`session`) and holds nobody back: Pi may draw that line again.
   - **One message out at a time to each session, in a run of its own**: one whose answer comes back waits on the line
     (`waiting`) until its session is idle with nothing of ours `delivered` there, then goes as a follow-up (`route-<n>`
     request id). Pi reads queued messages together and answers once, so one answer for several would be no one's.

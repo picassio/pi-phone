@@ -47,8 +47,11 @@ const CHECK_EVERY_MS = 5_000;
 
 /** A line two sessions message each other along; `replies`: the answer to each message comes back along it. */
 export type RouteLine = { id: string; a: number; b: number; replies: boolean; by: string; at: number };
-/** A pair a person cut: Pi does not draw it again (only a person does). */
-export type RouteCut = { a: number; b: number; by: string; at: number };
+/**
+ * A pair cut: one a person cut, Pi does not draw again (only a person does); one Pi cut (`session`: the session that cut
+ * it, for its person, PP-705) holds nobody back.
+ */
+export type RouteCut = { a: number; b: number; by: string; at: number; session?: number };
 /**
  * Where a message is: waiting on the line, delivered (its run is on), answered, failed or stopped before an answer,
  * withdrawn (taken back, or its line cut), or sent (a line without answers: it went as any message goes).
@@ -147,11 +150,11 @@ export class SessionRoutes {
         return this.#store.lines.find((line) => pairOf(line.a, line.b) === pair);
     }
 
-    /** Whether a person cut the line between two sessions (Pi does not draw it again). */
+    /** Whether a person cut the line between two sessions (Pi does not draw it again); a cut of Pi's own does not count. */
     isCut(a: number, b: number): boolean {
         const pair = pairOf(a, b);
 
-        return this.#store.cuts.some((cut) => pairOf(cut.a, cut.b) === pair);
+        return this.#store.cuts.some((cut) => cut.session === undefined && pairOf(cut.a, cut.b) === pair);
     }
 
     /** The lines, cuts and messages between sessions `user` may see both ends of; messages newest last, up to `limit`. */
@@ -205,10 +208,11 @@ export class SessionRoutes {
     }
 
     /**
-     * Cut a line: it stays cut for Pi. What waits on it is withdrawn; what is out there gets its answer no more: each
-     * sender is told.
+     * Cut a line: it stays cut for Pi, when a person cut it (`session`: the session that cut it for `user`, whose cut
+     * holds nobody back, PP-705). What waits on it is withdrawn; what is out there gets its answer no more: each sender
+     * is told.
      */
-    cut(user: User, lineId: string): Promise<{ line: RouteLine; withdrawn: number }> {
+    cut(user: User, lineId: string, session?: number): Promise<{ line: RouteLine; withdrawn: number }> {
         return this.#queue(async () => {
             const line = this.#store.lines.find((each) => each.id === lineId);
 
@@ -218,7 +222,10 @@ export class SessionRoutes {
 
             this.#steers(user, [line.a, line.b]);
             this.#store.lines = this.#store.lines.filter((each) => each !== line);
-            this.#store.cuts = [...this.#store.cuts.filter((cut) => pairOf(cut.a, cut.b) !== pairOf(line.a, line.b)), { a: line.a, b: line.b, by: user.id, at: Date.now() }];
+            this.#store.cuts = [
+                ...this.#store.cuts.filter((cut) => pairOf(cut.a, cut.b) !== pairOf(line.a, line.b)),
+                { a: line.a, b: line.b, by: user.id, at: Date.now(), ...(session === undefined ? {} : { session }) },
+            ];
 
             const out = this.#store.messages.filter((message) => message.line === line.id && OUT.includes(message.state));
 
