@@ -129,6 +129,13 @@ test("reads: the skill's file read before the call checked, or it fails (PP-468)
     assert.equal(judge(opened, { leadIns: [call("read", { path: "/app/skills/ui-verify/SKILL.md" })], call: call("bash"), text: "" }, none).pass, false);
 });
 
+test("called: a lead-in the call checked needs before it, or it fails (PP-722)", () => {
+    const sent = { tool: ["answer"], called: "session_send" } as const;
+
+    assert.equal(judge(sent, { leadIns: [call("session_send", { session: 9 })], call: undefined, text: "Sent." }, none).pass, true);
+    assert.equal(judge(sent, { leadIns: [], call: undefined, text: "Sent." }, none).why, "never called session_send first");
+});
+
 test("a scenario that passes less often after a change is a drop", () => {
     const tally = (passed: number) => ({ passed, runs: 3, fails: [] });
 

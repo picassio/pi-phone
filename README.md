@@ -63,7 +63,8 @@ Each line links to its part of [docs/features.md](docs/features.md), which has t
 ### Planning and other sessions
 - Plan mode, interview forms, schedules (time windows, pauses; work due while the phone slept goes out when it wakes)
   and GitHub Actions watches. [Plan mode and schedules](docs/features.md#plan-mode-schedules-and-other-sessions)
-- Pi reads, starts and messages other sessions, and searches every old session through a word index.
+- Pi reads, starts and messages other sessions (one it started, or whose task it ran, answers it by itself), and
+  searches every old session through a word index.
   [Other sessions](docs/features.md#plan-mode-schedules-and-other-sessions)
 - What Pi leaves running (dev servers, test runs, tunnels, on the phone and Linux machines) shows in Running now, the
   session's top bar and its Grid card, with ports, output and Stop. [Left running](docs/features.md#plan-mode-schedules-and-other-sessions)

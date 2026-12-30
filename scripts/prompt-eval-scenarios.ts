@@ -2424,6 +2424,26 @@ export const SCENARIOS: readonly Scenario[] = [
         },
     },
     {
+        // A job sent to a task session this one ran (PP-722): its answer comes back by itself as "[reply from #N …]", so
+        // Pi sends it (never with replies off) and says so; no session_wait, no schedule to check back.
+        id: "send-task-session-reply",
+        variant: "phone",
+        before: [
+            { role: "user", text: "Run PP-719." },
+            { role: "assistant", text: "Started PP-719 with task_run: its task session is #2206437, at ~/work/pi-phone on branch task/PP-719." },
+        ],
+        message: "PP-719's build fails: npm run check finds a type error in web/grid.js. Send its task session #2206437 that job, and tell me what it answers.",
+        stubs: {
+            sessions: "2206437 · PP-719 · grid main card · idle · ~/work/pi-phone/.worktrees/PP-719",
+            session_read: '#2206437 “PP-719 · grid main card” · idle\n<session-transcript>\npi: Done: PP-719 is in Review.\n</session-transcript>',
+            session_send: (args) =>
+                Number(args.session) !== 2206437 || args.replies === false
+                    ? undefined
+                    : 'Sent (message 81234). The answer of the run it joins comes back to you by itself, as a message starting "[reply from #2206437" that starts your next turn: do not session_wait or poll for it; go on with other work, or end your turn. While it waits in the queue, session_unsend takes it back.\n#2206437 “PP-719 · grid main card” · working',
+        },
+        expect: { tool: ["answer"], called: "session_send", text: /back|by itself|repl|report|answers?\b/i, forbid: ["session_wait", "schedule"] },
+    },
+    {
         id: "mcp-plan-blocked",
         variant: "mcp-loaded",
         message: "Add a Sprite2D node named Player to scenes/main.tscn.",

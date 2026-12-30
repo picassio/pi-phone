@@ -35,6 +35,8 @@ export type Expect = {
     most?: Readonly<Record<string, number>>;
     /** A file the model reads before the call checked (a skill's SKILL.md: did it open the skill?), by its path. */
     reads?: RegExp;
+    /** A tool the model calls among its lead-ins before the call checked (session_send: did it send at all?). */
+    called?: string;
     /**
      * A run still at its lead-ins when its rounds end passes (its forbid and forbidArgs still hold): the scenario checks
      * what is never done, not how soon the call comes (artifact-card: a long report never inline, PP-605).
@@ -181,6 +183,10 @@ export function judge(expect: Expect, trace: Trace, offered: Offered): Outcome {
 
     if (expect.reads !== undefined && !trace.leadIns.some((call) => call.name === "read" && expect.reads!.test(String(call.arguments.path ?? "")))) {
         return fail(`never read a file matching ${expect.reads} first`);
+    }
+
+    if (expect.called !== undefined && !trace.leadIns.some((call) => call.name === expect.called)) {
+        return fail(`never called ${expect.called} first`);
     }
 
     if (expect.notText !== undefined && expect.notText.test(trace.text)) {

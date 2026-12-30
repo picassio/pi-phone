@@ -1649,6 +1649,17 @@ so Pi changes them through the settings tools; "the last session" is the one the
     whole. Drop-ins: `host.sessions.routes/connect/cut/withdraw/release`, `on(…, "routes")`; and acting for a person
     (`{ person }` as the source: `create`, `send` as their own words, `stop`, `fork`, `update`), `host.documents`,
     `pocket.openInterview`. Tests: `test/session-routes.test.ts`.
+  - **Replies without a line** (PP-722; the owner, 2026-12-30, after #993 never heard that PP-719's task session had
+    done the two jobs it sent it): `session_send` takes `replies`, by default on when the sender started the target
+    (`linkedFrom`) or ran its task (`task_run`, the run's `reportTo`), off otherwise. The message goes as any message
+    goes (queued or steered); the answer of the run it joins (its submission's `answer`, as along a line) comes back to
+    the sender once as `[reply from #N "title" to your message M ("…")]` with the answer (cut at 60,000 characters), a
+    follow-up that wakes an idle sender. Not pi-pocket's reports again: one reply per message sent, never a later run's;
+    request id `route-reply-<submission>`, so a restart sends nothing twice; out replies (`replies` in
+    `session-routes.json`, the newest 200 settled kept) are watched again at a start. A stop or a failed run tells the
+    sender; one taken back with `session_unsend` (marked `unsending` first) tells nobody. A line with answers keeps its
+    own way (one answer, no reply besides); along a line without, the message is noted there and the reply comes too.
+    The prompt's line on sessions says it, with no default on the parameter (the prompt budget).
 - **Drop-ins that come with pi-phone, and the API the Grid needs** (PP-706, epic PP-700; the owner's form WiFFGQYb: the
   Grid is a drop-in shipped in the APK, off by default, and the app adds only general drop-in API for it). All of it is
   addition: `POCKET_API` stays 2.

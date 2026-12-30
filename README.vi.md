@@ -66,7 +66,8 @@ Mỗi dòng dẫn tới mục tương ứng trong [docs/features.md](docs/featur
 ### Lập kế hoạch và các phiên khác
 - Chế độ Kế hoạch, biểu mẫu hỏi đáp, lịch hẹn (khung giờ, tạm dừng; việc đến hạn lúc máy ngủ được gửi khi máy thức) và
   theo dõi GitHub Actions. [Kế hoạch và lịch hẹn](docs/features.md#plan-mode-schedules-and-other-sessions)
-- Pi đọc, mở và nhắn tin cho các phiên khác, và tìm trong mọi phiên cũ qua chỉ mục từ.
+- Pi đọc, mở và nhắn tin cho các phiên khác (phiên nó mở, hoặc phiên chạy task nó giao, tự trả lời lại cho nó), và tìm
+  trong mọi phiên cũ qua chỉ mục từ.
   [Các phiên khác](docs/features.md#plan-mode-schedules-and-other-sessions)
 - Lưới (đi kèm pi-phone, tắt cho tới khi bạn bật): các phiên bạn đặt lên thành thẻ lớn trên một mặt phẳng vô hạn, như của
   Kurowire: mỗi thẻ có cuộc trò chuyện đang diễn ra và ô nhắn tin ngay trong thẻ, đầu thẻ có mặt Kuro, vai trò, model và
