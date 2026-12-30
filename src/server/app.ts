@@ -302,6 +302,7 @@ import { Goals } from "./goals.ts";
 import { listHash } from "./list-hash.ts";
 import { Shell } from "./shell.ts";
 import { BackgroundProcesses } from "./background.ts";
+import { Jobs } from "./jobs.ts";
 import { processesHost } from "./running.ts";
 import {
     loadSessionSkills,
@@ -921,6 +922,8 @@ export class PocketApp {
     readonly places: Places;
     /** What sessions' commands left running (`background.ts`, PP-704). */
     readonly background: BackgroundProcesses;
+    /** Background work in one job shape (`jobs.ts`, PP-731): installs, Stop, learning runs, videos, CI watches. */
+    readonly jobs: Jobs;
     /** Pictures kept as files beside the database, or on a session's machine (PP-587, `media-store.ts`). */
     readonly media: MediaStore;
     /** Machines' pictures: pushed there from the outbox, fetched back (`media-sync.ts`). */
@@ -1099,9 +1102,26 @@ export class PocketApp {
             void this.#refreshClients().catch((error: unknown) => this.log(`machines not sent to the tabs: ${describe(error)}`));
         });
         this.places = new Places(this.machines, () => this.#toolPath());
+        // Background work's records (PP-731): each paced commit goes to the owner's tabs once, made JSON once.
+        this.jobs = new Jobs({
+            dataDir: options.dataDir,
+            changed: (record) => {
+                let json: string | undefined;
+
+                for (const client of this.#clients) {
+                    if (client.user.role === "owner") {
+                        json ??= encodeEvent("job", record);
+                        countWork("send:job");
+                        client.send("job", record, json);
+                    }
+                }
+            },
+            log: (line) => this.log(line),
+        });
         // What sessions' commands leave running (PP-704): their marks on every command, and Stop.
         this.background = new BackgroundProcesses({
             dataDir: options.dataDir,
+            jobs: this.jobs,
             rootOf: (conversation) => Number(this.rootOf(conversation as unknown as ConversationId)),
             machineOf: (cwd) => parsePlace(cwd).machineId,
             envOf: (cwd) => this.places.env(cwd),
@@ -1410,6 +1430,7 @@ export class PocketApp {
             this.places,
             (id) => this.machines.get(id),
             (id, tools) => this.machines.setTools(id, tools),
+            this.jobs,
             // The Chrome relay is offered only while its setting is on (PP-636).
             () => toolsOffered(this.config.browserRelay),
             options.crdRun,
@@ -1580,6 +1601,11 @@ export class PocketApp {
         this.#lockFile = join(options.dataDir, "harness.lock");
         this.#lockWaitMs = options.lockWaitMs;
         this.#log = options.log ?? ((line) => console.log(line));
+
+        // Background work the last stop cut off (PP-731): its record says where it got to.
+        for (const record of this.jobs.interrupted) {
+            this.#log(`job ${record.id} (${record.kind}: ${record.label}) was interrupted: ${record.status ?? "no status"}`);
+        }
         // After the log: reading the gates kept by the last run may say why it ignored them.
         this.limits = new LimitGate({
             hours: () => this.config.limitWaitHours,
@@ -2288,6 +2314,7 @@ export class PocketApp {
             machineStore: this.machines,
             sshKeys: this.sshKeys,
             machineTools: this.machineTools,
+            jobs: this.jobs,
             phone: this.phoneControl,
             computer: this.computerControl,
             rootOf: (conversationId) => Number(this.rootOf(conversationId as unknown as ConversationId)),
@@ -6033,6 +6060,7 @@ export class PocketApp {
 
         this.#sites ??= new Sites({
             store: this.siteStore,
+            jobs: this.jobs,
             engine: (site) => {
                 const machine = this.#siteMachine(site);
                 const name = this.siteStore.pack(site)?.name ?? site;
@@ -11018,7 +11046,9 @@ export class PocketApp {
             await this.#muse?.stop({ browsers: false }).catch(() => {});
             this.#museRelay?.close();
             // The sites' Chromes run on too (PP-670); their learning runs and sign-ins go.
-            await this.#sites?.stop({ browsers: false }).catch(() => {});
+            await this.#sites?.stop({ browsers: false, restarting: true }).catch(() => {});
+            // Background work still running is recorded interrupted, its output kept (PP-731): the next start finds it so.
+            await this.jobs.close();
             this.#antigravity.close();
             // First: a look at idle sessions that fired while the rest closes read a closed storage ("Session is closed").
             this.paraCapture.stop();

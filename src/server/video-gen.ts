@@ -406,6 +406,8 @@ export class Videos {
             throw new Error("OpenRouter started a video but gave no job id.");
         }
 
+        // Its job first: what a restart that cuts the wait off leaves to find it by (PP-731).
+        progress?.(`OpenRouter's job ${job}`);
         progress?.("pending");
 
         let last = "pending";

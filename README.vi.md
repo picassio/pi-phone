@@ -69,6 +69,9 @@ Mỗi dòng dẫn tới mục tương ứng trong [docs/features.md](docs/featur
 - Pi đọc, mở và nhắn tin cho các phiên khác (phiên nó mở, hoặc phiên chạy task nó giao, tự trả lời lại cho nó), và tìm
   trong mọi phiên cũ qua chỉ mục từ.
   [Các phiên khác](docs/features.md#plan-mode-schedules-and-other-sessions)
+- Việc chạy nền giữ một bản ghi kèm phần cuối output (cài tool lên máy, Stop, lượt học site, làm video, theo dõi CI):
+  việc nào bị một lần khởi động lại cắt ngang thì Pi được báo một lần, kèm chỗ nó dừng (`machine_tools status`,
+  `site_learn` hoặc `video_generate` kế tiếp).
 - Lưới (đi kèm pi-phone, tắt cho tới khi bạn bật): các phiên bạn đặt lên thành thẻ lớn trên một mặt phẳng vô hạn, như của
   Kurowire: mỗi thẻ có cuộc trò chuyện đang diễn ra và ô nhắn tin ngay trong thẻ, đầu thẻ có mặt Kuro, vai trò, model và
   trạng thái; các subagent của một phiên gom thành một ô (cell) nhiều dòng; mỗi bảng một lưới và một lưới cho phần còn lại;

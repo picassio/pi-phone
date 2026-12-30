@@ -280,7 +280,7 @@ test("a video: started with the docs' parameters, polled until done, downloaded 
         reference_images: [{ url: `data:image/png;base64,${PNG.toString("base64")}` }],
     });
     assert.deepEqual(seen.slice(1).map((each) => [each.method, each.path, each.headers.authorization]), Array(3).fill(["GET", "/v1/videos/req-vid-1", "Bearer tok-kept"]));
-    assert.deepEqual(heard, ["pending", "done"]);
+    assert.deepEqual(heard, ["xAI's job req-vid-1", "pending", "done"]);
     assert.deepEqual(Buffer.from(made.data), MP4);
     assert.equal(files[0]!.headers.authorization, undefined);
     assert.equal(made.job, "req-vid-1");

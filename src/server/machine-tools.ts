@@ -28,6 +28,7 @@ import { APP_ROOT } from "./config.ts";
 import { ChromeRemoteDesktop, CRD_SIGNER, type CrdRun, type CrdState, type CrdWord, crdWord } from "./crd.ts";
 import { HttpError } from "./errors.ts";
 import { FORMAL_MODULE } from "./formal-checks.ts";
+import type { Job, JobRecord, Jobs } from "./jobs.ts";
 import type { Machine } from "./machines.ts";
 import type { Places } from "./places.ts";
 
@@ -975,6 +976,8 @@ export class MachineTools {
     readonly #places: Places;
     readonly #machine: (id: string) => Machine;
     readonly #record: (id: string, tools: Record<string, string>) => void;
+    /** Installs and removals as jobs (PP-731): their output's tail, recorded interrupted when a restart cuts one off. */
+    readonly #jobs: Jobs;
     /** The tools offered: `TOOLS` (as `toolsOffered` says, now); tests stand in their own. */
     readonly #catalog: readonly ToolSpec[] | (() => readonly ToolSpec[]);
     /** Chrome Remote Desktop on the machines (`crd.ts`): installed from here, connected and removed by the app. */
@@ -985,6 +988,7 @@ export class MachineTools {
         machine: (id: string) => Machine,
         /** Keep what is installed on the machine (`Machine.tools`), for the prompt of sessions there. */
         record: (id: string, tools: Record<string, string>) => void,
+        jobs: Jobs,
         catalog: readonly ToolSpec[] | (() => readonly ToolSpec[]) = TOOLS,
         /** How Chrome Remote Desktop's scripts run on a machine: through its pi-env daemon, unless a test stands in. */
         crdRun?: CrdRun,
@@ -992,6 +996,7 @@ export class MachineTools {
         this.#places = places;
         this.#machine = machine;
         this.#record = record;
+        this.#jobs = jobs;
         this.#catalog = catalog;
         this.crd = new ChromeRemoteDesktop((id) => this.#connected(id), crdRun ?? ((found, script, timeout, env) => this.#run(found, script, timeout, env)));
     }
@@ -1012,14 +1017,25 @@ export class MachineTools {
         return machine as Machine & { remote: NonNullable<Machine["remote"]> };
     }
 
-    /** A script run on the machine; `variables` are set for it alone (pi-env sends them in its protocol, on no command line). */
-    async #run(machine: Machine & { remote: NonNullable<Machine["remote"]> }, script: string, timeout = 120, variables?: Record<string, string>): Promise<{ code: number; out: string }> {
+    /**
+     * A script run on the machine; `variables` are set for it alone (pi-env sends them in its protocol, on no command line).
+     * `job` hears its output as it comes.
+     */
+    async #run(machine: Machine & { remote: NonNullable<Machine["remote"]> }, script: string, timeout = 120, variables?: Record<string, string>, job?: Job): Promise<{ code: number; out: string }> {
         const env = this.#places.env(`machine:${machine.id}:${machine.remote.home}`);
         let out = "";
         // On Windows the daemon runs a command line with Git Bash; `sh` may not be on Windows' own PATH.
         const result = await env.exec(
             machine.remote.platform === "windows" ? script : ["sh", "-c", script],
-            { cwd: machine.remote.home, timeout, onOutput: (chunk) => (out += chunk), ...(variables === undefined ? {} : { env: variables }) },
+            {
+                cwd: machine.remote.home,
+                timeout,
+                onOutput: (chunk) => {
+                    out += chunk;
+                    job?.write(chunk);
+                },
+                ...(variables === undefined ? {} : { env: variables }),
+            },
             BACKGROUND_CONTEXT,
         );
 
@@ -1097,23 +1113,36 @@ export class MachineTools {
      * Install the tools named, one after another, each checked before it is kept: what each said. A tool the machine has
      * no build of is refused by name. The tools one needs come first, when they are not installed at their versions; one
      * whose needs did not install is not tried. Skills go with OfficeCLI; an npm app's lockfile goes before its script.
+     * It runs as a job (`machine-tools.install`, PP-731): the scripts' output in its tail, the tool at work in its status.
      */
     async install(id: string, ids: readonly string[]): Promise<{ results: InstallResult[]; tools: ToolStatus[] }> {
         const machine = this.#connected(id);
-        const target = targetOf(machine);
-        const results: InstallResult[] = [];
         const unknown = ids.find((toolId) => !this.catalog.some((each) => each.id === toolId));
 
         if (unknown !== undefined) {
             throw new HttpError(400, `No tool "${unknown}". The tools are ${this.catalog.map((each) => each.id).join(", ")}.`);
         }
 
+        const job = this.#jobs.start("machine-tools.install", { label: `Install ${ids.join(", ")} on ${machine.name}`, args: { machine: id, tools: [...ids] } });
+
+        return await job.run(
+            () => this.#install(machine, ids, job),
+            (done) => ({ results: done.results }),
+        );
+    }
+
+    async #install(machine: Machine & { remote: NonNullable<Machine["remote"]> }, ids: readonly string[], job: Job): Promise<{ results: InstallResult[]; tools: ToolStatus[] }> {
+        const id = machine.id;
+        const target = targetOf(machine);
+        const results: InstallResult[] = [];
         const needy = ids.some((toolId) => (this.catalog.find((each) => each.id === toolId)!.needs ?? []).length > 0);
         const order = installOrder(ids, needy ? await this.status(id) : [], this.catalog);
 
         for (const toolId of order) {
             const tool = this.catalog.find((each) => each.id === toolId)!;
             const missing = (tool.needs ?? []).filter((need) => results.some((result) => result.id === need && !result.ok));
+
+            job.say(`installing ${tool.name}`);
 
             if (missing.length > 0) {
                 results.push({ id: tool.id, ok: false, said: `${tool.name} needs ${missing.join(", ")}, which did not install.` });
@@ -1156,6 +1185,8 @@ export class MachineTools {
                 machine,
                 installScript(tool, asset, machine.remote.home, machine.remote.platform === "windows"),
                 tool.npm === undefined ? 600 : 1200,
+                undefined,
+                job,
             );
             const said = out.trim().split("\n").slice(-6).join("\n");
 
@@ -1170,6 +1201,8 @@ export class MachineTools {
 
             results.push({ id: tool.id, ok: true, version: tool.version, said: said.split("\n").at(-1) ?? "" });
         }
+
+        job.say("reading the machine's tools");
 
         return { results, tools: await this.status(id) };
     }
@@ -1208,10 +1241,22 @@ export class MachineTools {
             throw new HttpError(400, `No tool "${unknown}". The tools are ${this.catalog.map((each) => each.id).join(", ")}.`);
         }
 
+        const job = this.#jobs.start("machine-tools.remove", { label: `Remove ${ids.join(", ")} from ${machine.name}`, args: { machine: id, tools: [...ids] } });
+
+        return await job.run(
+            () => this.#remove(machine, ids, job),
+            (done) => ({ results: done.results }),
+        );
+    }
+
+    async #remove(machine: Machine & { remote: NonNullable<Machine["remote"]> }, ids: readonly string[], job: Job): Promise<{ results: InstallResult[]; tools: ToolStatus[] }> {
+        const id = machine.id;
         const results: InstallResult[] = [];
 
         for (const toolId of ids) {
             const tool = this.catalog.find((each) => each.id === toolId)!;
+
+            job.say(`removing ${tool.name}`);
 
             if (tool.installer === "crd") {
                 try {
@@ -1225,13 +1270,29 @@ export class MachineTools {
                 continue;
             }
 
-            const { code, out } = await this.#run(machine, removeScript(tool), 120);
+            const { code, out } = await this.#run(machine, removeScript(tool), 120, undefined, job);
             const said = out.trim().split("\n").slice(-6).join("\n");
 
             results.push(code === 0 ? { id: tool.id, ok: true, said: said.split("\n").at(-1) ?? "" } : { id: tool.id, ok: false, said: said || `exit ${code}` });
         }
 
         return { results, tools: await this.status(id) };
+    }
+
+    /**
+     * The installs and removals on machine `id` a restart cut off (PP-731), not told yet: each is told once
+     * (`machine_tools status`), with its status and the end of its output.
+     */
+    interrupted(id: string): JobRecord[] {
+        const found = ["machine-tools.install", "machine-tools.remove"]
+            .flatMap((kind) => this.#jobs.list({ kind, phase: "interrupted" }))
+            .filter((record) => record.told === undefined && typeof record.args === "object" && record.args !== null && !Array.isArray(record.args) && record.args.machine === id);
+
+        for (const record of found) {
+            this.#jobs.told(record.id);
+        }
+
+        return found;
     }
 
     #keepCrd(id: string, version: string | undefined): void {

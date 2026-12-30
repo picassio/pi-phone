@@ -21,6 +21,11 @@ export type WorkName =
     | "talk.live"
     | "talk.held"
     | "talk.bytes"
+    /** Background jobs (`jobs.ts`, PP-731): started, changed, written (paced: each one change event), ended. */
+    | "job.start"
+    | "job.mark"
+    | "job.commit"
+    | "job.end"
     | `encode:${string}`
     | `send:${string}`;
 
