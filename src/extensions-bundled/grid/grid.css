@@ -2422,10 +2422,35 @@
 /*
  * Finished cards step back (settled, Kuro asleep): fainter, without colour, a smaller face; at work, asking, failed or
  * with an answer unseen, a card keeps its strength. Their lines step back with them, unless work goes along one.
+ *
+ * By colour only, never `filter` or `opacity` on a card (PP-719's Build APK #660): each card with one is drawn on a
+ * surface of its own every frame of a pan, which a machine without a GPU cannot keep up with across dozens of cards.
+ * The card's own colours are set to muted ones, so all it holds (its words, its face, its marks) follows; what has a
+ * colour of its own (a model's maker, a role's teal) is set here too. `test/grid-ui.test.ts` checks no card has one.
  */
 .grid-card.finished {
-    opacity: 0.6;
-    filter: grayscale(1);
+    --text: var(--muted);
+    --body: var(--muted);
+    --grid-mood: var(--hair);
+    background: var(--card);
+}
+
+.grid-card.finished.role-lead {
+    --grid-mood: var(--hair);
+    background: var(--card);
+}
+
+.grid-card.finished :is(.grid-maker, .grid-pill, .grid-badge, .grid-linked-count) {
+    color: var(--muted);
+}
+
+.grid-card.finished .grid-pill {
+    --pill: var(--muted);
+}
+
+.grid-card.finished .grid-kuro {
+    --face: color-mix(in srgb, var(--muted) 22%, var(--card));
+    --eyes: color-mix(in srgb, #8ba0b3 55%, var(--card));
 }
 
 .grid-card.finished .grid-card-head .grid-kuro {
@@ -2436,9 +2461,12 @@
     inline-size: 1.2em;
 }
 
-.grid-line.dim,
+.grid-line.dim {
+    stroke: var(--hair-2);
+}
+
 .grid-line-end.dim {
-    opacity: 0.35;
+    stroke: var(--hair-2);
 }
 
 /* Far out, a card's short ref large (PP-712, #993) and the first words of its title under it, two lines at most. */

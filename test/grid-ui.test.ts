@@ -730,7 +730,15 @@ test("the main card stands out at 100 % and 15 %; finished cards step back; far 
     // Settled, a card steps back, its line with it; the main card never does. A switch of the grid's turns it off.
     await app.commands.updateSession(helper as unknown as ConversationId, owner(app), { settled: true });
     await see(`return JSON.stringify(document.querySelector('[data-card="s${helper}"]')?.classList.contains("finished") === true)`, "stepped back");
-    assert.equal(await inPage<string>(`return JSON.stringify(getComputedStyle(document.querySelector('[data-card="s${helper}"]')).opacity)`), "0.6");
+    // By colour, not a filter or an opacity (Build APK #660): its title muted beside the main card's.
+    const look = await inPage<{ filter: string; opacity: string; title: string; hub: string }>(`
+        const card = document.querySelector('[data-card="s${helper}"]');
+        const color = (id) => getComputedStyle(document.querySelector('[data-card="' + id + '"] .grid-card-title')).color;
+        return JSON.stringify({ filter: getComputedStyle(card).filter, opacity: getComputedStyle(card).opacity, title: color("s${helper}"), hub: color("s${lead}") });
+    `);
+
+    assert.deepEqual({ filter: look.filter, opacity: look.opacity }, { filter: "none", opacity: "1" });
+    assert.notEqual(look.title, look.hub, `its title muted: ${JSON.stringify(look)}`);
     await see(`return JSON.stringify(document.querySelector('[data-line="started:s${helper}:s${lead}"]')?.classList.contains("dim") === true)`, "its line too");
     await click('[data-part="grid-tool-more"]');
     await click('[data-part="grid-dim-setting"]');
@@ -846,6 +854,13 @@ test("60 cards: a pan and a zoom keep their frames short, measured in the page",
 
     await until(() => cards.every(({ id }) => !app.isBusy(Number(id.slice(1)) as unknown as ConversationId)), "answered", 30_000);
 
+    // The rest are done, as most of a grid is (the owner's 18 of 23, PP-719): their cards step back while they pan.
+    for (const [index, { id }] of cards.entries()) {
+        if (index % 3 !== 0) {
+            await app.commands.updateSession(Number(id.slice(1)) as unknown as ConversationId, owner(app), { settled: true });
+        }
+    }
+
     app.dataFor("grid").set(owner(app).id, "spots", { ...spotsNow(), loose: { ...spotsNow().loose, ...Object.fromEntries(cards.map(({ id, x, y }) => [id, { x, y }])) } });
 
     await page.setViewport(VIEWPORTS.mobile);
@@ -857,6 +872,22 @@ test("60 cards: a pan and a zoom keep their frames short, measured in the page",
         await page.evaluate(`document.querySelector('.grid-tools [aria-label="Zoom in"]').click(); return "true";`);
     }
     await pause(300);
+
+    // No card, nor anything in one, has a filter, and none an opacity of its own (but a hidden card shown faded): each is
+    // drawn on a surface of its own at every frame of a pan, too slow without a GPU (PP-719, Build APK #660). The finished
+    // cards here (two thirds, settled above) step back by colour instead.
+    const effects = await inPage<{ finished: number; filtered: string[]; faint: string[] }>(`
+        const cards = [...document.querySelectorAll(".grid-world > [data-card]")];
+        const named = (node) => (node.closest("[data-card]")?.dataset.card ?? "") + " " + (node.className.baseVal ?? node.className);
+        return JSON.stringify({
+            finished: cards.filter((card) => card.classList.contains("finished")).length,
+            filtered: cards.flatMap((card) => [card, ...card.querySelectorAll("*")]).filter((node) => getComputedStyle(node).filter !== "none").map(named).slice(0, 5),
+            faint: cards.filter((card) => !card.classList.contains("faded") && getComputedStyle(card).opacity !== "1").map(named).slice(0, 5),
+        });
+    `);
+
+    assert.ok(effects.finished >= 30, `two thirds of them finished: ${effects.finished}`);
+    assert.deepEqual({ filtered: effects.filtered, faint: effects.faint }, { filtered: [], faint: [] }, "no filter, no opacity of a card's own");
 
     // Two seconds of a finger circling (a pan), then two pinching in and out about the middle, a step each frame.
     const frames = await inPage<{ count: number; p50: number; p95: number; worst: number; cards: number; seen: number }>(`
