@@ -3,7 +3,7 @@
 // held finger drags a card (kept on the server), a tap opens it; a mouse drags at once and its wheel pans and zooms;
 // far out the cards show their glance; faces off screen stop, and reduced motion stops them all; a message passing
 // glows; nothing spills at a phone's, a laptop's or a large screen's width; and 60 cards pan smoothly (measured).
-import { type App, cleanUp, cleanUpAll, context, lastText, newSession, openApp, owner, root, scriptedModel, until, work } from "./helpers.ts";
+import { type App, assertFrameTimes, cleanUp, cleanUpAll, context, lastText, newSession, openApp, owner, root, scriptedModel, until, work } from "./helpers.ts";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
@@ -855,7 +855,9 @@ test("nothing spills at 390, 1280 and 1920 pixels; pictures of each when asked",
     }
 });
 
-test("60 cards: a pan and a zoom keep their frames short, measured in the page", real, async () => {
+// Frame times gate only off GitHub's runners (`FRAME_GATE`, PP-721): there they are reported, and the next test's work
+// counters gate the build.
+test("60 cards: a pan and a zoom keep their frames short, measured in the page", real, async (t) => {
     const cards: { id: string; x: number; y: number }[] = [];
 
     for (let index = 0; index < 60; index++) {
@@ -953,8 +955,7 @@ test("60 cards: a pan and a zoom keep their frames short, measured in the page",
     console.log(`grid perf, ${frames.cards} cards (at least ${frames.seen} on screen): ${frames.count} frames, p50 ${frames.p50.toFixed(1)} ms, p95 ${frames.p95.toFixed(1)} ms, worst ${frames.worst.toFixed(1)} ms`);
     assert.ok(frames.cards >= 60);
     assert.ok(frames.seen > 0 && frames.seen < frames.cards, `some cards on screen, the rest off it and stopped: ${frames.seen}`);
-    assert.ok(frames.p50 < 25, `half the frames under 25 ms: ${frames.p50}`);
-    assert.ok(frames.p95 < 60, `95% under 60 ms: ${frames.p95}`);
+    assertFrameTimes(t, `pan and pinch, ${frames.count} frames`, frames);
 
     // Near (PP-712): a card with its conversation fills the screen; a finger pans across the large cards around it, each
     // in sight showing its conversation, the rest not drawn with theirs.
@@ -1010,13 +1011,12 @@ test("60 cards: a pan and a zoom keep their frames short, measured in the page",
 
     console.log(`grid perf near, large cards with their conversations (at most ${near.most} drawn at once): ${near.count} frames, p50 ${near.p50.toFixed(1)} ms, p95 ${near.p95.toFixed(1)} ms, worst ${near.worst.toFixed(1)} ms`);
     assert.ok(near.most >= 1 && near.most <= 12, `only those in sight show their conversation: ${near.most}`);
-    assert.ok(near.p50 < 25, `half the frames under 25 ms: ${near.p50}`);
-    assert.ok(near.p95 < 60, `95% under 60 ms: ${near.p95}`);
+    assertFrameTimes(t, `near, ${near.count} frames`, near);
 });
 
 // PP-715, after Chord's cost guards: the work of one hop, counted in the page (`grid/work.js`), which does not depend on
 // the machine as frame times do. Runs on the 60 cards the test above put on the grid.
-test("60 cards, counted: a pan works out no box, face or card; one session's change one face; a new message only its items", real, async () => {
+test("60 cards, counted: a pan works out no box, face or card; one session's change one face; a new message only its items; near, a pan draws each conversation as it comes in sight", real, async () => {
     type Work = Record<string, number>;
     const work = () => inPage<Work>(`return JSON.stringify(window.piGridWork())`);
     const since = (before: Work, after: Work) =>
@@ -1107,6 +1107,68 @@ test("60 cards, counted: a pan works out no box, face or card; one session's cha
     assert.ok((talk.talk ?? 0) >= 1, `its conversation drawn again: ${JSON.stringify(talk)}`);
     assert.ok((talk["talk.item"] ?? 0) >= 2 && (talk["talk.item"] ?? 0) <= 3, `only the new items drawn (the message, the answer): ${JSON.stringify(talk)}`);
     assert.equal(talk.markdown, 1, `one answer's Markdown, not the ones before it: ${JSON.stringify(talk)}`);
+
+    // Near, a finger pans across three cards and back (PP-721; as the frame-time test's near phase, which gates only off
+    // CI): a conversation is drawn as its card comes in sight, once, and not again on each frame while it stays.
+    const beforeHop = await work();
+    const hop = await inPage<{ frames: number; entries: number; items: number; answers: number; cards: number; before: number }>(`
+        const stage = document.querySelector(".grid-stage");
+        const box = stage.getBoundingClientRect();
+        const fire = (type, x, y) => stage.dispatchEvent(new PointerEvent(type, { pointerId: 71, pointerType: "touch", clientX: box.left + x, clientY: box.top + y, bubbles: true, cancelable: true }));
+        const talking = () => new Set([...stage.querySelectorAll('[data-part="grid-talk"]')].map((talk) => talk.closest("[data-card]").dataset.card));
+        // Each time a card's conversation comes in sight, and the most items and answers each card showed.
+        let present = talking();
+        const already = present.size;
+        const entered = [];
+        const items = new Map();
+        const answers = new Map();
+        const look = () => {
+            const now = talking();
+
+            for (const card of now) {
+                if (!present.has(card)) entered.push(card);
+                const talk = stage.querySelector('[data-card="' + card + '"] [data-part="grid-talk"]');
+                items.set(card, Math.max(items.get(card) ?? 0, talk.querySelectorAll(':scope > :is(.grid-msg:not([data-part="grid-msg-live"]), .grid-msg-steps:not(.working), .grid-msg-event)').length));
+                answers.set(card, Math.max(answers.get(card) ?? 0, talk.querySelectorAll('[data-part="grid-msg-pi"]').length));
+            }
+
+            present = now;
+        };
+        const watch = new MutationObserver(look);
+        watch.observe(stage, { childList: true, subtree: true });
+        let y = 64;
+        while (y < box.height - 64 && document.elementFromPoint(box.left + 20, box.top + y)?.closest("[data-card], .grid-top, .grid-tools, .grid-toolbar, .grid-toast") !== null) y += 8;
+        let frame = 0;
+        await new Promise((done) => {
+            fire("pointerdown", 20, y);
+            const step = () => {
+                frame += 1;
+                fire("pointermove", 20 - 900 * Math.sin((frame / 120) * Math.PI), y);
+                if (frame < 120) requestAnimationFrame(step); else (fire("pointerup", 20, y), done());
+            };
+            requestAnimationFrame(step);
+        });
+        await new Promise((done) => setTimeout(done, 1500));
+        look();
+        watch.disconnect();
+        // What may be drawn: each time a card came in sight, its items and answers (those in sight before drew theirs already).
+        const budget = (of) => entered.reduce((sum, card) => sum + (of.get(card) ?? 0), 0);
+        return JSON.stringify({ frames: frame, entries: entered.length, items: budget(items), answers: budget(answers), cards: items.size, before: already });
+    `);
+    const near = since(beforeHop, await work());
+
+    console.log(`grid work, a pan near over cards with their conversations (${hop.frames} frames; ${hop.before} in sight before, ${hop.entries} came, with ${hop.items} items and ${hop.answers} answers): ${JSON.stringify(near)}`);
+
+    assert.ok(hop.entries >= 1 && hop.answers >= 1, `the pan brings cards with their conversations in sight: ${JSON.stringify(hop)}`);
+    assert.equal(near.box ?? 0, 0, `a pan near works out no card's box: ${JSON.stringify(near)}`);
+    assert.equal(near.face ?? 0, 0, `nor a face: ${JSON.stringify(near)}`);
+    // A card is drawn as its conversation comes and goes.
+    assert.ok((near.card ?? 0) <= 3 * (hop.entries + hop.before), `a card drawn as it comes in sight and leaves, not each frame: ${JSON.stringify(near)} for ${JSON.stringify(hop)}`);
+    // Its conversation: on coming, from what the tab kept and as the server's whole one comes (`web/talks.js`), so at
+    // most twice, its items and answers too.
+    assert.ok((near.talk ?? 0) <= 3 * hop.entries, `a conversation drawn as its card comes in sight, not each frame: ${JSON.stringify(near)} for ${hop.entries}`);
+    assert.ok((near["talk.item"] ?? 0) <= 2 * hop.items, `items drawn as they come in sight, not each frame: ${JSON.stringify(near)}, at most 2 × ${hop.items}`);
+    assert.ok((near.markdown ?? 0) <= 2 * hop.answers, `an answer's Markdown worked out as it comes in sight, not each frame: ${JSON.stringify(near)}, at most 2 × ${hop.answers}`);
 });
 
 test(

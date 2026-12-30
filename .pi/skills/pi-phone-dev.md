@@ -26,6 +26,12 @@ npm test          # node:test; UI tests skip without Chromium (CI runs them)
 for f in $(find web -name "*.js"); do node --check $f; done   # syntax of the web modules
 ```
 
+Frame-time asserts (grid-ui's "60 cards": p50 < 25 ms, p95 < 60 ms) gate only where frame times mean something
+(`FRAME_GATE` in `test/helpers.ts`, PP-721): on GitHub's runners (`GITHUB_ACTIONS=true`, 2 vCPUs, frames in whole
+vsyncs) or with `PI_FRAME_GATE=0` they print `frame times (not gating on CI): …` and a diagnostic instead. There the
+work counters (`window.piGridWork()`, grid-ui's "counted" test: pan, one change, a new message, a pan near over cards
+with their conversations) gate the build; they do not depend on the machine. On the devbox the thresholds still hold.
+
 ## Server from the checkout (Termux)
 
 The APK's server uses port 8787; run the checkout on another port with its own data folder:
