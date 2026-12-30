@@ -2593,31 +2593,34 @@
     background: color-mix(in srgb, var(--body) 3%, transparent);
 }
 
+/*
+ * On the frame's top edge, as large on screen at every zoom under 100 % as a line's words (`--grid-label`): a finger's
+ * target, read far out too. It may stand past a narrow frame, never over its cards.
+ */
 .grid-sector-label {
     position: absolute;
     left: 16px;
-    top: 8px;
+    bottom: calc(100% - 22px);
     display: inline-flex;
     align-items: center;
     gap: 8px;
-    max-width: calc(100% - 32px);
-    min-height: 40px;
+    /* 44, not 40: the zoom's steps of 5 % may take a little off it on screen. */
+    height: 44px;
     padding: 0 12px;
-    overflow: hidden;
     border: 1px solid var(--hair-2);
     border-radius: var(--r-tag);
     background: var(--raised);
     color: var(--text);
-    font-size: min(calc(var(--grid-unzoom) * 14px), 40px);
+    font-size: 14px;
     white-space: nowrap;
+    transform: scale(var(--grid-label, 1));
+    transform-origin: 0 100%;
     cursor: pointer;
     pointer-events: auto;
 }
 
 .grid-sector-label span {
-    overflow: hidden;
     color: var(--muted);
-    text-overflow: ellipsis;
 }
 
 .grid-sector-label:focus-visible {
@@ -2640,6 +2643,13 @@
 .grid-dialog[data-part="grid-guard"],
 .grid-dialog[data-part="grid-running-sheet"] {
     overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+/* Their rows keep their height and the sheet scrolls, rather than squeezing the rows over each other. */
+.grid-dialog[data-part="grid-guard"] > *,
+.grid-dialog[data-part="grid-running-sheet"] > * {
+    flex-shrink: 0;
 }
 
 .grid-dialog .grid-panel-title small {

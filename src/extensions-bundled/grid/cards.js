@@ -519,7 +519,7 @@ export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
                     <span class="grid-cell-mark"><${Glyph} name="cell" size=${20} /></span>
                     <div class="grid-card-who">
                         <strong class="grid-card-title">${t("Cell")}</strong>
-                        <span class="grid-card-where">${tn(count, "{n} session · led by {lead}", "{n} sessions · led by {lead}", { lead: leadTitle })}</span>
+                        <span class="grid-card-where" title=${t("Led by {lead}", { lead: leadTitle })}>${tn(count, "{n} session", "{n} sessions")}</span>
                     </div>
                     <span class="grid-pill" data-mood=${mood} title=${label}>${pill}</span>
                     <${HeadButton} part="grid-card-more" label=${t("{title}: what can be done", { title: t("Cell") })} onClick=${(event) => onMore(id, event.currentTarget)}><${Glyph} name="more" size=${16} /></${HeadButton}>

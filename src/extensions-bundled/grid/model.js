@@ -744,7 +744,7 @@ export function refOf(entry) {
 
 /** How far a sector's frame stands around its cards, and the room on top for its name (PP-723). */
 export const SECTOR_PAD = 32;
-export const SECTOR_HEAD = 56;
+export const SECTOR_HEAD = 24;
 
 /**
  * Each sector of grid `place` as a frame around the cards of its sessions (PP-723): `sectors` the person's, by id;
