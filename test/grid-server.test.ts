@@ -352,6 +352,55 @@ test("the person hides a card and keeps it on its grid; Pi hides and shows them 
     assert.equal(hidden().loose, undefined);
     assert.match(await use("grid_hide", { place: "loose", hide: [`s${one}`] }), new RegExp(`s${one} is not on loose`));
     assert.match(await use("grid_hide", { place: "loose", hide: [`c${other}`] }), /not a session's card/);
-    assert.match(await use("grid_hide", { place: "loose" }), /Give cards to hide or show, or join/);
+    assert.match(await use("grid_hide", { place: "loose" }), /Give cards to hide or show, finished: true .*, or join/);
     await assert.rejects(gridRoute("POST", "hide", { place: "loose", cards: [] }), /Give cards/);
+});
+
+test("a grid's main card: the one most hang from, or the one the person makes main; Pi hides the finished cards but it, with Undo (PP-719)", async () => {
+    const place = "project:MN";
+    const main = await session("hello", "Main one");
+    const kids = [
+        (await app.sessionControl.startLinked(main, { cwd: work, message: "one", key: "kid-1", title: "Kid one" })).id,
+        (await app.sessionControl.startLinked(main, { cwd: work, message: "two", key: "kid-2", title: "Kid two" })).id,
+    ];
+    const busy = await session("hello", "Still at it");
+    const settings = () => (app.dataFor("grid").get(owner(app).id, "settings") ?? {}) as Record<string, unknown>;
+
+    await until(() => kids.every((id) => !app.isBusy(id as unknown as ConversationId)), "the kids idle", 20_000);
+    await use("grid_place", { place, cards: [{ card: `s${main}`, x: 0, y: 0 }, { card: `s${busy}`, x: 0, y: 3000 }, ...kids.map((id, index) => ({ card: `s${id}`, x: 1000, y: index * 600 }))] });
+
+    // Most hang from it: the main card, larger, in Pi's view of the grid; a tidy puts it in the middle of them.
+    assert.match(await use("grid_view", { place }), new RegExp(`the main card s${main} 600×750 \\(most cards hang from it\\)[\\s\\S]*s${main} #${main} .* · the main card`));
+    await use("grid_arrange", { place, as: "tidy" });
+    const at = spots()[place]!;
+
+    assert.ok(at[`s${kids[0]}`]!.x > at[`s${main}`]!.x && at[`s${kids[1]}`]!.x < at[`s${main}`]!.x, `one either side of it: ${JSON.stringify(at)}`);
+
+    // The person makes another main; null lets the grid choose again. Only a card on that grid.
+    assert.deepEqual(((await gridRoute("POST", "look", { place, main: `s${busy}`, dim: false })) as { settings: Record<string, unknown> }).settings[place], { main: `s${busy}`, dim: false });
+    assert.match(await use("grid_view", { place }), new RegExp(`the main card s${busy} .*\\(your person made it main\\)`));
+    await assert.rejects(gridRoute("POST", "look", { place, main: "s999999" }), /main is a session's card on project:MN/);
+    await assert.rejects(gridRoute("POST", "look", { place }), /Give main/);
+    assert.deepEqual(((await gridRoute("POST", "look", { place, main: null })) as { settings: Record<string, unknown> }).settings[place], { dim: false });
+    // Pi sets the same: a main card, and whether finished cards step back.
+    assert.match(await use("grid_hide", { place, main: `s${busy}`, dim: true }), new RegExp(`s${busy} is the main card of ${place}.* Finished cards step back`));
+    assert.match(await use("grid_hide", { place, main: "s1" }), /main is a session's card on project:MN/);
+    assert.match(await use("grid_hide", { place, main: "" }), /chooses its main card again/);
+    assert.deepEqual(settings()[place], { dim: true });
+
+    // Finished: the settled ones hide, the main card and one at work stay; Undo shows them again.
+    for (const id of kids) {
+        await app.commands.updateSession(id as unknown as ConversationId, owner(app), { settled: true });
+    }
+
+    await app.commands.updateSession(main, owner(app), { settled: true });
+
+    const hid = await use("grid_hide", { place, finished: true });
+    const hidden = () => ((app.dataFor("grid").get(owner(app).id, "hidden") ?? {}) as Record<string, string[]>)[place] ?? [];
+
+    assert.match(hid, new RegExp(`Hid s${kids[0]}, s${kids[1]} on ${place}`));
+    assert.deepEqual(hidden().toSorted(), kids.map((id) => `s${id}`).toSorted(), "not the main card, settled too, nor one not settled");
+    assert.match(await use("grid_hide", { place, finished: true }), /No finished session's card shows on project:MN/);
+    assert.match(await use("grid_undo", { change: changeIn(hid) }), /the cards show again/);
+    assert.deepEqual(hidden(), []);
 });

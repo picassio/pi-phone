@@ -23,6 +23,13 @@ export const SMALL = { w: 300, h: 140 };
 export const NOTE = { w: 240, h: 140 };
 /** How many of a cell's members have rows; the rest are counted under them. */
 export const CELL_ROWS = 6;
+/**
+ * How much larger a grid's main card is (PP-719): drawn at this scale, its box as much larger, so it stands out far out
+ * and the cards around it keep clear of it.
+ */
+export const HUB_SCALE = 1.5;
+/** A size as the main card has it. */
+export const hubSize = (size) => ({ w: Math.round(size.w * HUB_SCALE), h: Math.round(size.h * HUB_SCALE) });
 
 /** A cell's card (PP-712): a session's subagents, a row each (`CELL_ROWS` at most, the rest counted), its head, goal and foot. */
 export const cellSize = (members) => ({ w: 360, h: 180 + Math.min(members, CELL_ROWS) * 52 + (members > CELL_ROWS ? 24 : 0) });
@@ -263,9 +270,10 @@ export function snapped(box, others, reach, grid = UNIT) {
 /**
  * Where a tidy puts `boxes` (Kurowire's `tidied`): what hangs together by `links` (`{ a, b }`), in columns by how many
  * links each stands from the first (the most linked), each column centred on the tallest; what no link joins goes below,
- * in rows. From where the boxes are now, on the grid's lines.
+ * in rows. From where the boxes are now, on the grid's lines. With `hub` (the grid's main card, PP-719), its group comes
+ * first, the main card in the middle and what hangs from it in columns either side (`hubbed`).
  */
-export function tidied(boxes, links, gap = { x: 100, y: 40 }) {
+export function tidied(boxes, links, gap = { x: 100, y: 40 }, hub = null) {
     const at = new Map();
     const origin = boundsOf(boxes);
 
@@ -286,6 +294,10 @@ export function tidied(boxes, links, gap = { x: 100, y: 40 }) {
     const tall = (column) => column.reduce((sum, box) => sum + box.h + gap.y, -gap.y);
     const left = new Set(boxes.filter((box) => near.get(box.id).length > 0).map((box) => box.id));
     let top = origin.y;
+
+    if (hub !== null && left.has(hub)) {
+        top = hubbed(byId.get(hub), near, left, at, { x: origin.x, y: top }, gap) + gap.y * 2;
+    }
 
     while (left.size > 0) {
         // The most linked of those left starts a group; the first of several, as they stood.
@@ -329,6 +341,81 @@ export function tidied(boxes, links, gap = { x: 100, y: 40 }) {
     }
 
     return at;
+}
+
+/**
+ * The main card's group as a tidy lays it out (PP-719): the main card in the middle, what hangs from it on its right and
+ * on its left (taking turns, from the top as they stood), what hangs from those farther out on the same side; a long
+ * column folds into several outward, about as tall as wide; each column centred on the main card's middle. Takes them out of `left` and sets `at`; answers the group's
+ * bottom. From `start` (its top left).
+ */
+function hubbed(hub, near, left, at, start, gap) {
+    // Each box's side (+1 right, -1 left) and how far out (its column), from the main card out.
+    const sides = new Map([[hub.id, { side: 0, depth: 0 }]]);
+    const columns = new Map([[0, [hub]]]);
+    let ring = [hub];
+
+    left.delete(hub.id);
+
+    while (ring.length > 0) {
+        const next = [];
+        let turn = 0;
+
+        for (const box of ring) {
+            for (const child of near.get(box.id).toSorted((a, b) => a.y - b.y || a.x - b.x)) {
+                if (!left.delete(child.id)) {
+                    continue;
+                }
+
+                const from = sides.get(box.id);
+                const side = from.side === 0 ? (turn++ % 2 === 0 ? 1 : -1) : from.side;
+                const column = side * (from.depth + 1);
+
+                sides.set(child.id, { side, depth: from.depth + 1 });
+                columns.set(column, [...(columns.get(column) ?? []), child]);
+                next.push(child);
+            }
+        }
+
+        ring = next;
+    }
+
+    // A long column folds into several, side by side outward, about as tall as wide (a hub of 22 is not a tower of 11).
+    const physical = [];
+
+    for (const key of [...columns.keys()].toSorted((a, b) => a - b)) {
+        const list = columns.get(key);
+        const most = key === 0 ? 1 : Math.max(3, Math.ceil(Math.sqrt(list.length)));
+        const chunks = [];
+
+        for (let index = 0; index < list.length; index += most) {
+            chunks.push(list.slice(index, index + most));
+        }
+
+        // Left to right: on the left, the chunk nearest the main card comes last.
+        physical.push(...(key < 0 ? chunks.toReversed() : chunks).map((chunk) => ({ list: chunk, left: key < 0 })));
+    }
+
+    const tall = (column) => column.reduce((sum, box) => sum + box.h + gap.y, -gap.y);
+    const middle = hub.h / 2 + Math.max(0, ...physical.map((column) => (tall(column.list) - hub.h) / 2));
+    let x = start.x;
+    let bottom = start.y;
+
+    for (const column of physical) {
+        const width = Math.max(...column.list.map((box) => box.w));
+        let y = start.y + middle - tall(column.list) / 2;
+
+        for (const box of column.list) {
+            // Those on the left stand by their right edge, nearer the main card.
+            at.set(box.id, { x: onUnit(x + (column.left ? width - box.w : 0)), y: onUnit(y) });
+            y += box.h + gap.y;
+        }
+
+        x += width + gap.x;
+        bottom = Math.max(bottom, y - gap.y);
+    }
+
+    return bottom;
 }
 
 /**

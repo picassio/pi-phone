@@ -659,5 +659,83 @@ export function shortModel(model) {
     return words.join(" ");
 }
 
+/** How many sessions must hang from a card (forks, sessions it started or ran a task for) before it is a grid's main card by itself. */
+export const HUB_LEAST = 2;
+
+/**
+ * A grid's main card (PP-719, the owner's 2026-12-30: "how do I tell the main session"): the one the person made main
+ * (`main`, a card's id, when it is on the grid), else its board's main session (the oldest, if more), else the card the
+ * most of the others hang from (their origin, starter, or the session that ran their task), at least `HUB_LEAST`, the
+ * oldest of equals; else none. `cards`: `cardsOf`'s, oldest first. Answers `{ id, why }` (`why`: mark, lead or lines) or null.
+ */
+export function hubOf(cards, main = null) {
+    if (main !== null && main !== undefined && cards.some((card) => card.id === main)) {
+        return { id: main, why: "mark" };
+    }
+
+    const lead = cards.find((card) => card.entry.board?.role === "lead");
+
+    if (lead !== undefined) {
+        return { id: lead.id, why: "lead" };
+    }
+
+    const ids = new Set(cards.map((card) => card.entry.id));
+    const counts = new Map();
+
+    for (const { entry } of cards) {
+        for (const to of new Set([entry.forkOf, entry.startedFrom, entry.ranBy])) {
+            if (to !== undefined && to !== entry.id && ids.has(to)) {
+                counts.set(to, (counts.get(to) ?? 0) + 1);
+            }
+        }
+    }
+
+    let best = null;
+
+    for (const card of cards) {
+        const count = counts.get(card.entry.id) ?? 0;
+
+        if (count >= HUB_LEAST && count > (best?.count ?? 0)) {
+            best = { id: card.id, count };
+        }
+    }
+
+    return best === null ? null : { id: best.id, why: "lines" };
+}
+
+/** Whether a session's card steps back (PP-719): it is done for now (settled, Kuro asleep), not at work, asking, failed or with an answer unseen. */
+export const finished = (mood) => mood === "asleep";
+
+/**
+ * The session cards on a grid that are done for now (`finished`), but its main card (`hub`, an id or null): those
+ * "Hide finished sessions" hides. `linked`: `linkedAtWork`'s (a session waiting on the ones it started is not done).
+ */
+export const finishedOf = (cards, linked, hub = null) =>
+    cards.filter((card) => card.entry.kind === "session" && card.id !== hub && finished(moodOf(card.entry, { linkedWork: linked.has(card.entry.id) }))).map((card) => card.id);
+
+/** A ticket's or task's short ref in a title: PP-712, RV-1. */
+const REF = /\b[A-Z][A-Z0-9]{1,5}-[0-9]{1,6}\b/;
+
+/**
+ * A card's name far out (PP-719): its short ref, large (the first ticket ref in its title, PP-712, else its number,
+ * #993), and the rest of its title, without the ref and what joined it ("PP-704 · Grid: background" is PP-704 and
+ * "Grid: background").
+ */
+export function refOf(entry) {
+    const title = String(entry.title ?? "");
+    const found = REF.exec(title);
+
+    if (found === null) {
+        return { ref: `#${entry.id}`, words: title };
+    }
+
+    const words = `${title.slice(0, found.index)} ${title.slice(found.index + found[0].length)}`
+        .replace(/\s+/g, " ")
+        .replace(/^[\s·:\-–—|]+/, "")
+        .trim();
+
+    return { ref: found[0], words };
+}
+
 /** A card's part: a board's main session (it leads), a task session, a subagent, or a session. */
 export const roleOf = (entry) => (entry.kind === "subagent" ? "subagent" : entry.board?.role === "lead" ? "lead" : entry.board?.role === "task" ? "task" : "session");

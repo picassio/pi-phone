@@ -664,6 +664,155 @@ test("a session started from a card joins by it; a card's +N linked puts the res
     await until(() => spotsNow().loose?.[`s${extra}`] === undefined, "the extra off the grid");
 });
 
+test("the main card stands out at 100 % and 15 %; finished cards step back; far out, short refs; finished ones hide at once and several are picked, with Undo (PP-719)", real, async () => {
+    await page.setViewport(VIEWPORTS.desktop);
+    await openGrid();
+    await showAll();
+
+    const settings = () => (app.dataFor("grid").get(owner(app).id, "settings") ?? {}) as Record<string, { main?: string; dim?: boolean }>;
+    const hidden = () => ((app.dataFor("grid").get(owner(app).id, "hidden") ?? {}) as Record<string, string[]>).loose ?? [];
+    const widthOf = (card: string) => inPage<number>(`return JSON.stringify(document.querySelector('[data-card="${card}"]').getBoundingClientRect().width)`);
+    /** A finger's tap on a card, as the stage hears it. */
+    const tap = (card: string) =>
+        page.evaluate(`
+            const card = document.querySelector('[data-card="${card}"]');
+            const box = card.getBoundingClientRect();
+            const at = { clientX: box.left + box.width / 2, clientY: box.top + box.height - 12, pointerId: 71, pointerType: "touch", bubbles: true, cancelable: true };
+            card.dispatchEvent(new PointerEvent("pointerdown", at));
+            card.dispatchEvent(new PointerEvent("pointerup", at));
+            return "true";
+        `);
+
+    // Made main from its menu: larger, in an accent ring, with its badge; kept for the person.
+    await click(`[data-card="s${lead}"] [data-part="grid-card-more"]`);
+    await click('[data-part="grid-main"]');
+    await see(`return JSON.stringify(document.querySelector('[data-card="s${lead}"]')?.classList.contains("hub") === true && document.querySelector('[data-card="s${lead}"] [data-part="grid-hub"]') !== null)`, "the main card");
+    await until(() => settings().loose?.main === `s${lead}`, "kept on the server");
+    await see(`return JSON.stringify(document.querySelector('[data-part="grid-toast"]')?.textContent.includes("is the main card") === true)`, "its toast, with Tidy up");
+    await page.evaluate(`document.querySelector(".grid-stage").focus(); return "true";`);
+
+    // Every card open, as a wide screen has them at first (C turns them all one way).
+    if (await inPage<boolean>(`return JSON.stringify(document.querySelector('[data-card="s${lead}"]').classList.contains("collapsed"))`)) {
+        await page.input([{ type: "key", key: "c" }]);
+    }
+
+    await page.input([{ type: "key", key: "0" }]);
+    await pause(300);
+
+    const ratio = (await widthOf(`s${lead}`)) / (await widthOf(`s${helper}`));
+
+    assert.ok(Math.abs(ratio - 1.5) < 0.02, `half as large again at 100 %: ${ratio}`);
+
+    // Far out (15 %): its badge still reads, and every card says its short ref, the main card's larger.
+    for (let step = 0; step < 14; step++) {
+        await page.input([{ type: "key", key: "-" }]);
+    }
+
+    await see(`return JSON.stringify(document.querySelector(".grid-stage").hasAttribute("data-far"))`, "far out");
+
+    const far = await inPage<{ badge: number; hubRef: number; ref: number; text: string; zoom: string }>(`
+        const height = (selector) => document.querySelector(selector).getBoundingClientRect().height;
+        return JSON.stringify({
+            badge: height('[data-card="s${lead}"] [data-part="grid-hub"]'),
+            hubRef: height('[data-card="s${lead}"] [data-part="grid-far-ref"]'),
+            ref: height('[data-card="s${helper}"] [data-part="grid-far-ref"]'),
+            text: document.querySelector('[data-card="s${helper}"] [data-part="grid-far-ref"]').textContent,
+            zoom: document.querySelector(".grid-zoom-words").textContent,
+        });
+    `);
+
+    assert.equal(far.zoom, "15%");
+    assert.equal(far.text, `#${helper}`, "a title with no ticket's ref: its number");
+    assert.ok(far.badge >= 12, `the badge reads at 15 %: ${JSON.stringify(far)}`);
+    assert.ok(far.ref >= 10 && far.hubRef > far.ref * 1.4, `refs read, the main card's larger: ${JSON.stringify(far)}`);
+    await showAll();
+
+    // Settled, a card steps back, its line with it; the main card never does. A switch of the grid's turns it off.
+    await app.commands.updateSession(helper as unknown as ConversationId, owner(app), { settled: true });
+    await see(`return JSON.stringify(document.querySelector('[data-card="s${helper}"]')?.classList.contains("finished") === true)`, "stepped back");
+    assert.equal(await inPage<string>(`return JSON.stringify(getComputedStyle(document.querySelector('[data-card="s${helper}"]')).opacity)`), "0.6");
+    await see(`return JSON.stringify(document.querySelector('[data-line="started:s${helper}:s${lead}"]')?.classList.contains("dim") === true)`, "its line too");
+    await click('[data-part="grid-tool-more"]');
+    await click('[data-part="grid-dim-setting"]');
+    await see(`return JSON.stringify(document.querySelector('[data-card="s${helper}"]')?.classList.contains("finished") === false)`, "full strength with it off");
+    await until(() => settings().loose?.dim === false, "kept for the grid");
+    await click('[data-part="grid-tool-more"]');
+    await click('[data-part="grid-dim-setting"]');
+    await see(`return JSON.stringify(document.querySelector('[data-card="s${helper}"]')?.classList.contains("finished") === true)`, "back with it on");
+
+    // More › Hide finished sessions: every finished card but the main one, named by count, with Undo.
+    await app.commands.updateSession(lead, owner(app), { settled: true });
+    await click('[data-part="grid-tool-more"]');
+    await click('[data-part="grid-hide-finished"]');
+    await see(`return JSON.stringify(document.querySelector('[data-card="s${helper}"]') === null && document.querySelector('[data-card="s${lead}"]') !== null)`, "the finished one hidden, the main one kept");
+    await see(`return JSON.stringify(document.querySelector('[data-part="grid-toast"]')?.textContent.includes("Hid 1 finished session") === true)`, "its count said");
+    await until(() => hidden().includes(`s${helper}`), "kept hidden");
+    await click('[data-part="grid-toast"] [data-part="grid-undo"]');
+    await see(`return JSON.stringify(document.querySelector('[data-card="s${helper}"]') !== null)`, "shown again");
+    await until(() => hidden().length === 0, "shown on the server");
+
+    // Pick several: a tap picks a card, the bar counts them, Hide hides them all, Undo shows them again.
+    await click('[data-part="grid-tool-more"]');
+    await click('[data-part="grid-pick-menu"]');
+    await see(`return JSON.stringify(document.querySelector('[data-part="grid-pick"]') !== null)`, "the bar");
+    await tap(`s${lead}`);
+    await tap(`s${helper}`);
+    await see(`return JSON.stringify(document.querySelector('[data-part="grid-pick-count"]')?.textContent === "2 picked" && document.querySelectorAll(".grid-card.picked").length === 2)`, "two picked");
+    await tap(`s${helper}`);
+    await see(`return JSON.stringify(document.querySelector('[data-part="grid-pick-count"]')?.textContent === "1 picked")`, "a second tap lets it go");
+
+    // Nothing of the bar spills, at each width, and every button is a thumb's.
+    for (const viewport of [VIEWPORTS.mobile, VIEWPORTS.desktop, { width: 1920, height: 1080, scale: 1, mobile: false }]) {
+        await page.setViewport(viewport);
+        await pause(400);
+
+        const bar = await inPage<{ out: string[]; small: string[] }>(`
+            const each = [...document.querySelectorAll('[data-part="grid-pick"], [data-part="grid-pick"] *')].filter((node) => node.getClientRects().length > 0);
+            const out = each.filter((node) => { const box = node.getBoundingClientRect(); return box.left < -0.5 || box.right > innerWidth + 0.5; }).map((node) => node.className || node.tagName);
+            const small = each.filter((node) => node.tagName === "BUTTON").filter((node) => { const box = node.getBoundingClientRect(); return box.width < 39.5 || box.height < 39.5; }).map((node) => node.dataset.part + " " + node.getBoundingClientRect().height);
+            return JSON.stringify({ out, small });
+        `);
+
+        assert.deepEqual(bar, { out: [], small: [] }, `at ${viewport.width}`);
+        assert.deepEqual(await outside(), [], `at ${viewport.width}`);
+
+        if (shots !== undefined) {
+            mkdirSync(shots, { recursive: true });
+            writeFileSync(join(shots, `grid-pick-${viewport.width}.jpg`), Buffer.from((await page.screenshot()).data, "base64"));
+        }
+    }
+
+    await page.setViewport(VIEWPORTS.desktop);
+    await pause(400);
+
+    // A drag from the empty grid boxes every card under it.
+    await page.evaluate(`
+        const stage = document.querySelector(".grid-stage");
+        const box = stage.getBoundingClientRect();
+        const fire = (type, x, y) => stage.dispatchEvent(new PointerEvent(type, { pointerId: 72, pointerType: "touch", clientX: box.left + x, clientY: box.top + y, bubbles: true, cancelable: true }));
+        fire("pointerdown", 4, 4);
+        fire("pointermove", 40, 40);
+        fire("pointermove", box.width - 4, box.height - 4);
+        fire("pointerup", box.width - 4, box.height - 4);
+        return "true";
+    `);
+    await see(`return JSON.stringify(document.querySelectorAll(".grid-card.picked").length === 2 && document.querySelector(".grid-pick-box").style.display === "none")`, "both boxed");
+    await click('[data-part="grid-pick-hide"]');
+    await see(`return JSON.stringify(document.querySelector('[data-card="s${lead}"]') === null && document.querySelector('[data-card="s${helper}"]') === null && document.querySelector('[data-part="grid-pick"]') === null)`, "both hidden, the bar gone");
+    await until(() => hidden().length === 2, "both kept hidden");
+    await click('[data-part="grid-toast"] [data-part="grid-undo"]');
+    await see(`return JSON.stringify(document.querySelector('[data-card="s${lead}"]') !== null && document.querySelector('[data-card="s${helper}"]') !== null)`, "both shown again");
+    await until(() => hidden().length === 0, "shown on the server");
+
+    // As the tests after it know the grid: no main card made, nothing settled.
+    await click(`[data-card="s${lead}"] [data-part="grid-card-more"]`);
+    await click('[data-part="grid-main-off"]');
+    await until(() => settings().loose?.main === undefined, "the grid chooses again");
+    await see(`return JSON.stringify(document.querySelector('[data-card="s${lead}"]')?.classList.contains("hub") === false)`, "no main card");
+    await app.commands.updateSession(lead, owner(app), { settled: false });
+    await app.commands.updateSession(helper as unknown as ConversationId, owner(app), { settled: false });
+});
+
 test("nothing spills at 390, 1280 and 1920 pixels; pictures of each when asked", real, async () => {
     if (shots !== undefined) {
         mkdirSync(shots, { recursive: true });

@@ -1571,6 +1571,20 @@ so Pi changes them through the settings tools; "the last session" is the one the
     and their cells (`hiddenOn`, `isHidden`), so their lines go; they are not counted on top, and "N hidden" marks
     one that needs the person. Show hidden cards (this device) draws them faded, with their lines. A card taken off a
     grid leaves its hidden list there. Pi's `grid_hide` hides and shows (kept with Undo) and sets `join`.
+  - **The main card, finished ones, many at once** (PP-719; the owner, 2026-12-30, #993: "how do I hide those, how do
+    I tell the main session"). `model.js` `hubOf(cards, main)`: the person's mark (`settings[grid].main`, set by
+    `POST look`, view access) first, as a choice the person makes must win, then the board's main session, then the card
+    most others hang from by `forkOf`, `startedFrom` or `ranBy` (at least `HUB_LEAST`, 2; the oldest of equals). Its box
+    is `HUB_SCALE` (1.5) larger everywhere a size is worked out (the page's `sizeOf`, `arrange.js` `sizeFor`), and it is
+    drawn at its own size with `scale(1.5)` from its top left, so its letters, face and badge grow with it and nothing
+    inside is laid out twice; `hubAfter` sizes what joins by a card that it makes the main one. `tidied(..., hub)` lays
+    the hub's group out first, the hub in the middle, depth-1 neighbours taking turns right and left, deeper ones on
+    their side. Finished = Kuro asleep (`finished`, `finishedOf`, not the hub): CSS `.finished` (opacity, grayscale, a
+    smaller face) and `.dim` lines unless live; `settings[grid].dim` false turns it off. Far out a card shows `refOf`:
+    the first `[A-Z]{2,6}-n` ref in its title, else `#id`. Picking several is a page state, not a tool: a tap toggles,
+    and `gestures.js` `box` makes a drag from the empty grid a `box`/`boxed` pair (a second finger `unbox`es and
+    pinches), drawn by writing one element's style, so a box drag draws no page; one-finger pan stays the default.
+    Pi's `grid_hide` gets `finished` (its description unchanged, so no prompt eval).
   - **Acting on it** (PP-702; the owner's form TyjUJXMd; PP-712 brings Kurowire's large cards, so each piece is one
     component in `grid/act.js`, the message box `Composer` among them, for the card to hold later): a finger held on the
     empty grid (`gestures.js` `hold`, or a mouse's right button) opens New session here… (`POST start`:

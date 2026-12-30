@@ -25,6 +25,9 @@ export const LONG_PRESS_MS = 420;
  * - from a card's dot (`port`, PP-712), a drag draws a line: `{ kind: "link", card, side, x, y }` as it moves, then
  *   `{ kind: "linked", card, side, x, y }` where it is let go, or `{ kind: "unlink", card }` when a second finger comes;
  *   a tap on a dot is `{ kind: "tap", card, port }`.
+ * - while cards are picked (`box`, PP-719), one pointer that moves from the empty grid draws a box: `{ kind: "box", x0, y0,
+ *   x, y }` as it moves, then `{ kind: "boxed", x0, y0, x, y }` where it is let go, or `{ kind: "unbox" }` when a second
+ *   finger comes (it pinches) or the browser takes it away.
  * `due()` says when a held finger would lift its card or hold (a time, or null), for a timer to call `tick` then.
  */
 export function createGestures({ slop = SLOP, longPressMs = LONG_PRESS_MS } = {}) {
@@ -47,13 +50,13 @@ export function createGestures({ slop = SLOP, longPressMs = LONG_PRESS_MS } = {}
     }
 
     return {
-        down({ id, x, y, t, card = null, mouse = false, scroll = false, port = null }) {
+        down({ id, x, y, t, card = null, mouse = false, scroll = false, port = null, box = false }) {
             const out = [];
 
             pointers.set(id, { x, y });
 
             if (pointers.size === 1) {
-                press = { id, x0: x, y0: y, x, y, t0: t, t, card, mouse, scroll, port, v: 0 };
+                press = { id, x0: x, y0: y, x, y, t0: t, t, card, mouse, scroll, port, box: box && card === null, v: 0 };
                 mode = "pressing";
 
                 return out;
@@ -67,6 +70,10 @@ export function createGestures({ slop = SLOP, longPressMs = LONG_PRESS_MS } = {}
 
             if (mode === "linking" && press !== null) {
                 out.push({ kind: "unlink", card: press.card });
+            }
+
+            if (mode === "boxing") {
+                out.push({ kind: "unbox" });
             }
 
             press = null;
@@ -125,6 +132,13 @@ export function createGestures({ slop = SLOP, longPressMs = LONG_PRESS_MS } = {}
                     return [];
                 }
 
+                // From the empty grid while cards are picked: a box around those to pick.
+                if (press.box) {
+                    mode = "boxing";
+
+                    return [{ kind: "box", x0: press.x0, y0: press.y0, x, y }];
+                }
+
                 // From a card's dot: a line.
                 if (press.port !== null) {
                     mode = "linking";
@@ -173,6 +187,10 @@ export function createGestures({ slop = SLOP, longPressMs = LONG_PRESS_MS } = {}
                 return [{ kind: "link", card: press.card, side: press.port, x, y }];
             }
 
+            if (mode === "boxing") {
+                return [{ kind: "box", x0: press.x0, y0: press.y0, x, y }];
+            }
+
             if (mode === "dragging") {
                 return [{ kind: "drag", card: press.card, dx: x - press.x0, dy: y - press.y0 }];
             }
@@ -206,7 +224,7 @@ export function createGestures({ slop = SLOP, longPressMs = LONG_PRESS_MS } = {}
                 return [];
             }
 
-            const was = { mode, card: press.card, port: press.port, v: press.v, x: press.x, y: press.y };
+            const was = { mode, card: press.card, port: press.port, v: press.v, x: press.x, y: press.y, x0: press.x0, y0: press.y0 };
 
             mode = "idle";
             press = null;
@@ -221,6 +239,10 @@ export function createGestures({ slop = SLOP, longPressMs = LONG_PRESS_MS } = {}
 
             if (was.mode === "linking") {
                 return [{ kind: "linked", card: was.card, side: was.port, x: was.x, y: was.y }];
+            }
+
+            if (was.mode === "boxing") {
+                return [{ kind: "boxed", x0: was.x0, y0: was.y0, x: was.x, y: was.y }];
             }
 
             return was.mode === "dragging" ? [{ kind: "drop", card: was.card }] : [];
@@ -239,7 +261,9 @@ export function createGestures({ slop = SLOP, longPressMs = LONG_PRESS_MS } = {}
                     ? [{ kind: "unlift", card: press.card }]
                     : mode === "linking" && press?.id === id
                       ? [{ kind: "unlink", card: press.card }]
-                      : [];
+                      : mode === "boxing" && press?.id === id
+                        ? [{ kind: "unbox" }]
+                        : [];
 
             if (pointers.size === 0) {
                 mode = "idle";
@@ -258,8 +282,8 @@ export function createGestures({ slop = SLOP, longPressMs = LONG_PRESS_MS } = {}
 
         /** When a finger held on a card lifts it, or one held on the empty grid holds, or null. */
         due() {
-            // A finger in a conversation or on a dot holds nothing: there it scrolls, or draws a line.
-            return mode === "pressing" && press !== null && !press.mouse && !press.scroll && press.port === null ? press.t0 + longPressMs : null;
+            // A finger in a conversation or on a dot holds nothing: there it scrolls, or draws a line; nor one that would draw a box.
+            return mode === "pressing" && press !== null && !press.mouse && !press.scroll && press.port === null && !press.box ? press.t0 + longPressMs : null;
         },
 
         /** The time is `t`: a finger held still on a card long enough lifts it; on the empty grid, it holds. */

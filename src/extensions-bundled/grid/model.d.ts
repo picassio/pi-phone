@@ -63,3 +63,8 @@ export declare function isHidden(hidden: Set<string>, card: { id: string; parent
 export declare function addOps(all: Spots, place: string, adds: readonly ({ id: string } & Spot)[]): { ops: Op[]; undo: Op[] };
 export declare function agentShown(entry: Entry, now: number): boolean;
 export declare function checkOps(ops: unknown): Op[];
+export declare const HUB_LEAST: number;
+export declare function hubOf(cards: readonly Card[], main?: string | null): { id: string; why: "mark" | "lead" | "lines" } | null;
+export declare function finished(mood: string): boolean;
+export declare function finishedOf(cards: readonly Card[], linked: Set<number>, hub?: string | null): string[];
+export declare function refOf(entry: { id: number; title: string }): { ref: string; words: string };

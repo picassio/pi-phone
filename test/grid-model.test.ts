@@ -10,9 +10,13 @@ import {
     familyOf,
     cellsOf,
     checkOps,
+    finishedOf,
     gridOf,
     hiddenOn,
+    HUB_LEAST,
+    hubOf,
     isHidden,
+    refOf,
     LOOSE,
     linesOf,
     linkedAtWork,
@@ -306,4 +310,54 @@ test("hidden cards (PP-718): those still on the grid; a session's cell hides wit
         ["send s4→s5", "note n1→s7"],
         "no fork, started, drawn, message or note line of the hidden card",
     );
+});
+
+test("a grid's main card (PP-719): the one the person made main, else its board's main session, else the card most hang from, at least two", () => {
+    const hub = [
+        entry(10, { title: "pi-phone dev" }),
+        entry(11, { startedFrom: 10 }),
+        entry(12, { ranBy: 10 }),
+        entry(13, { forkOf: 10, startedFrom: 10 }),
+        entry(14, { startedFrom: 11 }),
+        entry(15),
+    ];
+    const cards = cardsOf(hub, new Set([10, 11, 12, 13, 14, 15]));
+
+    assert.deepEqual(hubOf(cards), { id: "s10", why: "lines" }, "three hang from it (a fork that it also started counts once)");
+    assert.deepEqual(hubOf(cards, "s15"), { id: "s15", why: "mark" }, "the person's choice first");
+    assert.deepEqual(hubOf(cards, "s99"), { id: "s10", why: "lines" }, "a mark of a card not on the grid is no choice");
+    assert.equal(hubOf(cardsOf(hub, new Set([11, 14, 15]))), null, `one hanging from it is fewer than ${HUB_LEAST}`);
+    assert.equal(hubOf([]), null);
+
+    // A board's grid: its main session, however many hang from another.
+    const onBoard = cardsOf([...hub, ...entries], new Set([1, 2, 10, 11, 12, 13]));
+
+    assert.deepEqual(hubOf(onBoard), { id: "s1", why: "lead" });
+    assert.deepEqual(hubOf(onBoard, "s10"), { id: "s10", why: "mark" });
+});
+
+test("finished cards step back (PP-719): settled ones, not at work, asking, failed, waiting on what they started, nor the main card", () => {
+    const some = [
+        entry(20, { state: "settled" }),
+        entry(21, { state: "settled" }),
+        entry(22, { state: "working" }),
+        entry(23, { state: "failed" }),
+        entry(24, { state: "waiting-interview" }),
+        entry(25, { state: "settled", subagents: { working: 1, waiting: 0, failed: 0, done: 0 } }),
+        entry(26, { state: "settled" }),
+        entry(27, { state: "working", startedFrom: 26 }),
+        entry(28),
+    ];
+    const cards = cardsOf(some, new Set([20, 21, 22, 23, 24, 25, 26, 27, 28]));
+
+    assert.deepEqual(finishedOf(cards, linkedAtWork(some), "s21"), ["s20"]);
+    assert.deepEqual(finishedOf(cards, linkedAtWork(some)), ["s20", "s21"]);
+});
+
+test("far out a card says its short ref large and the rest of its title (PP-719)", () => {
+    assert.deepEqual(refOf({ id: 2190634, title: "PP-704 · Grid: background…" }), { ref: "PP-704", words: "Grid: background…" });
+    assert.deepEqual(refOf({ id: 5, title: "RV-1 - Add average(numbers)" }), { ref: "RV-1", words: "Add average(numbers)" });
+    assert.deepEqual(refOf({ id: 6, title: "Review PP-97 before it ships" }), { ref: "PP-97", words: "Review before it ships" });
+    assert.deepEqual(refOf({ id: 993, title: "pi-phone dev" }), { ref: "#993", words: "pi-phone dev" });
+    assert.deepEqual(refOf({ id: 7, title: "Use utf-8 everywhere" }), { ref: "#7", words: "Use utf-8 everywhere" }, "lower-case is no ref");
 });
