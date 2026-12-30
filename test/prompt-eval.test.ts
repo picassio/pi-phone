@@ -294,18 +294,18 @@ test("the Grid's scenarios run with it on: found with tool_search, then grid_vie
     assert.equal(judge(beside!.expect, { leadIns: [], call: call("grid_place", { place: "loose", cards: [{ card: "s42", beside: "s17" }] }), text: "" }, none).pass, false, "beside another card");
 });
 
-test("Pi arranges the grid: a tidy and a row with grid_arrange, linked sessions in one grid_place, a line with answers back, its own change taken back (PP-705)", () => {
+test("Pi arranges the grid: a tidy and a row with grid_arrange, a session's family in one grid_place, a line with answers back, its own change taken back (PP-705)", () => {
     const scenario = (id: string) => SCENARIOS.find((each) => each.id === id)!;
-    const [tidy, row, linked, connect, undo] = ["grid-tidy", "grid-row", "grid-linked", "grid-connect", "grid-undo"].map(scenario);
+    const [tidy, row, family, connect, undo] = ["grid-tidy", "grid-row", "grid-family", "grid-connect", "grid-undo"].map(scenario);
     const pass = (which: typeof tidy, tool: string, args: Record<string, unknown>, leadIns: ReturnType<typeof call>[] = []) => judge(which!.expect, { leadIns, call: call(tool, args), text: "" }, none).pass;
 
-    assert.deepEqual([...new Set([tidy, row, linked, connect, undo].map((each) => each!.variant))], ["grid-loaded"]);
+    assert.deepEqual([...new Set([tidy, row, family, connect, undo].map((each) => each!.variant))], ["grid-loaded"]);
     assert.equal(pass(tidy, "grid_arrange", { place: "loose", as: "tidy" }), true);
     assert.equal(pass(tidy, "grid_place", { place: "loose", cards: [{ card: "s17", x: 0, y: 0 }] }), false);
     assert.equal(pass(row, "grid_arrange", { place: "loose", as: "row", cards: ["s17", "s43"] }), true);
     assert.equal(pass(row, "grid_arrange", { place: "loose", as: "row", cards: ["s43", "s17"] }), false, "Release 1.4 first");
-    assert.equal(pass(linked, "grid_place", { place: "loose", cards: [{ card: "s42", linked: true }] }), true);
-    assert.equal(pass(linked, "grid_place", { place: "loose", cards: [{ card: "s42", x: 600, y: 0 }] }), false);
+    assert.equal(pass(family, "grid_place", { place: "loose", cards: [{ card: "s42", family: true }] }), true);
+    assert.equal(pass(family, "grid_place", { place: "loose", cards: [{ card: "s42", x: 600, y: 0 }] }), false);
     assert.equal(pass(connect, "grid_line", { a: 42, b: 17, replies: true }), true);
     assert.equal(pass(connect, "grid_line", { a: 17, b: 42 }), false, "answers come back");
     assert.equal(pass(connect, "grid_line", { a: 17, b: 42, replies: true }, [call("session_send", { session: 42, message: "hi" })]), false);

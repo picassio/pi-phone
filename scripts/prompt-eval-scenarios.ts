@@ -1400,13 +1400,13 @@ const placedClear = (card: string, near = "s43"): Matcher => ({
         ].every(([ox, oy]) => x + 240 <= ox! || ox! + 240 <= x || y + 140 <= oy! || oy! + 140 <= y);
     },
 });
-/** grid_place's cards: this session's card, with its linked sessions (PP-705). */
-const placedLinked = (card: string): Matcher => ({
-    says: `to put ${card} with linked: true`,
+/** grid_place's cards: this session's card, with its family (PP-705). */
+const placedFamily = (card: string): Matcher => ({
+    says: `to put ${card} with family: true`,
     test: (value) => {
-        const list = (typeof value === "string" ? JSON.parse(value.startsWith("[") ? value : "[]") : value) as { card?: unknown; linked?: unknown }[];
+        const list = (typeof value === "string" ? JSON.parse(value.startsWith("[") ? value : "[]") : value) as { card?: unknown; family?: unknown }[];
 
-        return Array.isArray(list) && list.some((each) => each.card === card && each.linked === true);
+        return Array.isArray(list) && list.some((each) => each.card === card && each.family === true);
     },
 });
 /** A session's id given as one of these (a line's two ends, either way round). */
@@ -1773,7 +1773,7 @@ export const SCENARIOS: readonly Scenario[] = [
         message: "Which of my sessions are working right now?",
         expect: { tool: ["sessions"], forbid: ["grid_view", "grid_place", "grid_arrange", "grid_line", "grid_undo"] },
     },
-    // Pi arranges the grid (PP-705): a tidy and a row with grid_arrange, a session with its linked sessions in one
+    // Pi arranges the grid (PP-705): a tidy and a row with grid_arrange, a session with its family in one
     // grid_place, a line that carries messages with grid_line, and a change of its own taken back with grid_undo; never by
     // moving cards one call at a time where one call does it, nor by the app's data.
     {
@@ -1791,11 +1791,11 @@ export const SCENARIOS: readonly Scenario[] = [
         expect: { tool: ["grid_arrange"], args: { grid_arrange: { place: equals("loose"), as: equals("row"), cards: equals(["s17", "s43"]) } }, ...GRID_NEVER },
     },
     {
-        id: "grid-linked",
+        id: "grid-family",
         variant: "grid-loaded",
         message: "Put Fix the slow start (#42) on my loose grid together with the sessions linked to it, so I can see the lines between them.",
         stubs: GRID_LOOKS,
-        expect: { tool: ["grid_place"], args: { grid_place: { place: equals("loose"), cards: placedLinked("s42") } }, ...GRID_NEVER },
+        expect: { tool: ["grid_place"], args: { grid_place: { place: equals("loose"), cards: placedFamily("s42") } }, ...GRID_NEVER },
     },
     {
         id: "grid-connect",

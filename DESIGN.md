@@ -1534,12 +1534,17 @@ so Pi changes them through the settings tools; "the last session" is the one the
     `{ focus }`.
   - **Tools**: `grid_view`, `grid_place` (deferred: `deferred-tools.ts` names them).
   - **Pi arranges it** (PP-705, after Kurowire's `layout`, `place`, `line_up`, `tidy`, `add_uplink`, `cut_uplink`):
-    `grid_place` (x and y, `beside` a card on a side, or a free spot; `linked` puts a session's linked sessions by it,
-    `model.js` `linkedOf`, and its subagents' cell, so their lines show; one on another grid is left there and named),
+    `grid_place` (x and y, `beside` a card on a side, or a free spot; `family` puts a session's family by it, `model.js`
+    `familyOf` and `arrange.js` `familyToBring`, and its subagents' cell, so their lines show; one on another grid is
+    left there and named),
     `grid_arrange` (tidy, or a row, a column or a block of the cards named), `grid_line` (draw or cut a line that carries
     messages, through `host.sessions.connect`/`cut` as the session, so a person's cut refuses it) and `grid_undo`. Pi
     does not see the grid: the server lays it out as the page does (`grid/arrange.js`, open card sizes: a phone shows
-    them collapsed, smaller, so the room stays) and tells Pi each place and what lies over what. Each change is kept per
+    them collapsed, smaller, so the room stays) and tells Pi each place and what lies over what. For PP-718 (a session
+    made from a card joins its grid by it, its family's count on the card, hiding a card) the pieces are kept apart:
+    `familyOf` (the same relations the lines are drawn from), `familyToBring`, `spotsBy` and `joinOps` (the changes
+    that put cards by another, clear of the rest, with their Undo, as `addOps`/`removeOps`/`inverseOps` give them);
+    PP-705 names nothing `hidden` or `linked`. Each change is kept per
     person (`host.data` `pi-changes`, the newest 20) with what undoes it (`inverseOps`: every card it touched back on the
     grid it stood on; a line drawn, cut; a line cut, drawn again) and goes in the Activity (`pi-<kind>`, with the
     session's title). The page hears `pi-change`: a toast with Undo (`POST undo`, the person's; taking back Pi's line

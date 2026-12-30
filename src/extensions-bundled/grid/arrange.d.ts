@@ -1,5 +1,5 @@
 // Types for arrange.js, which the Grid's server part (`grid.ts`) and the tests use.
-import type { Card, Cell, Entry, Line, Spot } from "./model.js";
+import type { Card, Cell, Entry, Line, Op, Spot, Spots } from "./model.js";
 
 export type Size = { w: number; h: number };
 export type Box = Spot & Size & { id: string };
@@ -25,6 +25,16 @@ export declare function linedUp(sizes: readonly (Size & { id: string })[], shape
 export declare function overlapsOf(boxes: readonly Box[]): [string, string][];
 export declare function tidiedBy(boxes: readonly Box[], lines: readonly Line[]): Map<string, Spot>;
 export declare function boundsOfAll(boxes: readonly (Spot & Size)[]): (Spot & Size) | undefined;
-export declare function spotBy(near: Spot & Size, taken: readonly (Spot & Size)[], size: Size): Spot;
 export declare function spotFree(taken: readonly (Spot & Size)[], size: Size): Spot;
 export declare function hasCell(entries: readonly Entry[], id: number, now: number): boolean;
+export declare function spotsBy(near: Spot & Size, ids: readonly string[], sizeOf: (id: string) => Size, taken: (Spot & Size)[]): ({ id: string } & Spot)[];
+export declare function familyToBring(entries: readonly Entry[], all: Spots, place: string, id: number, now: number): { bring: string[]; elsewhere: { id: string; on: string }[] };
+export type LayoutOptions = Parameters<typeof layoutOf>[2];
+export declare function joinOps(
+    entries: readonly Entry[],
+    all: Spots,
+    place: string,
+    near: string,
+    ids: readonly string[],
+    options: LayoutOptions,
+): { put: ({ id: string } & Spot)[]; ops: Op[]; undo: Op[] };

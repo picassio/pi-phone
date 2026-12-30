@@ -428,11 +428,12 @@ export function inverseOps(all, ops) {
 }
 
 /**
- * The sessions linked to session `id` (PP-705, the owner's 2026-12-30: one call puts them on the grid, so their lines show):
- * its forks and the sessions it started, the one it was forked from or started by, and, for a board's main session, the
- * board's task sessions (for a task session, its board's main session). None archived; oldest first.
+ * Session `id`'s family (PP-705, the owner's 2026-12-30: one call puts them on the grid, so their lines show; PP-718's
+ * auto-join and its count on a card read it too): its forks and the sessions it started, the one it was forked from or
+ * started by, and, for a board's main session, the board's task sessions (for a task session, its board's main session).
+ * The same relations its lines are drawn from (`cardsOf`, `linesOf`). None archived; oldest first.
  */
-export function linkedOf(entries, id) {
+export function familyOf(entries, id) {
     const sessions = sessionsOf(entries).filter((entry) => entry.state !== "archived");
     const me = sessions.find((entry) => entry.id === id);
 
@@ -441,7 +442,7 @@ export function linkedOf(entries, id) {
     }
 
     const key = me.board?.key;
-    const linked = sessions.filter(
+    const family = sessions.filter(
         (entry) =>
             entry.id !== id &&
             (entry.forkOf === id ||
@@ -451,7 +452,7 @@ export function linkedOf(entries, id) {
                 (key !== undefined && entry.board?.key === key && ((me.board.role === "lead" && entry.board.role === "task") || (me.board.role === "task" && entry.board.role === "lead")))),
     );
 
-    return linked.toSorted((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0) || a.id - b.id).map((entry) => entry.id);
+    return family.toSorted((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0) || a.id - b.id).map((entry) => entry.id);
 }
 
 /**

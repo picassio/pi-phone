@@ -515,9 +515,9 @@ what Pi changes with `setting_change`, after you approve a card.
   - `grid_view` tells Pi each card's place, the lines (with their ids), the lines you cut, what lies over what, and the
     changes Pi made there that can still be taken back.
   - `grid_place` puts or moves cards at x and y, beside another card (right, left, below or above, past what is in the
-    way), or where there is room. With `linked`, it also puts a session's linked sessions by it in the same call (its
-    forks, the sessions it started or was started by, its board's task sessions or main session), and its subagents'
-    cell, so their lines show. A linked session on another grid stays there, and Pi is told so.
+    way), or where there is room. With `family`, it also puts a session's family by it in the same call (its forks,
+    the sessions it started or was started by, its board's task sessions or main session), and its subagents' cell, so
+    their lines show. One of them on another grid stays there, and Pi is told so.
   - `grid_arrange` tidies the whole grid (what lines join in columns, the rest in rows) or lines up the cards Pi names
     as a row, a column or a block.
   - `grid_line` draws a line that carries the two sessions' messages (with answers back, or not) or cuts one. A line

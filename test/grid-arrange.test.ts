@@ -1,9 +1,10 @@
 // Where Pi's grid tools put cards (PP-705, `grid/arrange.js`), and what undoes a change (`grid/model.js` inverseOps) and
-// which sessions are linked to one (linkedOf): pure, after Kurowire's place, line_up and tidy.
+// a session's family (familyOf), what it brings to a grid and the changes that put cards by another (joinOps, which
+// PP-718's auto-join reuses): pure, after Kurowire's place, line_up and tidy.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { besideOf, layoutOf, linedUp, overlapsOf, ROOM, tidiedBy } from "../src/extensions-bundled/grid/arrange.js";
-import { applyOps, inverseOps, linkedOf, type Entry, type Spots } from "../src/extensions-bundled/grid/model.js";
+import { besideOf, familyToBring, joinOps, layoutOf, linedUp, overlapsOf, ROOM, tidiedBy } from "../src/extensions-bundled/grid/arrange.js";
+import { applyOps, familyOf, inverseOps, type Entry, type Spots } from "../src/extensions-bundled/grid/model.js";
 
 const entry = (id: number, more: Partial<Entry> = {}): Entry => ({ id, kind: "session", title: `#${id}`, state: "idle", lastActivityAt: 0, createdAt: id, ...more });
 const box = (id: string, x: number, y: number, w = 400, h = 500) => ({ id, x, y, w, h });
@@ -70,7 +71,7 @@ test("what undoes a change puts every card it touched back, on whichever grid it
     assert.deepEqual(inverseOps(all, [{ place: "loose", put: [{ id: "s1", x: 0, y: 0 }] }]), [], "nothing moved, nothing to undo");
 });
 
-test("a session's linked sessions: its forks and those it started, its origin and starter, its board's task sessions or main session", () => {
+test("a session's family: its forks and those it started, its origin and starter, its board's task sessions or main session", () => {
     const board = (role: "lead" | "task") => ({ key: "PP", title: "pi-phone", role });
     const entries = [
         entry(1, { board: board("lead") }),
@@ -82,9 +83,30 @@ test("a session's linked sessions: its forks and those it started, its origin an
         entry(7),
     ];
 
-    assert.deepEqual(linkedOf(entries, 1), [2, 3, 4], "not the archived one, nor one started by another");
-    assert.deepEqual(linkedOf(entries, 3), [1, 6]);
-    assert.deepEqual(linkedOf(entries, 4), [1], "a task session's board main session");
-    assert.deepEqual(linkedOf(entries, 7), []);
-    assert.deepEqual(linkedOf(entries, 99), []);
+    assert.deepEqual(familyOf(entries, 1), [2, 3, 4], "not the archived one, nor one started by another");
+    assert.deepEqual(familyOf(entries, 3), [1, 6]);
+    assert.deepEqual(familyOf(entries, 4), [1], "a task session's board main session");
+    assert.deepEqual(familyOf(entries, 7), []);
+    assert.deepEqual(familyOf(entries, 99), []);
+
+    // What it brings to a grid: those on none, and its subagents' cell; one on another grid stays there.
+    const now = 10_000_000;
+    const withAgent = [...entries, { ...entry(8), kind: "subagent" as const, parent: 1, state: "working", lastActivityAt: now }];
+    const all: Spots = { loose: { s1: { x: 0, y: 0 } }, "project:PP": { s4: { x: 0, y: 0 } } };
+
+    assert.deepEqual(familyToBring(withAgent, all, "loose", 1, now), { bring: ["s2", "s3", "c1"], elsewhere: [{ id: "s4", on: "project:PP" }] });
+});
+
+test("the changes that put cards by another: clear of every card there, with what undoes them; none by a card not there", () => {
+    const now = 10_000_000;
+    const entries = [entry(1), entry(2), entry(3, { startedFrom: 1 })];
+    const all: Spots = { loose: { s1: { x: 0, y: 0 }, s2: { x: 460, y: 0 } }, "project:PP": { s3: { x: 0, y: 0 } } };
+    const { put, ops, undo } = joinOps(entries, all, "loose", "s1", ["s3"], { now });
+    const after = applyOps(all, ops);
+
+    assert.equal(put.length, 1);
+    assert.deepEqual(overlapsOf(Object.entries(after.loose!).map(([id, spot]) => ({ id, ...spot, w: 400, h: 500 }))), [], "clear of s1 and s2");
+    assert.equal(after["project:PP"]?.s3, undefined, "one grid at most");
+    assert.deepEqual(applyOps(after, undo), all);
+    assert.throws(() => joinOps(entries, all, "loose", "s9", ["s3"], { now }), /s9 is not on loose/);
 });

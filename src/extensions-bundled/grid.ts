@@ -18,7 +18,7 @@
  */
 import { arr, bool, num, obj, opt, str } from "@earendil-works/pi-schema";
 import { defineExtension, defineTool } from "@earendil-works/pi-durable";
-import { besideOf, hasCell, layoutOf, linedUp, overlapsOf, SHAPES, spotBy, spotFree, tidiedBy, type Box } from "./grid/arrange.js";
+import { besideOf, familyToBring, layoutOf, linedUp, overlapsOf, SHAPES, spotFree, spotsBy, tidiedBy, type Box } from "./grid/arrange.js";
 import {
     applyOps,
     cardsOf,
@@ -28,7 +28,6 @@ import {
     inverseOps,
     LOOSE,
     linesOf,
-    linkedOf,
     membersOf,
     moodOf,
     PLACE,
@@ -925,11 +924,11 @@ export default function createGrid(host: Host, web: Web) {
     const place = defineTool({
         name: "grid_place",
         description:
-            "Put or move cards on one of your person's grids: at x, y (grid units, top left), beside another card, or where free; linked also puts a session's linked sessions (forks, sessions it started or was started by, its board's task sessions) and its subagents' cell by it, so their lines show. remove takes cards off (the session stays). A session is on one grid at most. Your person sees the cards move, with Undo.",
+            "Put or move cards on one of your person's grids: at x, y (grid units, top left), beside another card, or where free; family also puts a session's family (forks, sessions it started or was started by, its board's task sessions) and its subagents' cell by it, so their lines show. remove takes cards off (the session stays). A session is on one grid at most. Your person sees the cards move, with Undo.",
         parameters: obj(
             {
                 place: str({ description: "loose, or project:<KEY>" }),
-                cards: opt(arr(obj({ card: str({ description: "s<session id>, c<session id> (its subagents' cell) or n<n> (a note)" }), ...spotParams, linked: opt(bool()) }))),
+                cards: opt(arr(obj({ card: str({ description: "s<session id>, c<session id> (its subagents' cell) or n<n> (a note)" }), ...spotParams, family: opt(bool()) }))),
                 remove: opt(arr(str({ description: "s<session id>" }))),
             },
             { open: true },
@@ -967,38 +966,24 @@ export default function createGrid(host: Host, web: Web) {
                 const standing = boxes.find((each) => each.id === card.card);
                 const box = add(card.card, spotFor(where, card, sizeOf(card.card), boxOf, taken, here[card.card] ?? (standing === undefined ? undefined : { x: standing.x, y: standing.y })));
 
-                if (card.linked !== true) {
+                if (card.family !== true) {
                     continue;
                 }
 
                 if (!card.card.startsWith("s")) {
-                    throw new Error("linked is for a session's card (s<id>).");
+                    throw new Error("family is for a session's card (s<id>).");
                 }
 
-                const id = Number(card.card.slice(1));
-                const all = spotsOf(person);
+                const family = familyToBring(entries, spotsOf(person), where, Number(card.card.slice(1)), Date.now());
+                const bring = family.bring.filter((id) => !placed.has(id)).slice(0, 40);
 
-                for (const other of linkedOf(entries, id).slice(0, 40)) {
-                    const on = gridOf(all, other);
-                    const otherId = `s${other}`;
-
-                    if (placed.has(otherId) || on === where) {
-                        continue;
-                    }
-
-                    if (on !== undefined) {
-                        elsewhere.push(`${otherId} (on ${on})`);
-                        continue;
-                    }
-
-                    add(otherId, spotBy(box, taken, sizeOf(otherId)));
-                    brought.push(otherId);
+                for (const spot of spotsBy(box, bring, sizeOf, taken)) {
+                    put.push(spot);
+                    placed.set(spot.id, { ...spot, ...sizeOf(spot.id) });
+                    brought.push(spot.id);
                 }
 
-                if (hasCell(entries, id, Date.now()) && here[`c${id}`] === undefined && !placed.has(`c${id}`)) {
-                    add(`c${id}`, spotBy(box, taken, sizeOf(`c${id}`)));
-                    brought.push(`c${id}`);
-                }
+                elsewhere.push(...family.elsewhere.filter((each) => !placed.has(each.id)).map((each) => `${each.id} (on ${each.on})`));
             }
 
             const ops: Op[] = [{ place: where, ...(put.length === 0 ? {} : { put }), ...(remove.length === 0 ? {} : { remove }) }];
@@ -1014,8 +999,8 @@ export default function createGrid(host: Host, web: Web) {
             return reply(
                 [
                     put.length === 0 ? "" : `Put on ${where}: ${put.map((each) => `${each.id} at x ${each.x} y ${each.y}`).join(", ")}.`,
-                    brought.length === 0 ? "" : `Linked, put by it: ${brought.join(", ")}.`,
-                    elsewhere.length === 0 ? "" : `Linked but on another grid, left there (put them here by name to move them): ${elsewhere.join(", ")}.`,
+                    brought.length === 0 ? "" : `Its family, put by it: ${brought.join(", ")}.`,
+                    elsewhere.length === 0 ? "" : `Of its family on another grid, left there (put them here by name to move them): ${elsewhere.join(", ")}.`,
                     remove.length === 0 ? "" : `Took ${remove.join(", ")} off ${where}.`,
                     `It has ${membersOf(after[where] ?? {}).size} sessions on it. ${overlapWords(now.boxes)} Your person can undo it (change ${item.id}).`,
                 ]

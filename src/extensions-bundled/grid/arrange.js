@@ -3,7 +3,7 @@
 // another card, and is told what lies over what. Pure, so the server part (`grid.ts`) and a test (`test/grid-arrange.test.ts`)
 // use it. Sizes are open cards' (a phone shows them collapsed, smaller, so the room stays).
 import { boundsOf, CARD, cellSize, NOTE, onUnit, overlapping, placeCards, spotLoose, spotNear, tidied } from "./geometry.js";
-import { agentShown, cardsOf, cellsOf, linesOf, membersOf, notesOn } from "./model.js";
+import { addOps, agentShown, cardsOf, cellsOf, familyOf, gridOf, linesOf, membersOf, notesOn } from "./model.js";
 
 /** Where beside a card another goes. */
 export const SIDES = ["right", "left", "below", "above"];
@@ -134,11 +134,66 @@ export const tidiedBy = (boxes, lines) => tidied(boxes, lines.map((line) => ({ a
 /** The box around `boxes`, or none. */
 export const boundsOfAll = (boxes) => boundsOf(boxes);
 
-/** A free spot for a card of `size` by `near` (a box), as the page puts a card by the one it hangs from. */
-export const spotBy = (near, taken, size) => spotNear(near, taken, size);
-
 /** A free spot for a card of `size` with nothing to stand by: in rows under what is placed. */
 export const spotFree = (taken, size) => spotLoose(taken, size);
 
 /** Whether session `id` has subagents its cell shows now. */
 export const hasCell = (entries, id, now) => entries.some((entry) => entry.kind === "subagent" && entry.parent === id && agentShown(entry, now));
+
+/**
+ * Spots for the cards `ids` by the box `near`, one after another, each clear of `taken` and of those placed before it
+ * (`taken` grows with them): as the page puts a card by the one it hangs from. Answers `{ id, x, y }` in order.
+ */
+export function spotsBy(near, ids, sizeOf, taken) {
+    return ids.map((id) => {
+        const spot = spotNear(near, taken, sizeOf(id));
+
+        taken.push({ id, ...spot, ...sizeOf(id) });
+
+        return { id, ...spot };
+    });
+}
+
+/**
+ * What session `id`'s family (`familyOf`) brings to grid `place` (`all`: every grid's places): the cards of those on no
+ * grid yet, then its subagents' cell when it shows and is not placed there (`bring`), and those on another grid, which
+ * stay there (`elsewhere`: `{ id, on }`). A session is on one grid at most: moving one is asked by name.
+ */
+export function familyToBring(entries, all, place, id, now) {
+    const bring = [];
+    const elsewhere = [];
+
+    for (const other of familyOf(entries, id)) {
+        const on = gridOf(all, other);
+
+        if (on === undefined) {
+            bring.push(`s${other}`);
+        } else if (on !== place) {
+            elsewhere.push({ id: `s${other}`, on });
+        }
+    }
+
+    if (hasCell(entries, id, now) && all?.[place]?.[`c${id}`] === undefined) {
+        bring.push(`c${id}`);
+    }
+
+    return { bring, elsewhere };
+}
+
+/**
+ * The changes that put the cards `ids` by the card `near` on grid `place`, clear of every card there, as the server lays
+ * it out (`layoutOf`'s options), with the changes that undo them (`addOps`): for a session made from a card (PP-718), or
+ * a family brought to its session. Throws when `near` is not on that grid.
+ */
+export function joinOps(entries, all, place, near, ids, options) {
+    const { boxes, sizeOf } = layoutOf(entries, all?.[place], options);
+    const by = boxes.find((box) => box.id === near);
+
+    if (by === undefined) {
+        throw new Error(`${near} is not on ${place}.`);
+    }
+
+    const put = spotsBy(by, ids, sizeOf, boxes.filter((box) => !ids.includes(box.id)));
+
+    return { put, ...addOps(all, place, put) };
+}

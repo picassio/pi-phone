@@ -47,6 +47,7 @@ export declare function linesOf(
 export declare function notesOn(spots?: Record<string, Spot>): string[];
 export declare function applyOps(all: Spots, ops: readonly Op[]): Spots;
 export declare function inverseOps(all: Spots, ops: readonly Op[]): Op[];
-export declare function linkedOf(entries: readonly Entry[], id: number): number[];
+export declare function familyOf(entries: readonly Entry[], id: number): number[];
+export declare function addOps(all: Spots, place: string, adds: readonly ({ id: string } & Spot)[]): { ops: Op[]; undo: Op[] };
 export declare function agentShown(entry: Entry, now: number): boolean;
 export declare function checkOps(ops: unknown): Op[];

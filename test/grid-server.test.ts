@@ -1,7 +1,7 @@
 // The Grid's server part (PP-701, `src/extensions-bundled/grid.ts`), the drop-in that comes with pi-phone, turned on:
 // off until then; where each person put their cards, per grid, in its own data (`host.data`); and Pi's `grid_view` and
 // `grid_place`, which read the grids and put cards on one or take them off (a session on one grid at most); and (PP-705)
-// how Pi arranges a grid: beside a card with its linked sessions, lined up or tidied, lines drawn and cut (never one the
+// how Pi arranges a grid: beside a card with its session's family, lined up or tidied, lines drawn and cut (never one the
 // person cut), each change kept with its Undo, for the person and for Pi.
 import { type App, cleanUp, context, lastText, modelTexts, openApp, owner, scriptedModel, work } from "./helpers.ts";
 import assert from "node:assert/strict";
@@ -122,21 +122,21 @@ const changeIn = (text: string) => /change (p\d+)/.exec(text)?.[1] ?? assert.fai
 /** Whether two cards of a grid lie over each other (open cards, 400 by 500). */
 const apart = (a: { x: number; y: number }, b: { x: number; y: number }) => a.x + 400 <= b.x || b.x + 400 <= a.x || a.y + 500 <= b.y || b.y + 500 <= a.y;
 
-test("Pi puts a session beside a card with its linked sessions, clear of the rest; the person's Undo puts back all it did (PP-705)", async () => {
+test("Pi puts a session beside a card with its family, clear of the rest; the person's Undo puts back all it did (PP-705)", async () => {
     const other = await session("hello", "Other");
-    const lead = await session("hello", "Linked lead");
-    const { id: started } = await app.sessionControl.startLinked(lead, { cwd: work, message: "go", key: crypto.randomUUID(), title: "Linked helper" });
+    const lead = await session("hello", "Family lead");
+    const { id: started } = await app.sessionControl.startLinked(lead, { cwd: work, message: "go", key: crypto.randomUUID(), title: "Family helper" });
 
     await app.harness.waitForIdle(context);
     await use("grid_place", { place: "loose", remove: Object.keys(spots().loose ?? {}) });
     await use("grid_place", { place: "loose", cards: [{ card: `s${other}`, x: 0, y: 0 }] });
 
-    const said = await use("grid_place", { place: "loose", cards: [{ card: `s${lead}`, beside: `s${other}`, linked: true }] });
+    const said = await use("grid_place", { place: "loose", cards: [{ card: `s${lead}`, beside: `s${other}`, family: true }] });
 
     assert.match(said, new RegExp(`Put on loose: s${lead} at x 500 y 0, s${started} at x \\d+ y -?\\d+\\.`), "right of it, the room for a line between");
-    assert.match(said, new RegExp(`Linked, put by it: s${started}\\.`));
+    assert.match(said, new RegExp(`Its family, put by it: s${started}\\.`));
     assert.match(said, /Nothing lies over anything\./);
-    assert.ok(apart(spots().loose![`s${started}`]!, spots().loose![`s${other}`]!) && apart(spots().loose![`s${started}`]!, spots().loose![`s${lead}`]!), "the linked one stands clear");
+    assert.ok(apart(spots().loose![`s${started}`]!, spots().loose![`s${other}`]!) && apart(spots().loose![`s${started}`]!, spots().loose![`s${lead}`]!), "the one it started stands clear");
     assert.match(await use("grid_view", { place: "loose" }), new RegExp(`s${started} → s${lead} \\(started\\)`), "so their line shows");
 
     // The person's Undo: both come off again, the card that was there stays.
