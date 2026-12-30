@@ -59,11 +59,11 @@ type WatchInput = Run & { deadline: number };
 const runOf = (
     repo: string,
     runId: number,
-    found: { attempt: number; workflowName: string; number: number; headBranch: string; url: string },
+    found: { attempt?: number; workflowName: string; number: number; headBranch: string; url: string },
 ): Run => ({
     repo,
     runId,
-    attempt: found.attempt,
+    ...(typeof found.attempt === "number" ? { attempt: found.attempt } : {}),
     label: `${found.workflowName} #${found.number} on ${found.headBranch}`,
     workflow: found.workflowName,
     number: found.number,
@@ -257,12 +257,14 @@ function createWatchTask(host: PocketHost) {
                             "attempt,status,conclusion,url,displayTitle,workflowName,headBranch,headSha,number,jobs",
                         ]),
                     ) as GhRun;
-                    const done = ghRun.status === "completed" && ghRun.attempt >= (input.attempt ?? 0);
+                    // A gh that gives no attempt (an older one, a stub) counts as the first: the durable state takes no undefined.
+                    const attempt = typeof ghRun.attempt === "number" ? ghRun.attempt : 1;
+                    const done = ghRun.status === "completed" && attempt >= (input.attempt ?? 0);
 
-                    if (done && state.seen === ghRun.attempt) {
+                    if (done && state.seen === attempt) {
                         next = { phase: "report", text: await report(input, ghRun, host) };
                     } else if (done) {
-                        next = { phase: "wait", next: Date.now() + timing.confirmMs, failures: 0, seen: ghRun.attempt };
+                        next = { phase: "wait", next: Date.now() + timing.confirmMs, failures: 0, seen: attempt };
                     } else if (Date.now() > input.deadline) {
                         next = {
                             phase: "report",
