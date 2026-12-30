@@ -24,6 +24,7 @@ import type { ColdSubagents } from "./cold-subagent.ts";
 import type { SubagentRetirement } from "./subagent-retire.ts";
 import type { Schedules } from "./schedules.ts";
 import type { SessionControl } from "./session-control.ts";
+import type { SessionSource } from "./session-feed.ts";
 import type { DropInData } from "./extension-data.ts";
 import type { SessionSearch } from "./session-search.ts";
 import type { Para } from "./para.ts";
@@ -542,9 +543,9 @@ export type LeftProcessView = {
 /** What sessions' commands left running, for Pi's `background_processes` (PP-704), as the person Pi works for may see it. */
 export interface ProcessesHost {
     /** Looked at now: what this session left running, or (`all`) every session the person may see; and the places that could not be looked at. */
-    list(source: ConversationId, all: boolean): Promise<{ processes: LeftProcessView[]; problems: string[] }>;
+    list(source: SessionSource, all: boolean): Promise<{ processes: LeftProcessView[]; problems: string[] }>;
     /** The tree `key`, when the person may steer its session; an error says why not. */
-    find(source: ConversationId, key: string): LeftProcessView;
+    find(source: SessionSource, key: string): LeftProcessView;
     /** Stop it: SIGTERM, then SIGKILL to what is still there. */
     stop(key: string): Promise<{ stopped: boolean; left: number }>;
 }
@@ -559,6 +560,15 @@ export interface PocketHost {
     readonly approvals: Approvals;
     /** What sessions' commands left running (PP-704). */
     readonly processes: ProcessesHost;
+    /**
+     * Git worktrees at a place (PP-723, `place-worktrees.ts`; the Grid's sectors): `make` one of the repository at `place`
+     * on `branch`, in `.worktrees/<name>` (found again when made before), and `close` one (its folder goes, its branch
+     * stays; refused while it has uncommitted changes). The owner's alone, for whom `source` means.
+     */
+    readonly worktrees: {
+        make(source: SessionSource, place: string, request: { branch: string; name: string }): Promise<{ folder: string; branch: string; base: string; root: string }>;
+        close(source: SessionSource, folder: string): Promise<{ branch: string; root: string }>;
+    };
     /**
      * A drop-in's own data, kept for each person (PP-706, `extension-data.ts`): the loader gives each drop-in its own as
      * `host.data`; built-in modules keep theirs in the app's documents.
@@ -1007,6 +1017,12 @@ export interface PocketHost {
         | "compact"
         | "removalPlan"
         | "remove"
+        | "freeze"
+        | "frozen"
+        | "queued"
+        | "used"
+        | "limitOf"
+        | "isHeld"
     >;
     /** Old sessions searched and read, as the person a session works for (`session-search.ts`, PP-588). */
     readonly sessionSearch: Pick<SessionSearch, "search" | "entries" | "sketch" | "facts">;

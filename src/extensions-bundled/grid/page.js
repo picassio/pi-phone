@@ -77,6 +77,7 @@ import {
     refOf,
     removeOps,
     roleOf,
+    sectorFrames,
     sessionCard,
     shortModel,
     stepOf,
@@ -88,6 +89,8 @@ import { countWork } from "./work.js";
 export const PLACE_KEY = "pi-phone.grid.place";
 /** No lines drawn yet. */
 const NO_ROUTES = { lines: [], cuts: [], messages: [], held: [] };
+/** No sectors or cells yet: the same object each draw, so the model is not worked out again for it. */
+const NO_ITEMS = {};
 /** Where the camera was on each grid, on this device. */
 const cameraKey = (place) => `pi-phone.grid.camera.${place}`;
 /**
@@ -162,10 +165,11 @@ function resolvePlace(id, places, entries, open) {
  * The Grid's page, of the app's Preact (`pocket`), in the Grid's own words (`say`, `sayN`), with its pieces (`parts.js`):
  * `GridPage({ close, place?, focus? })`, `place` a grid to show and `focus` a session to fly to ("See on the grid").
  */
-export function gridPageOf(pocket, say, sayN, parts, act, large) {
+export function gridPageOf(pocket, say, sayN, parts, act, large, sectorParts) {
     const { html, Icon, Choice, useEffect, useLayoutEffect, useMemo, useRef, useState } = pocket;
     const { AddPanel, CardMenu, Find, HiddenPanel, LinkedPanel, PickBar, Toast, Welcome, roleWords } = parts;
-    const { AgentCard, CellCard, Glyph, Toolbar } = large;
+    const { AgentCard, CellCard, GroupCard, Glyph, Toolbar } = large;
+    const { SectorFrame, SectorDialog, CellDialog, GuardSheet, RunningSheet } = sectorParts;
     const { PressMenu, NewSession, SendDialog, Confirm, LineSheet, Activity, NoteCard, ConnectBar, LineLabel, tellWords, piToast } = act;
     const t = say;
     const tn = sayN;
@@ -307,6 +311,9 @@ function GridPage({ close, place: wanted, focus }) {
     // The cards the person hides on each grid, and how each grid is set: whether made sessions join it (PP-718).
     const hiddenAll = view?.hidden ?? {};
     const gridSettings = view?.settings ?? {};
+    // PP-723: the person's sectors and cells of sessions, by id.
+    const sectorsAll = view?.sectors ?? NO_ITEMS;
+    const groupsAll = view?.cells ?? NO_ITEMS;
     const [showHidden, setShowHidden] = useState(() => kept(SHOW_HIDDEN_KEY, false) === true);
     const [schedules, setSchedules] = useState({});
     const list = useMemo(() => [...entries.values()], [entries]);
@@ -386,6 +393,8 @@ function GridPage({ close, place: wanted, focus }) {
                         notes: answer.notes,
                         hidden: answer.hidden,
                         settings: answer.settings,
+                        sectors: answer.sectors ?? {},
+                        cells: answer.cells ?? {},
                     }),
                 failed,
             );
@@ -453,6 +462,8 @@ function GridPage({ close, place: wanted, focus }) {
             pocket.on("notes", (next) => setView((was) => (was === null ? was : { ...was, notes: next }))),
             pocket.on("hidden", (hidden) => setView((was) => (was === null ? was : { ...was, hidden }))),
             pocket.on("settings", (settings) => setView((was) => (was === null ? was : { ...was, settings }))),
+            pocket.on("sectors", (sectors) => setView((was) => (was === null ? was : { ...was, sectors }))),
+            pocket.on("cells", (cells) => setView((was) => (was === null ? was : { ...was, cells }))),
             pocket.on("activity", (entry) => setActivity((was) => (was === null ? was : { ...was, activity: [...was.activity, entry] }))),
             // The lines as they change, and each message along them: one leaving travels its line blue, its answer back green.
             pocket.on("routes", (routed) => {
@@ -516,17 +527,34 @@ function GridPage({ close, place: wanted, focus }) {
         // Each session's subagents as one cell, beside it (PP-712).
         const allCells = cellsOf(list, members, { now: at, folded });
         const cellIds = new Map(allCells.map((cell) => [cell.id, cell]));
+        // PP-723: cells of sessions given one goal, each one card (`g<n>`) with a row for each of its sessions on the grid;
+        // those sessions show as its rows, not as cards of their own (`grouped`: session id to its cell's card).
+        const byEntry = new Map(allCards.map((card) => [card.entry.id, card]));
+        const groups = Object.entries(groupsAll)
+            .filter(([id, group]) => group.place === place && all[place]?.[id] !== undefined)
+            .map(([id, group]) => ({ id, goal: group.goal, lead: group.lead, members: group.members.filter((member) => byEntry.has(member)).map((member) => byEntry.get(member).entry) }));
+        const grouped = new Map(groups.flatMap((group) => group.members.map((entry) => [entry.id, group.id])));
+        const groupIds = new Map(groups.map((group) => [group.id, group]));
         // The grid's main card (PP-719): the one the person made main, its board's main session, or the one most hang from.
         const main = hubOf(allCards, gridSettings[place]?.main ?? null);
-        const hub = main?.id ?? null;
-        const own = (id) => (id.startsWith("n") ? NOTE : id.startsWith("c") ? cellSize(cellIds.get(id)?.members.length ?? 0) : collapses.all !== collapses.but.has(id) ? SMALL : CARD);
+        const hub = main === null || grouped.has(Number(main.id.slice(1))) ? null : main.id;
+        const own = (id) =>
+            id.startsWith("n")
+                ? NOTE
+                : id.startsWith("c")
+                  ? cellSize(cellIds.get(id)?.members.length ?? 0)
+                  : id.startsWith("g")
+                    ? cellSize(groupIds.get(id)?.members.length ?? 0)
+                    : collapses.all !== collapses.but.has(id)
+                      ? SMALL
+                      : CARD;
         // Its box is as much larger as it is drawn (`HUB_SCALE`).
         const sizeOf = (id) => (id === hub ? hubSize(own(id)) : own(id));
         // Hidden cards keep their places (PP-718): every card is placed, and what is hidden is left out after.
         const { at: spots, placedNow } = placeCards([...allCards, ...allCells], all[place] ?? {}, (card) => card.parent, (card) => sizeOf(card.id));
         const hidden = hiddenOn(hiddenAll, all, place);
         const shows = (card) => showHidden || !isHidden(hidden, card);
-        const cards = allCards.filter(shows);
+        const cards = allCards.filter((card) => shows(card) && !grouped.has(card.entry.id));
         const cells = allCells.filter(shows);
         const hiddenCards = allCards.filter((card) => hidden.has(card.id));
         // The cards whose cell or card shows faded: hidden ones, while the person asked to see them.
@@ -538,7 +566,24 @@ function GridPage({ close, place: wanted, focus }) {
             spots.set(id, all[place][id]);
         }
 
-        const lines = linesOf(cards, sends, at, routes.lines, noteIds.map((id) => ({ id, links: notes[id].links })), cells);
+        // A cell of sessions stands where it was put (where its lead stood).
+        for (const group of groups) {
+            spots.set(group.id, all[place][group.id]);
+        }
+
+        // Its sessions' lines go to the cell's card; none between two of its rows.
+        const lines = linesOf(
+            [...cards, ...allCards.filter((card) => grouped.has(card.entry.id))],
+            sends,
+            at,
+            routes.lines,
+            noteIds.map((id) => ({ id, links: notes[id].links })),
+            cells,
+            grouped,
+        );
+        // PP-723: each sector's frame around its sessions' cards (or their cell's), worked out once with the model.
+        const showing = new Set(cards.map((card) => card.entry.id));
+        const sectors = sectorFrames(sectorsAll, place, spots, sizeOf, (session) => grouped.get(session) ?? (showing.has(session) ? sessionCard(session) : undefined));
         // Each session's linked sessions not on this grid: its card's "+N linked" (PP-718).
         const offGrid = linkedOff(list, all, place, sends, at);
 
@@ -565,13 +610,22 @@ function GridPage({ close, place: wanted, focus }) {
             folds: foldsOf(list, members, at),
             lines,
             noteIds,
+            groups,
+            grouped,
+            sectors,
         };
-    }, [list, all, place, folded, sends, routes.lines, notes, collapses, hiddenAll, showHidden, gridSettings]);
+    }, [list, all, place, folded, sends, routes.lines, notes, collapses, hiddenAll, showHidden, gridSettings, sectorsAll, groupsAll]);
 
     // Every card a menu can be for: the sessions', and each subagent of a cell (`a<id>`, its row's menu).
     const byId = useMemo(
-        () => new Map([...model.cards.map((card) => [card.id, card]), ...model.cells.flatMap((cell) => cell.members.map((entry) => [agentCard(entry.id), { id: agentCard(entry.id), entry, parent: cell.parent }]))]),
-        [model.cards, model.cells],
+        () =>
+            new Map([
+                ...model.cards.map((card) => [card.id, card]),
+                ...model.cells.flatMap((cell) => cell.members.map((entry) => [agentCard(entry.id), { id: agentCard(entry.id), entry, parent: cell.parent }])),
+                // A cell's sessions (PP-723): a row's menu is its session's.
+                ...model.groups.flatMap((group) => group.members.map((entry) => [sessionCard(entry.id), { id: sessionCard(entry.id), entry, group: group.id }])),
+            ]),
+        [model.cards, model.cells, model.groups],
     );
     const spotOf = (id) => (drag?.card === id ? drag : model.spots.get(id));
     /**
@@ -697,7 +751,7 @@ function GridPage({ close, place: wanted, focus }) {
         }
     }, [model, place]);
 
-    geometry.current = { ...geometry.current, model, spotOf, boxOf, byId, place, all, steers, entries, collapsed, isCollapsed, routes, connecting, tool, talking, selected, picked };
+    geometry.current = { ...geometry.current, model, spotOf, boxOf, byId, place, all, steers, entries, collapsed, isCollapsed, routes, connecting, tool, talking, selected, picked, sectorsAll };
 
     // ─── Changes to the grid, each with its Undo ───
     /** Send changes to the server, showing them here at once; a failure says so, and the server's places come back. */
@@ -924,8 +978,8 @@ function GridPage({ close, place: wanted, focus }) {
         return taken.some((box) => overlapping(want, box)) ? spotNear(want, taken) : { x: want.x, y: want.y };
     };
     /** A new session on this grid, its card where the finger was held (or in the middle): with its first message, as the person's. */
-    const startAt = async (point, { message, title, cwd }) => {
-        const answer = await call("start", { place, ...placeFor(point), message, title, cwd });
+    const startAt = async (point, { message, title, cwd, sector }) => {
+        const answer = await call("start", { place, ...placeFor(point), message, title, cwd, ...(sector === undefined ? {} : { sector }) });
 
         if (answer !== undefined) {
             setDialog(null);
@@ -1082,8 +1136,149 @@ function GridPage({ close, place: wanted, focus }) {
             goTo(card);
         }
     };
+    // ─── Sectors, cells, guardrails, Freeze and Kill (PP-723) ───
+    /** The sector of this grid a session is in, as `[id, sector]`, if any. */
+    const sectorOf = (session) => Object.entries(geometry.current.sectorsAll).find(([, sector]) => sector.place === geometry.current.place && sector.members.includes(session));
+    /** The sectors of this grid, as `[id, sector]`. */
+    const sectorsHere = () => Object.entries(geometry.current.sectorsAll).filter(([, sector]) => sector.place === geometry.current.place);
+    const makeSector = async (cards, request) => {
+        const answer = await call("sector", { place: geometry.current.place, action: "make", cards, ...request });
+
+        if (answer !== undefined) {
+            setDialog(null);
+            setPicked(null);
+            setToast({ text: t("Made the sector {name}"), titles: { name: request.name } });
+        }
+    };
+    const moveSector = async (id, cards, out) => {
+        const answer = await call("sector", { place: geometry.current.place, action: out ? "out" : "move", sector: id, cards });
+
+        if (answer !== undefined) {
+            setPicked(null);
+            setToast({ text: out ? tn(cards.length, "Took {n} session out of the sector", "Took {n} sessions out of the sector") : tn(cards.length, "Moved {n} session into the sector: it works in its folder", "Moved {n} sessions into the sector: they work in its folder") });
+        }
+    };
+    const closeSector = (id) => {
+        const sector = geometry.current.sectorsAll[id];
+
+        ask({
+            title: t("Close the sector {name}?", { name: sector?.name ?? "" }),
+            yes: t("Close"),
+            items: [],
+            note:
+                sector?.kind === "worktree"
+                    ? t("Its worktree's folder goes; its branch {branch} stays, with what was committed on it. Its sessions work in the project's folder again. One with uncommitted changes is not closed.", { branch: sector.branch })
+                    : t("Its sessions stay in the project's folder."),
+            run: async () => {
+                if ((await call("sector", { place: geometry.current.place, action: "close", sector: id })) !== undefined) {
+                    setDialog(null);
+                    setToast({ text: t("Closed the sector {name}"), titles: { name: sector?.name ?? "" } });
+                }
+            },
+        });
+    };
+    /** A sector's menu, at its label: a new session in it, the selected card into it, close it. */
+    const [onSectorMenu] = useState(() => (id, button) => {
+        const sector = geometry.current.sectorsAll[id];
+        const chosen = geometry.current.selected;
+        const may = geometry.current.steers;
+        const frame = geometry.current.model.sectors.find((each) => each.id === id);
+        // A new one stands by its sessions, inside the frame's foot (or beside, where that is taken).
+        const point = frame === undefined ? pointOf() : { x: frame.x + frame.w / 2, y: frame.y + frame.h - CARD.h / 2 };
+
+        geometry.current.popupAt(button, sector?.name ?? t("Sector"), [
+            ...(may ? [{ label: t("New session in it…"), small: sector?.folder, part: "grid-sector-start", run: () => setDialog({ kind: "new", point, sector: id, folder: sector?.folder }) }] : []),
+            ...(may && chosen?.startsWith("s") && !sector?.members.includes(Number(chosen.slice(1)))
+                ? [{ label: t("Move {title} into it", { title: titleOfId(chosen.slice(1)) }), part: "grid-sector-move", run: () => void moveSector(id, [chosen], false) }]
+                : []),
+            ...(may ? [{ label: t("Close the sector"), small: sector?.kind === "worktree" ? t("its branch stays") : undefined, part: "grid-sector-close", danger: true, run: () => closeSector(id) }] : []),
+        ]);
+    });
+    const makeCell = async (cards, request) => {
+        const answer = await call("cell", { place: geometry.current.place, action: "make", cards, ...request });
+
+        if (answer !== undefined) {
+            setDialog(null);
+            setPicked(null);
+            setToast({ text: tn(cards.length, "Made a cell of {n} session", "Made a cell of {n} sessions") });
+        }
+    };
+    const tellCell = async (id, text, done) => {
+        const answer = await call("cell", { action: "tell", id, text, key: crypto.getRandomValues(new Uint32Array(4)).join("-") });
+
+        if (answer !== undefined) {
+            done();
+            setDialog(null);
+            setToast({ text: tn(answer.told.length, "Told {n} session", "Told {n} sessions") });
+        }
+    };
+    const [onTell] = useState(() => (id) => (setMenu(null), setDialog({ kind: "tell", id })));
+    const setGuard = (asked) => {
+        const here = geometry.current.place;
+
+        setView((was) => (was === null ? was : { ...was, settings: { ...was.settings, [here]: { ...was.settings?.[here], guard: { ...was.settings?.[here]?.guard, ...asked } } } }));
+        void call("guard", { place: here, ...asked });
+    };
+    /** Behind "N running": the sheet with Freeze and the kill switch, with what the kill switch ends named (read now). */
+    const openRunning = () => {
+        const here = geometry.current.place;
+
+        setMenu(null);
+        setPopup(null);
+        setDialog({ kind: "running", loading: true, items: [] });
+        pocket.api(`kill?place=${encodeURIComponent(here)}`).then(
+            (answer) => setDialog((was) => (was?.kind === "running" ? { ...was, loading: false, items: answer.items } : was)),
+            (error) => (setDialog(null), failed(error)),
+        );
+    };
+    const freeze = async (frozen) => {
+        const here = geometry.current.place;
+        const answer = await call("freeze", { place: here, frozen });
+
+        if (answer !== undefined) {
+            setDialog(null);
+            setView((was) => (was === null ? was : { ...was, settings: answer.settings }));
+            setToast(
+                frozen
+                    ? { text: t("Froze the grid: no new run starts; what runs finishes"), undo: () => (setToast(null), void freeze(false)) }
+                    : { text: answer.released > 0 ? tn(answer.released, "Unfroze the grid: {n} held message went", "Unfroze the grid: {n} held messages went") : t("Unfroze the grid") },
+            );
+        }
+    };
+    const killGrid = async (processes) => {
+        const answer = await call("kill", { place: geometry.current.place, processes });
+
+        if (answer !== undefined) {
+            setDialog(null);
+            setToast({ text: tn(answer.stopped, "Stopped {n} run; the grid stays frozen", "Stopped {n} runs; the grid stays frozen"), action: { label: t("Unfreeze"), run: () => (setToast(null), void freeze(false)) } });
+        }
+    };
+    /** What can be done with the picked cards, at the pick bar's ⋯: a cell of them, a sector of them, into a sector. */
+    const pickedMore = (button) => {
+        const ids = [...(geometry.current.picked ?? [])].filter((id) => byId.has(id) && id.startsWith("s"));
+
+        geometry.current.popupAt(button, t("Picked cards"), [
+            ...(ids.length >= 2 ? [{ label: t("Make a cell of them…"), small: t("one goal, one lead"), part: "grid-pick-cell", run: () => setDialog({ kind: "cell", cards: ids }) }] : []),
+            ...(ids.length >= 1 ? [{ label: t("Make a sector of them…"), small: t("a worktree of their own"), part: "grid-pick-sector", run: () => setDialog({ kind: "sector", cards: ids }) }] : []),
+            ...(ids.length >= 1 ? sectorsHere().map(([id, sector]) => ({ label: t("Into the sector {name}", { name: sector.name }), part: `grid-pick-into-${id}`, run: () => void moveSector(id, ids, false) })) : []),
+        ]);
+    };
+
     /** What can be done with a card, for its menu. */
     const itemsOf = (card) => {
+        // A cell of sessions (PP-723): tell everyone, open its lead, break it up.
+        if (card.startsWith("g")) {
+            const group = model.groups.find((each) => each.id === card);
+
+            return group === undefined
+                ? []
+                : [
+                      ...(steers ? [{ label: t("Tell everyone…"), small: t("one message to each"), part: "grid-group-tell-menu", run: () => onTell(card) }] : []),
+                      { label: t("Open {title}", { title: titleOfId(group.lead) }), small: t("its lead"), part: "grid-open", run: () => (setMenu(null), pocket.openConversation(group.lead)) },
+                      ...(steers ? [{ label: t("Break up the cell"), small: t("its sessions show as cards again"), part: "grid-group-close", run: () => (setMenu(null), void call("cell", { action: "close", id: card })) }] : []),
+                  ];
+        }
+
         // A session's subagents' cell (PP-712): its lead, a new subagent, fold them behind it.
         if (card.startsWith("c")) {
             const lead = Number(card.slice(1));
@@ -1172,6 +1367,20 @@ function GridPage({ close, place: wanted, focus }) {
             return [...items, { label: t("Make a session of it"), small: t("with its whole history"), part: "grid-fork", run: () => (setMenu(null), void forkCard(card)) }];
         }
 
+        // PP-723: its sector, and its cell.
+        const inSector = sectorOf(entry.id);
+        const sectoring = [
+            ...(inSector === undefined
+                ? [
+                      { label: t("Make a sector with it…"), small: t("a worktree of its own"), part: "grid-sector-new-open", run: () => (setMenu(null), setDialog({ kind: "sector", cards: [card] })) },
+                      ...sectorsHere().map(([id, sector]) => ({ label: t("Into the sector {name}", { name: sector.name }), small: t("it works in its folder"), part: `grid-sector-into-${id}`, run: () => (setMenu(null), void moveSector(id, [card], false)) })),
+                  ]
+                : [{ label: t("Out of the sector {name}", { name: inSector[1].name }), small: t("back to the project's folder"), part: "grid-sector-out", run: () => (setMenu(null), void moveSector(inSector[0], [card], true)) }]),
+            ...(found.group === undefined
+                ? []
+                : [{ label: t("Out of the cell"), part: "grid-group-leave", run: () => (setMenu(null), void call("cell", { action: "edit", id: found.group, remove: [card] })) }]),
+        ];
+
         return [
             ...items,
             { label: t("Send a message…"), part: "grid-send-open", run: () => (setMenu(null), setDialog({ kind: "send", id: entry.id })) },
@@ -1180,6 +1389,7 @@ function GridPage({ close, place: wanted, focus }) {
             { label: t("Fork"), small: t("a new session with its history"), part: "grid-fork", run: () => (setMenu(null), void forkCard(card)) },
             ...(working ? [{ label: t("Stop"), part: "grid-stop", danger: true, run: () => stopSession(entry.id) }] : []),
             ...looks,
+            ...sectoring,
             ...hiding,
             { label: t("Archive"), part: "grid-archive", danger: true, run: () => archiveSession(entry.id) },
             { label: t("Take off the grid"), small: t("the session stays as it is"), part: "grid-remove", run: () => askRemove(card) },
@@ -1393,7 +1603,9 @@ function GridPage({ close, place: wanted, focus }) {
     const boxes = (every = false) => {
         const { model: now, boxOf: box } = geometry.current;
 
-        return (every ? [...now.allCards, ...now.allCells] : [...now.cards, ...now.cells]).flatMap((card) => (box(card.id) === undefined ? [] : [box(card.id)]));
+        return (every ? [...now.allCards.filter((card) => !now.grouped.has(card.entry.id)), ...now.allCells, ...now.groups] : [...now.cards, ...now.cells, ...now.groups]).flatMap((card) =>
+            box(card.id) === undefined ? [] : [box(card.id)],
+        );
     };
     const fitTo = (list) => flyTo(fitted(list, size.current, room(), 1));
     const fit = () => fitTo(boxes());
@@ -1457,9 +1669,11 @@ function GridPage({ close, place: wanted, focus }) {
             return was.node;
         }
 
-        const node = props.cell
-            ? html`<${CellCard} key=${props.id} ...${props} rows=${props.rows} />`
-            : html`<${AgentCard} key=${props.id} ...${props} fold=${props.folds} badges=${props.badges} />`;
+        const node = props.group
+            ? html`<${GroupCard} key=${props.id} ...${props} rows=${props.rows} />`
+            : props.cell
+              ? html`<${CellCard} key=${props.id} ...${props} rows=${props.rows} />`
+              : html`<${AgentCard} key=${props.id} ...${props} fold=${props.folds} badges=${props.badges} />`;
 
         cards.current.set(props.id, { props, node });
 
@@ -1925,7 +2139,7 @@ function GridPage({ close, place: wanted, focus }) {
             // its rows, a link in its conversation.
             if (
                 event.target.closest?.(
-                    ".grid-tools, .grid-toolbar, .grid-top, .grid-panel, .grid-find, .grid-menu, .grid-toast, .grid-welcome, .grid-card-more, .grid-head-button, .grid-head-fold, .grid-linked, .grid-card-left, .grid-fold, .grid-answer, .grid-note-edit, .grid-line-label, .grid-connect, .grid-card-composer, .grid-cell-row, .grid-cell-foot, .grid-talk a, .grid-talk button",
+                    ".grid-tools, .grid-toolbar, .grid-top, .grid-panel, .grid-find, .grid-menu, .grid-toast, .grid-welcome, .grid-card-more, .grid-head-button, .grid-head-fold, .grid-linked, .grid-card-left, .grid-fold, .grid-answer, .grid-note-edit, .grid-line-label, .grid-sector-label, .grid-connect, .grid-card-composer, .grid-cell-row, .grid-cell-foot, .grid-talk a, .grid-talk button",
                 )
             ) {
                 return;
@@ -1988,7 +2202,7 @@ function GridPage({ close, place: wanted, focus }) {
         const lost = (event) => event.target === element && cancel(event);
         // A mouse's right button on the empty grid asks what to make there, as a held finger does.
         const context = (event) => {
-            if (event.target.closest?.("[data-card], .grid-tools, .grid-top, .grid-panel, .grid-find, .grid-menu, .grid-toast, .grid-welcome, .grid-line-label") || !geometry.current.steers) {
+            if (event.target.closest?.("[data-card], .grid-tools, .grid-top, .grid-panel, .grid-find, .grid-menu, .grid-toast, .grid-welcome, .grid-line-label, .grid-sector-label") || !geometry.current.steers) {
                 return;
             }
 
@@ -2232,6 +2446,39 @@ function GridPage({ close, place: wanted, focus }) {
             done: model.dim && finished(mood),
         };
     });
+    // A cell of sessions (PP-723): a row for each of its sessions, the first `CELL_ROWS`, the rest counted; the lead first.
+    const groupsShown = model.groups.map((group) => {
+        const members = group.members.toSorted((a, b) => Number(b.id === group.lead) - Number(a.id === group.lead));
+        const moodsOf = members.map((entry) => moodOf(entry, { unseen: pocket.unseen(entry.id), linkedWork: model.linked.has(entry.id) }));
+        const rows = members.slice(0, CELL_ROWS).map((entry, index) => {
+            const mood = moodsOf[index];
+            const face = faceFor(entry, { mood, lines: lastLines, parent: undefined });
+            const time = timeOf(entry, now);
+
+            return { card: sessionCard(entry.id), title: entry.title, mood, label: face.label, model: face.model, task: time.step ?? face.last ?? "", time: time.time, stuck: time.stuck, lead: entry.id === group.lead };
+        });
+
+        for (const mood of moodsOf) {
+            if (mood === "calls" || mood === "works") {
+                counts[mood] += 1;
+            }
+        }
+
+        const mood = ["calls", "works", "hurt", "glad", "waits", "awake"].find((each) => moodsOf.includes(each)) ?? "asleep";
+
+        return {
+            id: group.id,
+            goal: group.goal,
+            leadTitle: titleOfId(group.lead),
+            spot: spotOf(group.id),
+            mood,
+            label: moodWords(mood, false),
+            pill: pillWords(mood, false),
+            rows,
+            more: Math.max(0, members.length - CELL_ROWS),
+            done: model.dim && finished(mood),
+        };
+    });
     // The hidden cards (PP-718), for their chip and its list: whether one needs the person (it asks, or failed), it or its subagents.
     const hiddenShown = model.hiddenCards.map((card) => {
         const mood = moodOf(card.entry, { unseen: pocket.unseen(card.entry.id), linkedWork: model.linked.has(card.entry.id) });
@@ -2241,12 +2488,12 @@ function GridPage({ close, place: wanted, focus }) {
     });
     const hiddenNeeds = hiddenShown.filter((card) => card.needs).length;
     const noteBoxes = model.noteIds.flatMap((id) => (boxOf(id) === undefined ? [] : [boxOf(id)]));
-    const moods = new Map([...shown, ...cellsShown].map((card) => [card.id, card.mood]));
-    const stepsBack = new Set([...shown, ...cellsShown].filter((card) => card.done).map((card) => card.id));
+    const moods = new Map([...shown, ...cellsShown, ...groupsShown].map((card) => [card.id, card.mood]));
+    const stepsBack = new Set([...shown, ...cellsShown, ...groupsShown].filter((card) => card.done).map((card) => card.id));
 
     geometry.current.moods = moods;
 
-    const allBoxes = [...shown, ...cellsShown].filter((card) => card.spot !== undefined).map((card) => ({ ...boxOf(card.id), mood: card.mood }));
+    const allBoxes = [...shown, ...cellsShown, ...groupsShown].filter((card) => card.spot !== undefined).map((card) => ({ ...boxOf(card.id), mood: card.mood }));
     // A line with work on it (either end at work, waiting on the other, or calling for you) is lit, and flows. Each turns
     // where it passes no other card, when it can.
     const obstacles = [...allBoxes, ...noteBoxes];
@@ -2282,7 +2529,16 @@ function GridPage({ close, place: wanted, focus }) {
         choices.push({ value: place, label: place === LOOSE ? t("No board") : t("Board {name}", { name: boardOf(place) }), detail: tn(0, "{n} session", "{n} sessions") });
     }
 
-    const menuTitle = menu === null ? undefined : menu.id.startsWith("n") ? (notes[menu.id]?.title ?? "") : menu.id.startsWith("c") ? t("Subagents") : byId.get(menu.id)?.entry.title;
+    const menuTitle =
+        menu === null
+            ? undefined
+            : menu.id.startsWith("n")
+              ? (notes[menu.id]?.title ?? "")
+              : menu.id.startsWith("c")
+                ? t("Subagents")
+                : menu.id.startsWith("g")
+                  ? t("Cell")
+                  : byId.get(menu.id)?.entry.title;
     // The line being drawn from a card's dot, to the finger (PP-712).
     const drawn = drawing === null || boxOf(drawing.from) === undefined ? null : pathOf([portOf(boxOf(drawing.from), drawing.side), drawing.to]);
     const openLine = dialog?.kind === "line" ? routes.lines.find((each) => each.id === dialog.line) : undefined;
@@ -2317,6 +2573,7 @@ function GridPage({ close, place: wanted, focus }) {
         >
             <div class="grid-dots" ref=${dots} aria-hidden="true"></div>
             <div class="grid-world" ref=${world}>
+                ${model.sectors.map((frame) => html`<${SectorFrame} key=${frame.id} frame=${frame} onMenu=${onSectorMenu} />`)}
                 <svg class="grid-lines" aria-hidden="true">
                     ${lines.map((line) => html`<path key=${line.id} data-line=${line.id} class=${`grid-line ${line.kind} ${line.live ? "live" : ""} ${line.faded ? "faded" : ""} ${line.dim ? "dim" : ""}`} d=${line.d} />`)}
                     ${lines.map((line) => line.ends.map((end, index) => html`<circle key=${`${line.id}-${index}`} class=${`grid-line-end ${line.live ? "live" : ""} ${line.faded ? "faded" : ""} ${line.dim ? "dim" : ""}`} cx=${end.x} cy=${end.y} r="5" />`))}
@@ -2421,6 +2678,33 @@ function GridPage({ close, place: wanted, focus }) {
                         onFold,
                     });
                 })}
+                ${groupsShown.map((group) => {
+                    const size = model.sizeOf(group.id);
+
+                    return cardNode({
+                        group: true,
+                        id: group.id,
+                        goal: group.goal,
+                        leadTitle: group.leadTitle,
+                        x: group.spot?.x ?? 0,
+                        y: group.spot?.y ?? 0,
+                        w: size.w,
+                        h: size.h,
+                        mood: group.mood,
+                        label: group.label,
+                        pill: group.pill,
+                        rows: group.rows,
+                        rowsKey: JSON.stringify(group.rows),
+                        more: group.more,
+                        selected: selected === group.id,
+                        lifted: drag?.card === group.id,
+                        finished: group.done,
+                        steers,
+                        onRow: onMore,
+                        onMore,
+                        onTell,
+                    });
+                })}
                 ${model.noteIds.map((id) => {
                     const spot = spotOf(id);
 
@@ -2455,6 +2739,7 @@ function GridPage({ close, place: wanted, focus }) {
             ${
                 view !== null &&
                 shown.length === 0 &&
+                groupsShown.length === 0 &&
                 model.noteIds.length === 0 &&
                 hiddenShown.length === 0 &&
                 html`<${Welcome}
@@ -2466,7 +2751,7 @@ function GridPage({ close, place: wanted, focus }) {
                 />`
             }
             ${
-                (shown.length > 0 || hiddenShown.length > 0) &&
+                (shown.length > 0 || groupsShown.length > 0 || hiddenShown.length > 0) &&
                 html`<div class="grid-top" data-part="grid-top">
                     ${
                         counts.calls > 0 &&
@@ -2475,10 +2760,15 @@ function GridPage({ close, place: wanted, focus }) {
                         </button>`
                     }
                     ${
-                        counts.works > 0 &&
-                        html`<button class="grid-chip works" data-part="grid-running" title=${t("Running now")} onClick=${() => pocket.showRunning()}>
-                            ${t("{n} running", { n: counts.works })}
-                        </button>`
+                        // PP-723: behind it, Freeze and the kill switch; frozen, the chip says so.
+                        gridSettings[place]?.frozen !== undefined
+                            ? html`<button class="grid-chip calls" data-part="grid-frozen" aria-haspopup="dialog" title=${t("Frozen: no new run starts on this grid")} onClick=${openRunning}>
+                                  ${counts.works > 0 ? t("Frozen · {n} running", { n: counts.works }) : t("Frozen")}
+                              </button>`
+                            : counts.works > 0 &&
+                              html`<button class="grid-chip works" data-part="grid-running" aria-haspopup="dialog" title=${t("Freeze or stop the grid")} onClick=${openRunning}>
+                                  ${t("{n} running", { n: counts.works })}
+                              </button>`
                     }
                     ${
                         held.length > 0 &&
@@ -2536,6 +2826,7 @@ function GridPage({ close, place: wanted, focus }) {
                         hideCards(ids, true);
                     }}
                     onTakeOff=${() => takeOffPicked([...picked].filter((id) => byId.has(id)))}
+                    onMore=${steers ? pickedMore : undefined}
                     onDone=${() => setPicked(null)}
                 />`
             }
@@ -2549,7 +2840,54 @@ function GridPage({ close, place: wanted, focus }) {
                     onClose=${() => setPressMenu(null)}
                 />`
             }
-            ${dialog?.kind === "new" && html`<${NewSession} busy=${busy} onStart=${(request) => void startAt(dialog.point, request)} onClose=${() => setDialog(null)} />`}
+            ${
+                dialog?.kind === "new" &&
+                html`<${NewSession}
+                    busy=${busy}
+                    folder=${dialog.folder}
+                    onStart=${(request) => void startAt(dialog.point, { ...request, ...(dialog.sector === undefined ? {} : { sector: dialog.sector }) })}
+                    onClose=${() => setDialog(null)}
+                />`
+            }
+            ${
+                dialog?.kind === "sector" &&
+                html`<${SectorDialog} count=${dialog.cards.length} busy=${busy} onMake=${(request) => void makeSector(dialog.cards, request)} onClose=${() => setDialog(null)} />`
+            }
+            ${
+                dialog?.kind === "cell" &&
+                html`<${CellDialog}
+                    members=${dialog.cards.map((card) => ({ card, title: titleOfId(card.slice(1)) }))}
+                    busy=${busy}
+                    onMake=${(request) => void makeCell(dialog.cards, request)}
+                    onClose=${() => setDialog(null)}
+                />`
+            }
+            ${
+                dialog?.kind === "tell" &&
+                html`<${SendDialog}
+                    title=${t("Cell")}
+                    heading=${t("Tell everyone in the cell")}
+                    placeholder=${t("One message to each of its sessions, as your own words")}
+                    sending=${busy}
+                    onSend=${(text, done) => void tellCell(dialog.id, text, done)}
+                    onClose=${() => setDialog(null)}
+                />`
+            }
+            ${dialog?.kind === "guard" && html`<${GuardSheet} guard=${gridSettings[place]?.guard ?? {}} steers=${steers} onSet=${setGuard} onClose=${() => setDialog(null)} />`}
+            ${
+                dialog?.kind === "running" &&
+                html`<${RunningSheet}
+                    frozen=${gridSettings[place]?.frozen !== undefined}
+                    items=${dialog.items}
+                    loading=${dialog.loading}
+                    busy=${busy}
+                    steers=${steers}
+                    onFreeze=${(frozen) => void freeze(frozen)}
+                    onKill=${(processes) => void killGrid(processes)}
+                    onRunning=${() => (setDialog(null), pocket.showRunning())}
+                    onClose=${() => setDialog(null)}
+                />`
+            }
             ${
                 dialog?.kind === "send" &&
                 html`<${SendDialog} title=${titleOfId(dialog.id)} sending=${busy} onSend=${(text, done) => void sendTo(dialog.id, text, done)} onClose=${() => setDialog(null)} />`
@@ -2684,6 +3022,15 @@ function GridPage({ close, place: wanted, focus }) {
                             { label: t("Dim finished cards"), small: t("on this grid"), checked: model.dim, part: "grid-dim-setting", run: () => setDim(!model.dim) },
                             // PP-718: hidden cards seen faded, on this device; sessions made from a card joining this grid by themselves.
                             { label: t("Show hidden cards"), small: t("faded"), checked: showHidden, part: "grid-show-hidden", run: () => setShowHidden(!showHidden) },
+                            // PP-723: the grid's guardrails, Freeze and the kill switch, its sectors.
+                            { label: t("Guardrails…"), small: t("what its sessions may do"), part: "grid-guard-open", run: () => setDialog({ kind: "guard" }) },
+                            ...(steers ? [{ label: gridSettings[place]?.frozen === undefined ? t("Freeze or stop…") : t("Unfreeze or stop…"), small: t("Freeze, the kill switch"), part: "grid-running-open", run: openRunning }] : []),
+                            ...sectorsHere().map(([id, sector]) => ({
+                                label: t("Sector {name}…", { name: sector.name }),
+                                small: sector.kind === "worktree" ? sector.branch : t("project folder"),
+                                part: `grid-sector-${id}`,
+                                run: () => onSectorMenu(id, stage.current.querySelector('[data-part="grid-tool-more"]')),
+                            })),
                             ...(steers
                                 ? [
                                       {

@@ -399,7 +399,8 @@ export function processesHost(app: PocketApp): ProcessesHost {
     return {
         async list(source, all) {
             const person = app.sessionFeed.person(source);
-            const root = Number(app.rootOf(source));
+            // A person (PP-723: the Grid's Kill, for whoever pressed) has no session of their own: `all` only.
+            const root = typeof source === "object" ? undefined : Number(app.rootOf(source as ConversationId));
 
             await app.background.lookAll();
             const processes: LeftProcessView[] = [];

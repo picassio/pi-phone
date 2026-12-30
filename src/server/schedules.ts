@@ -40,6 +40,7 @@ import { describe, HttpError } from "./errors.ts";
 import { FROM_PREFIX } from "./entry-format.ts";
 import { snippet } from "./projection.ts";
 import { ownRequest, requestFor } from "./requests.ts";
+import { FROZEN_RETRY_MS } from "./session-freeze.ts";
 import { afterStops } from "./stop-gate.ts";
 import { nextRepeat, outsideWindow, parseWhen } from "./when.ts";
 
@@ -224,6 +225,12 @@ export class Schedules {
 
                 return { status: "running", checkpoint: { phase: "wait" } } as const;
             }, context);
+        }
+
+        // A frozen session (PP-723, `session-freeze.ts`) starts no run: the message waits, and looks again a little later
+        // (a durable sleep: a restart keeps it); its time stays as it was.
+        if (this.#app.freeze.isFrozen(conversationId)) {
+            return runtime.sleepUntil(runtime.now() + FROZEN_RETRY_MS, { phase: "send" }, context);
         }
 
         const requestId = sendingRequest(schedule, schedule.runs);

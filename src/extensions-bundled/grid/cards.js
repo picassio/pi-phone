@@ -499,6 +499,73 @@ export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
     }
 
     /**
+     * Sessions given one goal as one card (PP-723, Kurowire's cells): the goal, how many and who leads them, a row for each
+     * (Kuro, title, model, what it does, its state and time; a press opens its menu; the lead marked), and Tell everyone.
+     */
+    function GroupCard({ id, goal, leadTitle, x, y, w, h, mood, label, pill, rows, more, selected, lifted, finished, steers, onRow, onMore, onTell }) {
+        countWork("card");
+        const count = rows.length + more;
+
+        return html`<div
+            class=${`grid-card grid-cell grid-group ${lifted ? "lifted" : ""} ${selected ? "selected" : ""} ${finished ? "finished" : ""}`}
+            data-card=${id}
+            data-mood=${mood}
+            style=${`transform:translate(${x}px,${y}px);width:${w}px;height:${h}px`}
+            role="group"
+            aria-label=${tn(count, "Cell of {n} session, {state}", "Cell of {n} sessions, {state}", { state: label })}
+        >
+            <div class="grid-card-near">
+                <header class="grid-card-head large" data-grip="">
+                    <span class="grid-cell-mark"><${Glyph} name="cell" size=${20} /></span>
+                    <div class="grid-card-who">
+                        <strong class="grid-card-title">${t("Cell")}</strong>
+                        <span class="grid-card-where">${tn(count, "{n} session · led by {lead}", "{n} sessions · led by {lead}", { lead: leadTitle })}</span>
+                    </div>
+                    <span class="grid-pill" data-mood=${mood} title=${label}>${pill}</span>
+                    <${HeadButton} part="grid-card-more" label=${t("{title}: what can be done", { title: t("Cell") })} onClick=${(event) => onMore(id, event.currentTarget)}><${Glyph} name="more" size=${16} /></${HeadButton}>
+                </header>
+                <p class="grid-cell-goal" data-part="grid-group-goal" title=${goal}>${goal}</p>
+                <ul class="grid-cell-rows">
+                    ${rows.map(
+                        (row) => html`<li key=${row.card}>
+                            <button class="grid-cell-row" data-member=${row.card} data-part="grid-group-row" aria-label=${`${row.title}, ${row.label}`} onClick=${(event) => onRow(row.card, event.currentTarget)}>
+                                <${Kuro} mood=${row.mood} />
+                                <span class="grid-cell-who">
+                                    <span class="grid-cell-name"><strong>${row.title}</strong>${row.lead && html`<span class="grid-badge">${t("Lead")}</span>`}${row.model && html`<span class="grid-badge">${row.model}</span>`}</span>
+                                    <span class="grid-cell-task" title=${row.task || undefined}>${row.task || t("No task yet")}</span>
+                                </span>
+                                <span class="grid-cell-state" data-mood=${row.mood} title=${row.label}>
+                                    <span class="grid-cell-dot"></span>
+                                    <span class=${`grid-card-time ${row.stuck ? "stuck" : ""}`}>${row.time}</span>
+                                </span>
+                            </button>
+                        </li>`,
+                    )}
+                </ul>
+                ${more > 0 && html`<p class="grid-cell-more">${tn(more, "and {n} more", "and {n} more")}</p>`}
+                <footer class="grid-cell-foot">
+                    ${steers && html`<button class="button small" data-part="grid-group-tell" onClick=${() => onTell(id)}><${Icon} name="chat" size=${16} /><span>${t("Tell everyone")}</span></button>`}
+                </footer>
+            </div>
+            <div class="grid-card-glance" aria-hidden="true">
+                <div class="grid-card-head compact">
+                    <span class="grid-cell-mark"><${Glyph} name="cell" size=${20} /></span>
+                    <div class="grid-card-who">
+                        <strong class="grid-card-title">${goal}</strong>
+                        <span class="grid-card-where">${tn(count, "{n} session · led by {lead}", "{n} sessions · led by {lead}", { lead: leadTitle })}</span>
+                    </div>
+                </div>
+                <div class="grid-card-state"><span class="grid-pill" data-mood=${mood}>${pill}</span></div>
+                <div class="grid-cell-faces">${rows.map((row) => html`<${Kuro} key=${row.card} mood=${row.mood} />`)}</div>
+            </div>
+            <div class="grid-card-far" aria-hidden="true">
+                <span class="grid-cell-mark"><${Glyph} name="cell" size=${28} /></span>
+                <strong>${tn(count, "Cell of {n}", "Cell of {n}")}</strong>
+            </div>
+        </div>`;
+    }
+
+    /**
      * The toolbar at the foot of the grid (Kurowire's): select or pan, + Agent (a new session in the middle of the view)
      * with its menu, a note, a line from the selected card, tidy up, and more.
      */
@@ -529,5 +596,5 @@ export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
         </div>`;
     }
 
-    return { AgentCard, CellCard, Toolbar, Glyph };
+    return { AgentCard, CellCard, GroupCard, Toolbar, Glyph };
 }

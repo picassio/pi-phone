@@ -2571,3 +2571,124 @@
 .grid-pick-count {
     font-variant-numeric: tabular-nums;
 }
+
+/*
+ * A sector (PP-723): a frame behind its sessions' cards, its name and branch at its top left; still, no motion. Its label
+ * is the only part that takes a press: the frame lets presses through to the grid and its cards.
+ */
+.grid-sector {
+    position: absolute;
+    left: 0;
+    top: 0;
+    box-sizing: border-box;
+    border: 1.5px dashed color-mix(in srgb, var(--accent) 56%, transparent);
+    border-radius: var(--r-card);
+    background: color-mix(in srgb, var(--accent) 5%, transparent);
+    pointer-events: none;
+}
+
+.grid-sector[data-kind="core"] {
+    border-style: solid;
+    border-color: var(--hair-2);
+    background: color-mix(in srgb, var(--body) 3%, transparent);
+}
+
+.grid-sector-label {
+    position: absolute;
+    left: 16px;
+    top: 8px;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    max-width: calc(100% - 32px);
+    min-height: 40px;
+    padding: 0 12px;
+    overflow: hidden;
+    border: 1px solid var(--hair-2);
+    border-radius: var(--r-tag);
+    background: var(--raised);
+    color: var(--text);
+    font-size: min(calc(var(--grid-unzoom) * 14px), 40px);
+    white-space: nowrap;
+    cursor: pointer;
+    pointer-events: auto;
+}
+
+.grid-sector-label span {
+    overflow: hidden;
+    color: var(--muted);
+    text-overflow: ellipsis;
+}
+
+.grid-sector-label:focus-visible {
+    box-shadow: 0 0 0 2px var(--focus-ring);
+}
+
+/* A cell of sessions given one goal (PP-723): a subagents' cell's look, its goal over its rows. */
+.grid-group .grid-cell-goal {
+    -webkit-line-clamp: 3;
+}
+
+.grid-group .grid-cell-foot .button {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 40px;
+}
+
+/* The guardrails' sheet and the one behind "N running" are taller than a phone: they scroll. */
+.grid-dialog[data-part="grid-guard"],
+.grid-dialog[data-part="grid-running-sheet"] {
+    overflow-y: auto;
+}
+
+.grid-dialog .grid-panel-title small {
+    display: block;
+    overflow: hidden;
+    color: var(--muted);
+    font-size: 12px;
+    white-space: normal;
+}
+
+.grid-dialog .grid-panel-row .grid-panel-title {
+    white-space: normal;
+}
+
+.grid-panel-row .grid-guard-limit {
+    flex: none;
+    box-sizing: border-box;
+    width: 96px;
+    height: 40px;
+    padding: 0 12px;
+    border: 1px solid var(--hair-2);
+    border-radius: var(--r-row);
+    background: var(--card);
+    color: var(--text);
+    font: inherit;
+}
+
+.grid-guard-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+    color: var(--text);
+}
+
+.grid-guard-table th,
+.grid-guard-table td {
+    padding: 8px 4px;
+    border-top: 1px solid var(--hair);
+    text-align: left;
+    vertical-align: top;
+}
+
+.grid-guard-table th {
+    color: var(--muted);
+    font-weight: 600;
+}
+
+.grid-dialog .grid-panel-foot .button {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+}
