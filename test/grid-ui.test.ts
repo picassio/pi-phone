@@ -708,7 +708,8 @@ test("the main card stands out at 100 % and 15 %; finished cards step back; far 
         await page.input([{ type: "key", key: "-" }]);
     }
 
-    await see(`return JSON.stringify(document.querySelector(".grid-stage").hasAttribute("data-far"))`, "far out");
+    // Every press drawn (a slow machine paints the last ones a frame or two later): at the least zoom, far out.
+    await see(`return JSON.stringify(document.querySelector(".grid-zoom-words").textContent === "15%" && document.querySelector(".grid-stage").hasAttribute("data-far"))`, "far out at 15 %");
 
     const far = await inPage<{ badge: number; hubRef: number; ref: number; text: string; zoom: string }>(`
         const height = (selector) => document.querySelector(selector).getBoundingClientRect().height;
