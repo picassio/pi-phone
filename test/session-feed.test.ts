@@ -11,6 +11,7 @@ import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi
 import type { ConversationId } from "@earendil-works/pi-durable";
 import type { SessionEntry } from "../src/server/session-feed.ts";
 import { SessionsDoc, SubagentsDoc } from "../src/server/docs.ts";
+import { Projects } from "../src/server/projects.ts";
 
 const route: FauxResponseStep = (request) => {
     const all = JSON.stringify(request);
@@ -162,6 +163,49 @@ test("on created (PP-718): the sessions just made from another, once a beat, eac
         for (const stop of stops) {
             stop();
         }
+    }
+});
+
+/** A board's task run from `by` (task_run), its task session `task`: as `project-runs.ts` keeps it, the run's `reportTo`. */
+function ranFrom(task: ConversationId, by: ConversationId, key: string): void {
+    const boards = new Projects(app.dataDir, () => app.config.users.map((user) => ({ id: user.id, name: user.name, role: user.role })));
+    const me = owner(app);
+    const actor = { kind: "person" as const, person: { id: me.id, name: me.name, role: me.role } };
+
+    try {
+        boards.create(actor, { key, name: "Runs", folder: work });
+        const run = boards.queueRun(actor, boards.createTask(actor, key, { title: "A task" }).ref, String(by));
+
+        boards.setRun(run.id, { state: "done", conversationId: String(task), endedAt: Date.now() });
+    } finally {
+        boards.close();
+    }
+}
+
+test("a task session names the session that ran its task (PP-718, the run's reportTo), heard as made, and only for whom may see it", async () => {
+    const runner = await session("hello", "Runs tasks");
+    const mine: { id: number; ranBy?: number }[][] = [];
+    const stop = host().on(me(), "created", (made) => mine.push(made as never));
+
+    try {
+        const task = await session("hello", "FD-2 · a task");
+
+        // As a run does: its session first, then the session in the board (the change the session list hears).
+        ranFrom(task, runner, "RN");
+        await app.harness.commit(async (tx) => {
+            (await tx.doc(SessionsDoc)).items[String(task)]!.group = { id: "project:RN", title: "RN · Runs", role: "task" };
+        }, context);
+        await until(() => mine.flat().some((each) => each.id === Number(task) && each.ranBy === Number(runner)), "heard with the session that ran it");
+        assert.equal(host().list(me(), { scope: [Number(task)] })[0]?.ranBy, Number(runner));
+        assert.ok(host().relations(me()).links.some((link) => link.kind === "run" && link.from === Number(task) && link.to === Number(runner)));
+        assert.equal(host().list(me(), { scope: [Number(runner)] })[0]?.ranBy, undefined, "not the other way");
+
+        // A guest who may see the task session but not the one that ran it is not told of it.
+        const { user: guest } = app.config.addUser("Only the task", "guest", [String(task)]);
+
+        assert.equal(host().list({ person: guest.id }, {}).find((entry) => entry.id === Number(task))?.ranBy, undefined);
+    } finally {
+        stop();
     }
 });
 

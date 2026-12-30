@@ -10142,6 +10142,14 @@ export class PocketApp {
         }, context);
     }
 
+    /**
+     * The session each task session runs a task for (PP-718): the one that ran it with task_run and hears its reports
+     * (the run's `reportTo`), by session id. Read from the boards' runs, once for a whole session list.
+     */
+    taskRunReporters(): Map<number, number> {
+        return new Map([...this.#boardsStore().runReporters()].map(([session, reportTo]) => [Number(session), Number(reportTo)]));
+    }
+
     /** A session's board tasks in `states` (PP-473: what its self-compaction keeps). */
     boardTasksOf(conversationId: string, states: readonly TaskState[]): Task[] {
         return this.#boardsStore().tasksOfSession(conversationId, states);

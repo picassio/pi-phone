@@ -120,6 +120,12 @@
     stroke: var(--accent-line);
 }
 
+/* A task session to the session that ran its task and hears its reports (PP-718): the task's colour, dash and dot. */
+.grid-line.run {
+    stroke: var(--accent-line);
+    stroke-dasharray: 10 4 2 4;
+}
+
 .grid-line.started {
     stroke-dasharray: 2 4;
 }

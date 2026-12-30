@@ -7,6 +7,7 @@ import {
     applyOps,
     cardsOf,
     cellMood,
+    familyOf,
     cellsOf,
     checkOps,
     gridOf,
@@ -251,6 +252,38 @@ test("a card's linked sessions off its grid (PP-718): its board's, its forks and
     }, "oldest first; a fork it messaged is its fork; not the archived, nor the one on the grid, nor one its fork started, nor a message of long ago");
     assert.deepEqual(Object.fromEntries(linkedOff(linked, spots, "project:PP", [], now)), { 3: [{ id: 1, why: "lead", on: LOOSE }] }, "a task session's board main session");
     assert.equal(linkedOff(linked, {}, LOOSE, sends, now).size, 0, "nothing on the grid, nothing linked off it");
+});
+
+test("a task session and the session that ran its task (task_run, PP-718): a run line, one family, by it on the grid, +N both ways", () => {
+    const now = 1_000_000_000;
+    const ran: Entry[] = [
+        entry(1, { title: "Board main", board: board("lead") }),
+        entry(2, { title: "pi-phone dev" }),
+        entry(3, { title: "PP-712 · a task", board: board("task"), ranBy: 2 }),
+        entry(4, { title: "Run by the main", board: board("task"), ranBy: 1 }),
+    ];
+    const both: Spots = { loose: { s2: { x: 0, y: 0 }, s3: { x: 600, y: 0 } } };
+
+    assert.deepEqual(
+        linesOf(cardsOf(ran, membersOf(both.loose)), [], now).map((line) => `${line.kind} ${line.from}→${line.to}`),
+        ["run s3→s2"],
+        "the line the owner missed on #993's grid",
+    );
+    assert.equal(cardsOf(ran, new Set([2, 3])).find((card) => card.id === "s3")?.parent, "s2", "placed by the session that ran it");
+    assert.deepEqual(
+        linesOf(cardsOf(ran, new Set([1, 4])), [], now).map((line) => `${line.kind} ${line.from}→${line.to}`),
+        ["task s4→s1"],
+        "run by its board's main session: one line, the task's",
+    );
+    assert.deepEqual(familyOf(ran, 2), [3], "the task session it ran");
+    assert.deepEqual(familyOf(ran, 3), [1, 2], "its board's main session and the session that ran it");
+    assert.deepEqual(Object.fromEntries(linkedOff(ran, { loose: { s2: { x: 0, y: 0 } } }, LOOSE, [], now)), { 2: [{ id: 3, why: "ran", on: null }] });
+    assert.deepEqual(Object.fromEntries(linkedOff(ran, { loose: { s3: { x: 0, y: 0 } } }, LOOSE, [], now)), {
+        3: [
+            { id: 1, why: "lead", on: null },
+            { id: 2, why: "runner", on: null },
+        ],
+    });
 });
 
 test("hidden cards (PP-718): those still on the grid; a session's cell hides with it, and every line of theirs goes", () => {

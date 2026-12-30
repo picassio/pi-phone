@@ -10,6 +10,7 @@ import type { FauxResponseStep } from "@earendil-works/pi-ai";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import type { ConversationId } from "@earendil-works/pi-durable";
 import { SessionsDoc } from "../src/server/docs.ts";
+import { Projects } from "../src/server/projects.ts";
 import { resetWork, type WorkName, workCounts } from "../src/server/work.ts";
 
 let call: { tool: string; args: Record<string, unknown> } = { tool: "grid_view", args: {} };
@@ -264,6 +265,41 @@ test("a session made from a card joins its grid by itself, by that card, with it
     await group(task, "QA", "task");
     await until(() => spots()["project:QA"]?.[`s${task}`] !== undefined, "the task session by its board's main session");
     assert.match(await use("grid_view", { place: "project:QA" }), new RegExp(`s${task} → s${main} \\(task\\)`));
+});
+
+/** A board's task run from `by` (task_run), its task session `task`, as `project-runs.ts` keeps it (the run's `reportTo`). */
+function ranFrom(task: ConversationId, by: ConversationId, key: string): void {
+    const boards = new Projects(app.dataDir, () => app.config.users.map((user) => ({ id: user.id, name: user.name, role: user.role })));
+    const me = owner(app);
+    const actor = { kind: "person" as const, person: { id: me.id, name: me.name, role: me.role } };
+
+    try {
+        boards.create(actor, { key, name: "Runs", folder: work });
+        const run = boards.queueRun(actor, boards.createTask(actor, key, { title: "A task" }).ref, String(by));
+
+        boards.setRun(run.id, { state: "done", conversationId: String(task), endedAt: Date.now() });
+    } finally {
+        boards.close();
+    }
+}
+
+test("a task session joins by the session that ran its task (task_run, not its board's main session), with a run line; family brings it too (PP-718)", async () => {
+    const runner = await session("hello", "pi-phone dev");
+
+    await use("grid_place", { place: "loose", cards: [{ card: `s${runner}`, x: 12000, y: 0 }] });
+
+    const task = await session("hello", "RA-1 · a task");
+
+    // As a run does: its session first, then the session in the board (the change the session list hears).
+    ranFrom(task, runner, "RA");
+    await group(task, "RA", "task");
+    await until(() => spots().loose?.[`s${task}`] !== undefined, "the task session by the session that ran it");
+    assert.ok(near(spots().loose![`s${task}`]!, { x: 12000, y: 0 }), JSON.stringify(spots().loose![`s${task}`]));
+    assert.match(await use("grid_view", { place: "loose" }), new RegExp(`s${task} → s${runner} \\(run: its task was run from there`));
+
+    // Taken off, it comes back with the runner's family in one call (what the owner missed on build #658).
+    await use("grid_place", { place: "loose", remove: [`s${task}`] });
+    assert.match(await use("grid_place", { place: "loose", cards: [{ card: `s${runner}`, family: true }] }), new RegExp(`Its family, put by it: s${task}\\.`));
 });
 
 test("sessions join a grid by themselves unless the person turned it off for it; one made from a card on no grid costs no reading (PP-718)", async () => {

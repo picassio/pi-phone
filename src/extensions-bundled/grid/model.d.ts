@@ -12,6 +12,7 @@ export type Entry = {
     board?: { key: string; title: string; role: "lead" | "task" };
     forkOf?: number;
     startedFrom?: number;
+    ranBy?: number;
     state: string;
     reporting?: boolean;
     subagents?: { working: number; waiting: number; failed: number; done: number };
@@ -21,7 +22,7 @@ export type Entry = {
     lastActivityAt: number;
 };
 export type Card = { id: string; entry: Entry; parent?: string };
-export type Line = { id: string; kind: "route" | "subagent" | "fork" | "task" | "started" | "send" | "note"; from: string; to: string; line?: string; replies?: boolean; session?: number };
+export type Line = { id: string; kind: "route" | "subagent" | "fork" | "task" | "run" | "started" | "send" | "note"; from: string; to: string; line?: string; replies?: boolean; session?: number };
 
 export declare const LOOSE: string;
 export declare const PLACE: RegExp;

@@ -683,7 +683,7 @@ function GridPage({ close, place: wanted, focus }) {
         const parents = new Map(
             [...geometry.current.entries.values()].map((entry) => [
                 `s${entry.id}`,
-                entry.forkOf !== undefined ? `s${entry.forkOf}` : entry.startedFrom !== undefined ? `s${entry.startedFrom}` : undefined,
+                entry.forkOf !== undefined ? `s${entry.forkOf}` : entry.startedFrom !== undefined ? `s${entry.startedFrom}` : entry.ranBy !== undefined ? `s${entry.ranBy}` : undefined,
             ]),
         );
         const { at } = placeCards(cards, placedSpots, (card) => parents.get(card.id), (card) => now.sizeOf(card.id));

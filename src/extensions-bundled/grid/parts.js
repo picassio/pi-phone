@@ -174,6 +174,8 @@ const whyWords = (why) =>
         origin: t("forked from"),
         started: t("it started"),
         starter: t("started it"),
+        ran: t("runs a task for it"),
+        runner: t("ran its task"),
         task: t("task session"),
         lead: t("board's main session"),
         sent: t("messages lately"),

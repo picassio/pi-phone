@@ -81,7 +81,7 @@ type Host = {
     ready(): Promise<void>;
 };
 /** A session just made from another, as `created` tells it (the app's `session-feed.ts` `MadeSession`). */
-type Made = { id: number; forkOf?: number; startedFrom?: number; board?: { key: string; role: string }; lead?: number };
+type Made = { id: number; forkOf?: number; startedFrom?: number; ranBy?: number; board?: { key: string; role: string }; lead?: number };
 type Request = { body: Record<string, unknown>; query: URLSearchParams; user: { id: string; role: string } };
 type Web = {
     client(entry: string, options?: { access?: "owner" | "steer" | "view" }): void;
@@ -856,7 +856,8 @@ export default function createGrid(host: Host, web: Web) {
     }
 
     /**
-     * Put the sessions just made on the grid of the card each hangs from (its origin, its starter, its board's main session,
+     * Put the sessions just made on the grid of the card each hangs from (its origin, its starter, the session that ran its
+     * task with task_run and hears its reports, its board's main session,
      * the first on a grid), beside it, clear of the rest: one change of each grid, kept as the change of the session they
      * came from (Undo, `grid_undo`). A session on a grid already, or whose card is on none, or a grid the person turned
      * it off for, is left: nothing is read for it.
@@ -866,7 +867,7 @@ export default function createGrid(host: Host, web: Web) {
         const groups: { place: string; parent: number; ids: string[] }[] = [];
 
         for (const each of made) {
-            const parent = [each.forkOf, each.startedFrom, each.lead].find((id) => id !== undefined && gridOf(all, id) !== undefined);
+            const parent = [each.forkOf, each.startedFrom, each.ranBy, each.lead].find((id) => id !== undefined && gridOf(all, id) !== undefined);
             const place = parent === undefined ? undefined : gridOf(all, parent);
 
             if (gridOf(all, each.id) !== undefined || parent === undefined || place === undefined || !joinsOn(person, place)) {
@@ -1113,7 +1114,11 @@ export default function createGrid(host: Host, web: Web) {
                 ...noteIds.map((id) => `${id} a note · ${at(id)}`),
             ];
             const lineWords = (line: (typeof lines)[number]) =>
-                line.kind === "route" ? `line ${line.line}: carries their messages${line.replies ? ", answers come back" : ""}` : line.kind;
+                line.kind === "route"
+                    ? `line ${line.line}: carries their messages${line.replies ? ", answers come back" : ""}`
+                    : line.kind === "run"
+                      ? "run: its task was run from there, which hears its reports"
+                      : line.kind;
 
             return reply(
                 [

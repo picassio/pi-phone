@@ -1555,10 +1555,12 @@ so Pi changes them through the settings tools; "the last session" is the one the
     cell).
   - **Sessions join by themselves, "+N linked", hiding** (PP-718; the owner, 2026-12-30, #993). The session feed hears
     a session just made (`host.sessions.on(source, "created")`, `session-feed.ts` `MadeSession`): each beat looks through
-    the list it already read for sessions made in the last 2 minutes (`MADE_MS`) that came, or got their fork, starter
-    or task board, since it looked; told once a beat, as a list, to whoever sees them, and only while someone listens.
+    the list it already read for sessions made in the last 2 minutes (`MADE_MS`) that came, or got their fork, starter,
+    runner or task board, since it looked (the runner: `ranBy`, a task session's run's `reportTo`, the session that ran
+    it with task_run and hears its reports, read from the boards' runs once a list, `Projects.runReporters`; shown only
+    to whom may see it; a `run` line, in the family); told once a beat, as a list, to whoever sees them, and only while someone listens.
     The Grid listens for each person with cards on a grid (from the app's ready, or their first change). A session
-    whose origin, starter or board main session (the first on a grid) is on a grid the person did not turn it off for
+    whose origin, starter, runner or board main session (the first on a grid) is on a grid the person did not turn it off for
     (`host.data` `settings`, `{ [grid]: { join } }`) is put by that card (`joinOps`), one change a grid, kept as the
     change of the session it came from (`pi-changes` kind `join`: the toast, Undo, `grid_undo`, the Activity's
     `pi-join`). Nothing else is read for one whose card is on no grid (`feed.read` counts reads of the list, PP-715).

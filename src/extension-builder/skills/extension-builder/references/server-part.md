@@ -124,7 +124,7 @@ without a tool description saying it. A section about one of its tools looks for
   call's person, and sends the message once.
 - `host.sessions.list(source, { scope? })`: every session and subagent a person may see, each `{ id, kind ("session" |
   "subagent"), title, parent? (a subagent's session), folder, machine?, model?, board? ({ key, title, role: "lead" |
-  "task" }), forkOf?, startedFrom?, state, waitingFor?, failure?, step? ({ text, at, eta? }), lastLine?, createdAt?,
+  "task" }), forkOf?, startedFrom?, ranBy? (a task session's: the session that ran its task and hears its reports), state, waitingFor?, failure?, step? ({ text, at, eta? }), lastLine?, createdAt?,
   startedAt?, endedAt?, lastActivityAt, subagents? ({ working, waiting, failed, done }), asked?, answeredAt?,
   reporting?, interview? ({ conversationId, callId }: Pi's questions it waits on, for `pocket.openInterview`) }`. `state` is `idle`, `working`, `limited` (waiting for a provider's limit), `waiting-approval`,
   `waiting-interview`, `failed`, `settled`, `archived` (only when named by id), and for subagents `stopped` or `done`.
@@ -135,7 +135,7 @@ without a tool description saying it. A section about one of its tools looks for
   person may see: `changed` gives an entry as `list` does (a new one too), `removed` `{ id }` (gone, archived, or no
   longer theirs), `sent` `{ from, to, at }` (a session sent another a message, or started it), `routes` the lines that
   carry messages (`{ kind: "lines", lines, cuts, held }`) or one message along them (`{ kind: "message", message }`),
-  `created` the sessions just made from another, once a beat as a list (`[{ id, forkOf?, startedFrom?, board? ({ key,
+  `created` the sessions just made from another, once a beat as a list (`[{ id, forkOf?, startedFrom?, ranBy?, board? ({ key,
   role }), lead? }]`: a fork, one a session started, a task session put in its board, with its main session): a
   look through the list the app read anyway, so it costs a listener nothing while nothing is made.
   Answers how to stop: pass it to `web.onDispose`. To tell a person's browser part, keep one listener for each person while a page of theirs is open
@@ -143,7 +143,8 @@ without a tool description saying it. A section about one of its tools looks for
   each change of the session list. The page says it watches as it opens and every half minute, and unwatches as it
   closes; let a tab go that said nothing for a while (the Grid's `grid/watches.js`).
 - `host.sessions.relations(source)`: `{ links, sends }`: what joins the sessions that person sees (`{ kind: "subagent" |
-  "fork" | "task" | "started", from, to }`; `task` joins a task session to its board's main session) and the messages
+  "fork" | "task" | "run" | "started", from, to }`; `task` joins a task session to its board's main session, `run` to
+  the session that ran its task) and the messages
   between them in the last half hour.
 - `host.sessions.lastLines(source, ids)`: the end of each one's last answer (160 characters, secrets hidden), by id; up
   to 12 at a time, as each is read from its context the first time. Ask for those in sight only.
