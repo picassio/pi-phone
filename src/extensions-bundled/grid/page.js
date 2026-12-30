@@ -1608,7 +1608,17 @@ function GridPage({ close, place: wanted, focus }) {
         );
     };
     const fitTo = (list) => flyTo(fitted(list, size.current, room(), 1));
-    const fit = () => fitTo(boxes());
+    /**
+     * The view that shows every card, and every sector's frame with its label on top (PP-723: the label stands above the
+     * frame at a fixed size on screen, so there is room for it under the chips).
+     */
+    const showing = () => {
+        const frames = geometry.current.model.sectors ?? [];
+        const clear = room();
+
+        return fitted([...boxes(), ...frames.map((frame) => ({ id: frame.id, x: frame.x, y: frame.y, w: frame.w, h: frame.h }))], size.current, frames.length === 0 ? clear : { ...clear, top: clear.top + 48 }, 1);
+    };
+    const fit = () => flyTo(showing());
     const zoomBy = (factor, at = { x: size.current.width / 2, y: size.current.height / 2 }) => setCamera(zoomedTo(camera.current, camera.current.zoom * factor, at));
     /** The view's middle on a grid point (the small map's), at the zoom it has. */
     const centreOn = (point, zoom = camera.current.zoom) => setCamera({ x: point.x - size.current.width / 2 / zoom, y: point.y - size.current.height / 2 / zoom, zoom });
@@ -1832,7 +1842,7 @@ function GridPage({ close, place: wanted, focus }) {
         // while every card is in it (Kurowire's rule).
         const stays = view !== null && allWithin(boxes(), viewOf(view, size.current));
 
-        camera.current = stays ? view : fitted(boxes(), size.current, room(), 1);
+        camera.current = stays ? view : showing();
         fitting.current = !stays;
         paint();
 
@@ -1842,7 +1852,7 @@ function GridPage({ close, place: wanted, focus }) {
             // A view fitted by itself and not moved since fits again to the stage's size: the page's stylesheet comes a
             // moment after its first draw on a slow load, and a phone turns.
             if (fitting.current) {
-                camera.current = fitted(boxes(), size.current, room(), 1);
+                camera.current = showing();
             }
 
             // The keyboard came or went while one writes in a card: the card stays in view, once the next frame has
