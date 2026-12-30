@@ -924,7 +924,7 @@ export default function createGrid(host: Host, web: Web) {
     const place = defineTool({
         name: "grid_place",
         description:
-            "Put or move cards on one of your person's grids: at x, y (grid units, top left), beside another card, or where free; family also puts a session's family (forks, sessions it started or was started by, its board's task sessions) and its subagents' cell by it, so their lines show. remove takes cards off (the session stays). A session is on one grid at most. Your person sees the cards move, with Undo.",
+            "Put or move cards on one of your person's grids: at x, y (grid units, top left), beside another card, or where free; family also puts a session's family (forks, sessions it started or was started by, its board's task sessions) and its subagents' cell by it, so their lines show. remove takes cards off (the session stays). A session is on one grid at most: putting it here takes it off another. Your person sees the cards move, with Undo.",
         parameters: obj(
             {
                 place: str({ description: "loose, or project:<KEY>" }),

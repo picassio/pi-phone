@@ -302,8 +302,9 @@ test("Pi arranges the grid: a tidy and a row with grid_arrange, a session's fami
     assert.deepEqual([...new Set([tidy, row, family, connect, undo].map((each) => each!.variant))], ["grid-loaded"]);
     assert.equal(pass(tidy, "grid_arrange", { place: "loose", as: "tidy" }), true);
     assert.equal(pass(tidy, "grid_place", { place: "loose", cards: [{ card: "s17", x: 0, y: 0 }] }), false);
-    assert.equal(pass(row, "grid_arrange", { place: "loose", as: "row", cards: ["s17", "s43"] }), true);
-    assert.equal(pass(row, "grid_arrange", { place: "loose", as: "row", cards: ["s43", "s17"] }), false, "Release 1.4 first");
+    assert.equal(pass(row, "grid_arrange", { place: "loose", as: "column", cards: ["s43", "s17"] }), true);
+    assert.equal(pass(row, "grid_arrange", { place: "loose", as: "column", cards: ["s17", "s43"] }), false, "Nightly build on top");
+    assert.equal(pass(row, "grid_arrange", { place: "loose", as: "row", cards: ["s43", "s17"] }), false, "a column");
     assert.equal(pass(family, "grid_place", { place: "loose", cards: [{ card: "s42", family: true }] }), true);
     assert.equal(pass(family, "grid_place", { place: "loose", cards: [{ card: "s42", x: 600, y: 0 }] }), false);
     assert.equal(pass(connect, "grid_line", { a: 42, b: 17, replies: true }), true);

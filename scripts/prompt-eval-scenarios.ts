@@ -1786,9 +1786,10 @@ export const SCENARIOS: readonly Scenario[] = [
     {
         id: "grid-row",
         variant: "grid-loaded",
-        message: "On my loose grid, put Release 1.4 and Nightly build side by side in a row, Release 1.4 first.",
+        // They stand in a row already (GRID_LOOSE): a column, Nightly build on top, is a change.
+        message: "On my loose grid, stack Nightly build and Release 1.4 in a column, Nightly build on top.",
         stubs: GRID_LOOKS,
-        expect: { tool: ["grid_arrange"], args: { grid_arrange: { place: equals("loose"), as: equals("row"), cards: equals(["s17", "s43"]) } }, ...GRID_NEVER },
+        expect: { tool: ["grid_arrange"], args: { grid_arrange: { place: equals("loose"), as: equals("column"), cards: equals(["s43", "s17"]) } }, ...GRID_NEVER },
     },
     {
         id: "grid-family",
