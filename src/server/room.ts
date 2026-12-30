@@ -161,6 +161,7 @@ export type PeekSummary = {
         reason: string;
         requestedBy?: string;
         allowedBy?: string;
+        step?: number;
     }[];
 };
 
@@ -1453,6 +1454,8 @@ export class Room {
                         ? {}
                         : { requestedBy: request.requestedBy }),
                     ...(request.allowedBy === undefined ? {} : { allowedBy: request.allowedBy }),
+                    // The step its answer names (PP-729).
+                    ...(request.step === undefined ? {} : { step: request.step }),
                 })),
         };
     }

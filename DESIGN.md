@@ -1041,6 +1041,28 @@ so Pi changes them through the settings tools; "the last session" is the one the
   `bash` commands that name the wiki folder (on the phone; a session on a machine works on that machine's files), naming
   the wiki tool to use. It keeps Pi honest rather than being a security boundary; nothing watches the folder, as only
   the tools, the Wiki page, and capture change it.
+- **Cards as flows with numbered steps** (PP-729, Chord's design.md §20 "Flows kept by their owner" and "Questions
+  service"): `Approvals.request` gives each card a `step` each time it is asked (a counter that starts at the clock, so
+  no step comes again after a restart; asking the same id again is a new step). Every answer from a tab names the step it
+  saw: the answer routes (`/api/approvals`, `/asks`, `/secrets/requests`, `/browser/asks`, `/computer/asks`,
+  `/crd/asks`) refuse an answer without one (400), and the notification's Approve and the floating board send it too.
+  `Approvals.waiting(id, step)` answers the card, or a 409 that says why its step is gone: asked again since, answered
+  ("Tuan answered it already (yes)"), timed out, Pi took it back, its call ended, or "Tuan stopped the session before
+  anyone answered" (`Commands.abort`/`stopFor` mark the conversation `stopping` while the run aborts; its cards end
+  with outcome `stopped`, which `host.pendingApprovals` reports too). The last 500 ended cards are kept for these
+  words; someone who may not see the card hears nothing. An answer whose work runs before it is given (a secret kept, a
+  sign-in typed into a page or a window, Chrome Remote Desktop connected) `hold`s the step first, so a second tab's
+  answer meanwhile is refused ("Tuan is answering this card now") and the work runs once; a failure releases it.
+  `answer(id, …)` without a step stays the asker's own (a timeout, `interview_withdraw`, a site's done). A tab re-reads
+  the cards after a reconnect from the full view (`view.approvals` with their steps); the Interview sheet reads its
+  interview again when its card leaves the view. A Stop also ends the interview its run waited on: an observer marks it
+  `cancelled` with who stopped it and why (`reason`), and `answerInterview` refuses an answer meanwhile (it would reach
+  nobody: the call is gone). **Cards for several people** (`ApprovalRequest.audience`: user ids and `first`, `quorum`
+  (more than half without `quorum`) or `all`): only they answer it, each once (`votes`, shown on the card); the step stays
+  while answers come; `quorum` is denied as soon as it can no longer be reached, `all` on its first no. `quorum` and
+  `all` take yes or no alone (no form); the decision's `by` names the people whose answers decided it. Such a card is
+  never "simple" for the notification's Approve. It is the built-in modules' (`host.approvals.request`): no tool asks
+  several people yet, as a tool's parameter is prompt text (prompt-eval first). Tests: `test/approval-steps.test.ts`.
 - **Decision cards** (PP-284; owner's mockup, 2026-10-31): an interview card is an approval request with
   `form.type: "interview"`, so the phone already hears of it and the progress board counts it as waiting. The session
   pins its open cards in `DecisionBar` (web/transcript.js, sticky at the top of the scroller); `sessions()` gives a

@@ -3,7 +3,7 @@
 // ends it with the answers, Skip without (what is answered still reaches Pi).
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { HtmlPreview, Highlighted } from "../rich.js";
-import { api, attempt, canSteer, closeSheet, notify } from "../store.js";
+import { api, attempt, canSteer, closeSheet, notify, store } from "../store.js";
 import { fileUrl, html, Icon, Linked, Loader, Markdown, Sheet, StateTag } from "../ui.js";
 import { t, tn } from "../i18n.js";
 
@@ -411,6 +411,32 @@ export function InterviewSheet({ conversationId, callId }) {
         );
     }, [path]);
 
+    // Its card in the session's view (PP-729): when the card goes (sent from another tab, stopped, or gone while this
+    // tab was offline, which the view after a reconnect says), the sheet reads the interview again and shows how it
+    // ended, rather than a form whose answer would be refused.
+    const view = store.state.view;
+    const carded =
+        String(view?.conversation?.id) === String(conversationId)
+            ? (view?.approvals ?? []).some((each) => each.form?.type === "interview" && each.form.callId === callId)
+            : undefined;
+    const hadCard = useRef(carded);
+
+    useEffect(() => {
+        const had = hadCard.current;
+
+        hadCard.current = carded;
+
+        if (had === true && carded === false) {
+            api(path).then((found) => {
+                if (found.status !== "waiting") {
+                    clearTimeout(saving.current);
+                    setInterview(found);
+                    setDraft(found.draft);
+                }
+            }, (error) => setProblem(error.message));
+        }
+    }, [carded, path]);
+
     const byId = useMemo(() => new Map(draft.map((item) => [item.id, item])), [draft]);
     const waiting = interview?.status === "waiting";
     const send = (action, next = draft) => api(path, { draft: next, action });
@@ -478,7 +504,9 @@ export function InterviewSheet({ conversationId, callId }) {
                     ${
                         interview.status === "withdrawn"
                             ? t("Pi withdrew these questions: {reason}", { reason: interview.reason ?? "" })
-                            : interview.by
+                            : interview.status === "cancelled" && interview.reason !== undefined
+                              ? t("This interview ended: {who} stopped the session before it was answered.", { who: interview.by ?? t("someone") })
+                              : interview.by
                               ? t("This interview ended ({status}, by {who}).", { status: interview.status, who: interview.by })
                               : t("This interview ended ({status}).", { status: interview.status })
                     }

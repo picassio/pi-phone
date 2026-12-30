@@ -34,6 +34,8 @@ final class Progress {
     /** Approve on the notification: PiService answers the card it names. */
     static final String ACTION_APPROVE = "io.piphone.PROGRESS_APPROVE";
     static final String EXTRA_APPROVAL = "io.piphone.APPROVAL";
+    /** The card's step the notification shows (PP-729): Approve names it, so a card asked again since is not answered. */
+    static final String EXTRA_STEP = "io.piphone.APPROVAL_STEP";
     private static final String TAG = "pi-phone";
     private static final long MIN_GAP_MS = 2_000;
     /** The bubble hides this long after the last run ended, when the owner wants it hidden then. */
@@ -182,7 +184,7 @@ final class Progress {
             big.setOnClickPendingIntent(ROWS[index], openSession(session, 2000 + index));
             if (index == 0) first = row.getString("title") + ": " + doing;
             JSONObject card = row.optJSONObject("approval");
-            if (approval == null && card != null && card.optBoolean("simple")) {
+            if (approval == null && card != null && card.optBoolean("simple") && card.has("step")) {
                 approval = card;
                 approvalSession = session;
             }
@@ -209,7 +211,8 @@ final class Progress {
         if (approval != null) {
             Intent approve = new Intent(service, PiService.class)
                     .setAction(ACTION_APPROVE)
-                    .putExtra(EXTRA_APPROVAL, approval.getString("id"));
+                    .putExtra(EXTRA_APPROVAL, approval.getString("id"))
+                    .putExtra(EXTRA_STEP, approval.getLong("step"));
             builder.addAction(new Notification.Action.Builder((android.graphics.drawable.Icon) null, service.getString(R.string.progress_approve),
                     PendingIntent.getService(service, 2100, approve, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)).build());
             builder.addAction(new Notification.Action.Builder((android.graphics.drawable.Icon) null, service.getString(R.string.progress_open_app),
@@ -234,8 +237,8 @@ final class Progress {
         return (minutes / 60) + "h";
     }
 
-    /** Approve on the notification: the card it names is allowed, as the app's Approve does. */
-    void approve(String id) {
+    /** Approve on the notification: the card it names is allowed at the step it showed, as the app's Approve does. */
+    void approve(String id, long step) {
         new Thread(() -> {
             try {
                 HttpURLConnection connection = (HttpURLConnection) new URL(
@@ -247,7 +250,7 @@ final class Progress {
                 connection.setRequestProperty("Content-Type", "application/json");
                 connection.setRequestProperty("X-Pocket", "1");
                 try (OutputStream out = connection.getOutputStream()) {
-                    out.write("{\"allow\":true}".getBytes(StandardCharsets.UTF_8));
+                    out.write(("{\"allow\":true,\"step\":" + step + "}").getBytes(StandardCharsets.UTF_8));
                 }
                 if (connection.getResponseCode() != 200) Log.w(TAG, "approve: HTTP " + connection.getResponseCode());
             } catch (Exception e) {
