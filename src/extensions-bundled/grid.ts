@@ -2269,7 +2269,7 @@ export default function createGrid(host: Host, web: Web) {
     const sectorTool = defineTool({
         name: "grid_sector",
         description:
-            "A grid's sectors: make one (a git worktree of the project on sector/<name>, or core: the project's folder), move session cards in or out (their folder follows from their next step), or close one (its branch stays).",
+            "A grid's sectors: make one with its cards (a git worktree of the project on sector/<name>, or core: the project's folder), move session cards in or out (their folder follows from their next step), or close one (its branch stays).",
         parameters: obj(
             {
                 place: str({ description: "loose, or project:<KEY>" }),
