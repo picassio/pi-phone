@@ -344,9 +344,9 @@ export function tidied(boxes, links, gap = { x: 100, y: 40 }, hub = null) {
 }
 
 /**
- * The main card's group as a tidy lays it out (PP-719): the main card in the middle, what hangs from it in a column on
- * its right and one on its left (taking turns, from the top as they stood), what hangs from those farther out on the
- * same side; each column centred on the main card's middle. Takes them out of `left` and sets `at`; answers the group's
+ * The main card's group as a tidy lays it out (PP-719): the main card in the middle, what hangs from it on its right and
+ * on its left (taking turns, from the top as they stood), what hangs from those farther out on the same side; a long
+ * column folds into several outward, about as tall as wide; each column centred on the main card's middle. Takes them out of `left` and sets `at`; answers the group's
  * bottom. From `start` (its top left).
  */
 function hubbed(hub, near, left, at, start, gap) {
@@ -380,33 +380,38 @@ function hubbed(hub, near, left, at, start, gap) {
         ring = next;
     }
 
-    const tall = (column) => column.reduce((sum, box) => sum + box.h + gap.y, -gap.y);
-    const widths = new Map([...columns].map(([column, list]) => [column, Math.max(...list.map((box) => box.w))]));
-    const leftmost = Math.min(...columns.keys());
-    const middle = hub.h / 2 + Math.max(0, ...[...columns.values()].map((list) => (tall(list) - hub.h) / 2));
-    // Each column's left edge: the main card's column after those on its left; those on the left stand by their right edge.
-    const lefts = new Map();
-    let x = start.x;
+    // A long column folds into several, side by side outward, about as tall as wide (a hub of 22 is not a tower of 11).
+    const physical = [];
 
-    for (let column = leftmost; column <= Math.max(...columns.keys()); column++) {
-        if (columns.has(column)) {
-            lefts.set(column, x);
-            x += widths.get(column) + gap.x;
+    for (const key of [...columns.keys()].toSorted((a, b) => a - b)) {
+        const list = columns.get(key);
+        const most = key === 0 ? 1 : Math.max(3, Math.ceil(Math.sqrt(list.length)));
+        const chunks = [];
+
+        for (let index = 0; index < list.length; index += most) {
+            chunks.push(list.slice(index, index + most));
         }
+
+        // Left to right: on the left, the chunk nearest the main card comes last.
+        physical.push(...(key < 0 ? chunks.toReversed() : chunks).map((chunk) => ({ list: chunk, left: key < 0 })));
     }
 
+    const tall = (column) => column.reduce((sum, box) => sum + box.h + gap.y, -gap.y);
+    const middle = hub.h / 2 + Math.max(0, ...physical.map((column) => (tall(column.list) - hub.h) / 2));
+    let x = start.x;
     let bottom = start.y;
 
-    for (const [column, list] of columns) {
-        let y = start.y + middle - tall(list) / 2;
+    for (const column of physical) {
+        const width = Math.max(...column.list.map((box) => box.w));
+        let y = start.y + middle - tall(column.list) / 2;
 
-        for (const box of list) {
-            const dx = column < 0 ? widths.get(column) - box.w : 0;
-
-            at.set(box.id, { x: onUnit(lefts.get(column) + dx), y: onUnit(y) });
+        for (const box of column.list) {
+            // Those on the left stand by their right edge, nearer the main card.
+            at.set(box.id, { x: onUnit(x + (column.left ? width - box.w : 0)), y: onUnit(y) });
             y += box.h + gap.y;
         }
 
+        x += width + gap.x;
         bottom = Math.max(bottom, y - gap.y);
     }
 
