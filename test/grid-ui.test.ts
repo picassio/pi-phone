@@ -669,7 +669,13 @@ test("a session started from a card joins by it; a card's +N linked puts the res
     await until(() => spotsNow().loose?.[`s${extra}`] === undefined, "the extra off the grid");
 });
 
-test("the main card stands out at 100 % and 15 %; finished cards step back; far out, short refs; finished ones hide at once and several are picked, with Undo (PP-719)", real, async () => {
+/**
+ * PP-719's look and bulk hiding, run last (registered at the end of the file): the frame times of the 60 cards are
+ * measured after the same tests as before it. Run before them, its half minute of work left a slow machine's frames
+ * longer (Build APK #660; on 2 cores, p95 33 ms with it stopped after its far look or split in halves, 50 ms whole).
+ * So it finds the 60 cards on the grid too, two thirds of them finished.
+ */
+const mainCardAndBulkHide = async () => {
     await page.setViewport(VIEWPORTS.desktop);
     await openGrid();
     await showAll();
@@ -759,8 +765,8 @@ test("the main card stands out at 100 % and 15 %; finished cards step back; far 
     await click('[data-part="grid-tool-more"]');
     await click('[data-part="grid-hide-finished"]');
     await see(`return JSON.stringify(document.querySelector('[data-card="s${helper}"]') === null && document.querySelector('[data-card="s${lead}"]') !== null)`, "the finished one hidden, the main one kept");
-    await see(`return JSON.stringify(document.querySelector('[data-part="grid-toast"]')?.textContent.includes("Hid 1 finished session") === true)`, "its count said");
-    await until(() => hidden().includes(`s${helper}`), "kept hidden");
+    await until(() => hidden().includes(`s${helper}`) && !hidden().includes(`s${lead}`), "kept hidden, the main one not");
+    await see(`return JSON.stringify(document.querySelector('[data-part="grid-toast"]')?.textContent.includes("Hid ${hidden().length} finished session") === true)`, "its count said");
     await click('[data-part="grid-toast"] [data-part="grid-undo"]');
     await see(`return JSON.stringify(document.querySelector('[data-card="s${helper}"]') !== null)`, "shown again");
     await until(() => hidden().length === 0, "shown on the server");
@@ -810,10 +816,15 @@ test("the main card stands out at 100 % and 15 %; finished cards step back; far 
         fire("pointerup", box.width - 4, box.height - 4);
         return "true";
     `);
-    await see(`return JSON.stringify(document.querySelectorAll(".grid-card.picked").length === 2 && document.querySelector(".grid-pick-box").style.display === "none")`, "both boxed");
+    await see(
+        `return JSON.stringify(document.querySelector('[data-card="s${lead}"]').classList.contains("picked") && document.querySelector('[data-card="s${helper}"]').classList.contains("picked") && document.querySelector(".grid-pick-box").style.display === "none")`,
+        "both boxed, with the cards beside them",
+    );
+    const boxed = await inPage<number>(`return JSON.stringify(document.querySelectorAll(".grid-card.picked").length)`);
+
     await click('[data-part="grid-pick-hide"]');
     await see(`return JSON.stringify(document.querySelector('[data-card="s${lead}"]') === null && document.querySelector('[data-card="s${helper}"]') === null && document.querySelector('[data-part="grid-pick"]') === null)`, "both hidden, the bar gone");
-    await until(() => hidden().length === 2, "both kept hidden");
+    await until(() => hidden().length === boxed, `the ${boxed} boxed kept hidden`);
     await click('[data-part="grid-toast"] [data-part="grid-undo"]');
     await see(`return JSON.stringify(document.querySelector('[data-card="s${lead}"]') !== null && document.querySelector('[data-card="s${helper}"]') !== null)`, "both shown again");
     await until(() => hidden().length === 0, "shown on the server");
@@ -825,7 +836,7 @@ test("the main card stands out at 100 % and 15 %; finished cards step back; far 
     await see(`return JSON.stringify(document.querySelector('[data-card="s${lead}"]')?.classList.contains("hub") === false)`, "no main card");
     await app.commands.updateSession(lead, owner(app), { settled: false });
     await app.commands.updateSession(helper as unknown as ConversationId, owner(app), { settled: false });
-});
+};
 
 test("nothing spills at 390, 1280 and 1920 pixels; pictures of each when asked", real, async () => {
     if (shots !== undefined) {
@@ -1097,3 +1108,9 @@ test("60 cards, counted: a pan works out no box, face or card; one session's cha
     assert.ok((talk["talk.item"] ?? 0) >= 2 && (talk["talk.item"] ?? 0) <= 3, `only the new items drawn (the message, the answer): ${JSON.stringify(talk)}`);
     assert.equal(talk.markdown, 1, `one answer's Markdown, not the ones before it: ${JSON.stringify(talk)}`);
 });
+
+test(
+    "the main card stands out at 100 % and 15 %; finished cards step back; far out, short refs; finished ones hide at once and several are picked, with Undo (PP-719)",
+    real,
+    mainCardAndBulkHide,
+);
