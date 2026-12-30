@@ -543,10 +543,10 @@ function GridPage({ close, place: wanted, focus }) {
             failed,
         );
     };
-    /** Do changes and say so, with an Undo that sends their inverse. */
-    const change = ({ ops, undo }, text) => {
+    /** Do changes and say so, with an Undo that sends their inverse (`titles` as the Toast takes them). */
+    const change = ({ ops, undo }, text, titles) => {
         void send(ops);
-        setToast({ text, undo: () => (void send(undo), setToast(null)) });
+        setToast({ text, titles, undo: () => (void send(undo), setToast(null)) });
     };
     const addSessions = (ids) => {
         const { model: now, place: here, all: spots } = geometry.current;
@@ -576,7 +576,7 @@ function GridPage({ close, place: wanted, focus }) {
         const title = byId.get(id)?.entry.title ?? "";
 
         setMenu(null);
-        change(removeOps(spots, here, [id]), t("Took {title} off the grid", { title }));
+        change(removeOps(spots, here, [id]), t("Took {title} off the grid"), { title });
     };
     const tidy = () => {
         const { model: now, place: here, all: spots } = geometry.current;
@@ -654,7 +654,7 @@ function GridPage({ close, place: wanted, focus }) {
             run: async () => {
                 if ((await call("stop", { id })) !== undefined) {
                     setDialog(null);
-                    setToast({ text: t("Stopped {title}", { title: titleOfId(id) }) });
+                    setToast({ text: t("Stopped {title}"), titles: { title: titleOfId(id) } });
                 }
             },
         });
@@ -672,7 +672,8 @@ function GridPage({ close, place: wanted, focus }) {
                 if (answer !== undefined) {
                     setDialog(null);
                     setToast({
-                        text: answer.repeating > 0 ? tn(answer.repeating, "Archived {title}; its {n} repeating schedule goes on", "Archived {title}; its {n} repeating schedules go on", { title }) : t("Archived {title}", { title }),
+                        text: answer.repeating > 0 ? tn(answer.repeating, "Archived {title}; its {n} repeating schedule goes on", "Archived {title}; its {n} repeating schedules go on") : t("Archived {title}"),
+                        titles: { title },
                         undo: () => (setToast(null), void call("archive", { id, archived: false })),
                     });
                 }
@@ -700,7 +701,7 @@ function GridPage({ close, place: wanted, focus }) {
         if ((await call("send", { id, text })) !== undefined) {
             done();
             setDialog(null);
-            setToast({ text: t("Sent to {title}", { title: titleOfId(id) }) });
+            setToast({ text: t("Sent to {title}"), titles: { title: titleOfId(id) } });
         }
     };
     /** Draw a line from a card ("Connect to…"): the next session tapped is joined to it; answers come back unless turned off. */
@@ -728,7 +729,7 @@ function GridPage({ close, place: wanted, focus }) {
 
             if ((await call("note-link", { id: note, session: Number(session.slice(1)), on: true })) !== undefined) {
                 navigator.vibrate?.(12);
-                setToast({ text: t("{title} is told of the note", { title: titleOfId(session.slice(1)) }), undo: () => (setToast(null), void call("note-link", { id: note, session: Number(session.slice(1)), on: false })) });
+                setToast({ text: t("{title} is told of the note"), titles: { title: titleOfId(session.slice(1)) }, undo: () => (setToast(null), void call("note-link", { id: note, session: Number(session.slice(1)), on: false })) });
             }
 
             return;
@@ -740,7 +741,8 @@ function GridPage({ close, place: wanted, focus }) {
         if (answer !== undefined) {
             navigator.vibrate?.(12);
             setToast({
-                text: t("Joined {a} and {b}", { a: titleOfId(a), b: titleOfId(b) }),
+                text: t("Joined {a} and {b}"),
+                titles: { a: titleOfId(a), b: titleOfId(b) },
                 undo: () => (setToast(null), void call("cut", { line: answer.line.id })),
             });
         }
@@ -753,7 +755,7 @@ function GridPage({ close, place: wanted, focus }) {
     };
     const unlinkNote = async (note, session) => {
         if ((await call("note-link", { id: note, session, on: false })) !== undefined) {
-            setToast({ text: t("{title} is no longer told of the note", { title: titleOfId(session) }), undo: () => (setToast(null), void call("note-link", { id: note, session, on: true })) });
+            setToast({ text: t("{title} is no longer told of the note"), titles: { title: titleOfId(session) }, undo: () => (setToast(null), void call("note-link", { id: note, session, on: true })) });
         }
     };
     const openActivity = async () => {
@@ -1140,7 +1142,8 @@ function GridPage({ close, place: wanted, focus }) {
         } else if (entry !== undefined) {
             setChosen(placeOf(entry));
             setToast({
-                text: t("{title} is on no grid yet", { title: entry.title }),
+                text: t("{title} is on no grid yet"),
+                titles: { title: entry.title },
                 action: { label: t("Add it"), run: () => (setToast(null), addSessions([entry.id])) },
             });
         }
@@ -2130,7 +2133,7 @@ function GridPage({ close, place: wanted, focus }) {
                 />`
             }
             ${popup !== null && html`<${CardMenu} at=${popup.at} title=${popup.title} items=${popup.items} onClose=${() => setPopup(null)} />`}
-            ${toast !== null && html`<${Toast} text=${toast.text} onUndo=${toast.undo} action=${toast.action} onClose=${() => setToast(null)} />`}
+            ${toast !== null && html`<${Toast} text=${toast.text} titles=${toast.titles} onUndo=${toast.undo} action=${toast.action} onClose=${() => setToast(null)} />`}
             ${
                 view !== null &&
                 html`<${Toolbar}

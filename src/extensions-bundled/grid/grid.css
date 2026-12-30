@@ -778,15 +778,22 @@
     }
 }
 
+/*
+ * As wide as its words need, up to the screen less 12 px each side (PP-717: from `left: 50%` it had only half), and
+ * above the small map and the zoom at the lower right (12 px, their 148 px, 12 px), which a wide toast would cover.
+ */
 .grid-toast {
     position: absolute;
     z-index: 3;
-    left: 50%;
-    bottom: calc(72px + env(safe-area-inset-bottom));
+    left: 12px;
+    right: 12px;
+    bottom: calc(172px + env(safe-area-inset-bottom));
     display: flex;
     align-items: center;
     gap: 12px;
-    max-width: calc(100% - 24px);
+    width: fit-content;
+    max-width: min(640px, calc(100% - 24px));
+    margin-inline: auto;
     padding: 4px 4px 4px 16px;
     border: 1px solid var(--hair-2);
     border-radius: var(--r-control);
@@ -794,8 +801,38 @@
     box-shadow: var(--pop);
     font-size: 14px;
     color: var(--text);
-    transform: translateX(-50%);
     cursor: default;
+}
+
+.grid-toast-text {
+    min-width: 0;
+}
+
+.grid-toast > .button {
+    flex: none;
+}
+
+/*
+ * A sentence with session titles: one line, the words whole, each title cut with an ellipsis. The titles share the room
+ * left evenly, none taking more than it needs, so a short one stays whole beside a long one.
+ */
+.grid-toast-text.titled {
+    display: flex;
+    overflow: hidden;
+    white-space: nowrap;
+}
+
+.grid-toast-words {
+    flex: none;
+    white-space: pre;
+}
+
+.grid-toast-title {
+    flex: 1 1 0;
+    min-width: 0;
+    max-width: max-content;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 /* The small map and the zoom, at the lower right, as Kurowire's; on a phone, over the toolbar. */

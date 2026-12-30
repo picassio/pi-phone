@@ -214,16 +214,33 @@ function CardMenu({ at, title, items, onClose }) {
     </div>`;
 }
 
-/** What was just done, with Undo, for a few seconds (Kurowire: moving, tidying and taking off are done at once, with an Undo). */
-function Toast({ text, onUndo, action, onClose }) {
+/**
+ * What was just done, with Undo, for a few seconds (Kurowire: moving, tidying and taking off are done at once, with an
+ * Undo). With `titles`, `text` keeps their placeholders (`t("Joined {a} and {b}")`) and the sentence stays on one line,
+ * each title cut with an ellipsis to fit (PP-717): a long session's title no longer wraps the toast over the cards.
+ */
+function Toast({ text, titles, onUndo, action, onClose }) {
     useEffect(() => {
         const timer = setTimeout(onClose, 6000);
 
         return () => clearTimeout(timer);
-    }, [text]);
+    }, [text, titles]);
+
+    const pieces =
+        titles === undefined
+            ? text
+            : text
+                  .split(/\{(\w+)\}/)
+                  .map((piece, index) =>
+                      index % 2 === 1 && Object.hasOwn(titles, piece)
+                          ? html`<span class="grid-toast-title" data-part="grid-toast-title" title=${titles[piece]}>${titles[piece]}</span>`
+                          : piece === ""
+                            ? null
+                            : html`<span class="grid-toast-words">${index % 2 === 1 ? `{${piece}}` : piece}</span>`,
+                  );
 
     return html`<div class="grid-toast" data-part="grid-toast" role="status">
-        <span>${text}</span>
+        <span class=${titles === undefined ? "grid-toast-text" : "grid-toast-text titled"}>${pieces}</span>
         ${onUndo !== undefined && html`<button class="button small ghost" data-part="grid-undo" onClick=${onUndo}>${t("Undo")}</button>`}
         ${action !== undefined && html`<button class="button small ghost" data-part="grid-toast-action" onClick=${action.run}>${action.label}</button>`}
     </div>`;
