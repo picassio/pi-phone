@@ -343,6 +343,107 @@ test("a line drawn from a card's dot to another card joins their sessions (PP-71
     await page.setViewport(VIEWPORTS.mobile);
 });
 
+test("the toast of a line between two long titles keeps to one line, each title cut, Undo on its row, at 390, 1280 and 1920 pixels (PP-717)", real, async () => {
+    const short = await newSession(app);
+    const long = await newSession(app);
+    const longTitle = "PP-715 · Grid: Chord's ideas for its data: work counters in tests, feeds only when something changed";
+
+    // Asked for work first (a line joins sessions someone asked for work), then named.
+    await app.commands.submit(short, owner(app), { text: "hello", requestId: "short-hello" });
+    await app.commands.submit(long, owner(app), { text: "hello", requestId: "long-hello" });
+    await app.harness.waitForIdle(context);
+    await app.commands.updateSession(short, owner(app), { title: "pi-phone dev" });
+    await app.commands.updateSession(long, owner(app), { title: longTitle });
+    app.dataFor("grid").set(owner(app).id, "spots", { ...spots(), loose: { ...spots().loose, [`s${short}`]: { x: 0, y: 1120 }, [`s${long}`]: { x: 460, y: 1120 } } });
+
+    for (const viewport of [VIEWPORTS.mobile, VIEWPORTS.desktop, { ...VIEWPORTS.desktop, width: 1920, height: 1080 }]) {
+        await page.setViewport(viewport);
+        await openGrid();
+        await click('.grid-tools [aria-label="Show every card"]');
+        await pause(700);
+        await click(`[data-card="s${short}"] [data-part="grid-card-more"]`);
+        await click('[data-part="grid-connect-open"]');
+        await see(exists('[data-part="grid-connect"]'), "the bar while a line is drawn");
+
+        const target = await inPage<{ x: number; y: number } | null>(`
+            const card = document.querySelector('[data-card="s${long}"]');
+            const box = card.getBoundingClientRect();
+            for (let y = box.top + 4; y < box.bottom - 4; y += 4) {
+                for (let x = box.left + 4; x < box.right - 4; x += 4) {
+                    const under = document.elementFromPoint(x, y);
+                    if (under?.closest("[data-card]") === card && under.closest("button, textarea, .grid-card-composer") === null) {
+                        return JSON.stringify({ x, y });
+                    }
+                }
+            }
+            return JSON.stringify(null);
+        `);
+
+        assert.ok(target !== null, `the long card in sight at ${viewport.width}`);
+        await touch("touchStart", [target]);
+        await touch("touchEnd", []);
+        await until(() => app.sessionControl.lineTo(short, Number(long)) !== undefined, "joined", 10_000);
+        await see(exists('[data-part="grid-toast"] [data-part="grid-undo"]'), "the toast with Undo");
+        await pause(250);
+
+        const toast = await inPage<{
+            box: DOMRect;
+            text: DOMRect;
+            undo: DOMRect;
+            words: string;
+            titles: { full: string; cut: boolean }[];
+            stage: DOMRect;
+            covered: string[];
+        }>(`
+            const toast = document.querySelector('[data-part="grid-toast"]');
+            const box = toast.getBoundingClientRect();
+            const overlaps = (other) => {
+                const each = other.getBoundingClientRect();
+                return each.width > 0 && each.left < box.right && each.right > box.left && each.top < box.bottom && each.bottom > box.top;
+            };
+            return JSON.stringify({
+                box,
+                stage: toast.offsetParent.getBoundingClientRect(),
+                text: toast.querySelector(".grid-toast-text").getBoundingClientRect(),
+                undo: toast.querySelector('[data-part="grid-undo"]').getBoundingClientRect(),
+                words: toast.querySelector(".grid-toast-text").textContent,
+                titles: [...toast.querySelectorAll('[data-part="grid-toast-title"]')].map((title) => ({ full: title.title, cut: title.scrollWidth > title.clientWidth })),
+                covered: [...document.querySelectorAll(".grid-tools, .grid-toolbar, [data-card] textarea, [data-card] [data-port]")].filter(overlaps).map((each) => each.className || each.tagName),
+            });
+        `);
+        const at = `at ${viewport.width}: ${JSON.stringify(toast)}`;
+
+        if (shots !== undefined) {
+            mkdirSync(shots, { recursive: true });
+            writeFileSync(join(shots, `grid-toast-${viewport.width}.jpg`), Buffer.from((await page.screenshot()).data, "base64"));
+        }
+
+        assert.equal(toast.words, `Joined pi-phone dev and ${longTitle}`, at);
+        assert.deepEqual(
+            toast.titles.map((title) => title.full),
+            ["pi-phone dev", longTitle],
+            at,
+        );
+        assert.ok(toast.text.height <= 24, `the words on one line ${at}: ${toast.text.height}px`);
+        assert.ok(toast.box.height <= toast.undo.height + 12, `the toast one row, as tall as Undo and its padding ${at}: ${toast.box.height}px`);
+        assert.ok(Math.abs(toast.undo.top + toast.undo.height / 2 - (toast.text.top + toast.text.height / 2)) <= 2, `Undo on the words' row ${at}`);
+        assert.ok(toast.box.left >= toast.stage.left + 11.5 && toast.box.right <= toast.stage.right - 11.5, `within the grid less its margins ${at}`);
+        assert.ok(toast.box.width >= Math.min(toast.stage.width - 24, 640) - 1, `as wide as it may be for a long title ${at}`);
+        assert.deepEqual(
+            toast.titles.map((title) => title.cut),
+            [false, true],
+            `only the long title cut ${at}`,
+        );
+        assert.deepEqual(toast.covered, [], `nothing under the toast ${at}`);
+
+        // Undo cuts the line, for the next width to draw it again.
+        await click('[data-part="grid-undo"]');
+        await until(() => app.sessionControl.lineTo(short, Number(long)) === undefined, "cut by Undo");
+    }
+
+    await page.setViewport(VIEWPORTS.mobile);
+});
+
 test("nothing spills at 390, 1280 and 1920 pixels with the line's sheet open; pictures of each when asked", real, async () => {
     for (const viewport of [VIEWPORTS.mobile, VIEWPORTS.desktop, { ...VIEWPORTS.desktop, width: 1920, height: 1080 }]) {
         await page.setViewport(viewport);
