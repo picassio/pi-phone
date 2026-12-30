@@ -589,7 +589,12 @@ test("a session started from a card joins by it; a card's +N linked puts the res
     await see(`return JSON.stringify(document.querySelector('[data-card="s${lead}"] .grid-card-glance .grid-linked-count')?.textContent === "+1")`, "+1 in its glance");
     await page.evaluate(`document.querySelector(".grid-stage").focus(); return "true";`);
     await page.input([{ type: "key", key: "0" }]);
-    await see(`return JSON.stringify(document.querySelector('[data-card="s${lead}"] [data-part="grid-linked"]')?.getClientRects().length > 0)`, "its chip at 100 %");
+    // Once the zoom is drawn (a frame later on a slow machine): measured before, the chip was at the zoom it came from.
+    await see(
+        `return JSON.stringify(document.querySelector(".grid-world").style.transform.startsWith("scale(1)") && document.querySelector('[data-card="s${lead}"] [data-part="grid-linked"]')?.getClientRects().length > 0)`,
+        "its chip at 100 %",
+    );
+    await pause(100);
     const chip = await inPage<{ w: number; h: number; text: string }>(
         `const box = document.querySelector('[data-card="s${lead}"] [data-part="grid-linked"]'); return JSON.stringify({ w: box.getBoundingClientRect().width, h: box.getBoundingClientRect().height, text: box.textContent.trim() });`,
     );
@@ -664,7 +669,13 @@ test("a session started from a card joins by it; a card's +N linked puts the res
     await until(() => spotsNow().loose?.[`s${extra}`] === undefined, "the extra off the grid");
 });
 
-test("the main card stands out at 100 % and 15 %; finished cards step back; far out, short refs; finished ones hide at once and several are picked, with Undo (PP-719)", real, async () => {
+/**
+ * PP-719's look and bulk hiding, run last (registered at the end of the file): the frame times of the 60 cards are
+ * measured after the same tests as before it. Run before them, its half minute of work left a slow machine's frames
+ * longer (Build APK #660; on 2 cores, p95 33 ms with it stopped after its far look or split in halves, 50 ms whole).
+ * So it finds the 60 cards on the grid too, two thirds of them finished.
+ */
+const mainCardAndBulkHide = async () => {
     await page.setViewport(VIEWPORTS.desktop);
     await openGrid();
     await showAll();
@@ -708,7 +719,8 @@ test("the main card stands out at 100 % and 15 %; finished cards step back; far 
         await page.input([{ type: "key", key: "-" }]);
     }
 
-    await see(`return JSON.stringify(document.querySelector(".grid-stage").hasAttribute("data-far"))`, "far out");
+    // Every press drawn (a slow machine paints the last ones a frame or two later): at the least zoom, far out.
+    await see(`return JSON.stringify(document.querySelector(".grid-zoom-words").textContent === "15%" && document.querySelector(".grid-stage").hasAttribute("data-far"))`, "far out at 15 %");
 
     const far = await inPage<{ badge: number; hubRef: number; ref: number; text: string; zoom: string }>(`
         const height = (selector) => document.querySelector(selector).getBoundingClientRect().height;
@@ -730,7 +742,15 @@ test("the main card stands out at 100 % and 15 %; finished cards step back; far 
     // Settled, a card steps back, its line with it; the main card never does. A switch of the grid's turns it off.
     await app.commands.updateSession(helper as unknown as ConversationId, owner(app), { settled: true });
     await see(`return JSON.stringify(document.querySelector('[data-card="s${helper}"]')?.classList.contains("finished") === true)`, "stepped back");
-    assert.equal(await inPage<string>(`return JSON.stringify(getComputedStyle(document.querySelector('[data-card="s${helper}"]')).opacity)`), "0.6");
+    // By colour, not a filter or an opacity (Build APK #660): its title muted beside the main card's.
+    const look = await inPage<{ filter: string; opacity: string; title: string; hub: string }>(`
+        const card = document.querySelector('[data-card="s${helper}"]');
+        const color = (id) => getComputedStyle(document.querySelector('[data-card="' + id + '"] .grid-card-title')).color;
+        return JSON.stringify({ filter: getComputedStyle(card).filter, opacity: getComputedStyle(card).opacity, title: color("s${helper}"), hub: color("s${lead}") });
+    `);
+
+    assert.deepEqual({ filter: look.filter, opacity: look.opacity }, { filter: "none", opacity: "1" });
+    assert.notEqual(look.title, look.hub, `its title muted: ${JSON.stringify(look)}`);
     await see(`return JSON.stringify(document.querySelector('[data-line="started:s${helper}:s${lead}"]')?.classList.contains("dim") === true)`, "its line too");
     await click('[data-part="grid-tool-more"]');
     await click('[data-part="grid-dim-setting"]');
@@ -745,8 +765,8 @@ test("the main card stands out at 100 % and 15 %; finished cards step back; far 
     await click('[data-part="grid-tool-more"]');
     await click('[data-part="grid-hide-finished"]');
     await see(`return JSON.stringify(document.querySelector('[data-card="s${helper}"]') === null && document.querySelector('[data-card="s${lead}"]') !== null)`, "the finished one hidden, the main one kept");
-    await see(`return JSON.stringify(document.querySelector('[data-part="grid-toast"]')?.textContent.includes("Hid 1 finished session") === true)`, "its count said");
-    await until(() => hidden().includes(`s${helper}`), "kept hidden");
+    await until(() => hidden().includes(`s${helper}`) && !hidden().includes(`s${lead}`), "kept hidden, the main one not");
+    await see(`return JSON.stringify(document.querySelector('[data-part="grid-toast"]')?.textContent.includes("Hid ${hidden().length} finished session") === true)`, "its count said");
     await click('[data-part="grid-toast"] [data-part="grid-undo"]');
     await see(`return JSON.stringify(document.querySelector('[data-card="s${helper}"]') !== null)`, "shown again");
     await until(() => hidden().length === 0, "shown on the server");
@@ -796,10 +816,15 @@ test("the main card stands out at 100 % and 15 %; finished cards step back; far 
         fire("pointerup", box.width - 4, box.height - 4);
         return "true";
     `);
-    await see(`return JSON.stringify(document.querySelectorAll(".grid-card.picked").length === 2 && document.querySelector(".grid-pick-box").style.display === "none")`, "both boxed");
+    await see(
+        `return JSON.stringify(document.querySelector('[data-card="s${lead}"]').classList.contains("picked") && document.querySelector('[data-card="s${helper}"]').classList.contains("picked") && document.querySelector(".grid-pick-box").style.display === "none")`,
+        "both boxed, with the cards beside them",
+    );
+    const boxed = await inPage<number>(`return JSON.stringify(document.querySelectorAll(".grid-card.picked").length)`);
+
     await click('[data-part="grid-pick-hide"]');
     await see(`return JSON.stringify(document.querySelector('[data-card="s${lead}"]') === null && document.querySelector('[data-card="s${helper}"]') === null && document.querySelector('[data-part="grid-pick"]') === null)`, "both hidden, the bar gone");
-    await until(() => hidden().length === 2, "both kept hidden");
+    await until(() => hidden().length === boxed, `the ${boxed} boxed kept hidden`);
     await click('[data-part="grid-toast"] [data-part="grid-undo"]');
     await see(`return JSON.stringify(document.querySelector('[data-card="s${lead}"]') !== null && document.querySelector('[data-card="s${helper}"]') !== null)`, "both shown again");
     await until(() => hidden().length === 0, "shown on the server");
@@ -811,7 +836,7 @@ test("the main card stands out at 100 % and 15 %; finished cards step back; far 
     await see(`return JSON.stringify(document.querySelector('[data-card="s${lead}"]')?.classList.contains("hub") === false)`, "no main card");
     await app.commands.updateSession(lead, owner(app), { settled: false });
     await app.commands.updateSession(helper as unknown as ConversationId, owner(app), { settled: false });
-});
+};
 
 test("nothing spills at 390, 1280 and 1920 pixels; pictures of each when asked", real, async () => {
     if (shots !== undefined) {
@@ -846,6 +871,13 @@ test("60 cards: a pan and a zoom keep their frames short, measured in the page",
 
     await until(() => cards.every(({ id }) => !app.isBusy(Number(id.slice(1)) as unknown as ConversationId)), "answered", 30_000);
 
+    // The rest are done, as most of a grid is (the owner's 18 of 23, PP-719): their cards step back while they pan.
+    for (const [index, { id }] of cards.entries()) {
+        if (index % 3 !== 0) {
+            await app.commands.updateSession(Number(id.slice(1)) as unknown as ConversationId, owner(app), { settled: true });
+        }
+    }
+
     app.dataFor("grid").set(owner(app).id, "spots", { ...spotsNow(), loose: { ...spotsNow().loose, ...Object.fromEntries(cards.map(({ id, x, y }) => [id, { x, y }])) } });
 
     await page.setViewport(VIEWPORTS.mobile);
@@ -857,6 +889,22 @@ test("60 cards: a pan and a zoom keep their frames short, measured in the page",
         await page.evaluate(`document.querySelector('.grid-tools [aria-label="Zoom in"]').click(); return "true";`);
     }
     await pause(300);
+
+    // No card, nor anything in one, has a filter, and none an opacity of its own (but a hidden card shown faded): each is
+    // drawn on a surface of its own at every frame of a pan, too slow without a GPU (PP-719, Build APK #660). The finished
+    // cards here (two thirds, settled above) step back by colour instead.
+    const effects = await inPage<{ finished: number; filtered: string[]; faint: string[] }>(`
+        const cards = [...document.querySelectorAll(".grid-world > [data-card]")];
+        const named = (node) => (node.closest("[data-card]")?.dataset.card ?? "") + " " + (node.className.baseVal ?? node.className);
+        return JSON.stringify({
+            finished: cards.filter((card) => card.classList.contains("finished")).length,
+            filtered: cards.flatMap((card) => [card, ...card.querySelectorAll("*")]).filter((node) => getComputedStyle(node).filter !== "none").map(named).slice(0, 5),
+            faint: cards.filter((card) => !card.classList.contains("faded") && getComputedStyle(card).opacity !== "1").map(named).slice(0, 5),
+        });
+    `);
+
+    assert.ok(effects.finished >= 30, `two thirds of them finished: ${effects.finished}`);
+    assert.deepEqual({ filtered: effects.filtered, faint: effects.faint }, { filtered: [], faint: [] }, "no filter, no opacity of a card's own");
 
     // Two seconds of a finger circling (a pan), then two pinching in and out about the middle, a step each frame.
     const frames = await inPage<{ count: number; p50: number; p95: number; worst: number; cards: number; seen: number }>(`
@@ -1060,3 +1108,9 @@ test("60 cards, counted: a pan works out no box, face or card; one session's cha
     assert.ok((talk["talk.item"] ?? 0) >= 2 && (talk["talk.item"] ?? 0) <= 3, `only the new items drawn (the message, the answer): ${JSON.stringify(talk)}`);
     assert.equal(talk.markdown, 1, `one answer's Markdown, not the ones before it: ${JSON.stringify(talk)}`);
 });
+
+test(
+    "the main card stands out at 100 % and 15 %; finished cards step back; far out, short refs; finished ones hide at once and several are picked, with Undo (PP-719)",
+    real,
+    mainCardAndBulkHide,
+);

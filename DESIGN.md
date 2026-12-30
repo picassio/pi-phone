@@ -1579,8 +1579,11 @@ so Pi changes them through the settings tools; "the last session" is the one the
     drawn at its own size with `scale(1.5)` from its top left, so its letters, face and badge grow with it and nothing
     inside is laid out twice; `hubAfter` sizes what joins by a card that it makes the main one. `tidied(..., hub)` lays
     the hub's group out first, the hub in the middle, depth-1 neighbours taking turns right and left, deeper ones on
-    their side. Finished = Kuro asleep (`finished`, `finishedOf`, not the hub): CSS `.finished` (opacity, grayscale, a
-    smaller face) and `.dim` lines unless live; `settings[grid].dim` false turns it off. Far out a card shows `refOf`:
+    their side. Finished = Kuro asleep (`finished`, `finishedOf`, not the hub): CSS `.finished` (by colour only: the card's
+    `--text`, `--body`, its border, Kuro's face and eyes, a maker's and a role's colour set to muted ones; a smaller face)
+    and `.dim` lines (a hairline stroke) unless live. Never `filter` or `opacity` on a card: Build APK #660's grid-ui
+    "60 cards" went to p95 83 ms on CI with `filter: grayscale(1); opacity: 0.6`, each such card a surface of its own at
+    every frame without a GPU; the perf test settles two thirds of its cards and checks no card has either; `settings[grid].dim` false turns it off. Far out a card shows `refOf`:
     the first `[A-Z]{2,6}-n` ref in its title, else `#id`. Picking several is a page state, not a tool: a tap toggles,
     and `gestures.js` `box` makes a drag from the empty grid a `box`/`boxed` pair (a second finger `unbox`es and
     pinches), drawn by writing one element's style, so a box drag draws no page; one-finger pan stays the default.
