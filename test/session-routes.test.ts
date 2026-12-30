@@ -8,6 +8,7 @@ import { after, before, test } from "node:test";
 import type { FauxResponseStep } from "@earendil-works/pi-ai";
 import { fauxAssistantMessage, fauxText } from "@earendil-works/pi-ai/providers/faux";
 import type { ConversationId } from "@earendil-works/pi-durable";
+import { Projects } from "../src/server/projects.ts";
 import { SessionRoutes } from "../src/server/session-routes.ts";
 
 /** Runs that wait until the test lets them go: a message whose first line says "hold". */
@@ -208,6 +209,131 @@ test("a cut line stays cut for Pi; only a person draws it again", async () => {
     assert.deepEqual(control.lineTo(a, Number(b)), { replies: true });
     assert.equal(app.sessionRoutes.isCut(Number(a), Number(b)), false);
     await assert.rejects(control.connect(me(), Number(a), Number(a), true), /two sessions/);
+});
+
+/** A board's task run from `by` (task_run), its task session `task`: as `project-runs.ts` keeps it, the run's `reportTo`. */
+function ranFrom(task: ConversationId, by: ConversationId, key: string): void {
+    const boards = new Projects(app.dataDir, () => app.config.users.map((user) => ({ id: user.id, name: user.name, role: user.role })));
+    const mine = owner(app);
+    const actor = { kind: "person" as const, person: { id: mine.id, name: mine.name, role: mine.role } };
+
+    try {
+        boards.create(actor, { key, name: "Runs", folder: work });
+        const run = boards.queueRun(actor, boards.createTask(actor, key, { title: "A task" }).ref, String(by));
+
+        boards.setRun(run.id, { state: "done", conversationId: String(task), endedAt: Date.now() });
+    } finally {
+        boards.close();
+    }
+}
+
+const replyTo = (b: ConversationId, id: number) => new RegExp(`\\[reply from #${String(b)} "[^"]*" to your message ${id} \\(`);
+const settle = async () => {
+    await app.harness.waitForIdle(context);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await app.harness.waitForIdle(context);
+};
+
+test("session_send to a task session the sender ran: its answer comes back once, and wakes the idle sender; a later run's does not (PP-722)", async () => {
+    const a = await session("orchestrator A");
+    const b = await session("task B");
+    const control = app.sessionControl;
+
+    ranFrom(b, a, "RA");
+    assert.equal(control.repliesByDefault(a, Number(b)), true, "A ran B's task");
+    assert.equal(control.repliesByDefault(b, Number(a)), false, "not the other way");
+
+    const before = (await app.transcripts.allEntries(a, false)).filter((entry) => entry.kind === "assistant").length;
+    const key = crypto.randomUUID();
+    const id = await control.send(a, Number(b), "fix the build", false, key);
+
+    await until(async () => (await userTexts(a)).some((text) => replyTo(b, id).test(text)), "the reply", 30_000);
+    // A retried call finds the first: still one reply.
+    assert.equal(await control.send(a, Number(b), "fix the build", false, key), id);
+    await settle();
+
+    const atA = await userTexts(a);
+    const replies = atA.filter((text) => replyTo(b, id).test(text));
+
+    assert.equal(replies.length, 1, "exactly one reply");
+    assert.match(replies[0]!, /^\[via session #\d+ "task B"\] \[reply from #\d+ "task B" to your message \d+ \("fix the build"\)\]\n\nok: fix the build/);
+    assert.equal(app.sessionRoutes.reply(id)?.state, "answered");
+    assert.ok((await app.transcripts.allEntries(a, false)).filter((entry) => entry.kind === "assistant").length > before, "the idle sender woke and answered");
+
+    // B's next run, from its person: nothing comes back.
+    const { submissionId } = await app.commands.submit(b, owner(app), { text: "an unrelated job", requestId: crypto.randomUUID() });
+
+    await (await app.harness.submission(submissionId, context))!.wait(context);
+    await settle();
+    assert.equal(count(await userTexts(a), new RegExp(`\\[reply from #${String(b)} `)), 1, "no reply for a run it did not start");
+});
+
+test("replies: false brings nothing back; along a line with replies one answer comes, not two; along one without, one reply (PP-722)", async () => {
+    const a = await session("lead R");
+    const b = await session("task R");
+    const control = app.sessionControl;
+
+    ranFrom(b, a, "RB");
+    const quiet = await control.send(a, Number(b), "no answer wanted", false, crypto.randomUUID(), false);
+
+    await until(async () => (await userTexts(b)).some((text) => text.includes("no answer wanted")), "B got it");
+    await settle();
+    assert.equal(count(await userTexts(a), replyTo(b, quiet)), 0);
+    assert.equal(app.sessionRoutes.reply(quiet), undefined);
+
+    // A line whose answers come back: its answer, and no reply besides.
+    const line = await control.connect(me(), Number(a), Number(b), true);
+    const along = await control.send(a, Number(b), "along the line", false, crypto.randomUUID());
+
+    await until(() => app.sessionRoutes.message(along)?.state === "answered", "answered along the line", 30_000);
+    await settle();
+    const atA = await userTexts(a);
+
+    assert.equal(count(atA, new RegExp(`Answer from #${String(b)} to your message ${along} `)), 1);
+    assert.equal(count(atA, new RegExp(`\\[reply from #${String(b)} `)), 0, "no reply besides the line's answer");
+
+    // A line without answers: the message is noted there, and its reply comes once.
+    await control.connect(me(), Number(a), Number(b), false);
+    assert.equal(control.lineTo(a, Number(b))?.replies, false);
+    const noted = await control.send(a, Number(b), "noted job", false, crypto.randomUUID());
+
+    await until(async () => (await userTexts(a)).some((text) => replyTo(b, noted).test(text)), "the reply", 30_000);
+    await settle();
+    assert.equal(count(await userTexts(a), new RegExp(`\\[reply from #${String(b)} `)), 1);
+    assert.equal(control.routes(me()).messages.find((message) => message.submission === noted)?.state, "sent");
+    await control.cut(me(), line.id);
+});
+
+test("a message taken back with session_unsend gets no reply; the one before it does (PP-722)", async () => {
+    const a = await session("lead U");
+    const control = app.sessionControl;
+    // Started by A (session_start): its answers come back by default too.
+    const { id: started } = await control.startLinked(a, { cwd: work, message: "hello there", key: crypto.randomUUID(), title: "helper U" });
+    const b = started as unknown as ConversationId;
+
+    await app.commands.configure(b, owner(app), { model: { provider: "faux", modelId: "faux-1" }, thinkingLevel: "off" });
+    await settle();
+    assert.equal(control.repliesByDefault(a, started), true, "A started B");
+
+    const held = hold();
+    const first = await control.send(a, started, "hold the first", false, crypto.randomUUID());
+
+    await until(() => app.isBusy(b), "B works on the first");
+    const second = await control.send(a, started, "taken back", false, crypto.randomUUID());
+    const back = await control.unsend(a, started, second);
+
+    assert.equal(back.text, "taken back");
+    assert.equal(app.sessionRoutes.reply(second)?.state, "withdrawn");
+    held.release();
+    gate = undefined;
+    await until(async () => (await userTexts(a)).some((text) => replyTo(b, first).test(text)), "the first's reply", 30_000);
+    await settle();
+
+    const atA = await userTexts(a);
+
+    assert.equal(count(atA, replyTo(b, first)), 1);
+    assert.equal(count(atA, new RegExp(`to your message ${second} `)), 0, "none for the message taken back");
+    assert.ok(!(await userTexts(b)).some((text) => text.includes("taken back")), "B never saw it");
 });
 
 test("a storm: dozens of messages among four sessions, across a restart of the router, each answered exactly once to its sender", async () => {

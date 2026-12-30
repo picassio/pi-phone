@@ -22,8 +22,13 @@
  *   seen; one delivered tells the other side nobody waits for its answer.
  * - Every message counts toward the sender's hourly limit (`session-control.ts`); an answer coming back waits for none.
  *
- * Kept in `<data>/session-routes.json`, written whole and renamed into place: the lines, the cuts, and the newest
- * `KEEP_MESSAGES` messages (the Grid's Activity).
+ * Replies with no line (PP-722): a `session_send` that wants its answer back (by default from the session that started the
+ * other, or ran its task) goes as any message goes, and the answer of the run it joins (its submission's) comes back to
+ * the sender once, as `[reply from #N …]`, waking it if idle; one taken back (`session_unsend`) gets none. A later run's
+ * answers do not come back. Watched again at a start, as delivered messages are.
+ *
+ * Kept in `<data>/session-routes.json`, written whole and renamed into place: the lines, the cuts, the newest
+ * `KEEP_MESSAGES` messages (the Grid's Activity), and the replies still out with the newest `KEEP_REPLIES` settled.
  */
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { ConversationId, SubmissionId } from "@earendil-works/pi-durable";
@@ -36,6 +41,8 @@ const context = BACKGROUND_CONTEXT;
 
 /** The messages kept: the newest, beyond those still out. */
 export const KEEP_MESSAGES = 500;
+/** The settled replies kept, beyond those still out. */
+const KEEP_REPLIES = 200;
 /** How long a message's words are, at most. */
 const MAX_TEXT = 100_000;
 /** How much of an answer the ledger keeps (the Activity's and a line's label); the sender gets it whole. */
@@ -84,7 +91,25 @@ export type RouteView = { lines: RouteLine[]; cuts: RouteCut[]; messages: RouteM
 /** What drop-ins hear (`host.sessions.on(…, "routes")`): the lines changed, or a message did. */
 export type RouteEvent = { kind: "lines"; lines: RouteLine[]; cuts: RouteCut[]; held: number[] } | { kind: "message"; message: RouteMessage };
 
-type Store = { seq: number; lines: RouteLine[]; cuts: RouteCut[]; messages: RouteMessage[]; held: number[] };
+/**
+ * A `session_send` message whose answer comes back with no line (PP-722), by its submission's number (`id`): out (its run
+ * is to come or on), being taken back (`unsending`), answered, failed or stopped before an answer, or withdrawn.
+ */
+export type SendReply = {
+    id: number;
+    from: number;
+    to: number;
+    by: string;
+    /** The start of the message, as the reply names it. */
+    text: string;
+    at: number;
+    state: "out" | "unsending" | "answered" | "failed" | "stopped" | "withdrawn";
+    endedAt?: number;
+};
+
+type Store = { seq: number; lines: RouteLine[]; cuts: RouteCut[]; messages: RouteMessage[]; held: number[]; replies: SendReply[] };
+/** Who a message to tell is about: a line's message, or a reply's. */
+type About = { id: number; from: number; to: number; by: string };
 
 const pairOf = (a: number, b: number) => (a < b ? `${a}|${b}` : `${b}|${a}`);
 const clip = (text: string, most: number) => (text.length > most ? `${text.slice(0, most - 1)}…` : text);
@@ -105,8 +130,9 @@ export class SessionRoutes {
     constructor(app: PocketApp, dataDir: string) {
         this.#app = app;
         this.#file = join(dataDir, "session-routes.json");
-        this.#store = existsSync(this.#file) ? (JSON.parse(readFileSync(this.#file, "utf8")) as Store) : { seq: 0, lines: [], cuts: [], messages: [], held: [] };
+        this.#store = existsSync(this.#file) ? (JSON.parse(readFileSync(this.#file, "utf8")) as Store) : { seq: 0, lines: [], cuts: [], messages: [], held: [], replies: [] };
         this.#store.held ??= [];
+        this.#store.replies ??= [];
     }
 
     /** From when work resumes: delivered messages are watched again, a run's end delivers the next, and a check now and then. */
@@ -127,6 +153,12 @@ export class SessionRoutes {
         for (const message of this.#store.messages) {
             if (message.state === "delivered" && message.submission !== undefined) {
                 this.#watch(message.id, message.submission);
+            }
+        }
+
+        for (const each of this.#store.replies) {
+            if (each.state === "out" || each.state === "unsending") {
+                this.#watchReply(each.id);
             }
         }
 
@@ -339,6 +371,135 @@ export class SessionRoutes {
         }).finally(() => void this.pump());
     }
 
+    // ─── Replies with no line (PP-722) ───
+
+    /** A reply that waits, or came, by its message's submission number. */
+    reply(id: number): SendReply | undefined {
+        return this.#store.replies.find((each) => each.id === id);
+    }
+
+    /**
+     * The answer to message `submission` (sent from `from` to `to` as any message goes) comes back to `from` once, when the
+     * run it joins ends. A retried call finds the first.
+     */
+    expectReply(request: { from: number; to: number; by: string; submission: number; text: string }): Promise<SendReply> {
+        return this.#queue(() => {
+            const known = this.reply(request.submission);
+
+            if (known !== undefined) {
+                return { ...known };
+            }
+
+            const each: SendReply = {
+                id: request.submission,
+                from: request.from,
+                to: request.to,
+                by: request.by,
+                text: clip(request.text, ANSWER_KEPT),
+                at: Date.now(),
+                state: "out",
+            };
+
+            this.#store.replies.push(each);
+            this.#trimReplies();
+            this.#save();
+            this.#watchReply(each.id);
+
+            return { ...each };
+        });
+    }
+
+    /**
+     * Its sender takes message `id` back (`session_unsend`): `taking` while it does (the run's end, if it comes meanwhile
+     * as taken back, says nothing), then `done` whether it went: taken back, no reply comes; else it goes on as it was.
+     */
+    unsending(id: number, from: number, step: "taking" | "done" | "failed"): Promise<void> {
+        return this.#queue(() => {
+            const each = this.reply(id);
+
+            if (each === undefined || each.from !== from) {
+                return;
+            }
+
+            if (step === "taking" && each.state === "out") {
+                each.state = "unsending";
+            } else if (step === "done" && (each.state === "out" || each.state === "unsending")) {
+                Object.assign(each, { state: "withdrawn", endedAt: Date.now() });
+            } else if (step === "failed" && each.state === "unsending") {
+                each.state = "out";
+            } else {
+                return;
+            }
+
+            this.#save();
+        });
+    }
+
+    /** Await the run's end of a reply's message, then send its answer back, or say why there is none. */
+    #watchReply(id: number): void {
+        const key = -id;
+
+        if (this.#watched.has(key)) {
+            return;
+        }
+
+        this.#watched.add(key);
+        void (async () => {
+            const handle = await this.#app.harness.submission(id as unknown as SubmissionId, context);
+            const record = handle === undefined ? undefined : await handle.wait(context);
+
+            await this.#queue(() => this.#settleReply(id, record));
+        })()
+            .catch((error: unknown) => this.#app.log(`routes: reply to ${id}: ${error instanceof Error ? error.message : String(error)}`))
+            .finally(() => this.#watched.delete(key));
+    }
+
+    async #settleReply(id: number, record: { status: "done" | "unanswered"; answer?: unknown; reason?: string; detail?: unknown } | undefined): Promise<void> {
+        const each = this.reply(id);
+
+        if (this.#closed || each === undefined || (each.state !== "out" && each.state !== "unsending")) {
+            return;
+        }
+
+        const to = each.to;
+        const title = quoted(this.#app.sessionMeta(to as unknown as ConversationId)?.title ?? "");
+
+        if (record?.status === "done" && record.answer !== undefined) {
+            const answer = (await this.#answerText(to, record.answer)) || "(no words: it answered with what it did)";
+
+            await this.#tell(each.from, each, `[reply from #${to} ${title} to your message ${id} (${quoted(each.text)})]\n\n${clip(answer, ANSWER_SENT)}`, "reply", "followUp", false);
+            Object.assign(each, { state: "answered", endedAt: Date.now() });
+            this.#save();
+
+            return;
+        }
+
+        const stopped = record?.status === "unanswered" && record.reason === "aborted";
+
+        // Taken back by its sender: nobody is told.
+        if (stopped && each.state === "unsending") {
+            Object.assign(each, { state: "withdrawn", endedAt: Date.now() });
+            this.#save();
+
+            return;
+        }
+
+        const why = record === undefined ? "its message is gone" : stopped ? "it was stopped" : describeReason(record.reason, record.detail);
+
+        await this.#tell(
+            each.from,
+            each,
+            stopped
+                ? `[reply from #${to} ${title}: it was stopped before it answered your message ${id} (${quoted(each.text)})]`
+                : `[reply from #${to} ${title}: its run failed before it answered your message ${id} (${quoted(each.text)}): ${why}]`,
+            "reply-ended",
+            "followUp",
+            false,
+        );
+        Object.assign(each, { state: stopped ? "stopped" : "failed", endedAt: Date.now() });
+        this.#save();
+    }
+
     /** Deliver what waits, to each session that is free for it: one message out at a time to each. */
     pump(): Promise<void> {
         if (this.#closed) {
@@ -500,9 +661,10 @@ export class SessionRoutes {
 
     /**
      * A message to a session about one of these, sent once (`what` names it in its request id); a session gone hears
-     * nothing. `steer`: into the run that works on it now, for one that need not start a run of its own.
+     * nothing. `steer`: into the run that works on it now, for one that need not start a run of its own. `along`: it
+     * says it came along the grid's line.
      */
-    async #tell(session: number, message: RouteMessage, text: string, what: string, mode: "followUp" | "steer" = "followUp"): Promise<void> {
+    async #tell(session: number, message: About, text: string, what: string, mode: "followUp" | "steer" = "followUp", along = true): Promise<void> {
         const app = this.#app;
         const target = session as unknown as ConversationId;
         const user = app.config.userById(message.by);
@@ -519,7 +681,7 @@ export class SessionRoutes {
                 target,
                 user,
                 { text, requestId: `route-${what}-${message.id}`, mode },
-                `session #${other} ${quoted(app.sessionMeta(other as unknown as ConversationId)?.title ?? "")} (along the grid's line)`,
+                `session #${other} ${quoted(app.sessionMeta(other as unknown as ConversationId)?.title ?? "")}${along ? " (along the grid's line)" : ""}`,
             );
         } catch (error) {
             app.log(`routes: could not tell #${session} of message ${message.id}: ${error instanceof Error ? error.message : String(error)}`);
@@ -565,6 +727,25 @@ export class SessionRoutes {
 
         this.#store.messages = this.#store.messages.filter((message) => {
             if (dropping > 0 && !OUT.includes(message.state)) {
+                dropping -= 1;
+
+                return false;
+            }
+
+            return true;
+        });
+    }
+
+    /** The newest settled replies stay, and every one still out. */
+    #trimReplies(): void {
+        let dropping = this.#store.replies.length - KEEP_REPLIES;
+
+        if (dropping <= 0) {
+            return;
+        }
+
+        this.#store.replies = this.#store.replies.filter((each) => {
+            if (dropping > 0 && each.state !== "out" && each.state !== "unsending") {
                 dropping -= 1;
 
                 return false;

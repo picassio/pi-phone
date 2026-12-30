@@ -489,9 +489,10 @@ export class SessionControl implements SessionsApi {
      * Send a message; answers its number, by which `unsend` takes it back while it waits. Along a line whose answers come
      * back (PP-702, `session-routes.ts`), it waits on the line for a run of its own there, and its answer comes back as a
      * message; along a line without, it goes as any message and the line notes it. From a drop-in for a person
-     * (`{ person }`): the person's own words, as the composer sends them.
+     * (`{ person }`): the person's own words, as the composer sends them. `replies` (PP-722; default `repliesByDefault`):
+     * off such a line, the answer of the run the message joins comes back to the sender once, as `[reply from #N …]`.
      */
-    async send(caller: SessionSource, id: number, message: string, now: boolean, key: string): Promise<number> {
+    async send(caller: SessionSource, id: number, message: string, now: boolean, key: string, replies?: boolean): Promise<number> {
         const { user, root, target } = this.#target(caller, id, true);
 
         if (root === undefined) {
@@ -525,7 +526,25 @@ export class SessionControl implements SessionsApi {
             await routes.queue({ from: Number(root), to: Number(target), by: user.id, text: message, key, submission: Number(submissionId) });
         }
 
+        if (replies ?? this.repliesByDefault(caller, id)) {
+            await routes.expectReply({ from: Number(root), to: Number(target), by: user.id, submission: Number(submissionId), text: message });
+        }
+
         return Number(submissionId);
+    }
+
+    /**
+     * Whether the answer to what the calling session sends session `id` comes back to it by default (PP-722): it started
+     * that session (`session_start`), or that session runs a task it ran (`task_run`, the run's `reportTo`).
+     */
+    repliesByDefault(caller: SessionSource, id: number): boolean {
+        const { root } = this.#caller(caller);
+
+        if (root === undefined) {
+            return false;
+        }
+
+        return this.#app.sessionMeta(id as unknown as ConversationId)?.linkedFrom?.id === Number(root) || this.#app.taskRunReporters().get(id) === Number(root);
     }
 
     /** Whether a line joins the calling session and session `id`, and whether answers come back along it (PP-702). */
@@ -551,7 +570,25 @@ export class SessionControl implements SessionsApi {
             return { text: was.text, attachments: [], read: was.state !== "waiting" };
         }
 
-        return await this.#app.commands.editQueued(target, user, message, root);
+        // One whose answer would come back (PP-722): none comes once it is taken back.
+        const replying = root !== undefined && this.#app.sessionRoutes.reply(message)?.from === Number(root);
+
+        if (!replying) {
+            return await this.#app.commands.editQueued(target, user, message, root);
+        }
+
+        await this.#app.sessionRoutes.unsending(message, Number(root), "taking");
+
+        try {
+            const back = await this.#app.commands.editQueued(target, user, message, root);
+
+            await this.#app.sessionRoutes.unsending(message, Number(root), "done");
+
+            return back;
+        } catch (error) {
+            await this.#app.sessionRoutes.unsending(message, Number(root), "failed");
+            throw error;
+        }
     }
 
     // ─── Lines that carry messages (PP-702, `session-routes.ts`): for drop-ins, for a person ───

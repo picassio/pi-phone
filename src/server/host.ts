@@ -982,6 +982,7 @@ export interface PocketHost {
         | "startLinked"
         | "send"
         | "lineTo"
+        | "repliesByDefault"
         | "unsend"
         | "routes"
         | "connect"

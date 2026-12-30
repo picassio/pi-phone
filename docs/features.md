@@ -419,7 +419,11 @@ what Pi changes with `setting_change`, after you approve a card.
   and tools, with its skills, reporting to nobody; the subagent stays under its session. A subagent's menu has the same
   as **Make it a session**, on a sheet where you name it. Not while it works: wait, or stop it first. A session Pi starts is linked to the one that started it: it shows under that one in the list (a pill with
   how many folds them away, with a dot when one waits for you or failed), "Started from" and "Linked session" links
-  above the transcripts lead from one to the other, and its spend counts toward the starter's limit. A session may send other sessions up to 30 messages an hour by
+  above the transcripts lead from one to the other, and its spend counts toward the starter's limit. What a session
+  sends one it started, or a task session whose task it ran, gets its answer back by itself: the answer of the run that
+  message joins comes back once as a message ("[reply from #N …]") and wakes the sender if it is idle, so it need not
+  wait or poll; a later run's answers do not, nor one for a message taken back (`session_unsend`). To other sessions
+  it asks for that with `replies`. A session may send other sessions up to 30 messages an hour by
   default; the session menu's **Other sessions** row sets that session's own limit, 1 to 10,000 or none
   (`sessions.sendLimit`, `sessions.ownSendLimit`). While a linked
   session works (at any depth), the one that started it shows as working too: it waits for the report. A message from
