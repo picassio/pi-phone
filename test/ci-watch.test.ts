@@ -25,9 +25,27 @@ import { InboxDoc } from "@earendil-works/pi-durable";
 import { CiWatchesDoc } from "../src/server/docs.ts";
 import { githubRepo, timing } from "../src/server/extensions/ci-watch.ts";
 
-/** A `gh` that answers from files: `status` says whether run 101 is still going or failed. */
+/**
+ * A `gh` that answers from files: `status` says whether run 101 is still going or failed, or (`json`) that it answers
+ * `run.json`; `calls` logs the calls.
+ */
 const fake = join(root, "fake-gh");
 const status = join(fake, "status");
+const answer = join(fake, "run.json");
+const calls = join(fake, "calls");
+const run101 = {
+    url: "https://github.com/o/r/actions/runs/101",
+    displayTitle: "fix things",
+    workflowName: "CI",
+    headBranch: "main",
+    headSha: "abcdef1234",
+    number: 7,
+};
+/** Run 101 answers this: its attempt, status and conclusion. */
+const answers = (attempt: number, state: string, conclusion: string) => {
+    writeFileSync(answer, JSON.stringify({ ...run101, attempt, status: state, conclusion, jobs: [] }));
+    writeFileSync(status, "json");
+};
 
 function fakeGh(): void {
     mkdirSync(fake, { recursive: true });
@@ -35,14 +53,17 @@ function fakeGh(): void {
     writeFileSync(
         join(fake, "gh"),
         `#!/bin/sh
+echo "$*" >> '${calls}'
 case "$*" in
-  "run list"*) echo "$*" > '${join(fake, "listed")}'; echo '[{"databaseId":101,"workflowName":"CI","number":7,"headBranch":"main","url":"https://github.com/o/r/actions/runs/101","status":"in_progress"}]' ;;
+  "run list"*) echo "$*" > '${join(fake, "listed")}'; echo '[{"attempt":1,"databaseId":101,"workflowName":"CI","number":7,"headBranch":"main","url":"https://github.com/o/r/actions/runs/101","status":"in_progress"}]' ;;
   *"--log-failed"*) printf 'test\\tnpm test\\tError: boom\\n' ;;
   "run view 101"*)
-    if [ "$(cat '${status}')" = "failed" ]; then
-      echo '{"status":"completed","conclusion":"failure","url":"https://github.com/o/r/actions/runs/101","displayTitle":"fix things","workflowName":"CI","headBranch":"main","headSha":"abcdef1234","number":7,"jobs":[{"name":"test","status":"completed","conclusion":"failure","steps":[{"name":"npm test","conclusion":"failure"}]}]}'
+    if [ "$(cat '${status}')" = "json" ]; then
+      cat '${answer}'
+    elif [ "$(cat '${status}')" = "failed" ]; then
+      echo '{"attempt":1,"status":"completed","conclusion":"failure","url":"https://github.com/o/r/actions/runs/101","displayTitle":"fix things","workflowName":"CI","headBranch":"main","headSha":"abcdef1234","number":7,"jobs":[{"name":"test","status":"completed","conclusion":"failure","steps":[{"name":"npm test","conclusion":"failure"}]}]}'
     else
-      echo '{"status":"in_progress","conclusion":"","url":"https://github.com/o/r/actions/runs/101","displayTitle":"fix things","workflowName":"CI","headBranch":"main","headSha":"abcdef1234","number":7,"jobs":[]}'
+      echo '{"attempt":1,"status":"in_progress","conclusion":"","url":"https://github.com/o/r/actions/runs/101","displayTitle":"fix things","workflowName":"CI","headBranch":"main","headSha":"abcdef1234","number":7,"jobs":[]}'
     fi ;;
   *) echo "unexpected: $*" >&2; exit 1 ;;
 esac
@@ -71,6 +92,10 @@ const route: FauxResponseStep = (request) => {
         if (!text.startsWith("Stopped watching") && !text.startsWith("No such run")) {
             return call("watch_ci", { action: "stop", run: "o/r#101" });
         }
+    }
+
+    if (role === "user" && text === "watch run 101") {
+        return call("watch_ci", { action: "start", run: "o/r#101" });
     }
 
     if (role === "user" && text === "watch the push") {
@@ -106,7 +131,7 @@ const path = process.env.PATH;
 before(async () => {
     fakeGh();
     process.env.PATH = `${fake}:${path}`;
-    Object.assign(timing, { lookMs: 50, findMs: 1000, findEveryMs: 50 });
+    Object.assign(timing, { lookMs: 50, confirmMs: 50, findMs: 1000, findEveryMs: 50 });
     app = await openApp(scriptedModel(route));
 });
 
@@ -320,4 +345,60 @@ test("a report withdrawn with an aborted run is sent again, and reaches Pi once"
     );
     await until(async () => Object.keys(await watches(id)).length === 0, "the watch, ended");
     assert.equal((await modelTexts(app, id)).filter((each) => each.includes("[ci-watch] CI #7")).length, 1);
+});
+
+/** The task's looks at run 101 (the views that ask for its jobs) since `calls` was emptied. */
+const looks = () => readFileSync(calls, "utf8").split("\n").filter((line) => line.startsWith("run view 101") && line.endsWith(",jobs")).length;
+const reports = async (id: Awaited<ReturnType<typeof newSession>>) =>
+    (await modelTexts(app, id)).filter((each) => each.includes("[ci-watch] CI #7"));
+
+/** A rerun's run until it ends: no report while the new attempt runs, one when it completes (PP-720). */
+async function rerunReportsOnce(id: Awaited<ReturnType<typeof newSession>>, from: number, ending: string): Promise<void> {
+    await until(() => looks() >= from + 6, "more looks");
+    assert.deepEqual(await reports(id), []);
+
+    answers(3, "completed", ending);
+    await until(async () => (await reports(id)).length > 0, "the report");
+    assert.match((await reports(id))[0]!, new RegExp(`\\[ci-watch\\] CI #7 on main: ${ending}\\.`));
+    await until(async () => Object.keys(await watches(id)).length === 0, "the watch, ended");
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    assert.equal((await reports(id)).length, 1);
+}
+
+test("a rerun in progress whose answer still has the previous attempt's conclusion tells nothing until it completes", async () => {
+    writeFileSync(calls, "");
+    answers(3, "in_progress", "failure");
+    const id = await newSession(app);
+
+    await say(app, id, "watch run 101");
+    await rerunReportsOnce(id, 0, "failure");
+});
+
+test("a watch started at attempt 3 takes no completed status of attempt 2", async () => {
+    writeFileSync(calls, "");
+    answers(3, "queued", "");
+    const id = await newSession(app);
+
+    await say(app, id, "watch run 101");
+    answers(2, "completed", "failure");
+    await rerunReportsOnce(id, looks(), "success");
+});
+
+test("a completed status GitHub still answers right after a rerun is not reported: the second look sees the new attempt", async () => {
+    writeFileSync(calls, "");
+    // The start and the first look read the previous attempt, completed.
+    answers(2, "completed", "failure");
+    timing.confirmMs = 2_000;
+
+    try {
+        const id = await newSession(app);
+
+        await say(app, id, "watch run 101");
+        await until(() => looks() >= 1, "the first look");
+        answers(3, "in_progress", "");
+        await new Promise((resolve) => setTimeout(resolve, 2_500));
+        await rerunReportsOnce(id, looks(), "success");
+    } finally {
+        timing.confirmMs = 50;
+    }
 });
