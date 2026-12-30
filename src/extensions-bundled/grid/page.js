@@ -98,6 +98,14 @@ const MARGIN = 80;
 /** How long a message takes to travel its line, and a flight to a card. */
 const GLOW_MS = 1100;
 const FLIGHT_MS = 450;
+/**
+ * How long cards glide to where a change put them (PP-705): one of Pi's, another tab's, a tidy, an Undo; a card dragged
+ * here stays where it was let go. Once, on the compositor (transform and opacity), never a loop.
+ */
+const GLIDE_MS = 420;
+const GLIDE_EASE = "cubic-bezier(0.2, 0.8, 0.2, 1)";
+/** The most cards that glide at once; past that, the rest stand where they are put. */
+const GLIDE_MOST = 200;
 /** How near, in view pixels, a dragged card aligns with another's edge or middle. */
 const SNAP = 8;
 
@@ -146,7 +154,7 @@ export function gridPageOf(pocket, say, sayN, parts, act, large) {
     const { html, Icon, Choice, useEffect, useLayoutEffect, useMemo, useRef, useState } = pocket;
     const { AddPanel, CardMenu, Find, Toast, Welcome, roleWords } = parts;
     const { AgentCard, CellCard, Toolbar } = large;
-    const { PressMenu, NewSession, SendDialog, Confirm, LineSheet, Activity, NoteCard, ConnectBar, LineLabel, tellWords } = act;
+    const { PressMenu, NewSession, SendDialog, Confirm, LineSheet, Activity, NoteCard, ConnectBar, LineLabel, tellWords, piToast } = act;
     const t = say;
     const tn = sayN;
     const serverNow = () => pocket.serverNow();
@@ -376,7 +384,37 @@ function GridPage({ close, place: wanted, focus }) {
                     return { ...was, entries: next };
                 }),
             ),
-            pocket.on("spots", (spots) => setView((was) => (was === null ? was : { ...was, spots }))),
+            // Places changed elsewhere (Pi, another tab, an Undo): the cards glide there.
+            pocket.on("spots", (spots) => {
+                glide.current = true;
+                setView((was) => (was === null ? was : { ...was, spots }));
+            }),
+            // A change of Pi's (PP-705): said on a toast, with Undo, while this grid shows; one taken back takes its toast.
+            pocket.on("pi-change", (change) => {
+                if (change.undone !== undefined) {
+                    setToast((was) => (was?.change === change.undone ? null : was));
+
+                    if (change.by === null) {
+                        return;
+                    }
+                }
+
+                if (change.place !== null && change.place !== geometry.current.place) {
+                    return;
+                }
+
+                const undo =
+                    change.undone === undefined && geometry.current.steers
+                        ? () => {
+                              setToast(null);
+                              glide.current = true;
+                              void call("undo", { id: change.id });
+                          }
+                        : undefined;
+
+                // Its session's title and the cards' are cut to fit, so the toast keeps to one line (PP-717).
+                setToast({ change: change.id, ...piToast(change), undo });
+            }),
             pocket.on("notes", (next) => setView((was) => (was === null ? was : { ...was, notes: next }))),
             pocket.on("activity", (entry) => setActivity((was) => (was === null ? was : { ...was, activity: [...was.activity, entry] }))),
             // The lines as they change, and each message along them: one leaving travels its line blue, its answer back green.
@@ -530,6 +568,55 @@ function GridPage({ close, place: wanted, focus }) {
     const painted = useRef({ unit: 0, unzoom: "", label: "" });
     /** Each card's element as last made, with what it showed (`cardNode`). */
     const cards = useRef(new Map());
+    /** The next change of places glides (PP-705): one that came from elsewhere, a tidy, an Undo; not a drag let go here. */
+    const glide = useRef(false);
+    /** Where each card stood as last drawn, on which grid: where a glide starts. */
+    const drawnAt = useRef({ place: null, spots: new Map() });
+
+    // Cards a change moved glide from where they stood, and new ones come in; the lines fade back in once they stand.
+    useLayoutEffect(() => {
+        const was = drawnAt.current;
+
+        drawnAt.current = { place, spots: new Map(model.spots) };
+
+        if (!glide.current) {
+            return;
+        }
+
+        glide.current = false;
+
+        if (was.place !== place || was.spots.size === 0 || reduced.matches || document.hidden || world.current === null) {
+            return;
+        }
+
+        const nodes = new Map([...world.current.querySelectorAll(":scope > [data-card]")].map((node) => [node.dataset.card, node]));
+        let moved = 0;
+
+        for (const [id, spot] of model.spots) {
+            const node = nodes.get(id);
+            const from = was.spots.get(id);
+
+            if (node === undefined || drag?.card === id || (from !== undefined && from.x === spot.x && from.y === spot.y)) {
+                continue;
+            }
+
+            const to = `translate(${spot.x}px,${spot.y}px)`;
+
+            node.animate(
+                from === undefined ? [{ opacity: 0, transform: `translate(${spot.x}px,${spot.y + 24}px)` }, { opacity: 1, transform: to }] : [{ transform: `translate(${from.x}px,${from.y}px)` }, { transform: to }],
+                { duration: GLIDE_MS, easing: GLIDE_EASE },
+            );
+
+            if (++moved >= GLIDE_MOST) {
+                break;
+            }
+        }
+
+        if (moved > 0) {
+            world.current.querySelector(".grid-lines")?.animate([{ opacity: 0 }, { opacity: 0, offset: 0.7 }, { opacity: 1 }], { duration: GLIDE_MS + 120 });
+            countWork("glide");
+        }
+    }, [model, place]);
 
     geometry.current = { ...geometry.current, model, spotOf, boxOf, byId, place, all, steers, entries, collapsed, isCollapsed, routes, connecting, tool, talking, selected };
 
@@ -543,10 +630,10 @@ function GridPage({ close, place: wanted, focus }) {
             failed,
         );
     };
-    /** Do changes and say so, with an Undo that sends their inverse (`titles` as the Toast takes them). */
+    /** Do changes and say so, with an Undo that sends their inverse (`titles` as the Toast takes them; the cards glide back). */
     const change = ({ ops, undo }, text, titles) => {
         void send(ops);
-        setToast({ text, titles, undo: () => (void send(undo), setToast(null)) });
+        setToast({ text, titles, undo: () => ((glide.current = true), void send(undo), setToast(null)) });
     };
     const addSessions = (ids) => {
         const { model: now, place: here, all: spots } = geometry.current;
@@ -584,6 +671,7 @@ function GridPage({ close, place: wanted, focus }) {
         const put = [...at].map(([id, spot]) => ({ id, ...spot }));
         const was = put.map(({ id }) => ({ id, ...(spots[here]?.[id] ?? now.spots.get(id)) }));
 
+        glide.current = true;
         change({ ops: [{ place: here, put }], undo: [{ place: here, put: was }] }, t("Tidied up the grid"));
         requestAnimationFrame(() => fitTo(put.map((each) => ({ ...each, ...now.sizeOf(each.id) }))));
     };

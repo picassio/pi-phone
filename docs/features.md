@@ -510,6 +510,22 @@ what Pi changes with `setting_change`, after you approve a card.
   Pi withdraws questions it no longer needs (`interview_withdraw`), and the form says why.
 - Pi has `grid_view` and `grid_place` (found with `tool_search` while the Grid is on): the grids, one grid's cards and
   lines (those you drew named so), and putting cards on a grid or taking them off.
+- **Pi arranges the grid** (PP-705, after Kurowire's agent tools), with `grid_view`, `grid_place`, `grid_arrange`,
+  `grid_line` and `grid_undo`, also found with `tool_search`:
+  - `grid_view` tells Pi each card's place, the lines (with their ids), the lines you cut, what lies over what, and the
+    changes Pi made there that can still be taken back.
+  - `grid_place` puts or moves cards at x and y, beside another card (right, left, below or above, past what is in the
+    way), or where there is room. With `linked`, it also puts a session's linked sessions by it in the same call (its
+    forks, the sessions it started or was started by, its board's task sessions or main session), and its subagents'
+    cell, so their lines show. A linked session on another grid stays there, and Pi is told so.
+  - `grid_arrange` tidies the whole grid (what lines join in columns, the rest in rows) or lines up the cards Pi names
+    as a row, a column or a block.
+  - `grid_line` draws a line that carries the two sessions' messages (with answers back, or not) or cuts one. A line
+    you cut, only you draw again; one Pi cut, it may draw again.
+  - Each change moves the cards on your page: they glide to where they go, and new ones come in (not with reduced
+    motion). A toast says what Pi did ("Pi (Fix the slow start) tidied up the grid") with Undo, and the Activity lists
+    it. Undo puts every card it touched back where it stood, or takes the line back; taking back a line Pi drew cuts it
+    for Pi. The newest 20 of Pi's changes are kept; `grid_undo` takes one back too.
 
 ### Projects
 - **Projects** (an extension, off until you turn it on in Settings › Extensions): boards of tasks that keep work from

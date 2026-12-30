@@ -230,9 +230,34 @@ function MessageRow({ message, titleOf, steers, onWithdraw, onGo }) {
     </div>`;
 }
 
+/** Pi, and the session it works in (its title): "Pi (Fix the slow start)". */
+const piName = (title) => (title ? `Pi (${title})` : "Pi");
+
+/**
+ * A change Pi made on the grid (PP-705), in words: who made it (`who`, its session's title), what kind (`kind`), how many
+ * cards (`count`) and which (`what`, the server's words: titles, or a line's two ends). `keep`: with `{who}` and `{what}`
+ * left in, for a toast that cuts them to fit (PP-717's `titles`).
+ */
+const piWords = ({ kind, who: title, count = 1, what: which = "" }, keep = false) => {
+    const [who, what] = keep ? ["{who}", "{what}"] : [piName(title), which];
+
+    return ({
+        place: tn(count, "{who} placed {n} card on the grid", "{who} placed {n} cards on the grid", { who }),
+        remove: tn(count, "{who} took {n} card off the grid", "{who} took {n} cards off the grid", { who }),
+        tidy: t("{who} tidied up the grid", { who }),
+        "line-up": tn(count, "{who} lined up {n} card", "{who} lined up {n} cards", { who }),
+        connect: t("{who} drew a line: {what}", { who, what }),
+        cut: t("{who} cut a line: {what}", { who, what }),
+        undo: t("Took back what {who} did: {what}", { who, what }),
+    })[kind] ?? what;
+};
+
+/** A change of Pi's as its toast says it: the words, and the titles the toast cuts to fit. */
+const piToast = (change) => ({ text: piWords(change, true), titles: { who: piName(change.who), what: change.what ?? "" } });
+
 /** Kinds of the grid's own doings, in words, for Everything. */
 const didWords = (entry) =>
-    ({
+    entry.kind.startsWith("pi-") ? piWords({ kind: entry.kind.slice(3), who: entry.who, count: entry.count, what: entry.text }) : ({
         start: t("Started {what}", { what: entry.text }),
         send: t("You wrote to {what}", { what: entry.text }),
         stop: t("Stopped {what}", { what: entry.text }),
@@ -407,5 +432,5 @@ function LineLabel({ label, at, onOpen }) {
     </button>`;
 }
 
-    return { PressMenu, Composer, Dialog, NewSession, SendDialog, Confirm, LineSheet, Activity, NoteCard, ConnectBar, LineLabel, tellWords };
+    return { PressMenu, Composer, Dialog, NewSession, SendDialog, Confirm, LineSheet, Activity, NoteCard, ConnectBar, LineLabel, tellWords, piWords, piToast };
 }

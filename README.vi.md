@@ -75,7 +75,9 @@ Mỗi dòng dẫn tới mục tương ứng trong [docs/features.md](docs/featur
   Agent, ghi chú, nối, xếp gọn); kéo, chụm để thu phóng, giữ thẻ để dời, chạm để đưa thẻ lại gần (thu nhỏ thì là thẻ gọn). Giữ ngón trên chỗ trống để mở phiên mới hay tạo
   ghi chú (một trang trong Tài liệu); "Nối với…" vẽ đường để tin của một phiên đi theo và câu trả lời quay về đúng một lần
   (xanh dương khi đi, xanh lá khi đã trả lời; cắt đường, rút tin); Dừng, Lưu trữ và Gỡ khỏi lưới đều nói trước cái gì
-  sẽ mất; có Activity, lịch và câu hỏi của Pi ngay trên thẻ. [Lưới](docs/features.md#the-grid)
+  sẽ mất; có Activity, lịch và câu hỏi của Pi ngay trên thẻ. Nhờ Pi sắp lưới: đặt một phiên lên cùng các phiên liên quan,
+  xếp hàng thẻ, xếp gọn, vẽ hay cắt đường nối (không bao giờ vẽ lại đường bạn đã cắt); thẻ trượt tới chỗ mới, thông báo
+  có Hoàn tác. [Lưới](docs/features.md#the-grid)
 - Bảng dự án (một tiện ích), mỗi dự án có một phiên chính, các tác vụ chạy trong git worktree riêng.
   [Dự án](docs/features.md#projects)
 

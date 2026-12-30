@@ -5,7 +5,9 @@
  * A drop-in that comes with pi-phone (PP-701, epic PP-700; the owner's form WiFFGQYb), written against the drop-in API
  * alone (PP-706): `host.sessions` for the sessions and what joins them, `host.data` for where each person put the cards
  * of each grid. One grid per board and one for the rest; a session is on one grid at most, and only what the person put
- * there. Its browser part (`grid/`) draws it; Pi reads and arranges it with `grid_view` and `grid_place`.
+ * there. Its browser part (`grid/`) draws it; Pi reads and arranges it with `grid_view` and `grid_place`, and (PP-705)
+ * lines cards up or tidies a grid (`grid_arrange`), draws and cuts lines (`grid_line`, never one the person cut) and takes
+ * its changes back (`grid_undo`): each change of Pi's moves the cards on the page, with an Undo the person may press.
  *
  * Acting on the grid (PP-702): a new session where one presses (or from the empty grid's Start), a person's message,
  * Stop, Fork (a subagent made a session), Archive; lines between two sessions that carry their messages, with the answer
@@ -14,9 +16,28 @@
  * session of the person's grids); what is lost before a stop, an archive or a removal; the grid's Activity; and each
  * session's schedules on its card.
  */
-import { arr, num, obj, opt, str } from "@earendil-works/pi-schema";
+import { arr, bool, num, obj, opt, str } from "@earendil-works/pi-schema";
 import { defineExtension, defineTool } from "@earendil-works/pi-durable";
-import { applyOps, cardsOf, cellsOf, checkOps, LOOSE, linesOf, membersOf, moodOf, PLACE, placesOf, type Entry, type Spots } from "./grid/model.js";
+import { besideOf, hasCell, layoutOf, linedUp, overlapsOf, SHAPES, spotBy, spotFree, tidiedBy, type Box } from "./grid/arrange.js";
+import {
+    applyOps,
+    cardsOf,
+    cellsOf,
+    checkOps,
+    gridOf,
+    inverseOps,
+    LOOSE,
+    linesOf,
+    linkedOf,
+    membersOf,
+    moodOf,
+    PLACE,
+    placesOf,
+    type Entry,
+    type Op,
+    type Spot,
+    type Spots,
+} from "./grid/model.js";
 import { createWatches } from "./grid/watches.js";
 
 export const pocketApi = 2;
@@ -25,7 +46,8 @@ export const pocketApi = 2;
 type Source = number | { person: string };
 type RouteLine = { id: string; a: number; b: number; replies: boolean; by: string; at: number };
 type RouteMessage = { id: number; line: string; from: number; to: number; text: string; state: string; at: number; wants: boolean; answer?: string; why?: string };
-type Routes = { lines: RouteLine[]; cuts: { a: number; b: number }[]; messages: RouteMessage[]; held: number[] };
+/** A cut with `session` is Pi's (that session cut it), which holds nobody back; one without, a person's (PP-705). */
+type Routes = { lines: RouteLine[]; cuts: { a: number; b: number; session?: number }[]; messages: RouteMessage[]; held: number[] };
 type Host = {
     sessions: {
         list(source: Source, options: { scope?: string | readonly number[] }): Entry[];
@@ -75,7 +97,16 @@ const TELLS = ["linked", "grid", "global"] as const;
 type Tell = (typeof TELLS)[number];
 type Note = { scope: string; page: string; tell: Tell; place: string; links: number[]; at: number };
 type Notes = { seq: number; items: Record<string, Note> };
-type Activity = { at: number; kind: string; text: string; card?: string; place?: string; by?: string };
+/** `who`, `count`: for a change of Pi's (`pi-<kind>`), the session that made it, by its title, and how many cards it moved. */
+type Activity = { at: number; kind: string; text: string; card?: string; place?: string; by?: string; who?: string; count?: number };
+
+/** What Pi changed on a person's grids (PP-705), with what undoes it: the newest `KEEP_PI_CHANGES`, for Undo and `grid_undo`. */
+const PI_CHANGES = "pi-changes";
+const KEEP_PI_CHANGES = 20;
+type PiKind = "place" | "remove" | "tidy" | "line-up" | "connect" | "cut";
+type Undo = { ops?: Op[]; connect?: { a: number; b: number; replies: boolean }; cut?: string };
+type PiChange = { id: string; at: number; session: number; kind: PiKind; count: number; what: string; place?: string; card?: string; undo: Undo };
+type PiChanges = { seq: number; items: PiChange[] };
 
 const reply = (text: string) => ({ output: [{ type: "text" as const, text }] });
 const clip = (text: string, most: number) => (text.length > most ? `${text.slice(0, most - 1)}…` : text);
@@ -686,10 +717,126 @@ export default function createGrid(host: Host, web: Web) {
 
         return person;
     };
+    const gridArg = (value: string): string => {
+        if (!PLACE.test(value)) {
+            throw new Error("place is loose (the sessions in no board) or project:<KEY> (a board's).");
+        }
+
+        return value;
+    };
+    /** A grid as the server lays it out for Pi: every card's box (open sizes) and the lines between them. */
+    const layout = (conversation: number, person: string, place: string) => {
+        const entries = host.sessions.list(conversation, {});
+        const routes = host.sessions.routes(conversation);
+
+        return {
+            entries,
+            routes,
+            here: spotsOf(person)[place] ?? {},
+            ...layoutOf(entries, spotsOf(person)[place], { now: Date.now(), sends: host.sessions.relations(conversation).sends, routes: routes.lines, notes: notesOf(person).items }),
+        };
+    };
+    /** A card as Pi is told it: a session's title, a session's subagents, a note. */
+    const cardWords = (person: string, id: string): string =>
+        id.startsWith("s") ? `"${clip(titleOf(person, Number(id.slice(1))), 40)}"` : id.startsWith("c") ? `the subagents of #${id.slice(1)}` : `note ${id}`;
+    const listed = (person: string, ids: readonly string[]) => `${ids.slice(0, 3).map((id) => cardWords(person, id)).join(", ")}${ids.length > 3 ? ` and ${ids.length - 3} more` : ""}`;
+    const overlapWords = (boxes: readonly Box[]) => {
+        const pairs = overlapsOf(boxes);
+
+        return pairs.length === 0 ? "Nothing lies over anything." : `Lying over each other: ${pairs.slice(0, 20).map(([a, b]) => `${a}/${b}`).join(", ")}.`;
+    };
+
+    // ─── What Pi changed, kept with what undoes it (PP-705) ───
+    const piChangesOf = (person: string): PiChanges => (host.data.get(person, PI_CHANGES) as PiChanges | undefined) ?? { seq: 0, items: [] };
+    /** Keep a change of Pi's with what undoes it, put it in the Activity, and tell the person's tabs (a toast with Undo). */
+    const keepPiChange = (person: string, session: number, said: Omit<PiChange, "id" | "at" | "session">): PiChange => {
+        const kept = piChangesOf(person);
+        const item: PiChange = { id: `p${kept.seq + 1}`, at: Date.now(), session, ...said };
+        const who = clip(titleOf(person, session), 40);
+
+        host.data.set(person, PI_CHANGES, { seq: kept.seq + 1, items: [...kept.items, item].slice(-KEEP_PI_CHANGES) });
+        did(person, { kind: `pi-${said.kind}`, text: said.what, ...(said.card === undefined ? {} : { card: said.card }), ...(said.place === undefined ? {} : { place: said.place }), by: `#${session}`, who, count: said.count });
+        web.send("pi-change", { id: item.id, session, who, kind: said.kind, count: said.count, what: said.what, place: said.place ?? null }, { to: person });
+
+        return item;
+    };
+    /** Pi's change to a grid's places: done, and kept with the changes that put every card it touched back. */
+    const arrangeFor = (person: string, session: number, ops: Op[], said: Omit<PiChange, "id" | "at" | "session" | "undo">) => {
+        const checked = checkOps(ops);
+        const before = spotsOf(person);
+        const after = change(person, checked);
+
+        return { after, item: keepPiChange(person, session, { ...said, undo: { ops: inverseOps(before, checked) } }) };
+    };
+    /** Take back a change of Pi's, for `source` (the person who pressed Undo, or a session): what is gone since stays gone. */
+    const undoChange = async (person: string, source: Source, item: PiChange): Promise<string> => {
+        const said: string[] = [];
+
+        if (item.undo.ops !== undefined && item.undo.ops.length > 0) {
+            const ids = new Set(host.sessions.list({ person }, {}).map((entry) => entry.id));
+            const notes = notesOf(person).items;
+            const known = (id: string) => (id.startsWith("n") ? notes[id] !== undefined : ids.has(Number(id.slice(1))));
+
+            change(person, item.undo.ops.map((op) => (op.put === undefined ? op : { ...op, put: op.put.filter((put) => known(put.id)) })));
+            said.push("the cards are back where they stood");
+        }
+
+        if (item.undo.connect !== undefined) {
+            const { a, b, replies } = item.undo.connect;
+
+            await host.sessions.connect(source, a, b, replies);
+            said.push(`the line between #${a} and #${b} is drawn again (what waited on it when it was cut stays taken back)`);
+        }
+
+        if (item.undo.cut !== undefined) {
+            const line = host.sessions.routes(source).lines.find((each) => each.id === item.undo.cut);
+
+            if (line === undefined) {
+                said.push(`the line ${item.undo.cut} was cut already`);
+            } else {
+                await host.sessions.cut(source, line.id);
+                said.push(`the line between #${line.a} and #${line.b} is cut`);
+            }
+        }
+
+        const kept = piChangesOf(person);
+
+        host.data.set(person, PI_CHANGES, { seq: kept.seq, items: kept.items.filter((each) => each.id !== item.id) });
+        did(person, {
+            kind: "pi-undo",
+            text: item.what,
+            ...(item.place === undefined ? {} : { place: item.place }),
+            by: typeof source === "number" ? `#${source}` : person,
+            who: clip(titleOf(person, item.session), 40),
+            count: item.count,
+        });
+        web.send("pi-change", { undone: item.id, kind: "undo", by: typeof source === "number" ? source : null, who: clip(titleOf(person, item.session), 40), what: item.what, place: item.place ?? null }, { to: person });
+
+        return said.join("; ");
+    };
+
+    // The person's Undo of a change of Pi's (its toast, or the Activity).
+    web.route(
+        "POST",
+        "undo",
+        (request) =>
+            acting(async () => {
+                const person = request.user.id;
+                const item = piChangesOf(person).items.find((each) => each.id === request.body.id);
+
+                if (item === undefined) {
+                    throw web.error(404, "That change of Pi's was taken back already, or is too old to take back.");
+                }
+
+                return { done: await undoChange(person, { person }, item) };
+            }),
+        { access: "steer" },
+    );
+
     const view = defineTool({
         name: "grid_view",
         description:
-            "Your person's Grid: the sessions they put on it as cards, with subagents; one grid per board (project:<KEY>) and one more (loose). Without place, the grids; with place, its cards (s<id>, a<id>: state, place) and lines.",
+            "Your person's Grid: the sessions they put on it as cards, with subagents; one grid per board (project:<KEY>) and one more (loose). Without place, the grids; with place, its cards (s<id>, c<id> a session's subagents, n<n> notes: state, place), lines, what lies over what, and Pi's changes there.",
         parameters: obj({ place: opt(str({ description: "loose, or project:<KEY>" })) }, { open: true }),
         replay: "safe",
         execute: async (args, api) => {
@@ -711,8 +858,13 @@ export default function createGrid(host: Host, web: Web) {
             // Each session's subagents are one card, its cell (PP-712); the subagents are its rows.
             const cells = cellsOf(entries, membersOf(spots), { now: Date.now() });
             const routes = host.sessions.routes(api.conversationId as number);
-            const lines = linesOf(cards, host.sessions.relations(api.conversationId as number).sends, Date.now(), routes.lines, [], cells);
+            const noteIds = Object.keys(spots).filter((id) => id.startsWith("n") && notesOf(person).items[id] !== undefined);
+            const lines = linesOf(cards, host.sessions.relations(api.conversationId as number).sends, Date.now(), routes.lines, noteIds.map((id) => ({ id, links: notesOf(person).items[id]!.links })), cells);
+            const { boxes } = layout(api.conversationId as number, person, args.place);
             const at = (id: string) => (spots[id] === undefined ? "not placed yet" : `x ${spots[id]!.x} y ${spots[id]!.y}`);
+            const onIt = new Set(cards.map((card) => card.entry.id));
+            const cuts = routes.cuts.filter((cut) => cut.session === undefined && (onIt.has(cut.a) || onIt.has(cut.b)));
+            const mine = piChangesOf(person).items.filter((item) => item.place === args.place || item.place === undefined).toReversed().slice(0, 5);
             const row = (id: string, entry: Entry, what: string) =>
                 `${id} ${what} "${entry.title.slice(0, 60)}" · ${entry.state} (Kuro ${moodOf(entry)})${entry.processes === undefined ? "" : ` · ${entry.processes.count} left running${entry.processes.ports.length === 0 ? "" : ` on ${entry.processes.ports.map((port) => `:${port}`).join(" ")}`}`}`;
             const rows = [
@@ -721,25 +873,63 @@ export default function createGrid(host: Host, web: Web) {
                     `${cell.id} the cell of #${cell.lead}'s ${cell.members.length} subagents · ${at(cell.id)}`,
                     ...cell.members.map((member) => `  ${row(`a${member.id}`, member, `subagent of #${cell.lead}`)}`),
                 ]),
+                ...noteIds.map((id) => `${id} a note · ${at(id)}`),
             ];
+            const lineWords = (line: (typeof lines)[number]) =>
+                line.kind === "route" ? `line ${line.line}: carries their messages${line.replies ? ", answers come back" : ""}` : line.kind;
 
             return reply(
                 [
                     `Grid ${args.place}${args.place === LOOSE ? " (sessions in no board)" : ""}: ${cards.length} cards; places in grid units, a card is ${CARD.w}×${CARD.h} (${SMALL.w}×${SMALL.h} collapsed; a cell ${CELL_W} wide).`,
                     ...(rows.length === 0 ? ["No cards: nothing is on it until it is put there (grid_place)."] : rows),
-                    lines.length === 0 ? "No lines." : `Lines: ${lines.map((line) => `${line.from} → ${line.to} (${line.kind === "route" ? `drawn by your person${line.replies ? ", answers come back" : ""}` : line.kind})`).join("; ")}.`,
+                    lines.length === 0 ? "No lines." : `Lines: ${lines.map((line) => `${line.from} → ${line.to} (${lineWords(line)})`).join("; ")}.`,
+                    ...(cuts.length === 0 ? [] : [`Cut by your person (only they draw these again): ${cuts.map((cut) => `#${cut.a} — #${cut.b}`).join(", ")}.`]),
+                    overlapWords(boxes),
+                    ...(mine.length === 0 ? [] : [`Pi's changes here, newest first (grid_undo takes one back): ${mine.map((item) => `${item.id} ${item.kind} ${item.what}`).join("; ")}.`]),
                 ].join("\n"),
             );
         },
     });
+    /** Where Pi says a card goes: x and y, or beside another card. */
+    const spotParams = {
+        x: opt(num()),
+        y: opt(num()),
+        beside: opt(str({ description: "a card on this grid: right of it unless side says" })),
+        side: opt(str({ description: "right, left, below or above" })),
+        gap: opt(num({ description: "room between them (default 100 across, 60 down)" })),
+    };
+    type SpotArgs = { x?: number; y?: number; beside?: string; side?: string; gap?: number };
+    /** Where a card of `size` goes as Pi said it (`kept`: where it stands, else a free spot), clear of `taken`. */
+    const spotFor = (place: string, at: SpotArgs, size: { w: number; h: number }, boxOf: (id: string) => Box | undefined, taken: readonly Box[], kept: Spot | undefined): Spot => {
+        if ((at.x === undefined) !== (at.y === undefined)) {
+            throw new Error("Give x and y both, or beside a card.");
+        }
+
+        if (at.x !== undefined && at.y !== undefined) {
+            return { x: at.x, y: at.y };
+        }
+
+        if (at.beside !== undefined) {
+            const target = boxOf(at.beside);
+
+            if (target === undefined) {
+                throw new Error(`${at.beside} is not on ${place}: put it there first, or give x and y.`);
+            }
+
+            return besideOf(target, size, at.side ?? "right", at.gap, taken);
+        }
+
+        return kept ?? spotFree(taken, size);
+    };
+
     const place = defineTool({
         name: "grid_place",
         description:
-            "Put cards on one of your person's grids at x, y (grid units), as a drag does, or take them off (remove: the session stays as it is). A session is on one grid at most: putting it here takes it off another.",
+            "Put or move cards on one of your person's grids: at x, y (grid units, top left), beside another card, or where free; linked also puts a session's linked sessions (forks, sessions it started or was started by, its board's task sessions) and its subagents' cell by it, so their lines show. remove takes cards off (the session stays). A session is on one grid at most. Your person sees the cards move, with Undo.",
         parameters: obj(
             {
                 place: str({ description: "loose, or project:<KEY>" }),
-                cards: opt(arr(obj({ card: str({ description: "s<session id> or a<subagent id>" }), x: num(), y: num() }))),
+                cards: opt(arr(obj({ card: str({ description: "s<session id>, c<session id> (its subagents' cell) or n<n> (a note)" }), ...spotParams, linked: opt(bool()) }))),
                 remove: opt(arr(str({ description: "s<session id>" }))),
             },
             { open: true },
@@ -747,20 +937,237 @@ export default function createGrid(host: Host, web: Web) {
         replay: "safe",
         execute: async (args, api) => {
             const person = personOf(api.conversationId);
-            const put = (args.cards ?? []).map((card) => ({ id: card.card, x: card.x, y: card.y }));
+            const session = Number(api.conversationId);
+            const where = gridArg(args.place);
             const remove = args.remove ?? [];
 
-            if (put.length === 0 && remove.length === 0) {
+            if ((args.cards ?? []).length === 0 && remove.length === 0) {
                 throw new Error("Give cards to put, or remove to take off.");
             }
 
-            const after = change(person, [{ place: args.place, ...(put.length === 0 ? {} : { put }), ...(remove.length === 0 ? {} : { remove }) }]);
+            const { entries, boxes, sizeOf, here } = layout(session, person, where);
+            const moving = new Set([...(args.cards ?? []).map((card) => card.card), ...remove]);
+            const taken: Box[] = boxes.filter((box) => !moving.has(box.id));
+            const placed = new Map<string, Box>();
+            const boxOf = (id: string) => placed.get(id) ?? boxes.find((box) => box.id === id);
+            const put: ({ id: string } & Spot)[] = [];
+            const brought: string[] = [];
+            const elsewhere: string[] = [];
+            const add = (id: string, spot: Spot) => {
+                const box = { id, x: Math.round(spot.x), y: Math.round(spot.y), ...sizeOf(id) };
+
+                put.push({ id, x: box.x, y: box.y });
+                placed.set(id, box);
+                taken.push(box);
+
+                return box;
+            };
+
+            for (const card of args.cards ?? []) {
+                const standing = boxes.find((each) => each.id === card.card);
+                const box = add(card.card, spotFor(where, card, sizeOf(card.card), boxOf, taken, here[card.card] ?? (standing === undefined ? undefined : { x: standing.x, y: standing.y })));
+
+                if (card.linked !== true) {
+                    continue;
+                }
+
+                if (!card.card.startsWith("s")) {
+                    throw new Error("linked is for a session's card (s<id>).");
+                }
+
+                const id = Number(card.card.slice(1));
+                const all = spotsOf(person);
+
+                for (const other of linkedOf(entries, id).slice(0, 40)) {
+                    const on = gridOf(all, other);
+                    const otherId = `s${other}`;
+
+                    if (placed.has(otherId) || on === where) {
+                        continue;
+                    }
+
+                    if (on !== undefined) {
+                        elsewhere.push(`${otherId} (on ${on})`);
+                        continue;
+                    }
+
+                    add(otherId, spotBy(box, taken, sizeOf(otherId)));
+                    brought.push(otherId);
+                }
+
+                if (hasCell(entries, id, Date.now()) && here[`c${id}`] === undefined && !placed.has(`c${id}`)) {
+                    add(`c${id}`, spotBy(box, taken, sizeOf(`c${id}`)));
+                    brought.push(`c${id}`);
+                }
+            }
+
+            const ops: Op[] = [{ place: where, ...(put.length === 0 ? {} : { put }), ...(remove.length === 0 ? {} : { remove }) }];
+            const { after, item } = arrangeFor(person, session, ops, {
+                kind: put.length === 0 ? "remove" : "place",
+                count: put.length + remove.length,
+                what: listed(person, [...put.map((each) => each.id), ...remove]),
+                place: where,
+                ...(put[0] === undefined ? {} : { card: put[0].id }),
+            });
+            const now = layout(session, person, where);
 
             return reply(
-                `${put.length === 0 ? "" : `Put ${put.map((each) => each.id).join(", ")} on ${args.place}. `}${remove.length === 0 ? "" : `Took ${remove.join(", ")} off ${args.place}. `}It has ${membersOf(after[args.place] ?? {}).size} sessions on it.`,
+                [
+                    put.length === 0 ? "" : `Put on ${where}: ${put.map((each) => `${each.id} at x ${each.x} y ${each.y}`).join(", ")}.`,
+                    brought.length === 0 ? "" : `Linked, put by it: ${brought.join(", ")}.`,
+                    elsewhere.length === 0 ? "" : `Linked but on another grid, left there (put them here by name to move them): ${elsewhere.join(", ")}.`,
+                    remove.length === 0 ? "" : `Took ${remove.join(", ")} off ${where}.`,
+                    `It has ${membersOf(after[where] ?? {}).size} sessions on it. ${overlapWords(now.boxes)} Your person can undo it (change ${item.id}).`,
+                ]
+                    .filter(Boolean)
+                    .join(" "),
             );
         },
     });
+    const arrange = defineTool({
+        name: "grid_arrange",
+        description:
+            "Arrange a grid's cards: tidy lays the whole grid out anew (what lines join in columns, the rest in rows below, nothing over anything); row, column or block lines up the cards you name in that order (a group), from x, y, beside a card, or where the first stands. Your person sees them move, with Undo.",
+        parameters: obj(
+            {
+                place: str({ description: "loose, or project:<KEY>" }),
+                as: str({ description: "tidy, row, column or block" }),
+                cards: opt(arr(str({ description: "s<id>, c<id> or n<n>, in order" }))),
+                ...spotParams,
+            },
+            { open: true },
+        ),
+        replay: "safe",
+        execute: async (args, api) => {
+            const person = personOf(api.conversationId);
+            const session = Number(api.conversationId);
+            const where = gridArg(args.place);
+            if (!["tidy", ...SHAPES].includes(args.as)) {
+                throw new Error(`as is tidy, ${SHAPES.join(", ")}.`);
+            }
 
-    return defineExtension({ name: "grid", tools: [view, place] });
+            const { boxes, lines, sizeOf, here } = layout(session, person, where);
+            let put: ({ id: string } & Spot)[];
+
+            if (args.as === "tidy") {
+                if (args.cards !== undefined) {
+                    throw new Error("tidy lays out the whole grid: give cards with row, column or block.");
+                }
+
+                if (boxes.length < 2) {
+                    throw new Error(`${where} has ${boxes.length} card: nothing to tidy.`);
+                }
+
+                put = [...tidiedBy(boxes, lines)].map(([id, spot]) => ({ id, ...spot }));
+            } else {
+                const ids = [...new Set(args.cards ?? [])];
+
+                if (ids.length < 2) {
+                    throw new Error(`Give two cards or more to line up as a ${args.as}.`);
+                }
+
+                const sizes = ids.map((id) => ({ id, ...sizeOf(id) }));
+                const relative = linedUp(sizes, args.as, args.gap);
+                const extent = {
+                    w: Math.max(...sizes.map((size) => relative.get(size.id)!.x + size.w)),
+                    h: Math.max(...sizes.map((size) => relative.get(size.id)!.y + size.h)),
+                };
+                const taken = boxes.filter((box) => !ids.includes(box.id));
+                const first = boxes.find((box) => box.id === ids[0]);
+                const origin = spotFor(where, args, extent, (id) => boxes.find((box) => box.id === id), taken, first === undefined ? undefined : { x: first.x, y: first.y });
+
+                put = ids.map((id) => ({ id, x: origin.x + relative.get(id)!.x, y: origin.y + relative.get(id)!.y }));
+            }
+
+            const moved = put.filter((each) => here[each.id]?.x !== each.x || here[each.id]?.y !== each.y);
+
+            if (moved.length === 0) {
+                return reply(`Every card already stands so on ${where}: nothing moved.`);
+            }
+
+            const { item } = arrangeFor(person, session, [{ place: where, put: moved }], {
+                kind: args.as === "tidy" ? "tidy" : "line-up",
+                count: moved.length,
+                what: listed(person, moved.map((each) => each.id)),
+                place: where,
+                card: moved[0]!.id,
+            });
+            const now = layout(session, person, where);
+
+            return reply(
+                `${args.as === "tidy" ? "Tidied" : `Lined up as a ${args.as}`} on ${where}: ${moved.map((each) => `${each.id} at x ${each.x} y ${each.y}`).join(", ")}. ${overlapWords(now.boxes)} Your person can undo it (change ${item.id}).`,
+            );
+        },
+    });
+    const line = defineTool({
+        name: "grid_line",
+        description:
+            "Draw a line between two sessions, or cut one (cut). A line carries their messages to each other (session_send goes along it; with replies, each answer comes back to the sender). It shows when both are on one grid. A line your person cut, only they draw again. Undo takes it back.",
+        parameters: obj(
+            {
+                a: num({ description: "a session's id" }),
+                b: num({ description: "the other session's id" }),
+                cut: opt(bool()),
+                replies: opt(bool({ description: "answers come back along it (default false)" })),
+            },
+            { open: true },
+        ),
+        replay: "unsafe",
+        execute: async (args, api) => {
+            const person = personOf(api.conversationId);
+            const session = Number(api.conversationId);
+            const [a, b] = [Math.trunc(args.a), Math.trunc(args.b)];
+            const routes = host.sessions.routes(session);
+            const known = routes.lines.find((each) => (each.a === a && each.b === b) || (each.a === b && each.b === a));
+            const what = `${clip(titleOf(person, a), 40)} — ${clip(titleOf(person, b), 40)}`;
+            const all = spotsOf(person);
+            const [onA, onB] = [gridOf(all, a), gridOf(all, b)];
+            const shows = onA !== undefined && onA === onB ? `Both are on ${onA}: the line shows there.` : "They are not both on one grid: it shows once they are (grid_place).";
+
+            if (args.cut === true) {
+                if (known === undefined) {
+                    throw new Error(`There is no line between #${a} and #${b}.`);
+                }
+
+                const { withdrawn } = await host.sessions.cut(session, known.id);
+                const item = keepPiChange(person, session, { kind: "cut", count: 1, what, card: `s${a}`, ...(onA === undefined ? {} : { place: onA }), undo: { connect: { a: known.a, b: known.b, replies: known.replies } } });
+
+                return reply(`Cut the line ${known.id} between #${a} and #${b}${withdrawn > 0 ? `; ${withdrawn} message${withdrawn === 1 ? "" : "s"} on it taken back, their senders told` : ""}. Your person can undo it (change ${item.id}).`);
+            }
+
+            const drawn = await host.sessions.connect(session, a, b, args.replies === true);
+            const item = keepPiChange(person, session, {
+                kind: "connect",
+                count: 1,
+                what,
+                card: `s${a}`,
+                ...(onA === undefined ? {} : { place: onA }),
+                undo: known === undefined ? { cut: drawn.id } : { connect: { a: known.a, b: known.b, replies: known.replies } },
+            });
+
+            return reply(
+                `${known === undefined ? "Drew" : "Changed"} the line ${drawn.id} between #${a} and #${b}${drawn.replies ? ": answers come back along it" : ": no answers come back along it"}. ${shows} Your person can undo it (change ${item.id}).`,
+            );
+        },
+    });
+    const undo = defineTool({
+        name: "grid_undo",
+        description: "Take back a change Pi made on your person's grids: this session's newest, or one by its id (p<n>, from grid_view or the tool's answer).",
+        parameters: obj({ change: opt(str({ description: "p<n>" })) }, { open: true }),
+        replay: "unsafe",
+        execute: async (args, api) => {
+            const person = personOf(api.conversationId);
+            const session = Number(api.conversationId);
+            const items = piChangesOf(person).items;
+            const item = args.change === undefined ? items.filter((each) => each.session === session).at(-1) : items.find((each) => each.id === args.change);
+
+            if (item === undefined) {
+                throw new Error(args.change === undefined ? "This session changed nothing on the grids that is left to take back." : `There is no change ${args.change} left to take back (taken back already, or one of the oldest).`);
+            }
+
+            return reply(`Took back ${item.id} (${item.kind} ${item.what}): ${await undoChange(person, session, item)}.`);
+        },
+    });
+
+    return defineExtension({ name: "grid", tools: [view, place, arrange, line, undo] });
 }

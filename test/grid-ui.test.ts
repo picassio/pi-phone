@@ -32,6 +32,13 @@ const route: FauxResponseStep = (request) => {
         return fauxAssistantMessage([fauxText("scouted")]);
     }
 
+    // Pi uses one of the Grid's tools (PP-705): `grid tool {"tool": …, "args": …}`.
+    if (role === "user" && text.startsWith("grid tool ")) {
+        const { tool, args } = JSON.parse(text.slice("grid tool ".length)) as { tool: string; args: Record<string, unknown> };
+
+        return fauxAssistantMessage([fauxToolCall(tool, args as never)], { stopReason: "toolUse" });
+    }
+
     if (role === "user" && text.endsWith("spawn scout")) {
         return fauxAssistantMessage([fauxToolCall("subagent", { action: "spawn", name: "scout", message: "Look around." })], { stopReason: "toolUse" });
     }
@@ -353,6 +360,41 @@ test("a card's menu takes it off the grid, with an Undo; its subagents fold behi
     // A tidy lays the grid out anew, with an Undo.
     await click('[data-part="grid-tidy"]');
     await see(`return JSON.stringify(document.querySelector('[data-part="grid-toast"]')?.textContent.includes("Tidied up the grid") === true)`, "tidied");
+});
+
+test("a change of Pi's glides the cards there and says so with Undo; Undo glides them back (PP-705)", real, async () => {
+    await page.setViewport(VIEWPORTS.desktop);
+    await openGrid();
+    await showAll();
+
+    const was = spotsNow().loose![`s${helper}`]!;
+    const glides = () => inPage<number>(`return JSON.stringify(window.piGridWork().glide ?? 0)`);
+    const before = await glides();
+    const pi = await newSession(app);
+
+    // Pi moves the helper's card below the lead's, through grid_place.
+    await app.commands.submit(pi, owner(app), {
+        text: `grid tool ${JSON.stringify({ tool: "grid_place", args: { place: "loose", cards: [{ card: `s${helper}`, beside: `s${lead}`, side: "below" }] } })}`,
+        requestId: "pi-moves-helper",
+    });
+    await until(async () => JSON.stringify(spotsNow().loose?.[`s${helper}`]) !== JSON.stringify(was), "moved on the server", 20_000);
+    await see(`return JSON.stringify(document.querySelector('[data-part="grid-toast"]')?.textContent.includes("placed 1 card on the grid") === true)`, "Pi's toast");
+    await see(`return JSON.stringify(document.querySelector('[data-part="grid-toast"] [data-part="grid-undo"]') !== null)`, "with Undo");
+    assert.ok((await glides()) > before, "the card glided there");
+
+    const moved = spotsNow().loose![`s${helper}`]!;
+    const lead0 = spotsNow().loose![`s${lead}`]!;
+
+    assert.equal(moved.x, lead0.x, "below the lead, its left edge on the lead's");
+    assert.ok(moved.y >= lead0.y + 500, JSON.stringify({ moved, lead0 }));
+
+    // Undo on the toast: back where it stood, gliding again; the change is gone from what Pi may take back.
+    const glided = await glides();
+
+    await click('[data-part="grid-toast"] [data-part="grid-undo"]');
+    await until(async () => JSON.stringify(spotsNow().loose?.[`s${helper}`]) === JSON.stringify(was), "back where it stood", 20_000);
+    await see(`return JSON.stringify(window.piGridWork().glide > ${glided})`, "glided back");
+    assert.deepEqual(((app.dataFor("grid").get(owner(app).id, "pi-changes") ?? { items: [] }) as { items: unknown[] }).items, []);
 });
 
 test("a finger pans, two pinch about their middle, a held finger drags a card and it is kept, a tap brings it near and a second opens it", real, async () => {

@@ -145,12 +145,12 @@ without a tool description saying it. A section about one of its tools looks for
 - `host.sessions.lastLines(source, ids)`: the end of each one's last answer (160 characters, secrets hidden), by id; up
   to 12 at a time, as each is read from its context the first time. Ask for those in sight only.
 - Lines between two sessions that carry their messages (PP-702): `host.sessions.routes(source, limit?)` answers `{
-  lines: [{ id, a, b, replies, by, at }], cuts: [{ a, b }], messages, held }` (each message `{ id, line, from, to, text,
+  lines: [{ id, a, b, replies, by, at }], cuts: [{ a, b, session? }], messages, held }` (each message `{ id, line, from, to, text,
   state, wants, answer?, why?, at }`; `state` waiting, delivering, delivered, answered, failed, stopped, withdrawn or
   sent; `held`: stopped sessions whose messages wait). `connect(source, a, b, replies)` draws one (or turns answers on
   or off): from then on a session's `session_send` to the other goes along it, and with `replies` each message waits for
   a run of its own there and its answer comes back to the sender once. `cut(source, lineId)` (a session never draws a
-  cut line again), `withdraw(source, messageId)`, `release(source, sessionId)`. A person's source is `{ person:
+  line a person cut again; a cut a session made keeps its `session` and holds nobody back), `withdraw(source, messageId)`, `release(source, sessionId)`. A person's source is `{ person:
   request.user.id }`.
 - Acting for a person (`{ person: request.user.id }`, with their rights, as their own pressing): `host.sessions.create(
   source, { cwd?, title?, message?, key })` a new session (answers `{ id }`), `send(source, id, text, now, key)` their
