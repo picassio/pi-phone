@@ -9,6 +9,11 @@
  * sees that at its next look). A report already sent waits in the queue while Pi works (a run that had finished when it
  * was watched reports at once, PP-503), so the stop withdraws it in the same commit. It survives restarts and updates:
  * the wait and the report are durable, and the report goes once (its request id).
+ *
+ * A rerun (PP-720): a watch remembers the run's attempt when it starts and takes a completed status only of that attempt
+ * or a newer one, and only when a second look `timing.confirmMs` later still says so. Right after `gh run rerun`,
+ * GitHub can still answer the previous attempt's completed status for a few seconds; without the second look, a watch
+ * started then reported the old attempt's failure while the new one ran.
  */
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -29,8 +34,11 @@ import { sendFollowUp } from "../deliver.ts";
 const run = promisify(execFile);
 
 const TASK = "phone.ci-watch";
-/** How often a run is looked at, and how long start waits for a new commit's runs; tests shorten them. */
-export const timing = { lookMs: 30_000, findMs: 45_000, findEveryMs: 5_000 };
+/**
+ * How often a run is looked at, how long a completed status waits for its second look, and how long start waits for a
+ * new commit's runs; tests shorten them.
+ */
+export const timing = { lookMs: 30_000, confirmMs: 10_000, findMs: 45_000, findEveryMs: 5_000 };
 const MAX_WATCH_MS = 2 * 60 * 60_000;
 /** Looks in a row that may fail before the watch gives up and says why: about three minutes. */
 const MAX_FAILURES = 6;
@@ -44,21 +52,28 @@ const MAX_SENDS = 5;
 const LOG_CHARS = 6_000;
 const BACKGROUND = { ownership: { kind: "conversation" }, background: true } as const;
 
-type Run = { repo: string; runId: number; label: string; workflow: string; number: number; branch: string; url: string };
+/** `attempt`: the run's attempt when the watch started (absent in watches started before PP-720). */
+type Run = { repo: string; runId: number; attempt?: number; label: string; workflow: string; number: number; branch: string; url: string };
 type WatchInput = Run & { deadline: number };
 
-const runOf = (repo: string, runId: number, found: { workflowName: string; number: number; headBranch: string; url: string }): Run => ({
+const runOf = (
+    repo: string,
+    runId: number,
+    found: { attempt: number; workflowName: string; number: number; headBranch: string; url: string },
+): Run => ({
     repo,
     runId,
+    attempt: found.attempt,
     label: `${found.workflowName} #${found.number} on ${found.headBranch}`,
     workflow: found.workflowName,
     number: found.number,
     branch: found.headBranch,
     url: found.url,
 });
+/** `seen`: the attempt the previous look saw completed, which this look confirms. */
 type WatchState =
-    | { phase: "wait"; next: number; failures: number }
-    | { phase: "look"; failures: number }
+    | { phase: "wait"; next: number; failures: number; seen?: number }
+    | { phase: "look"; failures: number; seen?: number }
     | { phase: "report"; text: string; attempt?: number };
 
 type GhJob = {
@@ -68,6 +83,7 @@ type GhJob = {
     steps?: { name: string; conclusion: string }[];
 };
 type GhRun = {
+    attempt: number;
     status: string;
     conclusion: string;
     url: string;
@@ -79,6 +95,7 @@ type GhRun = {
     jobs?: GhJob[];
 };
 type GhListed = {
+    attempt: number;
     databaseId: number;
     workflowName: string;
     number: number;
@@ -212,7 +229,11 @@ function createWatchTask(host: PocketHost) {
                 const state = task.state.checkpoint as Extract<WatchState, { phase: "wait" }>;
 
                 // A durable sleep (Pi Durable 1.4): the task holds nothing until then, and a restart keeps the time.
-                return runtime.sleepUntil(state.next, { phase: "look", failures: state.failures }, context);
+                return runtime.sleepUntil(
+                    state.next,
+                    { phase: "look", failures: state.failures, ...(state.seen === undefined ? {} : { seen: state.seen }) },
+                    context,
+                );
             },
             look: async (task, runtime, context) => {
                 const { input } = task;
@@ -233,12 +254,15 @@ function createWatchTask(host: PocketHost) {
                             "-R",
                             input.repo,
                             "--json",
-                            "status,conclusion,url,displayTitle,workflowName,headBranch,headSha,number,jobs",
+                            "attempt,status,conclusion,url,displayTitle,workflowName,headBranch,headSha,number,jobs",
                         ]),
                     ) as GhRun;
+                    const done = ghRun.status === "completed" && ghRun.attempt >= (input.attempt ?? 0);
 
-                    if (ghRun.status === "completed") {
+                    if (done && state.seen === ghRun.attempt) {
                         next = { phase: "report", text: await report(input, ghRun, host) };
+                    } else if (done) {
+                        next = { phase: "wait", next: Date.now() + timing.confirmMs, failures: 0, seen: ghRun.attempt };
                     } else if (Date.now() > input.deadline) {
                         next = {
                             phase: "report",
@@ -471,8 +495,8 @@ export default function createCiWatch(host: PocketHost) {
 
                 repo = parsed.repo ?? (await repoOf());
                 const found = JSON.parse(
-                    await gh(["run", "view", String(parsed.runId), "-R", repo, "--json", "workflowName,number,headBranch,url"]),
-                ) as { workflowName: string; number: number; headBranch: string; url: string };
+                    await gh(["run", "view", String(parsed.runId), "-R", repo, "--json", "attempt,workflowName,number,headBranch,url"]),
+                ) as { attempt: number; workflowName: string; number: number; headBranch: string; url: string };
 
                 runs = [runOf(repo, parsed.runId, found)];
             } else {
@@ -496,7 +520,7 @@ export default function createCiWatch(host: PocketHost) {
                             "--limit",
                             "20",
                             "--json",
-                            "databaseId,workflowName,number,headBranch,url,status",
+                            "attempt,databaseId,workflowName,number,headBranch,url,status",
                         ]),
                     ) as GhListed[];
                 // A commit pushed just now may take GitHub a few seconds to list.

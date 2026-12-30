@@ -440,7 +440,9 @@ so Pi changes them through the settings tools; "the last session" is the one the
   fenced). Ends with its run, after 2 hours, after 6 failed looks in a row (it says so), or when stopped (the tool, or
   Stop in the bar above the message box). A stop also withdraws a report still queued behind Pi's run, in the same
   commit (`stopWatches`): a run already finished when watched reports at once, so before PP-503 a stop in that turn
-  still let it through. Survives restarts.
+  still let it through. Survives restarts. A rerun (PP-720): the watch keeps the run's attempt from its start and takes
+  a completed status only of that attempt or a newer one, confirmed by a second look 10 s later; right after `gh run
+  rerun`, GitHub can answer the previous attempt's completed status for a few seconds.
 - **SSH keys** (`src/server/ssh-keys.ts`, `ssh-agent.ts`, `web/sheets/ssh-keys.js`): the app's keys for machines,
   one per purpose, never as private key files.
   - **Storage:** private keys are in the app's own database (`app.sqlite`, table `pocket_ssh_keys`, `app-database.ts`;
