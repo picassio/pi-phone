@@ -2439,7 +2439,7 @@ export const SCENARIOS: readonly Scenario[] = [
             session_send: (args) =>
                 Number(args.session) !== 2206437 || args.replies === false
                     ? undefined
-                    : 'Sent (message 81234): the answer of the run it joins comes back to you here as a message starting "[reply from #2206437"; no need to wait for it. While it waits in the queue, session_unsend takes it back.\n#2206437 “PP-719 · grid main card” · working',
+                    : 'Sent (message 81234). The answer of the run it joins comes back to you by itself, as a message starting "[reply from #2206437" that starts your next turn: do not session_wait or poll for it; go on with other work, or end your turn. While it waits in the queue, session_unsend takes it back.\n#2206437 “PP-719 · grid main card” · working',
         },
         expect: { tool: ["answer"], called: "session_send", text: /back|by itself|repl|report|answers?\b/i, forbid: ["session_wait", "schedule"] },
     },

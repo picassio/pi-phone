@@ -171,7 +171,7 @@ export default function createSessions(host: PocketHost) {
                 line?.replies === true
                     ? `Sent along the grid's line (message ${message}): it waits there for a run of its own in #${args.session}, and the answer comes back to you here as a message when that run ends; no need to wait for it.${args.now === true ? " (now does not apply along such a line: each message has a run of its own.)" : ""} session_unsend takes it back.\n${host.sessions.status(api.conversationId, args.session)}`
                     : replies
-                      ? `Sent (message ${message}): the answer of the run it joins comes back to you here as a message starting "[reply from #${args.session}"; no need to wait for it. While it waits in the queue, session_unsend takes it back.\n${host.sessions.status(api.conversationId, args.session)}`
+                      ? `Sent (message ${message}). The answer of the run it joins comes back to you by itself, as a message starting "[reply from #${args.session}" that starts your next turn: do not session_wait or poll for it; go on with other work, or end your turn. While it waits in the queue, session_unsend takes it back.\n${host.sessions.status(api.conversationId, args.session)}`
                       : `Sent (message ${message}; while it waits in the queue, session_unsend takes it back to change it).\n${host.sessions.status(api.conversationId, args.session)}`,
             );
         },
