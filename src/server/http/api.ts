@@ -492,6 +492,23 @@ export function createApi(options: HttpOptions, auth: Auth) {
             return json(response, 200, { ok: true });
         }
 
+        // The pages a connection shows now (PP-732): it holds them until it sends another list or its link drops.
+        if (first === "references" && method === "POST") {
+            const body = await readJson<{ connection?: unknown; refs?: unknown; seq?: unknown }>(request);
+
+            if (!Array.isArray(body.refs) || !body.refs.every((ref) => typeof ref === "string")) {
+                throw new HttpError(400, "refs must be a list of page references (page:<module>:<id>)");
+            }
+
+            if (body.seq !== undefined && !Number.isSafeInteger(body.seq)) {
+                throw new HttpError(400, "seq must be a whole number");
+            }
+
+            app.setReferences(user, String(body.connection ?? ""), body.refs as string[], body.seq as number | undefined);
+
+            return json(response, 200, { ok: true });
+        }
+
         // The sessions whose conversation a connection shows in cards on screen now (PP-712): `talk` events until it sends another list.
         if (first === "talks" && method === "POST") {
             const body = await readJson<{ connection?: unknown; ids?: unknown; seq?: unknown }>(request);

@@ -109,7 +109,7 @@ pi-phone 把 [Pi](https://github.com/earendil-works/pi) 编程智能体装进一
   [手机应用](docs/features.md#this-phones-apps)、[桌面应用](docs/features.md#your-machines-apps)
 
 ### 人员和应用
-- 通过 Tailscale 让电脑和受邀的人访问，管理已登录的设备，和 Pi 语音通话，侧键助手，以及语音输入。
+- 通过 Tailscale 让电脑和受邀的人访问，谁还打开着会话（包括你的其他设备），管理已登录的设备，和 Pi 语音通话，侧键助手，以及语音输入。
   [人员、设备与语音](docs/features.md#people-devices-and-voice)
 - 终端、可撤销的“更改”、备份、存储清理，界面有英文、简体中文和越南语，从 GitHub 发布版更新。[应用](docs/features.md#the-app)
 - 可在 Docker 中运行的服务器版和团队版。[服务器版与团队版](docs/features.md#server-and-team-edition)

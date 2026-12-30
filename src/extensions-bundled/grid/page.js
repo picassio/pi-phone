@@ -81,7 +81,6 @@ import {
     shortModel,
     stepOf,
 } from "./model.js";
-import { PING_MS } from "./watches.js";
 import { countWork } from "./work.js";
 
 /** The grid this device showed last. */
@@ -372,8 +371,9 @@ function GridPage({ close, place: wanted, focus }) {
     const collapsed = collapses.all;
     useEffect(() => localStorage.setItem(FOLDED_KEY, JSON.stringify([...folded])), [folded]);
 
-    // Once a page: the view, then its changes as the server hears them, only while the page is open (PP-711): it says
-    // so every half minute, and reads the view again if the server had let this tab go (asleep, or the server restarted).
+    // Once a page: the view, then its changes as the server hears them, only while the page is open (PP-711): the app
+    // tells the server which page this tab shows (PP-732), and the view is read again once its link came back after it
+    // dropped (asleep, a network change, the server restarted), as what changed meanwhile did not reach it.
     useEffect(() => {
         const read = () =>
             pocket.api("view").then(
@@ -389,14 +389,9 @@ function GridPage({ close, place: wanted, focus }) {
                     }),
                 failed,
             );
-        // crypto.randomUUID is only on https and localhost pages; this is on plain-http addresses too.
-        const tab = [...crypto.getRandomValues(new Uint8Array(12))].map((byte) => byte.toString(16).padStart(2, "0")).join("");
-        const watch = () => pocket.api("watch", { tab });
-
         read();
-        watch().catch(failed);
 
-        const ping = setInterval(() => watch().then((answer) => answer.fresh && read(), () => {}), PING_MS);
+        const connected = pocket.onConnect(read);
 
         // Each card's schedules: when it next goes out (again as the page comes back into sight).
         const readSchedules = () => !document.hidden && pocket.api("schedules").then((answer) => setSchedules(answer.schedules), () => {});
@@ -500,10 +495,9 @@ function GridPage({ close, place: wanted, focus }) {
         ];
 
         return () => {
-            clearInterval(ping);
+            connected.remove();
             stops.forEach((stop) => stop());
             document.removeEventListener("visibilitychange", readSchedules);
-            pocket.api("unwatch", { tab }).catch(() => {});
         };
     }, []);
 

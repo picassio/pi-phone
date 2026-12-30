@@ -319,6 +319,7 @@ import { machineTempFolders, phoneTempFolders } from "./ui-reminder.ts";
 import { Workspace } from "./workspace.ts";
 import { whyUnanswered } from "./subagent-runs.ts";
 import { countWork, encodeEvent } from "./work.ts";
+import { BOARD_REF, MAX_TAB_REFERENCES, PAGE_PREFIX, REFERENCE, References, sessionRef } from "./references.ts";
 
 const context = BACKGROUND_CONTEXT;
 
@@ -971,6 +972,18 @@ export class PocketApp {
     #websAll = false;
     readonly #clients = new Set<Client>();
     readonly #rooms = new Map<ConversationId, Promise<Room>>();
+    /**
+     * What each tab shows (PP-732, `references.ts`): its session, the page over it, the subagents board. A session's
+     * people are its holders; a change to them goes to the session's tabs as `presence`.
+     */
+    readonly references = new References<Client>((ref) => {
+        if (ref.startsWith("session:")) {
+            void this.#rooms.get(Number(ref.slice("session:".length)) as ConversationId)?.then(
+                (room) => room.pushPresence(),
+                () => {},
+            );
+        }
+    });
     readonly #busy = new Set<ConversationId>();
     /**
      * The models Pi knows, kept 5 seconds for Pi Durable's many compaction reads a commit (`compactionReader`, PP-596):
@@ -1633,6 +1646,13 @@ export class PocketApp {
             },
             // Everyone's tabs hear the new list in `hello`: commands are for guests too, not by a browser module's access.
             commandsChanged: () => this.#websChanged("all"),
+            // A module's work for a person while a tab of theirs shows one of its pages (PP-732), if they may use it.
+            follow: (part, listen) =>
+                this.references.follow(`page:${part.module}:`, (person) => {
+                    const user = this.config.userById(person);
+
+                    return user !== undefined && mayUse(user, part.client?.access ?? "owner") ? listen(person) : [];
+                }),
             log: (line) => this.#log(line),
             // Something about a module only the owner can mend: their tabs, as what it says can name the server's folders.
             warn: (message) => this.ownerNotice("warning", message),
@@ -3907,7 +3927,8 @@ export class PocketApp {
                 }
             }
 
-            room.pushPresence();
+            // The tab holds the session now: its people change, and its tabs hear who is here (`presence`).
+            this.references.hold(client, sessionRef(room.id));
             this.#scheduleSessions();
         } catch (error) {
             client.send("missing", {
@@ -3922,6 +3943,8 @@ export class PocketApp {
             return;
         }
 
+        // A dropped link is a departure (PP-732): from the session, the page and the board it showed, at once.
+        this.references.drop(client);
         client.browserWatch?.stop();
         client.browserWatch = undefined;
 
@@ -3965,7 +3988,7 @@ export class PocketApp {
                     room.setTyping(client.user.id, null);
                 }
 
-                room.pushPresence();
+                this.references.release(client, sessionRef(room.id));
                 room.schedule();
                 this.#scheduleSessions();
                 this.releaseRoom(room);
@@ -4893,8 +4916,47 @@ export class PocketApp {
             client.boardSent = undefined;
 
             if (on) {
+                this.references.hold(client, BOARD_REF);
+            } else {
+                this.references.release(client, BOARD_REF);
+            }
+
+            if (on) {
                 this.#sendBoard(client, this.subagents(client.user));
             }
+        }
+    }
+
+    /**
+     * The pages a connection shows now (PP-732): `page:<module>:<id>` references, the whole list each time (none: no
+     * page). It holds them until it says another list or its link drops; the modules that follow them (`web.follow`)
+     * run their work for the person meanwhile. A list numbered `seq` below one already taken arrived late, and is dropped.
+     */
+    setReferences(user: User, connection: string, refs: readonly string[], seq?: number): void {
+        if (refs.length > MAX_TAB_REFERENCES) {
+            throw new HttpError(400, `A tab shows ${MAX_TAB_REFERENCES} pages at most.`);
+        }
+
+        for (const ref of refs) {
+            if (!REFERENCE.test(ref) || !ref.startsWith(PAGE_PREFIX)) {
+                throw new HttpError(400, `Not a page reference: ${JSON.stringify(ref).slice(0, 80)} (page:<module>:<id>).`);
+            }
+        }
+
+        for (const client of this.#clients) {
+            if (client.user.id !== user.id || client.connection !== connection) {
+                continue;
+            }
+
+            if (seq !== undefined) {
+                if (seq <= (client.referencesSeq ?? -Infinity)) {
+                    continue;
+                }
+
+                client.referencesSeq = seq;
+            }
+
+            this.references.replace(client, PAGE_PREFIX, refs);
         }
     }
 

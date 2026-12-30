@@ -50,7 +50,6 @@ import {
     type Spot,
     type Spots,
 } from "./grid/model.js";
-import { createWatches } from "./grid/watches.js";
 
 export const pocketApi = 2;
 
@@ -96,6 +95,7 @@ type Web = {
     send(event: string, data?: unknown, options?: { to?: string }): void;
     error(status: number, message: string): Error;
     onDispose(dispose: () => unknown): void;
+    follow(listen: (person: string) => readonly (() => void)[]): void;
 };
 
 /** Where a person's cards stand, by grid and card: one value of their data. */
@@ -829,37 +829,16 @@ export default function createGrid(host: Host, web: Web) {
     web.onDispose(stopNotes);
 
     // A person hears their sessions change only while one of their tabs shows the Grid (PP-711: each listener reads every
-    // session at each beat of the list): what changed, what went, each message, and the lines that carry them (PP-702). A
-    // page watches as it opens and every half minute after, and unwatches as it closes; a tab that went without a word is
-    // let go (`grid/watches.js`).
-    const watches = createWatches((person) => [
+    // session at each beat of the list): what changed, what went, each message, and the lines that carry them (PP-702).
+    // The app knows which tabs show the Grid's page (PP-732, presence from references): the work starts with the first
+    // and stops as the last closes it or its link drops, with no pings; a page whose link came back reads its view again
+    // (`pocket.onConnect`).
+    web.follow((person) => [
         host.sessions.on({ person }, "changed", (entry) => web.send("changed", entry, { to: person })),
         host.sessions.on({ person }, "removed", (gone) => web.send("removed", gone, { to: person })),
         host.sessions.on({ person }, "sent", (send) => web.send("sent", send, { to: person })),
         host.sessions.on({ person }, "routes", (routed) => web.send("routes", routed, { to: person })),
     ]);
-    const tabOf = (request: Request): string => {
-        const tab = request.body.tab;
-
-        if (typeof tab !== "string" || !/^[\w-]{8,64}$/.test(tab)) {
-            throw web.error(400, "Give the tab's own key (tab).");
-        }
-
-        return tab;
-    };
-
-    web.route("POST", "watch", (request) => watches.watch(request.user.id, tabOf(request)), { access: "view" });
-    web.route(
-        "POST",
-        "unwatch",
-        (request) => {
-            watches.unwatch(request.user.id, tabOf(request));
-
-            return { ok: true };
-        },
-        { access: "view" },
-    );
-    web.onDispose(() => watches.close());
 
     // ─── Sessions made from a card join its grid by themselves (PP-718, Kurowire's spawned agents) ───
     /** Whether sessions made from a card join grid `place` by themselves: kept for the person, and told to their tabs. */

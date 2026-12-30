@@ -91,6 +91,10 @@ without a tool description saying it. A section about one of its tools looks for
   gets `(args, { user, conversationId, cwd, signal })` and returns `{ type: "toast", level, message }` or
   `{ type: "card", output }`.
 - `web.onDispose(fn)`: runs when this version goes (an edit, turned off, the server stopping): stop timers there.
+- `web.follow(person => [stop, …])`: work for a person only while one of their tabs shows one of the drop-in's pages
+  (listeners that feed the page, say): it starts with the first such tab and the stops run as the last closes the
+  page or its link drops. No pings or leases; register it while the module loads. In the page, read again on
+  `pocket.onConnect`.
 - Register routes, the client and commands while the module loads, not later.
 
 ## The host

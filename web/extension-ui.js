@@ -38,6 +38,7 @@ import { addMoving } from "./tick.js";
 import { setCallSummary } from "./turns.js";
 import { dictateInSession, MicButton, useDictation } from "./voice.js";
 import { useTalk } from "./talks.js";
+import { onConnect } from "./references.js";
 import { pickFolder } from "./sheets/folder.js";
 import { pickModel } from "./sheets/model.js";
 import { browserAvailable, setBrowserOpen } from "./browser-panel.js";
@@ -1122,6 +1123,35 @@ function pocketFor(record) {
         formatDuration: (ms) => formatDuration(Number(ms)),
         /** The server's clock now (PP-706): the times `host.sessions` gives are the server's. Uncounted. */
         serverNow: () => Date.now() + serverClockOffset(),
+        /**
+         * Run `listener` each time this tab's link to the server came back after it dropped (PP-732: a reload of the
+         * server, a network change, a session switch), once the page it shows is held again: what the module sent
+         * meanwhile did not reach it, and its `web.follow` work had stopped, so read again what it shows. Answers
+         * `{ remove() }`; it goes with this version of the module.
+         */
+        onConnect(listener) {
+            tick(record);
+
+            if (typeof listener !== "function") {
+                throw new Error("pocket.onConnect: give it a function");
+            }
+
+            if (!live()) {
+                return Object.freeze({ remove() {} });
+            }
+
+            const remove = onConnect(() => {
+                try {
+                    listener();
+                } catch (error) {
+                    noticeFrom(record, "error", `${record.title}: ${reason(error)}`);
+                }
+            });
+
+            record.disposers.push(remove);
+
+            return Object.freeze({ remove: () => remove() });
+        },
         /**
          * Whether this browser has not seen how a session's last run ended, or the person marked it unread (PP-706): the
          * session list's bold title and dot, kept in each browser. Uncounted.

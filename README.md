@@ -126,8 +126,8 @@ Each line links to its part of [docs/features.md](docs/features.md), which has t
   [Phone apps](docs/features.md#this-phones-apps), [desktop apps](docs/features.md#your-machines-apps)
 
 ### People and the app
-- Your laptop and invited people over Tailscale, devices you can sign out, voice calls with Pi, the side key's
-  assistant, and dictation. [People, devices and voice](docs/features.md#people-devices-and-voice)
+- Your laptop and invited people over Tailscale, who else has a session open (your other devices too), devices you
+  can sign out, voice calls with Pi, the side key's assistant, and dictation. [People, devices and voice](docs/features.md#people-devices-and-voice)
 - A terminal, Changes with undo, backups, storage cleanup, English, 简体中文 and Tiếng Việt, and updates from GitHub
   releases. [The app](docs/features.md#the-app)
 - A server and team edition in Docker. [Server and team edition](docs/features.md#server-and-team-edition)
