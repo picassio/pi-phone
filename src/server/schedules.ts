@@ -38,6 +38,7 @@ import { addActivity } from "./collab.ts";
 import { ChatDoc, type ChatMessage, type Schedule, ScheduleDoc } from "./docs.ts";
 import { describe, HttpError } from "./errors.ts";
 import { FROM_PREFIX } from "./entry-format.ts";
+import type { StepCheck } from "./step-check.ts";
 import { snippet } from "./projection.ts";
 import { ownRequest, requestFor } from "./requests.ts";
 import { afterStops } from "./stop-gate.ts";
@@ -536,8 +537,11 @@ export class Schedules {
         return this.#app.loader.extensionNames().includes(SCHEDULES_EXTENSION);
     }
 
-    /** Set up a message to Pi. Throws an HttpError a person can act on when the time or the message will not do. */
-    async add(conversationId: ConversationId, request: ScheduleRequest): Promise<Schedule> {
+    /**
+     * Set up a message to Pi. Throws an HttpError a person can act on when the time or the message will not do. `check`:
+     * the right it needs, last in its commit (PP-730).
+     */
+    async add(conversationId: ConversationId, request: ScheduleRequest, check: StepCheck): Promise<Schedule> {
         const app = this.#app;
 
         if (!this.running) {
@@ -634,6 +638,7 @@ export class Schedules {
             };
 
             doc.items[id] = schedule;
+            await check(tx);
 
             return schedule;
         }, context);
@@ -666,6 +671,7 @@ export class Schedules {
         scheduleId: string,
         paused: boolean,
         by: { id: string },
+        check: StepCheck,
     ): Promise<{ schedule: Schedule; changed: boolean }> {
         const app = this.#app;
 
@@ -699,6 +705,8 @@ export class Schedules {
                 }
             }
 
+            await check(tx);
+
             return JSON.parse(JSON.stringify(item)) as Schedule;
         }, context);
 
@@ -714,6 +722,7 @@ export class Schedules {
     async cancel(
         conversationId: ConversationId,
         scheduleId: string,
+        check: StepCheck,
     ): Promise<Schedule | undefined> {
         // Removed and read in one commit, so a pause that hands it to a new task in between cannot leave that task behind:
         // the task stopped is the one it had when it was removed. The task, finding it gone, sends nothing more.
@@ -726,6 +735,7 @@ export class Schedules {
             }
 
             delete doc.items[scheduleId];
+            await check(tx);
 
             return JSON.parse(JSON.stringify(item)) as Schedule;
         }, context);

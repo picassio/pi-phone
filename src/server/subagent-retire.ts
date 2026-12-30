@@ -22,6 +22,7 @@ import { type ConversationId, type Cursor, type EntryRecord, InboxDoc, LiveDoc, 
 import type { PocketApp } from "./app.ts";
 import { type RetiredSubagent, SelfCompactDoc, type SubagentRecord, SubagentsDoc } from "./docs.ts";
 import { describe } from "./errors.ts";
+import { type StepCheck, UPKEEP } from "./step-check.ts";
 
 const context = BACKGROUND_CONTEXT;
 
@@ -109,7 +110,7 @@ export class SubagentRetirement {
     async auto(parent: ConversationId, at: Context = context): Promise<RetiredSubagent[]> {
         const after = this.afterMs();
 
-        return after === undefined ? [] : this.retire(parent, after, at);
+        return after === undefined ? [] : this.retire(parent, after, UPKEEP, at);
     }
 
     /** At the server's start, before work resumes: every session's subagents idle longer than the setting. */
@@ -130,9 +131,10 @@ export class SubagentRetirement {
 
     /**
      * Retire `parent`'s subagents idle for `idleMs` or longer (0: every idle one), in one commit: those retired, oldest
-     * first. One at work, compacting, with messages queued, a reporter at work, or a report on its way stays.
+     * first. One at work, compacting, with messages queued, a reporter at work, or a report on its way stays. `check`: the
+     * right it needs, last in its commit (PP-730); `UPKEEP` for the setting's own.
      */
-    async retire(parent: ConversationId, idleMs: number, at: Context = context): Promise<RetiredSubagent[]> {
+    async retire(parent: ConversationId, idleMs: number, check: StepCheck, at: Context = context): Promise<RetiredSubagent[]> {
         const now = this.#app.now();
 
         return this.#app.harness.commit(async (tx) => {
@@ -179,6 +181,8 @@ export class SubagentRetirement {
                 // Assigned whole: a document keeps its own copy of what is assigned to it.
                 state.retired = [...(state.retired ?? []), ...retired];
             }
+
+            await check(tx);
 
             return retired;
         }, at);

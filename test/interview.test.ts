@@ -285,11 +285,12 @@ test("helpers on the session's model: more options, a review to take, and asking
     const callId = request.form?.type === "interview" ? request.form.callId : "";
     const helpers = app.interviewHelpers;
     const framework = async () => (await app.interview(id, callId, owner(app))).questions.questions.find((each) => each.id === "framework")!;
+    const check = app.checkFor(owner(app), id, "steer");
 
     // More options: new ones only, once each, whatever their case.
-    await helpers.moreOptions(id, callId, "framework");
+    await helpers.moreOptions(id, callId, "framework", check);
     assert.deepEqual((await framework()).options, ["React", "Vue", "Svelte", "Solid", "Angular"]);
-    await assert.rejects(helpers.moreOptions(id, callId, "notes"), /single and multiple choice/);
+    await assert.rejects(helpers.moreOptions(id, callId, "notes", check), /single and multiple choice/);
 
     // A review is a proposal; using it renames the options, and the person's choice and note go with theirs.
     await app.answerInterview(id, callId, owner(app), { draft: [{ id: "framework", value: { option: "Vue", note: "we know it" } }] });
@@ -297,17 +298,17 @@ test("helpers on the session's model: more options, a review to take, and asking
 
     assert.deepEqual(review, { question: "Which UI framework should the app use?", options: ["React", "Vue.js", "Svelte"], why: "Names Vue in full." });
     assert.equal((await framework()).question, "Which framework?", "not applied until used");
-    const used = await helpers.useReview(id, callId, "framework", review);
+    const used = await helpers.useReview(id, callId, "framework", review, check);
 
     assert.equal((await framework()).question, "Which UI framework should the app use?");
     assert.deepEqual((await framework()).options, ["React", "Vue.js", "Svelte"]);
     assert.equal((await framework()).recommended, "React");
     assert.deepEqual(used.draft.find((each) => each.id === "framework")?.value, { option: "Vue.js", note: "we know it" });
-    await assert.rejects(helpers.useReview(id, callId, "framework", { question: "?", options: ["one"] }), /at least two options/);
+    await assert.rejects(helpers.useReview(id, callId, "framework", { question: "?", options: ["one"] }, check), /at least two options/);
 
     // Asking: the thread grows, the model reads what came before, and it stays with the interview.
-    await helpers.ask(id, callId, "framework", "Svelte", "Pros and cons?");
-    const asked = await helpers.ask(id, callId, "framework", "Svelte", "Is it fast?");
+    await helpers.ask(id, callId, "framework", "Svelte", "Pros and cons?", check);
+    const asked = await helpers.ask(id, callId, "framework", "Svelte", "Is it fast?", check);
 
     assert.deepEqual(
         asked.asked?.["framework\nSvelte"]?.map((each) => [each.q, each.a]),
@@ -316,12 +317,12 @@ test("helpers on the session's model: more options, a review to take, and asking
             ["Is it fast?", "About Svelte: Is it fast? (1 before)"],
         ],
     );
-    await assert.rejects(helpers.ask(id, callId, "framework", "Ember", "Hm?"), /Not one of this question's options/);
+    await assert.rejects(helpers.ask(id, callId, "framework", "Ember", "Hm?", check), /Not one of this question's options/);
 
     // Pi gets the answer with the question as it is now.
     await app.answerInterview(id, callId, owner(app), { action: "submit" });
     assert.match(await turn.done(), /Which UI framework should the app use\?: Vue\.js \(we know it\)/);
-    await assert.rejects(helpers.moreOptions(id, callId, "framework"), /has ended/);
+    await assert.rejects(helpers.moreOptions(id, callId, "framework", check), /has ended/);
 });
 
 test("asking is allowed in plan mode: the person answers, Pi changes nothing", () => {

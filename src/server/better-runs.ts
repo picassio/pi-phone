@@ -93,6 +93,7 @@ export class BetterRuns {
             const task = await tx.createTask(BetterTask, { kind: "prompt", by: user.id, prompt }, BETTER_TASK_OPTIONS);
 
             doc.run = { task: Number(task), by: user.id, prompt, startedAt: Date.now() };
+            await app.stepCheck(tx, user, id, "drive");
         }, context);
     }
 
@@ -108,6 +109,8 @@ export class BetterRuns {
             throw new HttpError(409, "No /better is running here.");
         }
 
+        // Pi Durable stops it in a commit of its own: the step check right before it is asked for (PP-730).
+        app.rightNow(user, id, "steer");
         await app.harness.abortTask(run.task as unknown as TaskId, context);
     }
 

@@ -17,6 +17,7 @@ import { findBrowser } from "./support/browser/discovery.ts";
 import type { BrowserPage } from "./support/browser/page.ts";
 import { VIEWPORTS } from "./support/browser/viewport.ts";
 import { createHandler } from "../src/server/http.ts";
+import { UPKEEP } from "../src/server/step-check.ts";
 
 const chromium = findBrowser();
 const real = { skip: chromium === undefined ? "no Chromium-based browser on this machine" : false } as const;
@@ -109,7 +110,7 @@ before(async () => {
     await app.commands.submit(asker, owner(app), { text: "please ask me", requestId: "ask" });
     await until(() => app.approvals.forConversation(asker).length > 0, "Pi's questions", 20_000);
     await app.harness.waitForIdle(context);
-    await app.schedules.add(worker, { when: "in 2h", text: "check the build", by: { id: owner(app).id, name: owner(app).name } });
+    await app.schedules.add(worker, { when: "in 2h", text: "check the build", by: { id: owner(app).id, name: owner(app).name } }, UPKEEP);
 
     app.dataFor("grid").set(owner(app).id, "spots", { loose: { [`s${lead}`]: { x: 0, y: 0 }, [`s${worker}`]: { x: 460, y: 0 }, [`s${asker}`]: { x: 0, y: 560 } } });
 

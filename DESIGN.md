@@ -1362,7 +1362,19 @@ so Pi changes them through the settings tools; "the last session" is the one the
   call whose hooks let it through while the scan ran would otherwise start for someone who may no longer steer
   (`test/access-revoke-window.test.ts`). **A stopped call writes nothing** (PP-649, pi-pocket #584): pi-phone's own
   tools whose writes go outside the call's commit (`schedule`, the session and folder group tools) call `stopped(context)`
-  (`stopped.ts`) right before they write, also after a card; `test/tool-abort.test.ts`. **A fork's uploads:** someone
+  (`stopped.ts`) right before they write, also after a card; `test/tool-abort.test.ts`. **A right is checked in the
+  commit that writes** (PP-730, after Chord's design §6 "Step checks", `step-check.ts`): a route checks first, to answer
+  at once, and the commit of its write checks again, last, after its own reads (`stepCheck`, `commitAs`; `configureAs`,
+  `submitAs`, `resetAs` admit Pi Durable's own changes in such a commit), with the person as `config` has them now: a
+  right taken away meanwhile (`see` a session, `steer`, `drive` with the wheel, `start` sessions) refuses the whole
+  commit. Writers that take a commit's check get one (`StepCheck`: schedules, goals, subagent retirement, interview
+  helpers; `UPKEEP` for the server's own), and a tool's writes get `runCheck` (the person the run works for may still
+  steer there). A write outside the store (a file, git, a process, a card's answer, the Grid's lines) checks right
+  before it with nothing awaited between (`rightNow`; `requireDriver` reads the turns, then checks the person now); so
+  do Pi Durable's writes that take no transaction (`abortSubmission`, `abortTask`, `compact`), right before they are
+  asked for. `#cancelRevoked` waits for an empty commit before it scans, so a write whose check passed just before the
+  change is found and withdrawn. `test/step-check.test.ts` takes each kind of right away between check and write. **A
+  fork's uploads:** someone
   invited to one session loads its folder and its own uploads, and of the uploads folders it was forked from only the
   files at their top (named in the messages it inherited, with random bits), never their listing; in the uploads only
   these rules hold, so a session in a folder that holds them (home) gives no other session's (`conversationFile`,

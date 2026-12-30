@@ -13,6 +13,7 @@ import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi
 import type { ConversationId, EntryRecord } from "@earendil-works/pi-durable";
 import { SubagentsDoc } from "../src/server/docs.ts";
 import { appSettings } from "../src/server/settings-registry.ts";
+import { UPKEEP } from "../src/server/step-check.ts";
 
 const DAY = 86_400_000;
 /** The clock moves on by days: everything that reads the time (the app, the records, the messages) reads this one. */
@@ -172,7 +173,7 @@ test("a working subagent, or one with its report on its way, is never retired; o
 
     offset += 10 * DAY;
     assert.deepEqual(await app.subagentRetire.auto(id), [], "working: not retired after the setting");
-    assert.deepEqual(await app.subagentRetire.retire(id, 0), [], "working: not retired now either");
+    assert.deepEqual(await app.subagentRetire.retire(id, 0, UPKEEP), [], "working: not retired now either");
     assert.notEqual((await doc(id)).agents.hold, undefined);
 
     open();
@@ -183,7 +184,7 @@ test("a working subagent, or one with its report on its way, is never retired; o
     await app.harness.commit(async (tx) => {
         (await tx.doc(SubagentsDoc, id)).outbox = [{ name: "hold", text: "[subagent hold answered, no reply needed] done hold" }];
     }, context);
-    assert.deepEqual(await app.subagentRetire.retire(id, 0), [], "a report on its way: not retired");
+    assert.deepEqual(await app.subagentRetire.retire(id, 0, UPKEEP), [], "a report on its way: not retired");
     await app.harness.commit(async (tx) => {
         (await tx.doc(SubagentsDoc, id)).outbox = [];
     }, context);

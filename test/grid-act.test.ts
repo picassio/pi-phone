@@ -11,6 +11,7 @@ import type { FauxResponseStep } from "@earendil-works/pi-ai";
 import { fauxAssistantMessage, fauxText } from "@earendil-works/pi-ai/providers/faux";
 import type { ConversationId } from "@earendil-works/pi-durable";
 import { createHandler } from "../src/server/http.ts";
+import { UPKEEP } from "../src/server/step-check.ts";
 
 const route: FauxResponseStep = (request) => {
     const { role, text } = lastText(request as never);
@@ -180,7 +181,7 @@ test("a card says when its session's next schedule goes out", async () => {
     const planned = await session("planned", "Planned");
 
     await grid("change", { ops: [{ place: "loose", put: [{ id: `s${planned}`, x: 0, y: 0 }] }] });
-    await app.schedules.add(planned, { when: "in 2h", text: "check the build", by: { id: owner(app).id, name: owner(app).name } });
+    await app.schedules.add(planned, { when: "in 2h", text: "check the build", by: { id: owner(app).id, name: owner(app).name } }, UPKEEP);
 
     const schedules = await grid<{ schedules: Record<string, { next: number; count: number; text: string }> }>("schedules");
     const mine = schedules.body.schedules[String(planned)];

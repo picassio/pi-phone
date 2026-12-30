@@ -236,6 +236,9 @@ export class Workspace {
 
         const before = this.head(id);
 
+        // The step check (PP-730): git switches at once after it, and the lookups above took a while.
+        await this.#app.requireDriver(id, user);
+        this.#app.rightNow(user, id, "start");
         await switchBranch(
             cwd,
             {
@@ -890,6 +893,9 @@ export class Workspace {
         const path = `${folder}/${name}`;
 
         if (remote === undefined) {
+            // The step check (PP-730), right before the write.
+            this.#app.rightNow(user, id, "steer");
+
             try {
                 await writeFile(path, data, { flag: "wx", mode: 0o644 });
             } catch (error) {
@@ -905,6 +911,8 @@ export class Workspace {
                 throw new HttpError(409, `There is already a ${name} there.`);
             }
 
+            // The step check (PP-730), right before the write: the look on the machine took a while.
+            this.#app.rightNow(user, id, "steer");
             const written = await remote.env.writeFile(path, data, BACKGROUND_CONTEXT);
 
             if (!written.ok) {

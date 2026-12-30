@@ -18,6 +18,7 @@ import {
 import {
     type AgentChange,
     AgentDoc,
+    configure,
     type ConversationCreateOptions,
     type ConversationId,
     defineTask,
@@ -38,6 +39,7 @@ import type { PocketApp } from "./app.ts";
 import type { User } from "./config.ts";
 import { retireArtifacts } from "./artifact-delete.ts";
 import { afterStops, StopGate } from "./stop-gate.ts";
+import type { StepCheck } from "./step-check.ts";
 import {
     ArtifactsDoc,
     AuthorsDoc,
@@ -508,6 +510,8 @@ export class Commands {
                                 ...(linkedFrom === undefined ? {} : { linkedFrom: { id: Number(linkedFrom) } }),
                             };
                             await init?.(tx, id);
+                            // Still one who may start sessions, as the session is made (PP-730).
+                            await app.stepCheck(tx, user, undefined, "start");
                         },
                     },
                     context,
@@ -729,6 +733,8 @@ export class Commands {
             .filter((each) => inside(app.cwdOf(each)))
             .map((each) => ({ id: each, cwd: back(app.cwdOf(each)) }));
 
+        // The step check (PP-730): the folder goes at once after it; what follows only records that it went.
+        await app.requireDriver(id, user);
         await removeWorktree(worktree, force === true);
 
         // The session and its subagents go back to the folders the worktree came from.
@@ -869,7 +875,7 @@ export class Commands {
 
         const before = app.sessionMeta(id);
 
-        await app.harness.commit(async (tx) => {
+        await app.commitAs(user, id, "steer", async (tx) => {
             const sessions = await tx.doc(SessionsDoc);
             const meta = sessions.items[String(id)];
 
@@ -891,7 +897,7 @@ export class Commands {
             if (patch.settled !== undefined) {
                 meta.settle = patch.settled ? { state: "settled", at: Date.now(), reason: "settled by hand" } : { state: "active", at: Date.now() };
             }
-        }, context);
+        });
         const title = patch.title === undefined ? undefined : oneLine(patch.title);
 
         if (title !== undefined && title !== "" && title !== before?.title) {
@@ -929,7 +935,7 @@ export class Commands {
         }
 
         const title = (await app.harness.snapshot(ArtifactsDoc, id, context))?.items[artifact]?.title ?? artifact;
-        const versions = await app.harness.commit((tx) => retireArtifacts(tx, id, artifact), context);
+        const versions = await app.commitAs(user, id, "steer", (tx) => retireArtifacts(tx, id, artifact));
 
         await app.collab.activity(id, user, `deleted the artifact “${title}” (${versions === 1 ? "its one version" : `its ${versions} versions`})`);
 
@@ -1108,10 +1114,12 @@ export class Commands {
 
         // An Interrupt is a Stop whose own message goes first: what comes meanwhile waits until it is in (PP-646).
         const interrupted = interrupting ? this.stops.begin(id) : undefined;
+        // The sender's right, in each commit that writes for the message (PP-730).
+        const check = app.checkFor(user, id, "drive");
 
         if (interrupting) {
             try {
-                await this.#keepQueue(id, true);
+                await this.#keepQueue(id, true, check);
                 await conversation.abort(context);
                 await app.collab.activity(id, user, "interrupted the run");
             } catch (error) {
@@ -1140,13 +1148,13 @@ export class Commands {
             const noted =
                 interrupting || app.turnNotes.size === 0 || app.sessionMeta(app.rootOf(id))?.pip !== undefined
                     ? undefined
-                    : await app.turnNotes.submit(conversation, draft, { by: user.id, ...(via === undefined ? {} : { via }), text, at: app.now() }, context, (tx) => this.stops.check(tx, id));
+                    : await app.turnNotes.submit(conversation, draft, { by: user.id, ...(via === undefined ? {} : { via }), text, at: app.now() }, context, (tx) => this.stops.check(tx, id), check);
 
             return interrupting
-                ? (await app.harness.submission(await this.#firstAhead(id, { type: "input", content, requestId }), context))!
+                ? (await app.harness.submission(await this.#firstAhead(id, { type: "input", content, requestId }, check), context))!
                 : noted !== undefined
                   ? (await app.harness.submission(noted, context))!
-                  : (await app.harness.submission(await this.#admit(id, draft), context))!;
+                  : (await app.harness.submission(await this.#admit(id, draft, check), context))!;
         };
         // A message that did not go leaves no card.
         const submission = await afterStops(admit)
@@ -1257,7 +1265,7 @@ export class Commands {
             return { dismissed: false };
         }
 
-        const answer = await this.#app.harness.commit(async (tx): Promise<Dismissal> => {
+        const answer = await this.#app.commitAs(user, id, "steer", async (tx): Promise<Dismissal> => {
             const agents = (await tx.doc(SubagentsDoc, parent)).agents;
 
             name = Object.keys(agents).find((each) => agents[each]!.conversationId === id);
@@ -1281,7 +1289,7 @@ export class Commands {
             record.dealtAt = failure;
 
             return { dismissed: true };
-        }, context);
+        });
 
         if (answer.dismissed && name !== undefined) {
             await this.#app.collab.activity(parent, user, dealtWith(name));
@@ -1624,13 +1632,15 @@ export class Commands {
             throw new HttpError(409, `${name} has no ${session} for this session to move to.`);
         }
 
-        const conversation = await app.conversation(waiting as unknown as ConversationId);
+        await app.conversation(waiting as unknown as ConversationId);
+        // Both models and the step check in one commit (PP-730).
+        await app.commitAs(user, id, "steer", async (tx) => {
+            await configure(tx, waiting as unknown as ConversationId, { model: { provider: to, modelId: offer.modelId } });
 
-        await conversation.configure({ model: { provider: to, modelId: offer.modelId } }, context);
-
-        if (session !== undefined) {
-            await (await app.conversation(id)).configure({ model: { provider: to, modelId: session } }, context);
-        }
+            if (session !== undefined) {
+                await configure(tx, id, { model: { provider: to, modelId: session } });
+            }
+        });
 
         if (!app.limits.move(waiting, to)) {
             throw new HttpError(409, "That wait is over.");
@@ -1659,8 +1669,8 @@ export class Commands {
             const conversation = await app.conversation(id);
 
             busy = app.isBusy(id);
-            // Without hold, what an earlier stop held goes too.
-            held = await this.#keepQueue(id, hold);
+            // Without hold, what an earlier stop held goes too. The Stop's step check is in it (PP-730).
+            held = await this.#keepQueue(id, hold, app.checkFor(user, id, "steer"));
             await this.#discardReports(id);
             void conversation
                 .abort(context)
@@ -1722,7 +1732,7 @@ export class Commands {
      * themselves. How many messages stay. Pi-phone's way to upstream's handoff task and held list (pi-pocket #299,
      * 53f1a942), which took them out and sent copies: Pi Durable 1.8 keeps them in place, each still its submission.
      */
-    async #keepQueue(id: ConversationId, keep: boolean): Promise<number> {
+    async #keepQueue(id: ConversationId, keep: boolean, check?: StepCheck): Promise<number> {
         return await this.#app.harness.commit(async (tx) => {
             const items = (await tx.doc(InboxDoc, id)).items;
             // Every table read comes before the commit's first table write.
@@ -1743,6 +1753,8 @@ export class Commands {
                 }
             }
 
+            await check?.(tx);
+
             return kept;
         }, context);
     }
@@ -1760,7 +1772,7 @@ export class Commands {
      * in after it, not into the stopped run's queue, where the abort would withdraw it or leave it waiting. A retry of the
      * request finds its first submission.
      */
-    async #admit(id: ConversationId, draft: InputSubmissionDraft & { requestId: string }): Promise<SubmissionId> {
+    async #admit(id: ConversationId, draft: InputSubmissionDraft & { requestId: string }, check: StepCheck): Promise<SubmissionId> {
         const conversation = await this.#app.conversation(id);
 
         return await this.#app.harness.commit(async (tx) => {
@@ -1771,12 +1783,15 @@ export class Commands {
             }
 
             await this.stops.check(tx, id);
+            const admitted = await conversation.admit(tx, draft);
 
-            return await conversation.admit(tx, draft);
+            await check(tx);
+
+            return admitted;
         }, context);
     }
 
-    async #firstAhead(id: ConversationId, input: { type: "input"; content: UserInput; requestId: string }): Promise<SubmissionId> {
+    async #firstAhead(id: ConversationId, input: { type: "input"; content: UserInput; requestId: string }, check: StepCheck): Promise<SubmissionId> {
         const conversation = await this.#app.conversation(id);
 
         return await this.#app.harness.commit(async (tx) => {
@@ -1805,6 +1820,8 @@ export class Commands {
                 items.push(item);
             }
 
+            await check(tx);
+
             return first;
         }, context);
     }
@@ -1832,7 +1849,7 @@ export class Commands {
             throw new HttpError(409, "No message waits to be sent.");
         }
 
-        await (await app.conversation(id)).submit({ type: "continue", requestId: ownRequest(user.id, `held-${String(waiting[0]!.id)}`) }, context);
+        await app.submitAs(user, id, "drive", { type: "continue", requestId: ownRequest(user.id, `held-${String(waiting[0]!.id)}`) });
         await app.collab.activity(id, user, `sent the ${waiting.length === 1 ? "held message" : `${waiting.length} held messages`}`);
     }
 
@@ -1841,7 +1858,7 @@ export class Commands {
      * to withdraw: the courier then lets it go instead of sending it again, as it does with one a spend limit's stop
      * withdrew.
      */
-    async #discardReports(id: ConversationId, submissionId?: number): Promise<void> {
+    async #discardReports(id: ConversationId, submissionId?: number, check?: StepCheck): Promise<void> {
         await this.#app.harness.commit(async (tx) => {
             const state = await tx.doc(SubagentsDoc, id);
             const sending = state.sending;
@@ -1859,6 +1876,7 @@ export class Commands {
             }
 
             state.sending = { ...sending, discarded: true };
+            await check?.(tx);
         }, context);
     }
 
@@ -1869,12 +1887,21 @@ export class Commands {
         app.requireSee(user, id);
         app.requireSteer(user);
         const by = app.attribution.knownSubmitter(submissionId);
+        const right = by === user.id ? "steer" : "drive";
 
-        if (by !== user.id) {
+        if (right === "drive") {
             await app.requireDriver(id, user);
         }
 
-        await this.#discardReports(id, submissionId);
+        await this.#discardReports(id, submissionId, app.checkFor(user, id, right));
+
+        // Pi Durable takes it back in a commit of its own: the step check right before it is asked for (PP-730).
+        if (right === "drive") {
+            await app.requireDriver(id, user);
+        } else {
+            app.rightNow(user, id, "steer");
+        }
+
         const result = await app.harness.abortSubmission(
             submissionId as unknown as SubmissionId,
             context,
@@ -1925,7 +1952,9 @@ export class Commands {
             throw new HttpError(403, "Only its sender can edit a queued message.");
         }
 
-        // Taken back only if Pi has not read it yet: then what it says is the message as it was queued.
+        // Taken back only if Pi has not read it yet: then what it says is the message as it was queued. Pi Durable takes it
+        // back in a commit of its own: the step check right before it is asked for (PP-730).
+        app.rightNow(user, id, "steer");
         const result = item === undefined ? "not_found" : await app.harness.abortSubmission(submissionId as unknown as SubmissionId, context, id);
 
         if (result !== "aborted") {
@@ -1984,7 +2013,7 @@ export class Commands {
             );
         }
 
-        const conversation = await app.conversation(id);
+        await app.conversation(id);
         const current = await app.agentState(id);
         const ref = request.model ?? current?.model;
         const model =
@@ -2014,7 +2043,7 @@ export class Commands {
 
         if (request.pipPanel === true) {
             // Check and save together: a turn may have started while the picker was open.
-            await app.harness.commit(async (tx) => {
+            await app.commitAs(user, id, "drive", async (tx) => {
                 const live = await tx.doc(LiveDoc, id);
 
                 if (live.run !== undefined || (live.compactions?.length ?? 0) > 0) {
@@ -2022,9 +2051,9 @@ export class Commands {
                 }
 
                 Object.assign(await tx.doc(AgentDoc, id), change);
-            }, context);
+            });
         } else {
-            await conversation.configure(change, context);
+            await app.configureAs(user, id, "drive", change);
         }
 
         if (cwd !== undefined && app.sessionMeta(id) !== undefined) {
@@ -2079,7 +2108,7 @@ export class Commands {
             throw new HttpError(413, `Handoff notes are limited to ${MAX_HANDOFF} characters`);
         }
 
-        await (await app.conversation(id)).reset(handoff, context);
+        await app.resetAs(user, id, "drive", handoff);
         await app.collab.activity(
             id,
             user,
@@ -2115,9 +2144,7 @@ export class Commands {
             return;
         }
 
-        await (
-            await app.conversation(id)
-        ).configure({ instructions: instructions === "" ? null : instructions }, context);
+        await app.configureAs(user, id, "drive", { instructions: instructions === "" ? null : instructions });
         await app.collab.activity(
             id,
             user,
@@ -2301,7 +2328,7 @@ export class Commands {
 
     /** Set plan mode for a session and the subagents under it; true when that changed it. */
     #switchPlan(id: ConversationId, user: User, on: boolean): Promise<boolean> {
-        return this.#app.harness.commit(async (tx) => {
+        return this.#app.commitAs(user, id, "drive", async (tx) => {
             if ((await tx.doc(PlanDoc, id)).on === on) {
                 return false;
             }
@@ -2325,7 +2352,7 @@ export class Commands {
             }
 
             return true;
-        }, context);
+        });
     }
 
     /** Set up a message to Pi for later, or on repeat: `when` is when, then what it says (`in 2h check the deploy`). */
@@ -2355,7 +2382,7 @@ export class Commands {
             by: user,
             ...(zone === undefined ? {} : { zone }),
             ...(request.compactBefore === true ? { compactBefore: true } : {}),
-        });
+        }, app.checkFor(user, id, "drive"));
         const when =
             schedule.every === undefined
                 ? `for ${describeMoment(schedule.next, schedule.zone)}`
@@ -2384,7 +2411,7 @@ export class Commands {
             app.spend.check(user, id);
         }
 
-        const { schedule, changed } = await app.schedules.pause(id, scheduleId, paused, user);
+        const { schedule, changed } = await app.schedules.pause(id, scheduleId, paused, user, app.checkFor(user, id, "drive"));
 
         if (changed) {
             await app.collab.activity(id, user, `${paused ? "paused" : "resumed"} the scheduled “${snippet(schedule.text, 60)}”`);
@@ -2398,7 +2425,7 @@ export class Commands {
 
         app.requireSee(user, id);
         await app.requireDriver(id, user);
-        const schedule = await app.schedules.cancel(id, scheduleId);
+        const schedule = await app.schedules.cancel(id, scheduleId, app.checkFor(user, id, "drive"));
 
         if (schedule === undefined) {
             throw new HttpError(404, "No such scheduled message");
@@ -2422,7 +2449,7 @@ export class Commands {
             throw new HttpError(400, "Only sessions can have a goal");
         }
 
-        const goal = await app.goals.set(id, user.id, optionalText(command, "command") ?? "");
+        const goal = await app.goals.set(id, user.id, optionalText(command, "command") ?? "", app.checkFor(user, id, "drive"));
 
         await app.collab.activity(
             id,
@@ -2439,7 +2466,7 @@ export class Commands {
         app.requireSteer(user);
         const goal = await app.goals.get(id);
 
-        if (!(await app.goals.clear(id)) || goal === undefined) {
+        if (!(await app.goals.clear(id, app.checkFor(user, id, "steer"))) || goal === undefined) {
             return;
         }
 
@@ -2615,6 +2642,9 @@ export class Commands {
                     if (prompt !== undefined && Object.keys(prompt).length > 0) {
                         Object.assign(await tx.doc(SystemPromptDoc, made), structuredClone(prompt));
                     }
+
+                    // Still one who may start sessions from it, as the session is made (PP-730).
+                    await app.stepCheck(tx, user, id, "start");
                 },
             },
             context,
@@ -2843,7 +2873,7 @@ export class Commands {
         const notes =
             at === undefined ? await app.harness.snapshot(NotesDoc, id, context) : undefined;
 
-        const init: ConversationCreateOptions["init"] = async (tx, forked) => {
+        const fill = async (tx: Tx, forked: ConversationId): Promise<void> => {
             const sessions = await tx.doc(SessionsDoc);
 
             sessions.items[String(forked)] = {
@@ -2899,6 +2929,11 @@ export class Commands {
                 }
             }
         };
+        // Still one who may start sessions from this one, as the fork is made (PP-730).
+        const init: ConversationCreateOptions["init"] = async (tx, forked) => {
+            await fill(tx, forked);
+            await app.stepCheck(tx, user, id, "start");
+        };
 
         const ownership = { kind: "ownerless" } as const;
         const forked =
@@ -2949,6 +2984,8 @@ export class Commands {
         // Compacting asks the model for a summary, which costs like any other request.
         app.spend.check(user, id);
         const conversation = await app.conversation(id);
+        // Pi Durable starts it in a commit of its own: the step check right before it is asked for (PP-730).
+        await app.requireDriver(id, user);
         const taskId = await conversation.compact(instructions, context);
         app.notice("info", "Compacting…", id);
         await app.collab.activity(id, user, "started compacting the context", false);

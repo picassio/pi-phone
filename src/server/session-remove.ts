@@ -25,6 +25,7 @@ import { describe, HttpError } from "./errors.ts";
 import { git } from "./git.ts";
 import { maintenanceJob } from "./storage-cleanup.ts";
 import { inWorktree, removeWorktree, type Worktree } from "./worktrees.ts";
+import { UPKEEP } from "./step-check.ts";
 
 const context = BACKGROUND_CONTEXT;
 /** The most files one look into a folder reads: past it, a worktree counts as holding an env file. */
@@ -448,7 +449,7 @@ export class SessionRemoval {
 
             await step("its schedules", async () => {
                 for (const schedule of await app.schedules.list(conversation)) {
-                    await app.schedules.cancel(conversation, schedule.id);
+                    await app.schedules.cancel(conversation, schedule.id, UPKEEP);
                 }
             });
         }

@@ -81,6 +81,9 @@ export class KeptPages {
             const pages = [...(doc.users[user.id] ?? [])];
 
             if (request.kept) {
+                // Still one who sees its session, as it is kept (PP-730): its artifact's lookup took a while.
+                await this.#app.stepCheck(tx, user, page.conversation as unknown as ConversationId, "see");
+
                 if (pages.some((each) => same(each, page))) {
                     return;
                 }

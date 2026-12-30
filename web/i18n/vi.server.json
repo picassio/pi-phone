@@ -994,5 +994,7 @@
     "The subagent {1} has no history yet.": "Subagent {1} chưa có lịch sử.",
     "Only sessions and subagents can be forked": "Chỉ phiên và subagent mới rẽ nhánh được",
     "Nothing with that id is left running in this session: it may have ended.": "Phiên này không còn gì đang chạy với id đó: có thể nó đã kết thúc.",
-    "It runs on {1}: say yes to stop it there (confirm).": "Nó chạy trên {1}: hãy đồng ý để dừng nó ở đó (confirm)."
+    "It runs on {1}: say yes to stop it there (confirm).": "Nó chạy trên {1}: hãy đồng ý để dừng nó ở đó (confirm).",
+    "You are no longer a member here.": "Bạn không còn là thành viên ở đây.",
+    "{1} can no longer steer here: nothing was changed.": "{1} không còn điều khiển được ở đây: không có gì được thay đổi."
 }
