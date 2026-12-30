@@ -15,6 +15,7 @@ import {
     gzip,
     gzipSync,
 } from "node:zlib";
+import { countWork } from "../work.ts";
 
 export type Encoding = "br" | "gzip";
 
@@ -67,6 +68,10 @@ const brotli = (quality: number, size?: number) => ({
 
 /** An answer made for one request, compressed at once. */
 export function compressed(body: Buffer | string, encoding: Encoding): Buffer {
+    // On the loop, at once (PP-609: a 47 MB export held it 0.67 s): counted, with what it took in.
+    countWork("compress.sync");
+    countWork("compress.bytes", Buffer.byteLength(body));
+
     return encoding === "br"
         ? brotliCompressSync(body, brotli(4, Buffer.byteLength(body)))
         : gzipSync(body, { level: 6 });

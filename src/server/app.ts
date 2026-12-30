@@ -7208,6 +7208,7 @@ export class PocketApp {
 
         this.#sessionsTimer = setTimeout(() => {
             this.#sessionsTimer = undefined;
+            countWork("list.beat");
             const all = this.sessions();
             const allJson = encodeEvent("sessions", all);
             let board: SubagentEntry[] | undefined;
@@ -7248,12 +7249,15 @@ export class PocketApp {
         json = encodeEvent("sessions", sessions),
     ): void {
         if (json === client.sessionsSent) {
+            countWork("list.same");
+
             return;
         }
 
         const held = client.sessionsSent === undefined && client.sessionsHeld !== undefined && client.sessionsHeld === listHash(json);
 
         client.sessionsSent = json;
+        countWork("send:sessions");
         // The list made JSON once a beat for every tab that gets it (PP-715), not again by each tab's stream.
         client.send("sessions", held ? null : sessions, held ? undefined : json);
     }
@@ -7294,6 +7298,7 @@ export class PocketApp {
     }
 
     sessions(user?: User) {
+        countWork("list.read");
         const waiting = new Set(
             this.approvals.all().map((approval) => String(this.rootOf(approval.conversationId))),
         );
@@ -7344,6 +7349,7 @@ export class PocketApp {
                     (user?.sessions === undefined || user.sessions.includes(id)),
             )
             .map(([id, meta]) => {
+                countWork("list.rows");
                 const model = this.#agents.get(Number(id) as unknown as ConversationId)?.model;
                 const busy = this.#busy.has(Number(id) as unknown as ConversationId);
                 const busySince = this.#busySince.get(Number(id) as unknown as ConversationId);

@@ -13,6 +13,7 @@ import type { LeftProcessView, ProcessesHost } from "./host.ts";
 import { COMMAND_TASK } from "./extension-commands.ts";
 import { projectEntry } from "./projection.ts";
 import { describeMoment, describeRepeat, nextRepeat, type Repeat } from "./when.ts";
+import { countWork } from "./work.ts";
 
 const context = BACKGROUND_CONTEXT;
 
@@ -270,6 +271,8 @@ export async function runningNow(app: PocketApp, user: User): Promise<RunningSes
     const nodes = await liveTasks(app);
     const since = seenSince(nodes, Date.now());
 
+    countWork("running.tasks", nodes.length);
+
     for (const node of nodes) {
         // A subagent's anchor stays for as long as the subagent does, doing nothing: its work shows on its own.
         if (node.kind === "pocket.subagent-anchor" || !app.canSee(user, node.conversationId)) {
@@ -516,6 +519,8 @@ function upcomingOf(id: string, next: number, every: Repeat | undefined, zone: s
  * its next times and whether it is held.
  */
 export async function runningBoard(app: PocketApp, user: User): Promise<RunningBoard> {
+    // Each answer to a tab's poll, every 2 s while its sheet is open (PP-727): what it reads is counted.
+    countWork("running.read");
     // A scheduled message waits, it does not work: it is in the schedules, and a session with nothing else is not at work.
     const at = (await runningNow(app, user))
         .map((session) => ({ ...session, tasks: session.tasks.filter((task) => task.scheduleId === undefined) }))
@@ -580,6 +585,8 @@ export async function runningBoard(app: PocketApp, user: User): Promise<RunningB
             continue;
         }
 
+        countWork("running.schedules");
+
         for (const schedule of await app.schedules.list(id)) {
             const held = app.schedules.held(id, schedule);
 
@@ -606,6 +613,7 @@ export async function runningBoard(app: PocketApp, user: User): Promise<RunningB
     }
 
     schedules.sort((a, b) => a.next - b.next);
+    countWork("running.sessions", sessions.length);
 
     // Schedules that ended (and those this person cannot see) keep no times: the next board makes them again.
     if (upcomingKept.size > schedules.length * 2 + 64) {

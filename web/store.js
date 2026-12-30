@@ -7,6 +7,7 @@ import { sessionForest } from "./session-tree.js";
 import { liveMessage } from "./live.js";
 import { fitClock, moment } from "./clock.js";
 import { listHash } from "./list-hash.js";
+import { countWork } from "./work.js";
 import { chooseLanguage, t, tServer } from "./i18n.js";
 import { DICTATION_LANGUAGE_KEY, followVoiceLanguage } from "./android-speech.js";
 
@@ -1007,7 +1008,7 @@ function sameJson(a, b) {
 const kept = (had, next) => (sameJson(had, next) ? had : next);
 
 /** A list of items with ids, each item kept where it is the same, and the list itself when all are: one session changed draws one row again. */
-function keptEach(had, next) {
+export function keptEach(had, next) {
     if (!Array.isArray(had) || !Array.isArray(next)) {
         return next;
     }
@@ -1192,6 +1193,8 @@ const handlers = {
     sessions: (list, raw) => {
         const state = store.state;
 
+        countWork("list.apply");
+
         if (list === null) {
             setChanged({ sessionsLoaded: true });
 
@@ -1228,8 +1231,10 @@ const handlers = {
         data.conversationId === store.state.conversationId &&
         store.set({ notes: { text: data.text, rev: data.rev, by: data.by, at: data.at } }),
     // Another session as its peek tile shows it (`peeks.js`): kept after it scrolls away, as the tile's last look.
-    peek: (data) =>
-        store.set((state) => ({ peeks: { ...state.peeks, [data.conversationId]: data } })),
+    peek: (data) => {
+        countWork("peek.apply");
+        store.set((state) => ({ peeks: { ...state.peeks, [data.conversationId]: data } }));
+    },
     // A session's conversation as a card shows it (`talks.js`).
     talk: (data) => {
         for (const listener of talkListeners) {
