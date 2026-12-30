@@ -74,7 +74,9 @@ Done:
   PP-702); the Grid acts on sessions, lines and notes (`src/extensions-bundled/grid/act.js`). Pi arranges the Grid with
   `grid_place`, `grid_arrange`, `grid_line` and `grid_undo` (PP-705, `grid/arrange.js`): each change glides on the page,
   with Undo. Sessions made from a card join its grid by themselves (PP-718, the feed's `created`), a card's "+N linked"
-  puts the rest by it, and hidden cards keep their places (`grid_hide`).
+  puts the rest by it, and hidden cards keep their places (`grid_hide`). A grid's main card is larger with a Main badge,
+  finished cards step back, far out cards say their short ref, and many hide at once (PP-719, `hubOf`, `finishedOf`,
+  `refOf`, `POST look`).
 - Continue in Pi, and back (`pi-handoff.ts`, `web/sheets/pi-handoff.js`, the dock's Pi bar).
 - `npm run upstream` (`scripts/upstream.ts`): pi packages vs npm (`--bump` pins and installs the newest), and
   pi-pocket / pi-termux-mobile commits since `UPSTREAM.md`'s, with the files this fork still has.

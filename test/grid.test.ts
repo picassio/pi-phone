@@ -180,6 +180,55 @@ test("a tidy puts what hangs together in columns from the most linked, the rest 
     }
 });
 
+test("a tidy puts the grid's main card in the middle, what hangs from it in columns either side, the rest below (PP-719)", () => {
+    const boxes = [
+        { id: "s1", x: 900, y: 900, w: 600, h: 750 },
+        ...["s2", "s3", "s4", "s5", "s6", "s9"].map((id, index) => ({ id, x: index * 450, y: index * 10, w: 400, h: 500 })),
+    ];
+    const at = tidied(boxes, ["s2", "s3", "s4", "s5"].map((a) => ({ a, b: "s1" })).concat([{ a: "s6", b: "s2" }]), undefined, "s1");
+    const [hub, s2, s3, s4, s5, s6] = ["s1", "s2", "s3", "s4", "s5", "s6"].map((id) => at.get(id));
+
+    assert.ok(s2.x > hub.x && s4.x > hub.x, "right of it, by turns");
+    assert.ok(s3.x < hub.x && s5.x < hub.x, "left of it, by turns");
+    assert.ok(s6.x > s2.x, "what hangs from one on its right, farther right");
+    assert.equal(s3.x + 400 + 100, hub.x, "the left column stands by its right edge, a gap from it");
+    assert.ok(Math.abs(s2.y + (s4.y + 500 - s2.y) / 2 - (hub.y + 375)) <= 20, "each column centred on its middle");
+    assert.ok(at.get("s9").y > Math.max(...[hub, s2, s3, s4, s5, s6].map((spot) => spot.y)) + 500, "what no line joins goes below");
+
+    const placed = [...at.entries()].map(([id, spot]: [string, Point]) => ({ id, ...spot, w: id === "s1" ? 600 : 400, h: id === "s1" ? 750 : 500 }));
+
+    for (const [i, box] of placed.entries()) {
+        for (const other of placed.slice(i + 1)) {
+            assert.equal(overlapping(box, other), false, JSON.stringify([box, other]));
+        }
+    }
+});
+
+test("while cards are picked, a drag from the empty grid draws a box; a second finger pinches instead; on a card it pans (PP-719)", () => {
+    assert.deepEqual(
+        drive([
+            ["down", { id: 1, x: 10, y: 10, t: 0, box: true }],
+            ["move", { id: 1, x: 40, y: 30, t: 5 }],
+            ["move", { id: 1, x: 90, y: 60, t: 900 }],
+            ["up", { id: 1, x: 90, y: 60, t: 920 }],
+        ]),
+        [
+            { kind: "box", x0: 10, y0: 10, x: 40, y: 30 },
+            { kind: "box", x0: 10, y0: 10, x: 90, y: 60 },
+            { kind: "boxed", x0: 10, y0: 10, x: 90, y: 60 },
+        ],
+    );
+    assert.deepEqual(drive([["down", { id: 1, x: 10, y: 10, t: 0, card: "s1", box: true }], ["move", { id: 1, x: 60, y: 10, t: 5 }]]), [{ kind: "pan", dx: 50, dy: 0 }], "from a card it pans");
+
+    const held = createGestures();
+
+    held.down({ id: 1, x: 10, y: 10, t: 0, box: true });
+    assert.equal(held.due(), null, "a finger held still asks for nothing while it would draw a box");
+    held.move({ id: 1, x: 60, y: 10, t: 5 });
+    assert.deepEqual(held.down({ id: 2, x: 200, y: 10, t: 10 }), [{ kind: "unbox" }]);
+    assert.equal(held.mode, "pinch");
+});
+
 test("a flight to a card starts where the view is and ends on it, zooming by ratios", () => {
     const size = { width: 400, height: 800 };
     const from = { x: 0, y: 0, zoom: 0.5 };

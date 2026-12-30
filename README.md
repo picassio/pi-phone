@@ -79,7 +79,10 @@ Each line links to its part of [docs/features.md](docs/features.md), which has t
   has Undo. A session made from a card (a fork, one it starts, a task it runs, a task session of its board) joins that grid by the card
   by itself, with Undo (More › New sessions join turns it off per grid); a card's "+N" lists its linked
   sessions not on the grid, to put by it; Hide keeps a card on the grid without showing it or its lines ("N hidden" on
-  top, with Show; More › Show hidden cards shows them faded). [The Grid](docs/features.md#the-grid)
+  top, with Show; More › Show hidden cards shows them faded). The main session stands out (larger, a ring and a
+  "Main" badge; its board's main session, the one most hang from, or a card's Make main), finished ones step back
+  (More › Dim finished cards), far out each card says its short ref (PP-712, #993), and More › Hide finished sessions
+  or Pick several hides or takes off many at once, with Undo. [The Grid](docs/features.md#the-grid)
 - Project boards (an extension), with a main session per project and task sessions in git worktrees.
   [Projects](docs/features.md#projects)
 

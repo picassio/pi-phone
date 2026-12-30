@@ -186,10 +186,11 @@ const onWords = (on) => (on === null ? "" : on === "loose" ? t("on the other gri
 
 /**
  * A card's linked sessions that are not on this grid (PP-718, its "+N linked"): each with why it is linked and where it is
- * now, ticked (Tick all), and Put on the grid, by the card, where their lines show.
+ * now, and Put on the grid, by the card, where their lines show. Ticked at first: those not finished (`active`, PP-719:
+ * a grid of what is done does not help); Tick all takes the rest.
  */
 function LinkedPanel({ title, linked, onPut, onClose }) {
-    const [ticked, setTicked] = useState(() => new Set(linked.map((each) => each.id)));
+    const [ticked, setTicked] = useState(() => new Set(linked.filter((each) => each.active).map((each) => each.id)));
     const chosen = linked.filter((each) => ticked.has(each.id));
     const all = linked.length > 0 && chosen.length === linked.length;
     const toggle = (id) =>
@@ -206,7 +207,7 @@ function LinkedPanel({ title, linked, onPut, onClose }) {
             <strong class="grid-panel-heading">${t("Linked to {title}", { title })}</strong>
             <button class="icon-button" aria-label=${t("Close")} title=${t("Close")} onClick=${onClose}><${Icon} name="close" size=${18} /></button>
         </header>
-        <p class="muted grid-panel-note">${t("Not on this grid: put them by it, and their lines show.")}</p>
+        <p class="muted grid-panel-note">${t("Not on this grid: put them by it, and their lines show.")} ${linked.some((each) => !each.active) ? t("Ticked: those not finished.") : ""}</p>
         <label class="grid-panel-row all">
             <input type="checkbox" checked=${all} disabled=${linked.length === 0} onChange=${() => setTicked(all ? new Set() : new Set(linked.map((each) => each.id)))} />
             <span>${t("Tick all")}</span>
@@ -220,7 +221,7 @@ function LinkedPanel({ title, linked, onPut, onClose }) {
                           (each) => html`<label key=${each.id} class="grid-panel-row" data-session=${each.id}>
                               <input type="checkbox" checked=${ticked.has(each.id)} onChange=${() => toggle(each.id)} />
                               <span class="grid-panel-title">${each.title}</span>
-                              <span class="muted grid-panel-on">${[whyWords(each.why), onWords(each.on)].filter(Boolean).join(" · ")}</span>
+                              <span class="muted grid-panel-on">${[whyWords(each.why), each.active ? "" : t("finished"), onWords(each.on)].filter(Boolean).join(" · ")}</span>
                           </label>`,
                       )
             }
@@ -266,6 +267,21 @@ function HiddenPanel({ cards, onShow, onClose }) {
     </div>`;
 }
 
+/**
+ * Several cards picked at once (PP-719): how many, and what can be done with them all: hide them, take them off the grid
+ * (one who steers), add the finished ones, or stop picking. A tap picks a card or lets it go; a drag on the empty grid
+ * draws a box around those to pick.
+ */
+function PickBar({ count, steers, finishedLeft, onFinished, onHide, onTakeOff, onDone }) {
+    return html`<div class="grid-connect grid-pick" data-part="grid-pick" role="toolbar" aria-label=${t("Picked cards")}>
+        <span class="grid-pick-count" data-part="grid-pick-count">${count === 0 ? t("Tap cards, or drag a box around them") : tn(count, "{n} picked", "{n} picked")}</span>
+        ${finishedLeft > 0 && html`<button class="button small ghost" data-part="grid-pick-finished" onClick=${onFinished}>${tn(finishedLeft, "+ {n} finished", "+ {n} finished")}</button>`}
+        <button class="button small" data-part="grid-pick-hide" disabled=${count === 0} onClick=${onHide}>${count === 0 ? t("Hide") : tn(count, "Hide {n}", "Hide {n}")}</button>
+        ${steers && html`<button class="button small" data-part="grid-pick-remove" disabled=${count === 0} onClick=${onTakeOff}>${count === 0 ? t("Take off") : tn(count, "Take {n} off", "Take {n} off")}</button>`}
+        <button class="button small ghost" data-part="grid-pick-done" onClick=${onDone}>${t("Done")}</button>
+    </div>`;
+}
+
 /** The search that finds a card by its title (Kurowire's /), and flies to the one chosen. */
 function Find({ cards, onGo, onClose }) {
     const [query, setQuery] = useState("");
@@ -306,7 +322,8 @@ function Find({ cards, onGo, onClose }) {
  * answer, a message, a line, a subagent, fork, stop, archive, take off the grid (PP-702).
  */
 function CardMenu({ at, title, items, onClose }) {
-    const place = at.bottom === undefined ? `top:${at.y}px` : `bottom:${at.bottom}px;max-height:calc(100% - ${at.bottom + 8}px);overflow-y:auto`;
+    // A long menu scrolls within the stage rather than running past its foot.
+    const place = at.bottom === undefined ? `top:${at.y}px;max-height:calc(100% - ${at.y + 8}px);overflow-y:auto` : `bottom:${at.bottom}px;max-height:calc(100% - ${at.bottom + 8}px);overflow-y:auto`;
 
     return html`<div class="grid-menu" data-part="grid-menu" role="menu" aria-label=${title} style=${`left:${at.x}px;${place}`} onKeyDown=${(event) => event.key === "Escape" && onClose()}>
         ${items.map(
@@ -354,5 +371,5 @@ function Toast({ text, titles, onUndo, action, onClose }) {
     </div>`;
 }
 
-    return { MakerMark, roleWords, Welcome, AddPanel, LinkedPanel, HiddenPanel, Find, CardMenu, Toast, Kuro };
+    return { MakerMark, roleWords, Welcome, AddPanel, LinkedPanel, HiddenPanel, PickBar, Find, CardMenu, Toast, Kuro };
 }

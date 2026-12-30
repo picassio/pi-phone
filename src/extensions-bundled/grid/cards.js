@@ -5,6 +5,7 @@
 // zoomed out, the compact card (PP-701's) says the job instead; far out, a glance. A session's subagents are one cell: a
 // row for each. Dots on a card's edges draw lines from it. The toolbar at the foot of the grid. Each draws what it is
 // given; the page (`page.js`) holds the state and does the work.
+import { HUB_SCALE } from "./geometry.js";
 import { kuroOf } from "./kuro.js";
 import { countWork } from "./work.js";
 
@@ -315,6 +316,11 @@ export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
             asks,
             faded,
             linked,
+            hub,
+            finished,
+            picked,
+            short,
+            words,
             open,
             onMore,
             onFold,
@@ -335,14 +341,15 @@ export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
             <div class="grid-card-last">${collapsed ? (step ?? job) : last}</div>
             <${Foot} id=${id} schedule=${schedule} asks=${asks} onAnswer=${onAnswer} />`;
 
+        // The grid's main card (PP-719) is drawn larger, its box as much larger (the page's sizes): `w`, `h` are its own.
         return html`<div
-            class=${`grid-card agent role-${role} ${collapsed ? "collapsed" : "open"} ${lifted ? "lifted" : ""} ${selected ? "selected" : ""} ${faded ? "faded" : ""}`}
+            class=${`grid-card agent role-${role} ${collapsed ? "collapsed" : "open"} ${lifted ? "lifted" : ""} ${selected ? "selected" : ""} ${faded ? "faded" : ""} ${hub ? "hub" : ""} ${finished ? "finished" : ""} ${picked ? "picked" : ""}`}
             data-card=${id}
             data-mood=${mood}
-            style=${`transform:translate(${x}px,${y}px);width:${w}px;height:${h}px`}
+            style=${`transform:translate(${x}px,${y}px)${hub ? ` scale(${HUB_SCALE})` : ""};width:${w}px;height:${h}px`}
             role="group"
             tabindex="0"
-            aria-label=${`${title}, ${label}`}
+            aria-label=${hub ? t("{title}, the main card, {state}", { title, state: label }) : `${title}, ${label}`}
             onKeyDown=${(event) => {
                 if (event.key === "Enter" && event.target === event.currentTarget) {
                     event.preventDefault();
@@ -409,9 +416,12 @@ export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
             }
             <div class="grid-card-far" aria-hidden="true">
                 <${Kuro} mood=${mood} />
-                <strong>${title}</strong>
+                <strong class="grid-far-ref" data-part="grid-far-ref">${short}</strong>
+                ${words !== "" && html`<span class="grid-far-words">${words}</span>`}
                 <${LinkedCount} linked=${onLinked === undefined ? 0 : linked} />
             </div>
+            ${hub && html`<span class="grid-hub-badge" data-part="grid-hub" aria-hidden="true">${t("Main")}</span>`}
+            ${picked && html`<span class="grid-picked-mark" data-part="grid-picked" aria-hidden="true"><${Icon} name="check" size=${16} /></span>`}
             ${steers && !lifted && html`<${Ports} title=${title} />`}
         </div>`;
     }
@@ -421,14 +431,14 @@ export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
      * lead was last asked (its goal), a row for each (Kuro, name, part, what it does or was asked, its state and time; a
      * press opens its menu), and what can be done: a new subagent, a message to the lead, fold them behind it.
      */
-    function CellCard({ id, lead, leadTitle, x, y, w, h, mood, label, pill, rows, more, goal, selected, lifted, faded, steers, talking, onRow, onMore, onNewAgent, onMessage, onFold }) {
+    function CellCard({ id, lead, leadTitle, x, y, w, h, mood, label, pill, rows, more, goal, selected, lifted, faded, finished, steers, talking, onRow, onMore, onNewAgent, onMessage, onFold }) {
         countWork("card");
         const said = pocket.useTalk(talking ? lead : null);
         const asked = said?.items.findLast((item) => item.kind === "user")?.text ?? goal;
         const count = rows.length + more;
 
         return html`<div
-            class=${`grid-card grid-cell ${lifted ? "lifted" : ""} ${selected ? "selected" : ""} ${faded ? "faded" : ""}`}
+            class=${`grid-card grid-cell ${lifted ? "lifted" : ""} ${selected ? "selected" : ""} ${faded ? "faded" : ""} ${finished ? "finished" : ""}`}
             data-card=${id}
             data-mood=${mood}
             style=${`transform:translate(${x}px,${y}px);width:${w}px;height:${h}px`}

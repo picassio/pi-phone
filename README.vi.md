@@ -80,7 +80,10 @@ Mỗi dòng dẫn tới mục tương ứng trong [docs/features.md](docs/featur
   có Hoàn tác. Phiên sinh ra từ một thẻ (nhánh rẽ, phiên nó bắt đầu, task nó chạy, phiên công việc của bảng) tự vào lưới đó cạnh thẻ,
   có Hoàn tác (Thêm › Phiên mới tự vào để tắt theo từng lưới); "+N" trên thẻ liệt kê các phiên liên quan chưa ở
   trên lưới để đặt cạnh nó; Ẩn giữ thẻ trên lưới nhưng không hiện nó và các đường nối ("N đang ẩn" ở trên, có Hiện;
-  Thêm › Hiện thẻ ẩn để thấy chúng mờ đi). [Lưới](docs/features.md#the-grid)
+  Thêm › Hiện thẻ ẩn để thấy chúng mờ đi). Phiên chính nổi bật (to hơn, có viền và nhãn "Chính"; là phiên chính của
+  bảng, phiên có nhiều thẻ nối về nhất, hoặc thẻ bạn chọn Đặt làm thẻ chính), phiên đã xong mờ đi (Thêm › Làm mờ thẻ
+  đã xong), nhìn từ xa mỗi thẻ ghi mã ngắn (PP-712, #993), và Thêm › Ẩn các phiên đã xong hoặc Chọn nhiều thẻ để ẩn hay
+  gỡ nhiều thẻ cùng lúc, có Hoàn tác. [Lưới](docs/features.md#the-grid)
 - Bảng dự án (một tiện ích), mỗi dự án có một phiên chính, các tác vụ chạy trong git worktree riêng.
   [Dự án](docs/features.md#projects)
 

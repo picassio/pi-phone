@@ -544,6 +544,21 @@ what Pi changes with `setting_change`, after you approve a card.
   one needs you (it asks, or failed); hidden cards are not counted in "N for you" or "N running". More › **Show hidden
   cards** shows them faded where they stand (on this device). Taking a card off the grid ends its hiding. Pi's
   `grid_hide` hides and shows cards too, with Undo, and `grid_view` says which are hidden.
+- **The main card** (PP-719): one card of a grid stands out, half as large again, in an accent ring with a **Main**
+  badge that still reads at 15 %: the one you made main (a card's ⋯ › **Make main**; **Not the main card** lets the
+  grid choose again), else the board's main session, else the card most others hang from (forks, sessions it
+  started, tasks it ran; two at least). A tidy puts it in the middle, what hangs from it in columns either side. Its
+  conversation shows from farther out than the other cards'. Pi's `grid_view` names it.
+- **Finished cards step back**: a settled session's card (Kuro asleep) is fainter, without colour, with a smaller
+  face, and so are its lines unless work goes along one; at work, needing you, with a new answer or failed, a card
+  keeps its strength, and the main card always does. More › **Dim finished cards** turns it off per grid.
+- **Far out**, a card says its short ref large (the ticket in its title, PP-712 or RV-1, else its number, #993) with
+  the first words of the rest of its title under it, two lines at most.
+- **Many at once**: More › **Hide finished sessions** hides every finished card but the main one, saying how many,
+  with Undo (Pi: `grid_hide` with `finished`). More › **Pick several…** (or a card's ⋯ › Pick several, or Shift
+  and a mouse) picks cards with a tap, or a drag from the empty grid boxes them; the bar says how many and offers
+  **Hide N**, **Take N off** (with Undo) and the finished ones. A card's "+N" list ticks only the sessions not
+  finished at first; Tick all takes the rest.
 
 ### Projects
 - **Projects** (an extension, off until you turn it on in Settings › Extensions): boards of tasks that keep work from

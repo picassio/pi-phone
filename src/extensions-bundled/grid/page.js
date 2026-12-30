@@ -24,6 +24,8 @@ import {
     FAR,
     fitted,
     flightAt,
+    HUB_SCALE,
+    hubSize,
     midpointOf,
     NEAR,
     NEAR_PHONE,
@@ -41,7 +43,7 @@ import {
     viewOf,
     zoomedTo,
 } from "./geometry.js";
-import { spotsBy } from "./arrange.js";
+import { hubAfter, spotsBy } from "./arrange.js";
 import { createGestures } from "./gestures.js";
 import {
     addOps,
@@ -52,9 +54,12 @@ import {
     cardsOf,
     cellMood,
     cellsOf,
+    finished,
+    finishedOf,
     foldsOf,
     gridOf,
     hiddenOn,
+    hubOf,
     isHidden,
     labelOf,
     LOOSE,
@@ -69,6 +74,7 @@ import {
     PLACE,
     placeOf,
     placesOf,
+    refOf,
     removeOps,
     roleOf,
     sessionCard,
@@ -158,7 +164,7 @@ function resolvePlace(id, places, entries, open) {
  */
 export function gridPageOf(pocket, say, sayN, parts, act, large) {
     const { html, Icon, Choice, useEffect, useLayoutEffect, useMemo, useRef, useState } = pocket;
-    const { AddPanel, CardMenu, Find, HiddenPanel, LinkedPanel, Toast, Welcome, roleWords } = parts;
+    const { AddPanel, CardMenu, Find, HiddenPanel, LinkedPanel, PickBar, Toast, Welcome, roleWords } = parts;
     const { AgentCard, CellCard, Glyph, Toolbar } = large;
     const { PressMenu, NewSession, SendDialog, Confirm, LineSheet, Activity, NoteCard, ConnectBar, LineLabel, tellWords, piToast } = act;
     const t = say;
@@ -256,9 +262,13 @@ function faceOf(entry, { mood, line, parent }) {
               : null;
     const failure = entry.state === "failed" ? (entry.failure ? t("Run failed: {why}", { why: entry.failure }) : t("The run failed")) : null;
     const agent = entry.kind === "subagent";
+    // Far out, its short ref large and the rest of its title under it (PP-719).
+    const { ref: short, words } = refOf(entry);
 
     return {
         title: entry.title,
+        short,
+        words,
         where: agent ? t("Subagent of {title}", { title: parent?.title ?? "" }) : [entry.machine, entry.folder].filter(Boolean).join(" · "),
         model: shortModel(entry.model),
         // Its part, as Kurowire's role badges: a board's main session or a task session, with the board's key.
@@ -330,6 +340,9 @@ function GridPage({ close, place: wanted, focus }) {
     // PP-718: the list of a card's linked sessions off this grid (its card's id), and the list of the hidden cards.
     const [linkedFor, setLinkedFor] = useState(null);
     const [hiddenOpen, setHiddenOpen] = useState(false);
+    // PP-719: the session cards picked to hide or take off at once (null: not picking), and the box drawn around some.
+    const [picked, setPicked] = useState(null);
+    const pickBox = useRef(null);
 
     useEffect(() => {
         localStorage.setItem(PLACE_KEY, place);
@@ -503,7 +516,12 @@ function GridPage({ close, place: wanted, focus }) {
         // Each session's subagents as one cell, beside it (PP-712).
         const allCells = cellsOf(list, members, { now: at, folded });
         const cellIds = new Map(allCells.map((cell) => [cell.id, cell]));
-        const sizeOf = (id) => (id.startsWith("n") ? NOTE : id.startsWith("c") ? cellSize(cellIds.get(id)?.members.length ?? 0) : collapses.all !== collapses.but.has(id) ? SMALL : CARD);
+        // The grid's main card (PP-719): the one the person made main, its board's main session, or the one most hang from.
+        const main = hubOf(allCards, gridSettings[place]?.main ?? null);
+        const hub = main?.id ?? null;
+        const own = (id) => (id.startsWith("n") ? NOTE : id.startsWith("c") ? cellSize(cellIds.get(id)?.members.length ?? 0) : collapses.all !== collapses.but.has(id) ? SMALL : CARD);
+        // Its box is as much larger as it is drawn (`HUB_SCALE`).
+        const sizeOf = (id) => (id === hub ? hubSize(own(id)) : own(id));
         // Hidden cards keep their places (PP-718): every card is placed, and what is hidden is left out after.
         const { at: spots, placedNow } = placeCards([...allCards, ...allCells], all[place] ?? {}, (card) => card.parent, (card) => sizeOf(card.id));
         const hidden = hiddenOn(hiddenAll, all, place);
@@ -524,8 +542,31 @@ function GridPage({ close, place: wanted, focus }) {
         // Each session's linked sessions not on this grid: its card's "+N linked" (PP-718).
         const offGrid = linkedOff(list, all, place, sends, at);
 
-        return { cards, cells, allCards, allCells, hidden, hiddenCards, faded, offGrid, cellIds, sizeOf, spots, placedNow, linked: linkedAtWork(list), members, folds: foldsOf(list, members, at), lines, noteIds };
-    }, [list, all, place, folded, sends, routes.lines, notes, collapses, hiddenAll, showHidden]);
+        return {
+            cards,
+            cells,
+            allCards,
+            allCells,
+            hidden,
+            hiddenCards,
+            faded,
+            offGrid,
+            cellIds,
+            sizeOf,
+            own,
+            hub,
+            hubWhy: main?.why ?? null,
+            // Finished cards step back unless the person turned it off for this grid (PP-719).
+            dim: gridSettings[place]?.dim !== false,
+            spots,
+            placedNow,
+            linked: linkedAtWork(list),
+            members,
+            folds: foldsOf(list, members, at),
+            lines,
+            noteIds,
+        };
+    }, [list, all, place, folded, sends, routes.lines, notes, collapses, hiddenAll, showHidden, gridSettings]);
 
     // Every card a menu can be for: the sessions', and each subagent of a cell (`a<id>`, its row's menu).
     const byId = useMemo(
@@ -634,10 +675,14 @@ function GridPage({ close, place: wanted, focus }) {
                 continue;
             }
 
-            const to = `translate(${spot.x}px,${spot.y}px)`;
+            // The main card keeps its scale as it glides (PP-719).
+            const scale = id === model.hub ? ` scale(${HUB_SCALE})` : "";
+            const to = `translate(${spot.x}px,${spot.y}px)${scale}`;
 
             node.animate(
-                from === undefined ? [{ opacity: 0, transform: `translate(${spot.x}px,${spot.y + 24}px)` }, { opacity: 1, transform: to }] : [{ transform: `translate(${from.x}px,${from.y}px)` }, { transform: to }],
+                from === undefined
+                    ? [{ opacity: 0, transform: `translate(${spot.x}px,${spot.y + 24}px)${scale}` }, { opacity: 1, transform: to }]
+                    : [{ transform: `translate(${from.x}px,${from.y}px)${scale}` }, { transform: to }],
                 { duration: GLIDE_MS, easing: GLIDE_EASE },
             );
 
@@ -652,7 +697,7 @@ function GridPage({ close, place: wanted, focus }) {
         }
     }, [model, place]);
 
-    geometry.current = { ...geometry.current, model, spotOf, boxOf, byId, place, all, steers, entries, collapsed, isCollapsed, routes, connecting, tool, talking, selected };
+    geometry.current = { ...geometry.current, model, spotOf, boxOf, byId, place, all, steers, entries, collapsed, isCollapsed, routes, connecting, tool, talking, selected, picked };
 
     // ─── Changes to the grid, each with its Undo ───
     /** Send changes to the server, showing them here at once; a failure says so, and the server's places come back. */
@@ -669,8 +714,19 @@ function GridPage({ close, place: wanted, focus }) {
         void send(ops);
         setToast({ text, titles, undo: () => ((glide.current = true), void send(undo), setToast(null)) });
     };
+    /**
+     * Card sizes as they will be once `cards` are on this grid too (PP-719): with them, another card may be the main one,
+     * and larger, so what is put by it stands clear of it as large.
+     */
+    const sizesAfter = (cards) => {
+        const { model: now, place: here, all: spots, entries: known } = geometry.current;
+        const after = hubAfter([...known.values()], spots[here], cards, view?.settings?.[here]?.main ?? null);
+
+        return after === now.hub ? now.sizeOf : (id) => (id === after ? hubSize(now.own(id)) : now.own(id));
+    };
     const addSessions = (ids) => {
-        const { model: now, place: here, all: spots } = geometry.current;
+        const { model: was, place: here, all: spots } = geometry.current;
+        const now = { ...was, sizeOf: sizesAfter(ids.map((id) => `s${id}`)) };
         // Hidden cards keep their places: the new ones stand clear of them too.
         const cards = [...now.allCards.map((card) => ({ id: card.id })), ...ids.map((id) => ({ id: `s${id}` }))];
         const placedSpots = { ...(spots[here] ?? {}) };
@@ -703,7 +759,8 @@ function GridPage({ close, place: wanted, focus }) {
     const tidy = () => {
         const { model: now, place: here, all: spots } = geometry.current;
         // Hidden cards too, so none stands over one once it shows again.
-        const at = tidied(boxes(true), now.lines.map((line) => ({ a: line.from, b: line.to })));
+        // The main card in the middle of what hangs from it (PP-719).
+        const at = tidied(boxes(true), now.lines.map((line) => ({ a: line.from, b: line.to })), undefined, now.hub);
         const put = [...at].map(([id, spot]) => ({ id, ...spot }));
         const was = put.map(({ id }) => ({ id, ...(spots[here]?.[id] ?? now.spots.get(id)) }));
 
@@ -714,9 +771,9 @@ function GridPage({ close, place: wanted, focus }) {
     const undoLast = () => toast?.undo?.();
     /**
      * Hide session cards on this grid, or show them again (PP-718): at once here, kept for the person on the server. They
-     * keep their places; with `say`, a toast says so, with Undo.
+     * keep their places; with `say`, a toast says so, with Undo (`words`: its own words, as the Toast takes them).
      */
-    const hideCards = (ids, hidden, say = true) => {
+    const hideCards = (ids, hidden, say = true, words = undefined) => {
         const here = geometry.current.place;
 
         setMenu(null);
@@ -743,7 +800,9 @@ function GridPage({ close, place: wanted, focus }) {
         const undo = () => (setToast(null), hideCards(ids, !hidden, false));
 
         setToast(
-            hidden
+            words !== undefined
+                ? { ...words, undo }
+                : hidden
                 ? one === undefined
                     ? { text: tn(ids.length, "Hid {n} card; it stays on the grid", "Hid {n} cards; they stay on the grid"), undo }
                     : { text: t("Hid {title}; it stays on the grid"), titles: { title: one }, undo }
@@ -752,10 +811,76 @@ function GridPage({ close, place: wanted, focus }) {
                   : { text: t("Showed {title}"), titles: { title: one }, undo },
         );
     };
+    /** The session cards that show and are done for now, but the main card (PP-719): what "Hide finished sessions" hides. */
+    const finishedNow = () => {
+        const { model: now } = geometry.current;
+
+        return finishedOf(
+            now.cards.filter((card) => !now.faded.has(card.id)),
+            now.linked,
+            now.hub,
+        );
+    };
+    /** Hide every finished session's card on this grid at once (PP-719), saying how many, with Undo. */
+    const hideFinished = () => {
+        const ids = finishedNow();
+
+        if (ids.length > 0) {
+            hideCards(ids, true, true, { text: tn(ids.length, "Hid {n} finished session; it stays on the grid", "Hid {n} finished sessions; they stay on the grid") });
+        }
+    };
+    /** Make a card this grid's main one, or let the grid choose again (`card` null): kept for the person (PP-719). */
+    const makeMain = (card) => {
+        const here = geometry.current.place;
+
+        setMenu(null);
+        setView((was) => {
+            if (was === null) {
+                return was;
+            }
+
+            const { main: _was, ...rest } = was.settings?.[here] ?? {};
+
+            return { ...was, settings: { ...was.settings, [here]: card === null ? rest : { ...rest, main: card } } };
+        });
+        pocket.api("look", { place: here, main: card }).then((answer) => setView((was) => (was === null ? was : { ...was, settings: answer.settings })), failed);
+
+        if (card !== null) {
+            // Larger now, it may stand over its neighbours: a tidy puts it in the middle of what hangs from it.
+            setToast({ text: t("{title} is the main card"), titles: { title: titleOfId(card.slice(1)) }, action: { label: t("Tidy up"), run: () => (setToast(null), tidy()) } });
+        }
+    };
+    /** Whether finished cards step back on this grid (PP-719): kept for the person. */
+    const setDim = (dim) => {
+        const here = geometry.current.place;
+
+        setView((was) => (was === null ? was : { ...was, settings: { ...was.settings, [here]: { ...was.settings?.[here], dim } } }));
+        pocket.api("look", { place: here, dim }).then((answer) => setView((was) => (was === null ? was : { ...was, settings: answer.settings })), failed);
+    };
+    /** Pick a card, or let it go, while picking several (PP-719); only sessions' cards are picked. */
+    const togglePick = (card) =>
+        card.startsWith("s") &&
+        setPicked((was) => {
+            const next = new Set(was ?? []);
+
+            next.has(card) ? next.delete(card) : next.add(card);
+
+            return next;
+        });
+    /** Take the picked cards off this grid at once (PP-719), with Undo. */
+    const takeOffPicked = (ids) => {
+        const { place: here, all: spots } = geometry.current;
+
+        setPicked(null);
+        glide.current = true;
+        change(removeOps(spots, here, ids), tn(ids.length, "Took {n} card off the grid", "Took {n} cards off the grid"));
+    };
     /** Put a card's linked sessions (`ids`) on this grid by it, clear of every card, hidden ones too (PP-718); Undo takes them off. */
     const putLinked = (card, ids) => {
-        const { model: now, place: here, all: spots, boxOf: box } = geometry.current;
-        const near = box(card);
+        const { model: was, place: here, all: spots, boxOf: box } = geometry.current;
+        const now = { ...was, sizeOf: sizesAfter(ids.map((id) => sessionCard(id))) };
+        const at = (id) => (box(id) === undefined ? undefined : { ...box(id), ...now.sizeOf(id) });
+        const near = at(card);
 
         setLinkedFor(null);
 
@@ -763,7 +888,7 @@ function GridPage({ close, place: wanted, focus }) {
             return;
         }
 
-        const taken = [...boxes(true), ...now.noteIds.flatMap((id) => (box(id) === undefined ? [] : [box(id)]))];
+        const taken = [...boxes(true).map((each) => ({ ...each, ...now.sizeOf(each.id) })), ...now.noteIds.flatMap((id) => (box(id) === undefined ? [] : [box(id)]))];
         const put = spotsBy(near, ids.map((id) => sessionCard(id)), now.sizeOf, taken);
 
         glide.current = true;
@@ -1025,9 +1150,22 @@ function GridPage({ close, place: wanted, focus }) {
                 : model.hidden.has(card)
                   ? [{ label: t("Show"), small: t("it is hidden here"), part: "grid-show", run: () => hideCards([card], false) }]
                   : [{ label: t("Hide"), small: t("it stays on the grid with its place"), part: "grid-hide", run: () => hideCards([card], true) }];
+        // PP-719: the grid's main card, as the person has it; and picking several, from this one.
+        const marked = gridSettings[place]?.main === card;
+        const looks =
+            entry.kind !== "session"
+                ? []
+                : [
+                      marked
+                          ? { label: t("Not the main card"), small: t("the grid chooses again"), part: "grid-main-off", run: () => makeMain(null) }
+                          : model.hub === card
+                            ? { label: t("Keep as the main card"), small: t(model.hubWhy === "lead" ? "its board's main session" : "most cards hang from it"), part: "grid-main", run: () => makeMain(card) }
+                            : { label: t("Make main"), small: t("larger, in the middle of a tidy"), part: "grid-main", run: () => makeMain(card) },
+                      { label: t("Pick several"), small: t("to hide or take off at once"), part: "grid-pick-start", run: () => (setMenu(null), setPicked(new Set([card]))) },
+                  ];
 
         if (!steers) {
-            return [...items, ...hiding];
+            return [...items, ...looks, ...hiding];
         }
 
         if (entry.kind === "subagent") {
@@ -1041,6 +1179,7 @@ function GridPage({ close, place: wanted, focus }) {
             { label: t("New subagent…"), part: "grid-subagent-open", run: () => (setMenu(null), setDialog({ kind: "subagent", id: entry.id })) },
             { label: t("Fork"), small: t("a new session with its history"), part: "grid-fork", run: () => (setMenu(null), void forkCard(card)) },
             ...(working ? [{ label: t("Stop"), part: "grid-stop", danger: true, run: () => stopSession(entry.id) }] : []),
+            ...looks,
             ...hiding,
             { label: t("Archive"), part: "grid-archive", danger: true, run: () => archiveSession(entry.id) },
             { label: t("Take off the grid"), small: t("the session stays as it is"), part: "grid-remove", run: () => askRemove(card) },
@@ -1160,6 +1299,8 @@ function GridPage({ close, place: wanted, focus }) {
 
         element.toggleAttribute("data-far", far);
         element.toggleAttribute("data-mid", mid);
+        // The main card, drawn larger (PP-719), shows its conversation from a zoom as much farther out.
+        element.toggleAttribute("data-hub-near", mid && cam.zoom >= nearZoom() / HUB_SCALE);
 
         // Letters far out are as large as near ones at this zoom, in steps of 5% (a collapsed card's glance, a note's
         // title): set only far out, and only as it changes, as every card's style is worked out again with it.
@@ -1269,8 +1410,10 @@ function GridPage({ close, place: wanted, focus }) {
         if (box !== undefined) {
             const clear = room();
             const fill = Math.min(1, (size.current.width - 24) / box.w, (size.current.height - clear.top - clear.bottom) / box.h);
+            // The main card is drawn larger (PP-719): it reads as near at a zoom as much farther out.
+            const scale = id === geometry.current.model.hub ? HUB_SCALE : 1;
 
-            flyTo(centredOn(box, size.current, Math.max(camera.current.zoom, nearZoom(), Math.min(fill, phone.matches ? 1 : 0.9)), clear));
+            flyTo(centredOn(box, size.current, Math.max(camera.current.zoom, nearZoom() / scale, Math.min(fill, (phone.matches ? 1 : 0.9) / scale)), clear));
         }
     };
     /**
@@ -1427,7 +1570,10 @@ function GridPage({ close, place: wanted, focus }) {
         // enough to read, the nearest the view's middle first, at most `MAX_TALKS`; and the one written in, wherever it is.
         const talk = [];
 
-        if (cam.zoom >= nearZoom()) {
+        // The main card is drawn larger (PP-719): it reads from a zoom as much farther out.
+        const hubNear = now.hub !== null && cam.zoom < nearZoom() && cam.zoom >= nearZoom() / HUB_SCALE && cam.zoom >= FAR;
+
+        if (cam.zoom >= nearZoom() || hubNear) {
             const around = { x: view.x - view.w * TALK_MARGIN, y: view.y - view.h * TALK_MARGIN, w: view.w * (1 + 2 * TALK_MARGIN), h: view.h * (1 + 2 * TALK_MARGIN) };
             const middle = { x: view.x + view.w / 2, y: view.y + view.h / 2 };
             const near = [];
@@ -1437,7 +1583,7 @@ function GridPage({ close, place: wanted, focus }) {
             for (const card of [...now.cards, ...now.cells]) {
                 const at = box(card.id);
 
-                if (at !== undefined && (card.id.startsWith("c") || !geometry.current.isCollapsed(card.id)) && overlapping(at, around)) {
+                if (at !== undefined && (!hubNear || card.id === now.hub) && (card.id.startsWith("c") || !geometry.current.isCollapsed(card.id)) && overlapping(at, around)) {
                     near.push({ id: card.id, far: Math.hypot(at.x + at.w / 2 - middle.x, at.y + at.h / 2 - middle.y) });
                 }
             }
@@ -1522,6 +1668,8 @@ function GridPage({ close, place: wanted, focus }) {
         /** The last tap, for a second one on the same card; a conversation's fling going on. */
         let lastTap = { card: null, at: 0 };
         let fling = 0;
+        /** Whether Shift was down at the last press: a mouse's Shift picks several (PP-719). */
+        let shift = false;
         /**
          * Where the stage is on the screen: read as a press starts and as the stage changes size, never at each move. Read
          * at each move, it laid the page out again before every move of every finger, after the zoom had changed what the
@@ -1638,6 +1786,11 @@ function GridPage({ close, place: wanted, focus }) {
 
                         if (action.card !== null && geometry.current.connecting !== null) {
                             void geometry.current.connectTo(action.card);
+                        } else if (action.card !== null && (geometry.current.picked !== null || shift)) {
+                            // Picking several (PP-719), or a mouse's Shift: a tap picks the card or lets it go.
+                            geometry.current.togglePick(action.card);
+                        } else if (geometry.current.picked !== null) {
+                            // The empty grid tapped while picking: the picks stay.
                         } else if (action.port !== undefined) {
                             geometry.current.startConnect(action.card);
                         } else if (twice) {
@@ -1646,8 +1799,11 @@ function GridPage({ close, place: wanted, focus }) {
                         } else if (action.card !== null) {
                             setSelected(action.card);
 
-                            // A card too small to read (zoomed out, or collapsed) comes near, its conversation showing.
-                            if (camera.current.zoom < nearZoom() || action.card.startsWith("n") === false && geometry.current.isCollapsed(action.card)) {
+                            // A card too small to read (zoomed out, or collapsed) comes near, its conversation showing; the
+                            // main card reads from farther out (PP-719).
+                            const reads = nearZoom() / (action.card === geometry.current.model.hub ? HUB_SCALE : 1);
+
+                            if (camera.current.zoom < reads || action.card.startsWith("n") === false && geometry.current.isCollapsed(action.card)) {
                                 goTo(action.card);
                             }
                         } else {
@@ -1709,6 +1865,41 @@ function GridPage({ close, place: wanted, focus }) {
                     }
                     case "unlink":
                         setDrawing(null);
+                        break;
+                    case "box": {
+                        // The box drawn around cards to pick (PP-719): its element moved, no draw of the page.
+                        const box = pickBox.current;
+
+                        if (box !== null) {
+                            box.style.display = "block";
+                            box.style.transform = `translate(${Math.min(action.x0, action.x)}px, ${Math.min(action.y0, action.y)}px)`;
+                            box.style.width = `${Math.abs(action.x - action.x0)}px`;
+                            box.style.height = `${Math.abs(action.y - action.y0)}px`;
+                        }
+
+                        break;
+                    }
+                    case "boxed": {
+                        if (pickBox.current !== null) {
+                            pickBox.current.style.display = "none";
+                        }
+
+                        const [from, to] = [
+                            toGrid(camera.current, { x: Math.min(action.x0, action.x), y: Math.min(action.y0, action.y) }),
+                            toGrid(camera.current, { x: Math.max(action.x0, action.x), y: Math.max(action.y0, action.y) }),
+                        ];
+                        const area = { x: from.x, y: from.y, w: to.x - from.x, h: to.y - from.y };
+                        const { model: now, boxOf: at } = geometry.current;
+                        const inside = now.cards.filter((card) => at(card.id) !== undefined && overlapping(at(card.id), area)).map((card) => card.id);
+
+                        setPicked((was) => new Set([...(was ?? []), ...inside]));
+                        break;
+                    }
+                    case "unbox":
+                        if (pickBox.current !== null) {
+                            pickBox.current.style.display = "none";
+                        }
+
                         break;
                     case "hold":
                         if (geometry.current.steers) {
@@ -1773,8 +1964,11 @@ function GridPage({ close, place: wanted, focus }) {
             // With the pan tool, every press moves the grid, on a card too.
             const card = (event.pointerType === "mouse" && event.button === 1) || panning ? null : (event.target.closest?.("[data-card]")?.dataset.card ?? null);
             const port = card === null ? null : (event.target.closest?.("[data-port]")?.dataset.port ?? null);
+            // While picking several, or with a mouse's Shift, a drag from the empty grid draws a box around cards to pick (PP-719).
+            const box = !panning && event.button !== 1 && (geometry.current.picked !== null || (event.pointerType === "mouse" && event.shiftKey));
 
-            run(gestures.down({ id: event.pointerId, ...local(event), t: performance.now(), card, mouse: event.pointerType === "mouse", scroll: inTalk && card !== null, port }));
+            shift = event.shiftKey === true;
+            run(gestures.down({ id: event.pointerId, ...local(event), t: performance.now(), card, mouse: event.pointerType === "mouse", scroll: inTalk && card !== null, port, box }));
             arm();
         };
         const move = (event) => {
@@ -1865,6 +2059,7 @@ function GridPage({ close, place: wanted, focus }) {
             } else if (event.key === "T" && event.shiftKey && geometry.current.steers) {
                 tidy();
             } else if (event.key === "Escape") {
+                setPicked(null);
                 setConnecting(null);
                 setLinkedFor(null);
                 setHiddenOpen(false);
@@ -1905,6 +2100,7 @@ function GridPage({ close, place: wanted, focus }) {
     }, [place]);
 
     geometry.current.undo = undoLast;
+    geometry.current.togglePick = togglePick;
     geometry.current.connectTo = connectTo;
     geometry.current.startConnect = startConnect;
     geometry.current.forkCard = forkCard;
@@ -1996,8 +2192,10 @@ function GridPage({ close, place: wanted, focus }) {
         const asks = entry.interview !== undefined;
 
         const linked = steers ? (model.offGrid.get(entry.id)?.length ?? 0) : 0;
+        // Done for now, it steps back (PP-719); the main card never does.
+        const done = model.dim && entry.kind === "session" && card.id !== model.hub && finished(mood);
 
-        return { id: card.id, session: entry.id, spot, mood, role, fold: model.folds.get(entry.id), folded: folded.has(entry.id), schedule, asks, faded, linked, ...face, ...timeOf(entry, now) };
+        return { id: card.id, session: entry.id, spot, mood, role, fold: model.folds.get(entry.id), folded: folded.has(entry.id), schedule, asks, faded, linked, done, ...face, ...timeOf(entry, now) };
     });
     // Each session's subagents' cell (PP-712): a row for each, the first `CELL_ROWS`, the rest counted.
     const cellsShown = model.cells.map((cell) => {
@@ -2019,7 +2217,20 @@ function GridPage({ close, place: wanted, focus }) {
             }
         }
 
-        return { id: cell.id, lead: cell.lead, spot: spotOf(cell.id), mood, label: moodWords(mood, true), pill: pillWords(mood, true), rows, more: Math.max(0, cell.members.length - CELL_ROWS), goal: cell.members.at(-1)?.asked, faded };
+        return {
+            id: cell.id,
+            lead: cell.lead,
+            spot: spotOf(cell.id),
+            mood,
+            label: moodWords(mood, true),
+            pill: pillWords(mood, true),
+            rows,
+            more: Math.max(0, cell.members.length - CELL_ROWS),
+            goal: cell.members.at(-1)?.asked,
+            faded,
+            // Every subagent done: it steps back with finished cards (PP-719).
+            done: model.dim && finished(mood),
+        };
     });
     // The hidden cards (PP-718), for their chip and its list: whether one needs the person (it asks, or failed), it or its subagents.
     const hiddenShown = model.hiddenCards.map((card) => {
@@ -2031,6 +2242,7 @@ function GridPage({ close, place: wanted, focus }) {
     const hiddenNeeds = hiddenShown.filter((card) => card.needs).length;
     const noteBoxes = model.noteIds.flatMap((id) => (boxOf(id) === undefined ? [] : [boxOf(id)]));
     const moods = new Map([...shown, ...cellsShown].map((card) => [card.id, card.mood]));
+    const stepsBack = new Set([...shown, ...cellsShown].filter((card) => card.done).map((card) => card.id));
 
     geometry.current.moods = moods;
 
@@ -2046,10 +2258,12 @@ function GridPage({ close, place: wanted, focus }) {
             label?.tone === "out" || ["works", "waits", "calls"].includes(moods.get(line.from)) || ["works", "waits", "calls"].includes(moods.get(line.to));
 
         const faded = model.faded.has(line.from) || model.faded.has(line.to);
+        // A line to a finished card steps back with it, unless work goes along it (PP-719).
+        const dim = !live && (stepsBack.has(line.from) || stepsBack.has(line.to));
 
         return route === undefined
             ? []
-            : [{ ...line, d: pathOf(route), ends: [route[0], route.at(-1)], live, faded, label, mid: line.kind === "route" || line.kind === "note" ? midpointOf(route) : undefined }];
+            : [{ ...line, d: pathOf(route), ends: [route[0], route.at(-1)], live, faded, dim, label, mid: line.kind === "route" || line.kind === "note" ? midpointOf(route) : undefined }];
     });
     const bounds = boundsOf(allBoxes);
     // The small map draws every card, with a card's room around them.
@@ -2104,8 +2318,8 @@ function GridPage({ close, place: wanted, focus }) {
             <div class="grid-dots" ref=${dots} aria-hidden="true"></div>
             <div class="grid-world" ref=${world}>
                 <svg class="grid-lines" aria-hidden="true">
-                    ${lines.map((line) => html`<path key=${line.id} data-line=${line.id} class=${`grid-line ${line.kind} ${line.live ? "live" : ""} ${line.faded ? "faded" : ""}`} d=${line.d} />`)}
-                    ${lines.map((line) => line.ends.map((end, index) => html`<circle key=${`${line.id}-${index}`} class=${`grid-line-end ${line.live ? "live" : ""} ${line.faded ? "faded" : ""}`} cx=${end.x} cy=${end.y} r="5" />`))}
+                    ${lines.map((line) => html`<path key=${line.id} data-line=${line.id} class=${`grid-line ${line.kind} ${line.live ? "live" : ""} ${line.faded ? "faded" : ""} ${line.dim ? "dim" : ""}`} d=${line.d} />`)}
+                    ${lines.map((line) => line.ends.map((end, index) => html`<circle key=${`${line.id}-${index}`} class=${`grid-line-end ${line.live ? "live" : ""} ${line.faded ? "faded" : ""} ${line.dim ? "dim" : ""}`} cx=${end.x} cy=${end.y} r="5" />`))}
                     ${guides.map(
                         (guide, index) => html`<line
                             key=${`guide-${index}`}
@@ -2119,7 +2333,8 @@ function GridPage({ close, place: wanted, focus }) {
                     ${drawn !== null && html`<path class="grid-line drawing" d=${drawn} />`}
                 </svg>
                 ${shown.map((card) => {
-                    const size = model.sizeOf(card.id);
+                    // Its own size: the main card is drawn larger by its scale (PP-719).
+                    const size = model.own(card.id);
 
                     return cardNode({
                         id: card.id,
@@ -2128,6 +2343,11 @@ function GridPage({ close, place: wanted, focus }) {
                         y: card.spot?.y ?? 0,
                         w: size.w,
                         h: size.h,
+                        hub: card.id === model.hub,
+                        finished: card.done,
+                        picked: picked?.has(card.id) === true,
+                        short: card.short,
+                        words: card.words,
                         mood: card.mood,
                         label: card.label,
                         pill: card.pill,
@@ -2191,6 +2411,7 @@ function GridPage({ close, place: wanted, focus }) {
                         selected: selected === cell.id,
                         lifted: drag?.card === cell.id,
                         faded: cell.faded,
+                        finished: cell.done,
                         steers,
                         talking: talking.has(cell.id),
                         onRow: onMore,
@@ -2299,6 +2520,25 @@ function GridPage({ close, place: wanted, focus }) {
                     onCancel=${() => setConnecting(null)}
                 />`
             }
+            <div class="grid-pick-box" ref=${pickBox} aria-hidden="true"></div>
+            ${
+                picked !== null &&
+                connecting === null &&
+                html`<${PickBar}
+                    count=${[...picked].filter((id) => byId.has(id)).length}
+                    steers=${steers}
+                    finishedLeft=${finishedNow().filter((id) => !picked.has(id)).length}
+                    onFinished=${() => setPicked((was) => new Set([...(was ?? []), ...finishedNow()]))}
+                    onHide=${() => {
+                        const ids = [...picked].filter((id) => byId.has(id));
+
+                        setPicked(null);
+                        hideCards(ids, true);
+                    }}
+                    onTakeOff=${() => takeOffPicked([...picked].filter((id) => byId.has(id)))}
+                    onDone=${() => setPicked(null)}
+                />`
+            }
             ${
                 pressMenu !== null &&
                 html`<${PressMenu}
@@ -2383,7 +2623,11 @@ function GridPage({ close, place: wanted, focus }) {
                 byId.has(linkedFor) &&
                 html`<${LinkedPanel}
                     title=${byId.get(linkedFor).entry.title}
-                    linked=${(model.offGrid.get(Number(linkedFor.slice(1))) ?? []).flatMap((each) => (entries.has(each.id) ? [{ ...each, title: entries.get(each.id).title }] : []))}
+                    linked=${(model.offGrid.get(Number(linkedFor.slice(1))) ?? []).flatMap((each) =>
+                        entries.has(each.id)
+                            ? [{ ...each, title: entries.get(each.id).title, active: !finished(moodOf(entries.get(each.id), { linkedWork: model.linked.has(each.id) })) }]
+                            : [],
+                    )}
                     onPut=${(ids) => putLinked(linkedFor, ids)}
                     onClose=${() => setLinkedFor(null)}
                 />`
@@ -2432,6 +2676,12 @@ function GridPage({ close, place: wanted, focus }) {
                             { label: t("Show every card"), small: "Shift+1", part: "grid-fit-menu", run: fit },
                             { label: t("Find a card"), small: "/", part: "grid-find-menu", run: () => setFinding(true) },
                             ...(steers ? [{ label: t("Add sessions you have…"), part: "grid-add-open-menu", run: () => setAdding(true) }] : []),
+                            // PP-719: hide what is done at once, pick several, and whether what is done steps back.
+                            ...(finishedNow().length > 0
+                                ? [{ label: t("Hide finished sessions"), small: tn(finishedNow().length, "{n} card, with Undo", "{n} cards, with Undo"), part: "grid-hide-finished", run: hideFinished }]
+                                : []),
+                            { label: t("Pick several…"), small: t("to hide or take off at once"), part: "grid-pick-menu", run: () => setPicked(new Set()) },
+                            { label: t("Dim finished cards"), small: t("on this grid"), checked: model.dim, part: "grid-dim-setting", run: () => setDim(!model.dim) },
                             // PP-718: hidden cards seen faded, on this device; sessions made from a card joining this grid by themselves.
                             { label: t("Show hidden cards"), small: t("faded"), checked: showHidden, part: "grid-show-hidden", run: () => setShowHidden(!showHidden) },
                             ...(steers

@@ -2369,3 +2369,177 @@
     border-width: 0 2px 2px 0;
     transform: translateY(-60%) rotate(45deg);
 }
+
+/*
+ * PP-719: the grid's main card stands out: drawn half as large again (its inline scale, from its top left), in an accent
+ * ring, with a "Main" badge on its top edge, over the cards beside it.
+ */
+.grid-card.hub {
+    z-index: 1;
+    transform-origin: 0 0;
+    border: 2px solid var(--accent);
+    box-shadow: 0 0 0 4px var(--accent-soft);
+}
+
+.grid-card.hub.lifted {
+    z-index: 2;
+}
+
+.grid-hub-badge {
+    position: absolute;
+    top: -12px;
+    left: 16px;
+    height: 24px;
+    padding: 0 12px;
+    border-radius: var(--r-tag);
+    background: var(--accent);
+    color: var(--accent-ink);
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 24px;
+    white-space: nowrap;
+    pointer-events: none;
+}
+
+/* Far out the badge is as large as the card's far letters, so it still reads with the whole grid in view. */
+/* Drawn larger, an open main card shows its conversation from a zoom as much farther out (`data-hub-near`). */
+.grid-stage[data-mid][data-hub-near] .grid-card.hub.open > .grid-card-near {
+    display: flex;
+}
+
+.grid-stage[data-mid][data-hub-near] .grid-card.hub.open > .grid-card-glance {
+    display: none;
+}
+
+.grid-stage[data-far] .grid-hub-badge {
+    top: -32px;
+    height: 64px;
+    padding: 0 24px;
+    font-size: 40px;
+    line-height: 64px;
+}
+
+/*
+ * Finished cards step back (settled, Kuro asleep): fainter, without colour, a smaller face; at work, asking, failed or
+ * with an answer unseen, a card keeps its strength. Their lines step back with them, unless work goes along one.
+ */
+.grid-card.finished {
+    opacity: 0.6;
+    filter: grayscale(1);
+}
+
+.grid-card.finished .grid-card-head .grid-kuro {
+    inline-size: 26px;
+}
+
+.grid-card.finished .grid-card-far .grid-kuro {
+    inline-size: 1.2em;
+}
+
+.grid-line.dim,
+.grid-line-end.dim {
+    opacity: 0.35;
+}
+
+/* Far out, a card's short ref large (PP-712, #993) and the first words of its title under it, two lines at most. */
+.grid-card-far .grid-far-ref {
+    display: block;
+    max-width: 100%;
+    overflow: hidden;
+    font-size: 2em;
+    font-weight: 700;
+    line-height: 1.1;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.grid-far-words {
+    display: -webkit-box;
+    max-width: 100%;
+    overflow: hidden;
+    font-size: 0.8em;
+    line-height: 1.25;
+    text-align: center;
+    color: var(--body);
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+}
+
+/* A collapsed card is low: far out, its face beside its ref and words. */
+.grid-stage[data-far] .grid-card.collapsed > .grid-card-far {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-content: center;
+    justify-content: stretch;
+    gap: 0 0.5em;
+}
+
+.grid-card.collapsed > .grid-card-far .grid-kuro {
+    grid-row: 1 / span 2;
+    align-self: center;
+}
+
+.grid-card.collapsed > .grid-card-far .grid-far-ref {
+    font-size: 1.5em;
+}
+
+.grid-card.collapsed > .grid-card-far .grid-far-words {
+    text-align: left;
+    -webkit-line-clamp: 1;
+    line-clamp: 1;
+}
+
+.grid-card.collapsed > .grid-card-far .grid-linked-count {
+    display: none;
+}
+
+/* Picked to hide or take off at once (PP-719): an accent ring and a tick on its corner. */
+.grid-card.picked {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent);
+}
+
+.grid-picked-mark {
+    position: absolute;
+    top: -12px;
+    right: -12px;
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    background: var(--accent);
+    color: var(--accent-ink);
+    pointer-events: none;
+}
+
+.grid-stage[data-far] .grid-picked-mark {
+    top: -40px;
+    right: -40px;
+    width: 80px;
+    height: 80px;
+}
+
+/* The box a drag draws around cards to pick, in the view's pixels. */
+.grid-pick-box {
+    position: absolute;
+    z-index: 2;
+    left: 0;
+    top: 0;
+    display: none;
+    box-sizing: border-box;
+    border: 1.5px dashed var(--accent);
+    border-radius: var(--r-tag);
+    background: var(--accent-soft);
+    pointer-events: none;
+}
+
+.grid-pick .button.small {
+    min-height: 40px;
+}
+
+.grid-pick-count {
+    font-variant-numeric: tabular-nums;
+}

@@ -2,8 +2,8 @@
 // (c) 2026 Aleksandr Pasevin; third_party/kurowire). Pi does not see the grid: it names a spot by numbers, or beside
 // another card, and is told what lies over what. Pure, so the server part (`grid.ts`) and a test (`test/grid-arrange.test.ts`)
 // use it. Sizes are open cards' (a phone shows them collapsed, smaller, so the room stays).
-import { boundsOf, CARD, cellSize, NOTE, onUnit, overlapping, placeCards, spotLoose, spotNear, tidied } from "./geometry.js";
-import { addOps, agentShown, cardsOf, cellsOf, familyOf, gridOf, linesOf, membersOf, notesOn } from "./model.js";
+import { boundsOf, CARD, cellSize, hubSize, NOTE, onUnit, overlapping, placeCards, spotLoose, spotNear, tidied } from "./geometry.js";
+import { addOps, agentShown, cardsOf, cellsOf, familyOf, gridOf, hubOf, linesOf, membersOf, notesOn } from "./model.js";
 
 /** Where beside a card another goes. */
 export const SIDES = ["right", "left", "below", "above"];
@@ -12,25 +12,32 @@ export const SHAPES = ["row", "column", "block"];
 /** The room left between cards Pi puts beside another or lines up: enough for a line between them. */
 export const ROOM = { x: 100, y: 60 };
 
-/** A card's size, by its id, as the server lays the grid out: a session's open card, a cell by its shown subagents, a note. */
-export function sizeFor(entries, now) {
+/**
+ * A card's size, by its id, as the server lays the grid out: a session's open card (the grid's main card, `hub`, larger:
+ * PP-719), a cell by its shown subagents, a note.
+ */
+export function sizeFor(entries, now, hub = null) {
     return (id) =>
         id.startsWith("n")
             ? NOTE
             : id.startsWith("c")
               ? cellSize(entries.filter((entry) => entry.kind === "subagent" && entry.parent === Number(id.slice(1)) && agentShown(entry, now)).length)
-              : CARD;
+              : id === hub
+                ? hubSize(CARD)
+                : CARD;
 }
 
 /**
  * A grid as the server lays it out (`spots`: its places, by card): every card's box (each session's, its subagents' cell,
  * each note, as the page places those not kept yet) and the lines between them. `notes`: the person's, by id, with links.
+ * `main`: the card the person made the grid's main one, if any; the main card (`hub`, `hubOf`) is larger (PP-719).
  */
-export function layoutOf(entries, spots = {}, { now, sends = [], routes = [], notes = {} }) {
+export function layoutOf(entries, spots = {}, { now, sends = [], routes = [], notes = {}, main = null }) {
     const members = membersOf(spots);
     const cards = cardsOf(entries, members);
     const cells = cellsOf(entries, members, { now });
-    const sizeOf = sizeFor(entries, now);
+    const hub = hubOf(cards, main)?.id ?? null;
+    const sizeOf = sizeFor(entries, now, hub);
     const { at } = placeCards([...cards, ...cells], spots, (card) => card.parent, (card) => sizeOf(card.id));
     const noteIds = notesOn(spots).filter((id) => notes[id] !== undefined);
 
@@ -41,7 +48,7 @@ export function layoutOf(entries, spots = {}, { now, sends = [], routes = [], no
     const boxes = [...at].map(([id, spot]) => ({ id, x: spot.x, y: spot.y, ...sizeOf(id) }));
     const lines = linesOf(cards, sends, now, routes, noteIds.map((id) => ({ id, links: notes[id].links ?? [] })), cells);
 
-    return { cards, cells, boxes, lines, sizeOf };
+    return { cards, cells, boxes, lines, sizeOf, hub };
 }
 
 /** `room` as Pi gave it (one number for both ways), or the default. */
@@ -128,8 +135,11 @@ export function overlapsOf(boxes) {
     return pairs;
 }
 
-/** Where a tidy puts `boxes`: what hangs together by `lines` in columns from the most linked, the rest in rows below. */
-export const tidiedBy = (boxes, lines) => tidied(boxes, lines.map((line) => ({ a: line.from, b: line.to })));
+/**
+ * Where a tidy puts `boxes`: what hangs together by `lines` in columns from the most linked, the rest in rows below; the
+ * grid's main card (`hub`) in the middle of what hangs from it (PP-719).
+ */
+export const tidiedBy = (boxes, lines, hub = null) => tidied(boxes, lines.map((line) => ({ a: line.from, b: line.to })), undefined, hub);
 
 /** The box around `boxes`, or none. */
 export const boundsOfAll = (boxes) => boundsOf(boxes);
@@ -181,12 +191,32 @@ export function familyToBring(entries, all, place, id, now) {
 }
 
 /**
+ * The grid's main card once the cards `ids` are on it too (`spots`: its places now; `main`: the person's choice, if any):
+ * cards put by another may make it the main card, and larger (PP-719).
+ */
+export function hubAfter(entries, spots, ids, main = null) {
+    const members = membersOf(spots);
+
+    for (const id of ids) {
+        if (id.startsWith("s")) {
+            members.add(Number(id.slice(1)));
+        }
+    }
+
+    return hubOf(cardsOf(entries, members), main)?.id ?? null;
+}
+
+/**
  * The changes that put the cards `ids` by the card `near` on grid `place`, clear of every card there, as the server lays
  * it out (`layoutOf`'s options), with the changes that undo them (`addOps`): for a session made from a card (PP-718), or
  * a family brought to its session. Throws when `near` is not on that grid.
  */
 export function joinOps(entries, all, place, near, ids, options) {
-    const { boxes, sizeOf } = layoutOf(entries, all?.[place], options);
+    const laid = layoutOf(entries, all?.[place], options);
+    // The card they join by may be the grid's main card once they are there (PP-719): they stand clear of it as large.
+    const hub = hubAfter(entries, all?.[place], ids, options.main ?? null);
+    const sizeOf = hub === laid.hub ? laid.sizeOf : sizeFor(entries, options.now, hub);
+    const boxes = laid.boxes.map((box) => ({ ...box, ...sizeOf(box.id) }));
     const by = boxes.find((box) => box.id === near);
 
     if (by === undefined) {
