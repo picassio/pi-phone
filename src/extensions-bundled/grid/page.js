@@ -41,6 +41,7 @@ import {
     viewOf,
     zoomedTo,
 } from "./geometry.js";
+import { spotsBy } from "./arrange.js";
 import { createGestures } from "./gestures.js";
 import {
     addOps,
@@ -53,11 +54,14 @@ import {
     cellsOf,
     foldsOf,
     gridOf,
+    hiddenOn,
+    isHidden,
     labelOf,
     LOOSE,
     lineOfSend,
     linesOf,
     linkedAtWork,
+    linkedOff,
     makerOf,
     membersOf,
     moodOf,
@@ -91,6 +95,8 @@ const MAX_TALKS = 12;
 const TALK_MARGIN = 0.25;
 /** The sessions whose subagents are folded behind them, on this device. */
 const FOLDED_KEY = "pi-phone.grid.folded";
+/** Whether the cards hidden on a grid show faded (PP-718: the toolbar's More › Show hidden cards), on this device. */
+const SHOW_HIDDEN_KEY = "pi-phone.grid.show-hidden";
 /** How much a turn of the wheel zooms with Ctrl (a pinch on a touchpad comes so), and the most one event does. */
 const WHEEL = { by: 0.01, most: 60 };
 /** How far past the view a card still counts as in sight (its last line is read), in view pixels. */
@@ -152,8 +158,8 @@ function resolvePlace(id, places, entries, open) {
  */
 export function gridPageOf(pocket, say, sayN, parts, act, large) {
     const { html, Icon, Choice, useEffect, useLayoutEffect, useMemo, useRef, useState } = pocket;
-    const { AddPanel, CardMenu, Find, Toast, Welcome, roleWords } = parts;
-    const { AgentCard, CellCard, Toolbar } = large;
+    const { AddPanel, CardMenu, Find, HiddenPanel, LinkedPanel, Toast, Welcome, roleWords } = parts;
+    const { AgentCard, CellCard, Glyph, Toolbar } = large;
     const { PressMenu, NewSession, SendDialog, Confirm, LineSheet, Activity, NoteCard, ConnectBar, LineLabel, tellWords, piToast } = act;
     const t = say;
     const tn = sayN;
@@ -288,6 +294,10 @@ function GridPage({ close, place: wanted, focus }) {
     // The lines a person drew, which carry messages (PP-702), with what went along them; the notes; each card's schedules.
     const routes = view?.routes ?? NO_ROUTES;
     const notes = view?.notes ?? {};
+    // The cards the person hides on each grid, and how each grid is set: whether made sessions join it (PP-718).
+    const hiddenAll = view?.hidden ?? {};
+    const gridSettings = view?.settings ?? {};
+    const [showHidden, setShowHidden] = useState(() => kept(SHOW_HIDDEN_KEY, false) === true);
     const [schedules, setSchedules] = useState({});
     const list = useMemo(() => [...entries.values()], [entries]);
     const places = useMemo(() => placesOf(list, all), [list, all]);
@@ -317,10 +327,14 @@ function GridPage({ close, place: wanted, focus }) {
     const [connecting, setConnecting] = useState(null);
     const [busy, setBusy] = useState(false);
     const [activity, setActivity] = useState(null);
+    // PP-718: the list of a card's linked sessions off this grid (its card's id), and the list of the hidden cards.
+    const [linkedFor, setLinkedFor] = useState(null);
+    const [hiddenOpen, setHiddenOpen] = useState(false);
 
     useEffect(() => {
         localStorage.setItem(PLACE_KEY, place);
     }, [place]);
+    useEffect(() => localStorage.setItem(SHOW_HIDDEN_KEY, JSON.stringify(showHidden)), [showHidden]);
 
     /** Whether a card is collapsed: every one is, or none, but those turned the other way. */
     const isCollapsed = (id) => collapses.all !== collapses.but.has(id);
@@ -351,7 +365,15 @@ function GridPage({ close, place: wanted, focus }) {
         const read = () =>
             pocket.api("view").then(
                 (answer) =>
-                    setView({ entries: new Map(answer.entries.map((entry) => [entry.id, entry])), spots: answer.spots, sends: answer.sends, routes: answer.routes, notes: answer.notes }),
+                    setView({
+                        entries: new Map(answer.entries.map((entry) => [entry.id, entry])),
+                        spots: answer.spots,
+                        sends: answer.sends,
+                        routes: answer.routes,
+                        notes: answer.notes,
+                        hidden: answer.hidden,
+                        settings: answer.settings,
+                    }),
                 failed,
             );
         // crypto.randomUUID is only on https and localhost pages; this is on plain-http addresses too.
@@ -416,6 +438,8 @@ function GridPage({ close, place: wanted, focus }) {
                 setToast({ change: change.id, ...piToast(change), undo });
             }),
             pocket.on("notes", (next) => setView((was) => (was === null ? was : { ...was, notes: next }))),
+            pocket.on("hidden", (hidden) => setView((was) => (was === null ? was : { ...was, hidden }))),
+            pocket.on("settings", (settings) => setView((was) => (was === null ? was : { ...was, settings }))),
             pocket.on("activity", (entry) => setActivity((was) => (was === null ? was : { ...was, activity: [...was.activity, entry] }))),
             // The lines as they change, and each message along them: one leaving travels its line blue, its answer back green.
             pocket.on("routes", (routed) => {
@@ -475,12 +499,20 @@ function GridPage({ close, place: wanted, focus }) {
         countWork("model");
         const at = serverNow();
         const members = membersOf(all[place]);
-        const cards = cardsOf(list, members);
+        const allCards = cardsOf(list, members);
         // Each session's subagents as one cell, beside it (PP-712).
-        const cells = cellsOf(list, members, { now: at, folded });
-        const cellIds = new Map(cells.map((cell) => [cell.id, cell]));
+        const allCells = cellsOf(list, members, { now: at, folded });
+        const cellIds = new Map(allCells.map((cell) => [cell.id, cell]));
         const sizeOf = (id) => (id.startsWith("n") ? NOTE : id.startsWith("c") ? cellSize(cellIds.get(id)?.members.length ?? 0) : collapses.all !== collapses.but.has(id) ? SMALL : CARD);
-        const { at: spots, placedNow } = placeCards([...cards, ...cells], all[place] ?? {}, (card) => card.parent, (card) => sizeOf(card.id));
+        // Hidden cards keep their places (PP-718): every card is placed, and what is hidden is left out after.
+        const { at: spots, placedNow } = placeCards([...allCards, ...allCells], all[place] ?? {}, (card) => card.parent, (card) => sizeOf(card.id));
+        const hidden = hiddenOn(hiddenAll, all, place);
+        const shows = (card) => showHidden || !isHidden(hidden, card);
+        const cards = allCards.filter(shows);
+        const cells = allCells.filter(shows);
+        const hiddenCards = allCards.filter((card) => hidden.has(card.id));
+        // The cards whose cell or card shows faded: hidden ones, while the person asked to see them.
+        const faded = new Set([...cards, ...cells].filter((card) => isHidden(hidden, card)).map((card) => card.id));
         // Notes stand where they were put (each is made at a point).
         const noteIds = notesOn(all[place]).filter((id) => notes[id] !== undefined);
 
@@ -489,9 +521,11 @@ function GridPage({ close, place: wanted, focus }) {
         }
 
         const lines = linesOf(cards, sends, at, routes.lines, noteIds.map((id) => ({ id, links: notes[id].links })), cells);
+        // Each session's linked sessions not on this grid: its card's "+N linked" (PP-718).
+        const offGrid = linkedOff(list, all, place, sends, at);
 
-        return { cards, cells, cellIds, sizeOf, spots, placedNow, linked: linkedAtWork(list), members, folds: foldsOf(list, members, at), lines, noteIds };
-    }, [list, all, place, folded, sends, routes.lines, notes, collapses]);
+        return { cards, cells, allCards, allCells, hidden, hiddenCards, faded, offGrid, cellIds, sizeOf, spots, placedNow, linked: linkedAtWork(list), members, folds: foldsOf(list, members, at), lines, noteIds };
+    }, [list, all, place, folded, sends, routes.lines, notes, collapses, hiddenAll, showHidden]);
 
     // Every card a menu can be for: the sessions', and each subagent of a cell (`a<id>`, its row's menu).
     const byId = useMemo(
@@ -637,7 +671,8 @@ function GridPage({ close, place: wanted, focus }) {
     };
     const addSessions = (ids) => {
         const { model: now, place: here, all: spots } = geometry.current;
-        const cards = [...now.cards.map((card) => ({ id: card.id })), ...ids.map((id) => ({ id: `s${id}` }))];
+        // Hidden cards keep their places: the new ones stand clear of them too.
+        const cards = [...now.allCards.map((card) => ({ id: card.id })), ...ids.map((id) => ({ id: `s${id}` }))];
         const placedSpots = { ...(spots[here] ?? {}) };
 
         for (const [id, spot] of now.spots) {
@@ -648,7 +683,7 @@ function GridPage({ close, place: wanted, focus }) {
         const parents = new Map(
             [...geometry.current.entries.values()].map((entry) => [
                 `s${entry.id}`,
-                entry.forkOf !== undefined ? `s${entry.forkOf}` : entry.startedFrom !== undefined ? `s${entry.startedFrom}` : undefined,
+                entry.forkOf !== undefined ? `s${entry.forkOf}` : entry.startedFrom !== undefined ? `s${entry.startedFrom}` : entry.ranBy !== undefined ? `s${entry.ranBy}` : undefined,
             ]),
         );
         const { at } = placeCards(cards, placedSpots, (card) => parents.get(card.id), (card) => now.sizeOf(card.id));
@@ -667,7 +702,8 @@ function GridPage({ close, place: wanted, focus }) {
     };
     const tidy = () => {
         const { model: now, place: here, all: spots } = geometry.current;
-        const at = tidied(boxes(), now.lines.map((line) => ({ a: line.from, b: line.to })));
+        // Hidden cards too, so none stands over one once it shows again.
+        const at = tidied(boxes(true), now.lines.map((line) => ({ a: line.from, b: line.to })));
         const put = [...at].map(([id, spot]) => ({ id, ...spot }));
         const was = put.map(({ id }) => ({ id, ...(spots[here]?.[id] ?? now.spots.get(id)) }));
 
@@ -676,6 +712,64 @@ function GridPage({ close, place: wanted, focus }) {
         requestAnimationFrame(() => fitTo(put.map((each) => ({ ...each, ...now.sizeOf(each.id) }))));
     };
     const undoLast = () => toast?.undo?.();
+    /**
+     * Hide session cards on this grid, or show them again (PP-718): at once here, kept for the person on the server. They
+     * keep their places; with `say`, a toast says so, with Undo.
+     */
+    const hideCards = (ids, hidden, say = true) => {
+        const here = geometry.current.place;
+
+        setMenu(null);
+        setView((was) => {
+            if (was === null) {
+                return was;
+            }
+
+            const now = new Set(was.hidden?.[here] ?? []);
+
+            for (const id of ids) {
+                hidden ? now.add(id) : now.delete(id);
+            }
+
+            return { ...was, hidden: { ...was.hidden, [here]: [...now] } };
+        });
+        pocket.api("hide", { place: here, cards: ids, hidden }).then((answer) => setView((was) => (was === null ? was : { ...was, hidden: answer.hidden })), failed);
+
+        if (!say) {
+            return;
+        }
+
+        const one = ids.length === 1 ? titleOfId(ids[0].slice(1)) : undefined;
+        const undo = () => (setToast(null), hideCards(ids, !hidden, false));
+
+        setToast(
+            hidden
+                ? one === undefined
+                    ? { text: tn(ids.length, "Hid {n} card; it stays on the grid", "Hid {n} cards; they stay on the grid"), undo }
+                    : { text: t("Hid {title}; it stays on the grid"), titles: { title: one }, undo }
+                : one === undefined
+                  ? { text: tn(ids.length, "Showed {n} hidden card", "Showed {n} hidden cards"), undo }
+                  : { text: t("Showed {title}"), titles: { title: one }, undo },
+        );
+    };
+    /** Put a card's linked sessions (`ids`) on this grid by it, clear of every card, hidden ones too (PP-718); Undo takes them off. */
+    const putLinked = (card, ids) => {
+        const { model: now, place: here, all: spots, boxOf: box } = geometry.current;
+        const near = box(card);
+
+        setLinkedFor(null);
+
+        if (near === undefined || ids.length === 0) {
+            return;
+        }
+
+        const taken = [...boxes(true), ...now.noteIds.flatMap((id) => (box(id) === undefined ? [] : [box(id)]))];
+        const put = spotsBy(near, ids.map((id) => sessionCard(id)), now.sizeOf, taken);
+
+        glide.current = true;
+        change(addOps(spots, here, put), tn(put.length, "Put {n} linked session on the grid", "Put {n} linked sessions on the grid"));
+        requestAnimationFrame(() => fitTo([near, ...put.map((each) => ({ ...each, ...now.sizeOf(each.id) }))]));
+    };
 
     // ─── Acting on sessions, lines and notes (PP-702) ───
     const titleOfId = (id) => geometry.current.entries.get(Number(id))?.title ?? `#${id}`;
@@ -700,7 +794,7 @@ function GridPage({ close, place: wanted, focus }) {
     const placeFor = (point) => {
         const want = { x: Math.round(point.x - CARD.w / 2), y: Math.round(point.y - CARD.h / 2), w: CARD.w, h: CARD.h };
         const { model: now, boxOf: box } = geometry.current;
-        const taken = [...boxes(), ...now.noteIds.flatMap((id) => (box(id) === undefined ? [] : [box(id)]))];
+        const taken = [...boxes(true), ...now.noteIds.flatMap((id) => (box(id) === undefined ? [] : [box(id)]))];
 
         return taken.some((box) => overlapping(want, box)) ? spotNear(want, taken) : { x: want.x, y: want.y };
     };
@@ -920,8 +1014,20 @@ function GridPage({ close, place: wanted, focus }) {
             items.push({ label: folded.has(entry.id) ? t("Show its subagents") : t("Fold its subagents behind it"), part: "grid-fold-menu", run: () => (setMenu(null), onFold(card)) });
         }
 
+        if (steers && entry.kind === "session" && (model.offGrid.get(entry.id)?.length ?? 0) > 0) {
+            items.push({ label: t("Linked sessions…"), small: t("put them on the grid by it"), part: "grid-linked-menu", run: () => (setMenu(null), setLinkedFor(card)) });
+        }
+
+        // What a person hides is theirs: a viewer hides cards too (PP-718).
+        const hiding =
+            entry.kind !== "session"
+                ? []
+                : model.hidden.has(card)
+                  ? [{ label: t("Show"), small: t("it is hidden here"), part: "grid-show", run: () => hideCards([card], false) }]
+                  : [{ label: t("Hide"), small: t("it stays on the grid with its place"), part: "grid-hide", run: () => hideCards([card], true) }];
+
         if (!steers) {
-            return items;
+            return [...items, ...hiding];
         }
 
         if (entry.kind === "subagent") {
@@ -935,6 +1041,7 @@ function GridPage({ close, place: wanted, focus }) {
             { label: t("New subagent…"), part: "grid-subagent-open", run: () => (setMenu(null), setDialog({ kind: "subagent", id: entry.id })) },
             { label: t("Fork"), small: t("a new session with its history"), part: "grid-fork", run: () => (setMenu(null), void forkCard(card)) },
             ...(working ? [{ label: t("Stop"), part: "grid-stop", danger: true, run: () => stopSession(entry.id) }] : []),
+            ...hiding,
             { label: t("Archive"), part: "grid-archive", danger: true, run: () => archiveSession(entry.id) },
             { label: t("Take off the grid"), small: t("the session stays as it is"), part: "grid-remove", run: () => askRemove(card) },
         ];
@@ -1003,6 +1110,8 @@ function GridPage({ close, place: wanted, focus }) {
         setSelected(id);
         requestAnimationFrame(() => geometry.current.keepInView(id));
     });
+    // Its "+N linked" (PP-718): the list of its linked sessions not on this grid, to put by it.
+    const [onLinked] = useState(() => (id) => (setMenu(null), setPopup(null), setLinkedFor(id)));
     const [onNewAgent] = useState(() => (lead) => setDialog({ kind: "subagent", id: lead }));
     const [onMessage] = useState(() => (lead) => setDialog({ kind: "send", id: lead }));
     const [onFold] = useState(() => (id) => {
@@ -1139,11 +1248,11 @@ function GridPage({ close, place: wanted, focus }) {
 
         flight.current = requestAnimationFrame(step);
     };
-    /** Every card's box and every cell's, as large as each is now (not the notes'). */
-    const boxes = () => {
+    /** Every card's box and every cell's that shows, as large as each is now (not the notes'); `every`: the hidden ones' too. */
+    const boxes = (every = false) => {
         const { model: now, boxOf: box } = geometry.current;
 
-        return [...now.cards, ...now.cells].flatMap((card) => (box(card.id) === undefined ? [] : [box(card.id)]));
+        return (every ? [...now.allCards, ...now.allCells] : [...now.cards, ...now.cells]).flatMap((card) => (box(card.id) === undefined ? [] : [box(card.id)]));
     };
     const fitTo = (list) => flyTo(fitted(list, size.current, room(), 1));
     const fit = () => fitTo(boxes());
@@ -1224,7 +1333,15 @@ function GridPage({ close, place: wanted, focus }) {
         const entry = view.entries.get(Number(focus));
         const on = gridOf(view.spots, Number(focus));
 
-        if (on !== undefined) {
+        if (on !== undefined && (view.hidden?.[on] ?? []).includes(sessionCard(Number(focus)))) {
+            // Hidden there (PP-718): it says so, and shows it again on a word.
+            setChosen(on);
+            setToast({
+                text: t("{title} is hidden on the grid"),
+                titles: { title: entry?.title ?? `#${focus}` },
+                action: { label: t("Show"), run: () => (setToast(null), hideCards([sessionCard(Number(focus))], false, false), setTimeout(() => goTo(sessionCard(Number(focus))), 120)) },
+            });
+        } else if (on !== undefined) {
             setChosen(on);
             setTimeout(() => goTo(sessionCard(Number(focus))), 120);
         } else if (entry !== undefined) {
@@ -1239,7 +1356,7 @@ function GridPage({ close, place: wanted, focus }) {
 
     /** The next card whose Kuro calls for you, after the one shown last (Kurowire's \".\" and its \"N for you\"). */
     const nextNeeding = () => {
-        const calling = geometry.current.model.cards.filter((card) => geometry.current.moods?.get(card.id) === "calls");
+        const calling = geometry.current.model.cards.filter((card) => !geometry.current.model.faded.has(card.id) && geometry.current.moods?.get(card.id) === "calls");
 
         if (calling.length === 0) {
             return;
@@ -1617,7 +1734,7 @@ function GridPage({ close, place: wanted, focus }) {
             // its rows, a link in its conversation.
             if (
                 event.target.closest?.(
-                    ".grid-tools, .grid-toolbar, .grid-top, .grid-panel, .grid-find, .grid-menu, .grid-toast, .grid-welcome, .grid-card-more, .grid-head-button, .grid-head-fold, .grid-card-left, .grid-fold, .grid-answer, .grid-note-edit, .grid-line-label, .grid-connect, .grid-card-composer, .grid-cell-row, .grid-cell-foot, .grid-talk a, .grid-talk button",
+                    ".grid-tools, .grid-toolbar, .grid-top, .grid-panel, .grid-find, .grid-menu, .grid-toast, .grid-welcome, .grid-card-more, .grid-head-button, .grid-head-fold, .grid-linked, .grid-card-left, .grid-fold, .grid-answer, .grid-note-edit, .grid-line-label, .grid-connect, .grid-card-composer, .grid-cell-row, .grid-cell-foot, .grid-talk a, .grid-talk button",
                 )
             ) {
                 return;
@@ -1749,6 +1866,8 @@ function GridPage({ close, place: wanted, focus }) {
                 tidy();
             } else if (event.key === "Escape") {
                 setConnecting(null);
+                setLinkedFor(null);
+                setHiddenOpen(false);
                 setPressMenu(null);
                 setPopup(null);
                 setMenu(null);
@@ -1796,12 +1915,13 @@ function GridPage({ close, place: wanted, focus }) {
         const area = stage.current.getBoundingClientRect();
         const tall = items.length * 48 + 8;
         const below = box.bottom - area.top + 4;
-        const y = below + tall <= area.height - 8 ? below : box.top - area.top - 4 - tall;
+        const x = Math.max(8, Math.min(box.left - area.left, area.width - 8 - 240));
 
         setMenu(null);
         setPopup({
             title,
-            at: { x: Math.max(8, Math.min(box.left - area.left, area.width - 8 - 240)), y: Math.max(8, y) },
+            // Over the button, it stands on the button's top, however tall its rows turn out (two lines of words).
+            at: below + tall <= area.height - 8 ? { x, y: below } : { x, bottom: area.bottom - box.top + 4 },
             items: items.map((item) => ({ ...item, run: () => (setPopup(null), item.run()) })),
         });
     };
@@ -1861,8 +1981,12 @@ function GridPage({ close, place: wanted, focus }) {
         const role = roleOf(entry);
         const mood = moodOf(entry, entry.kind === "session" ? { unseen: pocket.unseen(entry.id), linkedWork: model.linked.has(entry.id) } : {});
         const face = faceFor(entry, { mood, lines: lastLines, parent: entry.parent === undefined ? undefined : entries.get(entry.parent) });
+        const faded = model.faded.has(card.id);
 
-        counts[mood] = (counts[mood] ?? 0) + 1;
+        // A hidden card shown faded is not counted on top: the hidden chip says it needs you (PP-718).
+        if (!faded) {
+            counts[mood] = (counts[mood] ?? 0) + 1;
+        }
 
         const planned = entry.kind === "session" ? schedules[entry.id] : undefined;
         const schedule =
@@ -1871,7 +1995,9 @@ function GridPage({ close, place: wanted, focus }) {
                 : `${t("Next in {time}", { time: pocket.formatDuration(Math.max(0, planned.next - serverNow())) })}${planned.count > 1 ? ` · ${planned.count}` : ""}`;
         const asks = entry.interview !== undefined;
 
-        return { id: card.id, session: entry.id, spot, mood, role, fold: model.folds.get(entry.id), folded: folded.has(entry.id), schedule, asks, ...face, ...timeOf(entry, now) };
+        const linked = steers ? (model.offGrid.get(entry.id)?.length ?? 0) : 0;
+
+        return { id: card.id, session: entry.id, spot, mood, role, fold: model.folds.get(entry.id), folded: folded.has(entry.id), schedule, asks, faded, linked, ...face, ...timeOf(entry, now) };
     });
     // Each session's subagents' cell (PP-712): a row for each, the first `CELL_ROWS`, the rest counted.
     const cellsShown = model.cells.map((cell) => {
@@ -1883,17 +2009,26 @@ function GridPage({ close, place: wanted, focus }) {
             return { card: agentCard(entry.id), title: entry.title, mood, label: face.label, model: face.model, task: time.step ?? entry.waitingFor ?? entry.asked ?? "", time: time.time, stuck: time.stuck };
         });
         const mood = cellMood(cell.members);
+        const faded = model.faded.has(cell.id);
 
         for (const entry of cell.members) {
             const each = moodOf(entry);
 
-            if (each === "calls" || each === "works") {
+            if ((each === "calls" || each === "works") && !faded) {
                 counts[each] += 1;
             }
         }
 
-        return { id: cell.id, lead: cell.lead, spot: spotOf(cell.id), mood, label: moodWords(mood, true), pill: pillWords(mood, true), rows, more: Math.max(0, cell.members.length - CELL_ROWS), goal: cell.members.at(-1)?.asked };
+        return { id: cell.id, lead: cell.lead, spot: spotOf(cell.id), mood, label: moodWords(mood, true), pill: pillWords(mood, true), rows, more: Math.max(0, cell.members.length - CELL_ROWS), goal: cell.members.at(-1)?.asked, faded };
     });
+    // The hidden cards (PP-718), for their chip and its list: whether one needs the person (it asks, or failed), it or its subagents.
+    const hiddenShown = model.hiddenCards.map((card) => {
+        const mood = moodOf(card.entry, { unseen: pocket.unseen(card.entry.id), linkedWork: model.linked.has(card.entry.id) });
+        const fold = model.folds.get(card.entry.id);
+
+        return { id: card.id, title: card.entry.title, mood, needs: mood === "calls" || mood === "hurt" || (fold?.calls ?? 0) + (fold?.hurt ?? 0) > 0 };
+    });
+    const hiddenNeeds = hiddenShown.filter((card) => card.needs).length;
     const noteBoxes = model.noteIds.flatMap((id) => (boxOf(id) === undefined ? [] : [boxOf(id)]));
     const moods = new Map([...shown, ...cellsShown].map((card) => [card.id, card.mood]));
 
@@ -1910,9 +2045,11 @@ function GridPage({ close, place: wanted, focus }) {
         const live =
             label?.tone === "out" || ["works", "waits", "calls"].includes(moods.get(line.from)) || ["works", "waits", "calls"].includes(moods.get(line.to));
 
+        const faded = model.faded.has(line.from) || model.faded.has(line.to);
+
         return route === undefined
             ? []
-            : [{ ...line, d: pathOf(route), ends: [route[0], route.at(-1)], live, label, mid: line.kind === "route" || line.kind === "note" ? midpointOf(route) : undefined }];
+            : [{ ...line, d: pathOf(route), ends: [route[0], route.at(-1)], live, faded, label, mid: line.kind === "route" || line.kind === "note" ? midpointOf(route) : undefined }];
     });
     const bounds = boundsOf(allBoxes);
     // The small map draws every card, with a card's room around them.
@@ -1941,7 +2078,7 @@ function GridPage({ close, place: wanted, focus }) {
         <header class="grid-head">
             <div class="grid-head-title">
                 <h2>${t("Grid")}</h2>
-                <div class="grid-head-sub" data-part="grid-summary">${view === null ? t("Loading…") : tn(shown.length, "{n} card", "{n} cards")}</div>
+                <div class="grid-head-sub" data-part="grid-summary">${view === null ? t("Loading…") : tn(shown.filter((card) => !card.faded).length, "{n} card", "{n} cards")}</div>
             </div>
             <div class="grid-place">
                 <${Choice} value=${place} options=${choices} label=${t("Which grid")} onChange=${setChosen} />
@@ -1967,8 +2104,8 @@ function GridPage({ close, place: wanted, focus }) {
             <div class="grid-dots" ref=${dots} aria-hidden="true"></div>
             <div class="grid-world" ref=${world}>
                 <svg class="grid-lines" aria-hidden="true">
-                    ${lines.map((line) => html`<path key=${line.id} data-line=${line.id} class=${`grid-line ${line.kind} ${line.live ? "live" : ""}`} d=${line.d} />`)}
-                    ${lines.map((line) => line.ends.map((end, index) => html`<circle key=${`${line.id}-${index}`} class=${`grid-line-end ${line.live ? "live" : ""}`} cx=${end.x} cy=${end.y} r="5" />`))}
+                    ${lines.map((line) => html`<path key=${line.id} data-line=${line.id} class=${`grid-line ${line.kind} ${line.live ? "live" : ""} ${line.faded ? "faded" : ""}`} d=${line.d} />`)}
+                    ${lines.map((line) => line.ends.map((end, index) => html`<circle key=${`${line.id}-${index}`} class=${`grid-line-end ${line.live ? "live" : ""} ${line.faded ? "faded" : ""}`} cx=${end.x} cy=${end.y} r="5" />`))}
                     ${guides.map(
                         (guide, index) => html`<line
                             key=${`guide-${index}`}
@@ -2018,9 +2155,12 @@ function GridPage({ close, place: wanted, focus }) {
                         lifted: drag?.card === card.id,
                         schedule: card.schedule,
                         asks: card.asks,
+                        faded: card.faded,
+                        linked: card.linked,
                         open,
                         onMore,
                         onFold,
+                        onLinked,
                         onAnswer: answer,
                         onCollapse: toggleCard,
                         onSend,
@@ -2050,6 +2190,7 @@ function GridPage({ close, place: wanted, focus }) {
                         goal: cell.goal,
                         selected: selected === cell.id,
                         lifted: drag?.card === cell.id,
+                        faded: cell.faded,
                         steers,
                         talking: talking.has(cell.id),
                         onRow: onMore,
@@ -2094,6 +2235,7 @@ function GridPage({ close, place: wanted, focus }) {
                 view !== null &&
                 shown.length === 0 &&
                 model.noteIds.length === 0 &&
+                hiddenShown.length === 0 &&
                 html`<${Welcome}
                     canAdd=${steers}
                     others=${candidates.length}
@@ -2103,7 +2245,7 @@ function GridPage({ close, place: wanted, focus }) {
                 />`
             }
             ${
-                shown.length > 0 &&
+                (shown.length > 0 || hiddenShown.length > 0) &&
                 html`<div class="grid-top" data-part="grid-top">
                     ${
                         counts.calls > 0 &&
@@ -2121,6 +2263,22 @@ function GridPage({ close, place: wanted, focus }) {
                         held.length > 0 &&
                         html`<button class="grid-chip calls" data-part="grid-held" title=${t("Stopped sessions keep the messages that wait for them")} onClick=${() => goTo(sessionCard(held[0]))}>
                             ${tn(held.length, "{n} stopped, messages wait", "{n} stopped, messages wait")}
+                        </button>`
+                    }
+                    ${
+                        hiddenShown.length > 0 &&
+                        html`<button
+                            class=${`grid-chip grid-chip-hidden ${showHidden ? "on" : ""}`}
+                            data-part="grid-hidden"
+                            aria-haspopup="dialog"
+                            title=${hiddenNeeds > 0 ? tn(hiddenNeeds, "Hidden cards: {n} needs you", "Hidden cards: {n} need you") : t("Hidden cards")}
+                            aria-label=${hiddenNeeds > 0 ? tn(hiddenShown.length, "{n} hidden card, one needs you", "{n} hidden cards, one needs you") : tn(hiddenShown.length, "{n} hidden card", "{n} hidden cards")}
+                            onClick=${() => (setMenu(null), setPopup(null), setHiddenOpen(true))}
+                        >
+                            <${Glyph} name="hidden" size=${16} />
+                            <span>${hiddenShown.length}</span>
+                            <span class="grid-chip-words">${t("hidden")}</span>
+                            ${hiddenNeeds > 0 && html`<span class="grid-chip-badge" data-part="grid-hidden-needs" aria-hidden="true"></span>`}
                         </button>`
                     }
                     <button class="icon-button grid-chip-icon" data-part="grid-activity-open" title=${t("Activity")} aria-label=${t("Activity")} onClick=${openActivity}>
@@ -2220,6 +2378,24 @@ function GridPage({ close, place: wanted, focus }) {
                     onClose=${() => setAdding(false)}
                 />`
             }
+            ${
+                linkedFor !== null &&
+                byId.has(linkedFor) &&
+                html`<${LinkedPanel}
+                    title=${byId.get(linkedFor).entry.title}
+                    linked=${(model.offGrid.get(Number(linkedFor.slice(1))) ?? []).flatMap((each) => (entries.has(each.id) ? [{ ...each, title: entries.get(each.id).title }] : []))}
+                    onPut=${(ids) => putLinked(linkedFor, ids)}
+                    onClose=${() => setLinkedFor(null)}
+                />`
+            }
+            ${
+                hiddenOpen &&
+                html`<${HiddenPanel}
+                    cards=${hiddenShown}
+                    onShow=${(ids) => (hiddenShown.length <= ids.length && setHiddenOpen(false), hideCards(ids, false))}
+                    onClose=${() => setHiddenOpen(false)}
+                />`
+            }
             ${popup !== null && html`<${CardMenu} at=${popup.at} title=${popup.title} items=${popup.items} onClose=${() => setPopup(null)} />`}
             ${toast !== null && html`<${Toast} text=${toast.text} titles=${toast.titles} onUndo=${toast.undo} action=${toast.action} onClose=${() => setToast(null)} />`}
             ${
@@ -2256,6 +2432,19 @@ function GridPage({ close, place: wanted, focus }) {
                             { label: t("Show every card"), small: "Shift+1", part: "grid-fit-menu", run: fit },
                             { label: t("Find a card"), small: "/", part: "grid-find-menu", run: () => setFinding(true) },
                             ...(steers ? [{ label: t("Add sessions you have…"), part: "grid-add-open-menu", run: () => setAdding(true) }] : []),
+                            // PP-718: hidden cards seen faded, on this device; sessions made from a card joining this grid by themselves.
+                            { label: t("Show hidden cards"), small: t("faded"), checked: showHidden, part: "grid-show-hidden", run: () => setShowHidden(!showHidden) },
+                            ...(steers
+                                ? [
+                                      {
+                                          label: t("New sessions join"),
+                                          small: t("made from a card here"),
+                                          checked: gridSettings[place]?.join !== false,
+                                          part: "grid-join-setting",
+                                          run: () => void call("settings", { place, join: gridSettings[place]?.join === false }),
+                                      },
+                                  ]
+                                : []),
                         ])}
                 />`
             }

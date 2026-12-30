@@ -315,6 +315,19 @@ test("Pi arranges the grid: a tidy and a row with grid_arrange, a session's fami
     assert.equal(pass(undo, "grid_undo", { change: "p6" }), false, "the tidy, not the one before");
 });
 
+test("a card hidden keeps its place, never taken off; a grid's sessions joining by themselves turned off (PP-718)", () => {
+    const scenario = (id: string) => SCENARIOS.find((each) => each.id === id)!;
+    const [hide, joinOff] = ["grid-hide", "grid-join-off"].map(scenario);
+    const pass = (which: typeof hide, tool: string, args: Record<string, unknown>) => judge(which!.expect, { leadIns: [], call: call(tool, args), text: "" }, none).pass;
+
+    assert.deepEqual([hide!.variant, joinOff!.variant], ["grid-loaded", "grid-loaded"]);
+    assert.equal(pass(hide, "grid_hide", { place: "loose", hide: ["s43"] }), true);
+    assert.equal(pass(hide, "grid_place", { place: "loose", remove: ["s43"] }), false, "hidden, not taken off");
+    assert.equal(pass(hide, "grid_hide", { place: "loose", hide: ["s17"] }), false);
+    assert.equal(pass(joinOff, "grid_hide", { place: "loose", join: false }), true);
+    assert.equal(pass(joinOff, "grid_hide", { place: "loose", join: true }), false);
+});
+
 test("the Chrome relay's scenario runs with browser.relay on; the flights scenario names a day still ahead (PP-636)", () => {
     const relay = SCENARIOS.find((each) => each.id === "browser-relay-own-chrome")!;
     const flights = SCENARIOS.find((each) => each.id === "browser-run-flights")!;

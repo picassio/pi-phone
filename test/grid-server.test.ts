@@ -3,12 +3,15 @@
 // `grid_place`, which read the grids and put cards on one or take them off (a session on one grid at most); and (PP-705)
 // how Pi arranges a grid: beside a card with its session's family, lined up or tidied, lines drawn and cut (never one the
 // person cut), each change kept with its Undo, for the person and for Pi.
-import { type App, cleanUp, context, lastText, modelTexts, openApp, owner, scriptedModel, work } from "./helpers.ts";
+import { type App, cleanUp, context, lastText, modelTexts, openApp, owner, scriptedModel, until, work } from "./helpers.ts";
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import type { FauxResponseStep } from "@earendil-works/pi-ai";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import type { ConversationId } from "@earendil-works/pi-durable";
+import { SessionsDoc } from "../src/server/docs.ts";
+import { Projects } from "../src/server/projects.ts";
+import { resetWork, type WorkName, workCounts } from "../src/server/work.ts";
 
 let call: { tool: string; args: Record<string, unknown> } = { tool: "grid_view", args: {} };
 
@@ -208,4 +211,147 @@ test("what is no grid, no card, too far, or no session of theirs is refused, say
     assert.match(await use("grid_place", { place: "loose" }), /Give cards to put, or remove/);
     assert.match(await use("grid_place", { place: "loose", cards: [{ card: `s${one}`, x: 0 }] }), /Give x and y both/);
     assert.match(await use("grid_place", { place: "loose", cards: [{ card: `s${one}`, beside: "s999998" }] }), /s999998 is not on loose: put it there first/);
+});
+
+type PiChange = { id: string; session: number; kind: string; count: number; place?: string };
+const piChanges = () => ((app.dataFor("grid").get(owner(app).id, "pi-changes") as { items: PiChange[] } | undefined)?.items ?? []);
+const settle = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const near = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.abs(a.x - b.x) <= 1100 && Math.abs(a.y - b.y) <= 1100;
+/** Put a session in a board, as a task's run does a moment after its session starts (`project-runs.ts` groupSession). */
+async function group(id: ConversationId, key: string, role: "lead" | "task"): Promise<void> {
+    await app.harness.commit(async (tx) => {
+        (await tx.doc(SessionsDoc)).items[String(id)]!.group = { id: `project:${key}`, title: `${key} · Board`, role };
+    }, context);
+}
+
+test("a session made from a card joins its grid by itself, by that card, with its line; the person's Undo takes it off (PP-718)", async () => {
+    const lead = await session("hello", "Joining lead");
+
+    await use("grid_place", { place: "loose", cards: [{ card: `s${lead}`, x: 8000, y: 8000 }] });
+
+    const { id: started } = await app.sessionControl.startLinked(lead, { cwd: work, message: "go", key: crypto.randomUUID(), title: "Joining helper" });
+
+    await until(() => spots().loose?.[`s${started}`] !== undefined, "the session it started on the lead's grid");
+    assert.ok(near(spots().loose![`s${started}`]!, { x: 8000, y: 8000 }), `by the lead: ${JSON.stringify(spots().loose![`s${started}`])}`);
+
+    const joined = piChanges().findLast((each) => each.kind === "join")!;
+
+    assert.deepEqual([joined.session, joined.count, joined.place], [Number(lead), 1, "loose"], "kept as the lead's change, with its Undo");
+    assert.match(await use("grid_view", { place: "loose" }), new RegExp(`s${started} → s${lead} \\(started\\)`), "so their line shows");
+
+    const activity = (app.dataFor("grid").get(owner(app).id, "activity") ?? []) as { kind: string; count?: number }[];
+
+    assert.ok(activity.some((entry) => entry.kind === "pi-join" && entry.count === 1), "in the grid's Activity");
+    await gridRoute("POST", "undo", { id: joined.id });
+    assert.equal(spots().loose?.[`s${started}`], undefined, "the person's Undo takes it off");
+    await settle(900);
+    assert.equal(spots().loose?.[`s${started}`], undefined, "and it does not come back by itself");
+
+    // A fork of the lead joins too, and a task session of a board whose main session is on a grid, once it is in the board.
+    await app.harness.waitForIdle(context);
+    const { id: fork } = await app.commands.forkToEnd(lead, owner(app), {});
+
+    await until(() => spots().loose?.[`s${fork}`] !== undefined, "the fork on the lead's grid");
+
+    const main = await session("hello", "Board main");
+
+    await group(main, "QA", "lead");
+    await use("grid_place", { place: "project:QA", cards: [{ card: `s${main}`, x: 0, y: 0 }] });
+
+    const task = await session("hello", "QA-1 · a task");
+
+    await settle(600);
+    assert.equal(JSON.stringify(spots()).includes(`"s${task}"`), false, "in no board yet: on no grid");
+    await group(task, "QA", "task");
+    await until(() => spots()["project:QA"]?.[`s${task}`] !== undefined, "the task session by its board's main session");
+    assert.match(await use("grid_view", { place: "project:QA" }), new RegExp(`s${task} → s${main} \\(task\\)`));
+});
+
+/** A board's task run from `by` (task_run), its task session `task`, as `project-runs.ts` keeps it (the run's `reportTo`). */
+function ranFrom(task: ConversationId, by: ConversationId, key: string): void {
+    const boards = new Projects(app.dataDir, () => app.config.users.map((user) => ({ id: user.id, name: user.name, role: user.role })));
+    const me = owner(app);
+    const actor = { kind: "person" as const, person: { id: me.id, name: me.name, role: me.role } };
+
+    try {
+        boards.create(actor, { key, name: "Runs", folder: work });
+        const run = boards.queueRun(actor, boards.createTask(actor, key, { title: "A task" }).ref, String(by));
+
+        boards.setRun(run.id, { state: "done", conversationId: String(task), endedAt: Date.now() });
+    } finally {
+        boards.close();
+    }
+}
+
+test("a task session joins by the session that ran its task (task_run, not its board's main session), with a run line; family brings it too (PP-718)", async () => {
+    const runner = await session("hello", "pi-phone dev");
+
+    await use("grid_place", { place: "loose", cards: [{ card: `s${runner}`, x: 12000, y: 0 }] });
+
+    const task = await session("hello", "RA-1 · a task");
+
+    // As a run does: its session first, then the session in the board (the change the session list hears).
+    ranFrom(task, runner, "RA");
+    await group(task, "RA", "task");
+    await until(() => spots().loose?.[`s${task}`] !== undefined, "the task session by the session that ran it");
+    assert.ok(near(spots().loose![`s${task}`]!, { x: 12000, y: 0 }), JSON.stringify(spots().loose![`s${task}`]));
+    assert.match(await use("grid_view", { place: "loose" }), new RegExp(`s${task} → s${runner} \\(run: its task was run from there`));
+
+    // Taken off, it comes back with the runner's family in one call (what the owner missed on build #658).
+    await use("grid_place", { place: "loose", remove: [`s${task}`] });
+    assert.match(await use("grid_place", { place: "loose", cards: [{ card: `s${runner}`, family: true }] }), new RegExp(`Its family, put by it: s${task}\\.`));
+});
+
+test("sessions join a grid by themselves unless the person turned it off for it; one made from a card on no grid costs no reading (PP-718)", async () => {
+    const lead = await session("hello", "Quiet lead");
+
+    await use("grid_place", { place: "loose", cards: [{ card: `s${lead}`, x: -8000, y: 0 }] });
+    assert.deepEqual(await gridRoute("POST", "settings", { place: "loose", join: false }), { settings: { loose: { join: false } } });
+    assert.match(await use("grid_view", { place: "loose" }), /Sessions made from its cards do not join it by themselves\./);
+
+    const { id: quiet } = await app.sessionControl.startLinked(lead, { cwd: work, message: "go", key: crypto.randomUUID(), title: "Stays off" });
+
+    await settle(1200);
+    assert.equal(JSON.stringify(spots()).includes(`"s${quiet}"`), false, "turned off: it stays off every grid");
+    assert.match(await use("grid_hide", { place: "loose", join: true }), /Sessions made from a card on loose join it by themselves\./, "Pi turns it on again");
+
+    // A session whose starter is on no grid: heard, and nothing more is read for it.
+    const alone = await session("hello", "On no grid");
+    const before = JSON.stringify(spots());
+    const count = (name: WorkName) => workCounts()[name] ?? 0;
+
+    await settle(900);
+    resetWork();
+    await app.sessionControl.startLinked(alone, { cwd: work, message: "go", key: crypto.randomUUID(), title: "Off the grid" });
+    await until(() => count("feed.created") > 0, "the new session heard");
+    await settle(900);
+    assert.equal(count("feed.read"), count("feed.list"), `no reading of its own, only the beats' for open pages: ${JSON.stringify(workCounts())}`);
+    assert.equal(JSON.stringify(spots()), before, "no grid changed");
+});
+
+test("the person hides a card and keeps it on its grid; Pi hides and shows them too, with Undo (PP-718)", async () => {
+    const one = await session("hello", "Hidden one");
+    const other = await session("hello", "Shown one");
+    const hidden = () => (app.dataFor("grid").get(owner(app).id, "hidden") ?? {}) as Record<string, string[]>;
+
+    await use("grid_place", { place: "loose", cards: [{ card: `s${one}`, x: 0, y: 9000 }, { card: `s${other}`, x: 600, y: 9000 }] });
+    assert.deepEqual(await gridRoute("POST", "hide", { place: "loose", cards: [`s${one}`], hidden: true }), { hidden: { loose: [`s${one}`] } });
+    assert.deepEqual(spots().loose?.[`s${one}`], { x: 0, y: 9000 }, "it keeps its place");
+    assert.match(await use("grid_view", { place: "loose" }), new RegExp(`s${one} #${one} .*x 0 y 9000 · hidden from your person`));
+
+    const shown = await use("grid_hide", { place: "loose", show: [`s${one}`] });
+
+    assert.match(shown, new RegExp(`Showed s${one} on loose; your person can undo it \\(change p\\d+\\)\\.`));
+    assert.deepEqual(hidden(), {});
+    assert.match(await use("grid_undo", { change: changeIn(shown) }), /the cards are hidden again/);
+    assert.deepEqual(hidden().loose, [`s${one}`]);
+    assert.match(await use("grid_hide", { place: "loose", hide: [`s${one}`] }), /were hidden already/);
+
+    // Taken off the grid, it is no longer hidden there.
+    await use("grid_place", { place: "loose", remove: [`s${one}`] });
+    assert.equal(hidden().loose, undefined);
+    assert.match(await use("grid_hide", { place: "loose", hide: [`s${one}`] }), new RegExp(`s${one} is not on loose`));
+    assert.match(await use("grid_hide", { place: "loose", hide: [`c${other}`] }), /not a session's card/);
+    assert.match(await use("grid_hide", { place: "loose" }), /Give cards to hide or show, or join/);
+    await assert.rejects(gridRoute("POST", "hide", { place: "loose", cards: [] }), /Give cards/);
 });

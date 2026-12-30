@@ -58,7 +58,8 @@ export type Scenario = {
      * message its brief (PP-600). `browser-loaded`: a session on the phone after a turn whose tool_search loaded
      * browser_size (PP-619). `relay`: a session on the phone while the setting browser.relay is on (PP-636). `grid`: a
      * session on the phone with the Grid on (PP-701), its tools deferred; `grid-loaded`: the same after a turn whose
-     * tool_search loaded the Grid's tools (grid_view, grid_place, and since PP-705 grid_arrange, grid_line, grid_undo).
+     * tool_search loaded the Grid's tools (grid_view, grid_place, and since PP-705 grid_arrange, grid_line, grid_undo;
+     * since PP-718 grid_hide).
      */
     variant: "phone" | "machine" | "pinned" | "mcp" | "mcp-loaded" | "browser-loaded" | "relay" | "subagent" | "grid" | "grid-loaded";
     message: string;

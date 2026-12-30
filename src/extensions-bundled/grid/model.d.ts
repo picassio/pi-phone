@@ -12,6 +12,7 @@ export type Entry = {
     board?: { key: string; title: string; role: "lead" | "task" };
     forkOf?: number;
     startedFrom?: number;
+    ranBy?: number;
     state: string;
     reporting?: boolean;
     subagents?: { working: number; waiting: number; failed: number; done: number };
@@ -21,7 +22,7 @@ export type Entry = {
     lastActivityAt: number;
 };
 export type Card = { id: string; entry: Entry; parent?: string };
-export type Line = { id: string; kind: "route" | "subagent" | "fork" | "task" | "started" | "send" | "note"; from: string; to: string; line?: string; replies?: boolean; session?: number };
+export type Line = { id: string; kind: "route" | "subagent" | "fork" | "task" | "run" | "started" | "send" | "note"; from: string; to: string; line?: string; replies?: boolean; session?: number };
 
 export declare const LOOSE: string;
 export declare const PLACE: RegExp;
@@ -48,6 +49,17 @@ export declare function notesOn(spots?: Record<string, Spot>): string[];
 export declare function applyOps(all: Spots, ops: readonly Op[]): Spots;
 export declare function inverseOps(all: Spots, ops: readonly Op[]): Op[];
 export declare function familyOf(entries: readonly Entry[], id: number): number[];
+export declare const LINKS: readonly string[];
+export type Linked = { id: number; why: string; on: string | null };
+export declare function linkedOff(
+    entries: readonly Entry[],
+    all: Spots,
+    place: string,
+    sends?: readonly { from: number; to: number; at: number }[],
+    now?: number,
+): Map<number, Linked[]>;
+export declare function hiddenOn(hidden: Record<string, string[]> | undefined, all: Spots, place: string): Set<string>;
+export declare function isHidden(hidden: Set<string>, card: { id: string; parent?: string }): boolean;
 export declare function addOps(all: Spots, place: string, adds: readonly ({ id: string } & Spot)[]): { ops: Op[]; undo: Op[] };
 export declare function agentShown(entry: Entry, now: number): boolean;
 export declare function checkOps(ops: unknown): Op[];

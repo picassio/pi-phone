@@ -526,6 +526,24 @@ what Pi changes with `setting_change`, after you approve a card.
     motion). A toast says what Pi did ("Pi (Fix the slow start) tidied up the grid") with Undo, and the Activity lists
     it. Undo puts every card it touched back where it stood, or takes the line back; taking back a line Pi drew cuts it
     for Pi. The newest 20 of Pi's changes are kept; `grid_undo` takes one back too.
+- **Sessions join by themselves** (PP-718, as Kurowire's spawned agents): a session made from a card on a grid (its
+  fork, a session it starts with `session_start`, a task session it ran with `task_run`, or a task session of the board
+  whose main session is there) is put on that grid by that card, clear of the rest, with its line. A task session and
+  the session that ran its task (the one its reports go to, from the board's run) have a line of their own, dash and
+  dot, and are each other's family. A toast says so ("“Helper” joined the grid, from Lead")
+  with Undo, and the Activity lists it; `grid_undo` in the session it came from takes it back too. Turn it off for a
+  grid with More › **New sessions join** (on at first; Pi's `grid_hide` with `join`). A subagent stays in
+  its session's cell. With the Grid off nothing listens; a session whose card is on no grid costs no reading.
+- **+N linked**: a card says how many sessions linked to it are not on this grid (its forks and origin, the sessions it
+  started and its starter, the task sessions it ran and the session that ran its task, its board's task sessions or
+  main session, those it messaged lately; none archived). Press
+  it (or the card's Linked sessions…) for the list, each saying why and where it is now, ticked (Tick all): **Put on
+  the grid** puts them by the card, where their lines show, with Undo. Zoomed out, the card shows the number only.
+- **Hide** (a card's ⋯): the card stays on its grid where it stood, but neither it nor its lines (nor its subagents'
+  cell) show; yours, per grid, also as a viewer. "N hidden" on top lists them, with Show and Show all, and a dot when
+  one needs you (it asks, or failed); hidden cards are not counted in "N for you" or "N running". More › **Show hidden
+  cards** shows them faded where they stand (on this device). Taking a card off the grid ends its hiding. Pi's
+  `grid_hide` hides and shows cards too, with Undo, and `grid_view` says which are hidden.
 
 ### Projects
 - **Projects** (an extension, off until you turn it on in Settings › Extensions): boards of tasks that keep work from

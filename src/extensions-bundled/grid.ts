@@ -9,6 +9,11 @@
  * lines cards up or tidies a grid (`grid_arrange`), draws and cuts lines (`grid_line`, never one the person cut) and takes
  * its changes back (`grid_undo`): each change of Pi's moves the cards on the page, with an Undo the person may press.
  *
+ * Sessions join by themselves (PP-718, as Kurowire's spawned agents): one made from a card on a grid (a fork, one a session
+ * started, a task session of a board whose main session is there) is put on that grid by the card it hangs from, with an
+ * Undo, unless the person turned that off for the grid. A person hides cards they keep on a grid (`grid_hide` for Pi):
+ * they keep their places, and their lines go with them.
+ *
  * Acting on the grid (PP-702): a new session where one presses (or from the empty grid's Start), a person's message,
  * Stop, Fork (a subagent made a session), Archive; lines between two sessions that carry their messages, with the answer
  * back when the person chose so (`host.sessions.connect`, the app's `session-routes.ts`), cut and taken back; notes as
@@ -18,13 +23,14 @@
  */
 import { arr, bool, num, obj, opt, str } from "@earendil-works/pi-schema";
 import { defineExtension, defineTool } from "@earendil-works/pi-durable";
-import { besideOf, familyToBring, layoutOf, linedUp, overlapsOf, SHAPES, spotFree, spotsBy, tidiedBy, type Box } from "./grid/arrange.js";
+import { besideOf, familyToBring, joinOps, layoutOf, linedUp, overlapsOf, SHAPES, spotFree, spotsBy, tidiedBy, type Box } from "./grid/arrange.js";
 import {
     applyOps,
     cardsOf,
     cellsOf,
     checkOps,
     gridOf,
+    hiddenOn,
     inverseOps,
     LOOSE,
     linesOf,
@@ -50,7 +56,7 @@ type Routes = { lines: RouteLine[]; cuts: { a: number; b: number; session?: numb
 type Host = {
     sessions: {
         list(source: Source, options: { scope?: string | readonly number[] }): Entry[];
-        on(source: Source, event: "changed" | "removed" | "sent" | "routes", run: (value: unknown) => void): () => void;
+        on(source: Source, event: "changed" | "removed" | "sent" | "routes" | "created", run: (value: unknown) => void): () => void;
         relations(source: Source): { links: unknown[]; sends: { from: number; to: number; at: number }[] };
         lastLines(source: Source, ids: readonly number[]): Promise<Record<string, string>>;
         routes(source: Source, limit?: number): Routes;
@@ -70,7 +76,12 @@ type Host = {
     data: { get(person: string, key: string): unknown; set(person: string, key: string, value: unknown): void };
     requesterOf(conversationId: unknown): string | undefined;
     cwdOf(conversationId: unknown): string;
+    notice(level: "info" | "warning" | "error", message: string): void;
+    people(): { id: string }[];
+    ready(): Promise<void>;
 };
+/** A session just made from another, as `created` tells it (the app's `session-feed.ts` `MadeSession`). */
+type Made = { id: number; forkOf?: number; startedFrom?: number; ranBy?: number; board?: { key: string; role: string }; lead?: number };
 type Request = { body: Record<string, unknown>; query: URLSearchParams; user: { id: string; role: string } };
 type Web = {
     client(entry: string, options?: { access?: "owner" | "steer" | "view" }): void;
@@ -99,11 +110,19 @@ type Notes = { seq: number; items: Record<string, Note> };
 /** `who`, `count`: for a change of Pi's (`pi-<kind>`), the session that made it, by its title, and how many cards it moved. */
 type Activity = { at: number; kind: string; text: string; card?: string; place?: string; by?: string; who?: string; count?: number };
 
+/** The cards a person hides on each grid (PP-718), by grid: kept there, with their places, not shown. */
+const HIDDEN = "hidden";
+type Hidden = Record<string, string[]>;
+/** How each of a person's grids is set (PP-718): whether sessions made from its cards join it by themselves (on unless `join` is false). */
+const SETTINGS = "settings";
+type GridSettings = Record<string, { join?: boolean }>;
+
 /** What Pi changed on a person's grids (PP-705), with what undoes it: the newest `KEEP_PI_CHANGES`, for Undo and `grid_undo`. */
 const PI_CHANGES = "pi-changes";
 const KEEP_PI_CHANGES = 20;
-type PiKind = "place" | "remove" | "tidy" | "line-up" | "connect" | "cut";
-type Undo = { ops?: Op[]; connect?: { a: number; b: number; replies: boolean }; cut?: string };
+/** `join`: sessions made from a card that joined its grid by themselves (PP-718), kept as a change of the session they came from. */
+type PiKind = "place" | "remove" | "tidy" | "line-up" | "connect" | "cut" | "join" | "hide" | "show";
+type Undo = { ops?: Op[]; connect?: { a: number; b: number; replies: boolean }; cut?: string; hide?: { place: string; cards: string[]; hidden: boolean } };
 type PiChange = { id: string; at: number; session: number; kind: PiKind; count: number; what: string; place?: string; card?: string; undo: Undo };
 type PiChanges = { seq: number; items: PiChange[] };
 
@@ -117,6 +136,10 @@ export default function createGrid(host: Host, web: Web) {
     const spotsOf = (person: string): Spots => (host.data.get(person, SPOTS) as Spots | undefined) ?? {};
     const notesOf = (person: string): Notes => (host.data.get(person, NOTES) as Notes | undefined) ?? { seq: 0, items: {} };
     const activityOf = (person: string): Activity[] => (host.data.get(person, ACTIVITY) as Activity[] | undefined) ?? [];
+    const hiddenOf = (person: string): Hidden => (host.data.get(person, HIDDEN) as Hidden | undefined) ?? {};
+    const settingsOf = (person: string): GridSettings => (host.data.get(person, SETTINGS) as GridSettings | undefined) ?? {};
+    /** Whether sessions made from a card on the grid join it by themselves (PP-718): on, unless the person turned it off. */
+    const joinsOn = (person: string, place: string) => settingsOf(person)[place]?.join !== false;
     /** Note what was done on the grid, for its Activity, and tell the person's tabs. */
     const did = (person: string, entry: Omit<Activity, "at">) => {
         const next = [...activityOf(person), { at: Date.now(), ...entry }].slice(-KEEP_ACTIVITY);
@@ -145,7 +168,63 @@ export default function createGrid(host: Host, web: Web) {
         host.data.set(person, SPOTS, kept);
         web.send("spots", kept, { to: person });
 
+        // A card taken off a grid is no longer hidden there: put back, it shows.
+        const hidden = hiddenOf(person);
+        const still = Object.fromEntries(
+            Object.entries(hidden)
+                .map(([place, cards]) => [place, cards.filter((card) => kept[place]?.[card] !== undefined)] as const)
+                .filter(([, cards]) => cards.length > 0),
+        );
+
+        if (JSON.stringify(still) !== JSON.stringify(hidden)) {
+            host.data.set(person, HIDDEN, still);
+            web.send("hidden", still, { to: person });
+        }
+
+        // Someone who arranges a grid hears the sessions made from its cards from now on.
+        joinFor(person);
+
         return kept;
+    };
+    /**
+     * Hide cards of a grid from the person, or show them again (PP-718): only sessions' cards (their subagents' cell goes
+     * with them), and to hide, only those on it. Answers the cards it changed.
+     */
+    const hide = (person: string, place: string, cards: readonly string[], hidden: boolean): string[] => {
+        const on = spotsOf(person)[place] ?? {};
+
+        for (const card of cards) {
+            if (!/^s[1-9][0-9]{0,11}$/.test(card)) {
+                throw new Error(`${card} is not a session's card (s<id>): a session is hidden with its subagents.`);
+            }
+
+            if (hidden && on[card] === undefined) {
+                throw new Error(`${card} is not on ${place}: only a card on it is hidden there.`);
+            }
+        }
+
+        const now = new Set(hiddenOf(person)[place] ?? []);
+        const changed = [...new Set(cards)].filter((card) => now.has(card) !== hidden);
+
+        if (changed.length === 0) {
+            return [];
+        }
+
+        for (const card of changed) {
+            if (hidden) {
+                now.add(card);
+            } else {
+                now.delete(card);
+            }
+        }
+
+        const { [place]: _was, ...others } = hiddenOf(person);
+        const next: Hidden = now.size === 0 ? others : { ...others, [place]: [...now] };
+
+        host.data.set(person, HIDDEN, next);
+        web.send("hidden", next, { to: person });
+
+        return changed;
     };
     const failing = <T>(work: () => T): T => {
         try {
@@ -205,9 +284,46 @@ export default function createGrid(host: Host, web: Web) {
             sends: host.sessions.relations({ person }).sends,
             routes: host.sessions.routes({ person }),
             notes: await notesView(person),
+            hidden: hiddenOf(person),
+            settings: settingsOf(person),
         };
     }, { access: "view" });
     web.route("POST", "change", (request) => ({ spots: failing(() => change(request.user.id, request.body.ops)) }), { access: "steer" });
+    // What a person hides is theirs to see or not: a viewer hides cards too (PP-718).
+    web.route(
+        "POST",
+        "hide",
+        (request) =>
+            failing(() => {
+                const cards = request.body.cards;
+
+                if (!Array.isArray(cards) || cards.length === 0 || cards.length > 500) {
+                    throw new Error("Give cards: 1 to 500 sessions' cards (s<id>).");
+                }
+
+                hide(request.user.id, placeOf(request.body.place), cards.map(String), request.body.hidden !== false);
+
+                return { hidden: hiddenOf(request.user.id) };
+            }),
+        { access: "view" },
+    );
+    web.route(
+        "POST",
+        "settings",
+        (request) => {
+            const person = request.user.id;
+            const place = placeOf(request.body.place);
+
+            if (typeof request.body.join !== "boolean") {
+                throw web.error(400, "Give join: true (sessions made from a card here join the grid by themselves) or false.");
+            }
+
+            const next = setJoin(person, place, request.body.join);
+
+            return { settings: next };
+        },
+        { access: "steer" },
+    );
     web.route(
         "GET",
         "lines",
@@ -706,6 +822,120 @@ export default function createGrid(host: Host, web: Web) {
     );
     web.onDispose(() => watches.close());
 
+    // ─── Sessions made from a card join its grid by themselves (PP-718, Kurowire's spawned agents) ───
+    /** Whether sessions made from a card join grid `place` by themselves: kept for the person, and told to their tabs. */
+    const setJoin = (person: string, place: string, join: boolean): GridSettings => {
+        const all = settingsOf(person);
+        const next = { ...all, [place]: { ...all[place], join } };
+
+        host.data.set(person, SETTINGS, next);
+        web.send("settings", next, { to: person });
+
+        return next;
+    };
+    /** By person, how they stop hearing the sessions made: one listener each, from when they first arrange a grid. */
+    const joining = new Map<string, () => void>();
+    let closed = false;
+
+    /** The person hears the sessions made from others from now on (each beat's look through the list reads nothing more). */
+    function joinFor(person: string): void {
+        if (closed || joining.has(person)) {
+            return;
+        }
+
+        joining.set(
+            person,
+            host.sessions.on({ person }, "created", (made) => {
+                try {
+                    join(person, made as Made[]);
+                } catch (error) {
+                    host.notice("warning", `The Grid could not put a new session by the card it came from: ${error instanceof Error ? error.message : String(error)}`);
+                }
+            }),
+        );
+    }
+
+    /**
+     * Put the sessions just made on the grid of the card each hangs from (its origin, its starter, the session that ran its
+     * task with task_run and hears its reports, its board's main session,
+     * the first on a grid), beside it, clear of the rest: one change of each grid, kept as the change of the session they
+     * came from (Undo, `grid_undo`). A session on a grid already, or whose card is on none, or a grid the person turned
+     * it off for, is left: nothing is read for it.
+     */
+    function join(person: string, made: readonly Made[]): void {
+        const all = spotsOf(person);
+        const groups: { place: string; parent: number; ids: string[] }[] = [];
+
+        for (const each of made) {
+            const parent = [each.forkOf, each.startedFrom, each.ranBy, each.lead].find((id) => id !== undefined && gridOf(all, id) !== undefined);
+            const place = parent === undefined ? undefined : gridOf(all, parent);
+
+            if (gridOf(all, each.id) !== undefined || parent === undefined || place === undefined || !joinsOn(person, place)) {
+                continue;
+            }
+
+            const group = groups.find((known) => known.place === place && known.parent === parent);
+
+            if (group === undefined) {
+                groups.push({ place, parent, ids: [`s${each.id}`] });
+            } else {
+                group.ids.push(`s${each.id}`);
+            }
+        }
+
+        if (groups.length === 0) {
+            return;
+        }
+
+        const entries = host.sessions.list({ person }, {});
+        const known = new Set(entries.map((entry) => entry.id));
+        const notes = notesOf(person).items;
+        const now = Date.now();
+
+        for (const place of new Set(groups.map((group) => group.place))) {
+            const here = groups.filter((group) => group.place === place);
+            const ops: Op[] = [];
+            const ids: string[] = [];
+            let working = spotsOf(person);
+
+            for (const group of here) {
+                const fresh = group.ids.filter((id) => known.has(Number(id.slice(1))));
+
+                if (fresh.length > 0) {
+                    const joined = joinOps(entries, working, place, `s${group.parent}`, fresh, { now, notes });
+
+                    ops.push(...joined.ops);
+                    working = applyOps(working, joined.ops);
+                    ids.push(...fresh);
+                }
+            }
+
+            if (ids.length > 0) {
+                arrangeFor(person, here[0]!.parent, ops, { kind: "join", count: ids.length, what: listed(person, ids), place, card: ids[0]! });
+            }
+        }
+    }
+
+    web.onDispose(() => {
+        closed = true;
+
+        for (const stop of joining.values()) {
+            stop();
+        }
+
+        joining.clear();
+    });
+    // Those who have cards on a grid hear the sessions made, once the app has its sessions.
+    host.ready()
+        .then(() => {
+            for (const { id } of host.people()) {
+                if (Object.values(spotsOf(id)).some((spots) => membersOf(spots).size > 0)) {
+                    joinFor(id);
+                }
+            }
+        })
+        .catch((error: unknown) => host.notice("warning", `The Grid could not hear new sessions: ${String(error)}`));
+
     // ─── Pi's tools ───
     const personOf = (conversationId: unknown): string => {
         const person = host.requesterOf(conversationId);
@@ -787,6 +1017,14 @@ export default function createGrid(host: Host, web: Web) {
             said.push(`the line between #${a} and #${b} is drawn again (what waited on it when it was cut stays taken back)`);
         }
 
+        if (item.undo.hide !== undefined) {
+            const { place, cards, hidden } = item.undo.hide;
+            const on = spotsOf(person)[place] ?? {};
+
+            hide(person, place, hidden ? cards.filter((card) => on[card] !== undefined) : cards, hidden);
+            said.push(hidden ? "the cards are hidden again" : "the cards show again");
+        }
+
         if (item.undo.cut !== undefined) {
             const line = host.sessions.routes(source).lines.find((each) => each.id === item.undo.cut);
 
@@ -864,10 +1102,11 @@ export default function createGrid(host: Host, web: Web) {
             const onIt = new Set(cards.map((card) => card.entry.id));
             const cuts = routes.cuts.filter((cut) => cut.session === undefined && (onIt.has(cut.a) || onIt.has(cut.b)));
             const mine = piChangesOf(person).items.filter((item) => item.place === args.place || item.place === undefined).toReversed().slice(0, 5);
+            const hidden = hiddenOn(hiddenOf(person), all, args.place);
             const row = (id: string, entry: Entry, what: string) =>
                 `${id} ${what} "${entry.title.slice(0, 60)}" · ${entry.state} (Kuro ${moodOf(entry)})${entry.processes === undefined ? "" : ` · ${entry.processes.count} left running${entry.processes.ports.length === 0 ? "" : ` on ${entry.processes.ports.map((port) => `:${port}`).join(" ")}`}`}`;
             const rows = [
-                ...cards.map((card) => `${row(card.id, card.entry, `#${card.entry.id}`)} · ${at(card.id)}`),
+                ...cards.map((card) => `${row(card.id, card.entry, `#${card.entry.id}`)} · ${at(card.id)}${hidden.has(card.id) ? " · hidden from your person" : ""}`),
                 ...cells.flatMap((cell) => [
                     `${cell.id} the cell of #${cell.lead}'s ${cell.members.length} subagents · ${at(cell.id)}`,
                     ...cell.members.map((member) => `  ${row(`a${member.id}`, member, `subagent of #${cell.lead}`)}`),
@@ -875,11 +1114,15 @@ export default function createGrid(host: Host, web: Web) {
                 ...noteIds.map((id) => `${id} a note · ${at(id)}`),
             ];
             const lineWords = (line: (typeof lines)[number]) =>
-                line.kind === "route" ? `line ${line.line}: carries their messages${line.replies ? ", answers come back" : ""}` : line.kind;
+                line.kind === "route"
+                    ? `line ${line.line}: carries their messages${line.replies ? ", answers come back" : ""}`
+                    : line.kind === "run"
+                      ? "run: its task was run from there, which hears its reports"
+                      : line.kind;
 
             return reply(
                 [
-                    `Grid ${args.place}${args.place === LOOSE ? " (sessions in no board)" : ""}: ${cards.length} cards; places in grid units, a card is ${CARD.w}×${CARD.h} (${SMALL.w}×${SMALL.h} collapsed; a cell ${CELL_W} wide).`,
+                    `Grid ${args.place}${args.place === LOOSE ? " (sessions in no board)" : ""}: ${cards.length} cards${hidden.size === 0 ? "" : `, ${hidden.size} hidden`}; places in grid units, a card is ${CARD.w}×${CARD.h} (${SMALL.w}×${SMALL.h} collapsed; a cell ${CELL_W} wide).${joinsOn(person, args.place) ? "" : " Sessions made from its cards do not join it by themselves."}`,
                     ...(rows.length === 0 ? ["No cards: nothing is on it until it is put there (grid_place)."] : rows),
                     lines.length === 0 ? "No lines." : `Lines: ${lines.map((line) => `${line.from} → ${line.to} (${lineWords(line)})`).join("; ")}.`,
                     ...(cuts.length === 0 ? [] : [`Cut by your person (only they draw these again): ${cuts.map((cut) => `#${cut.a} — #${cut.b}`).join(", ")}.`]),
@@ -1154,5 +1397,62 @@ export default function createGrid(host: Host, web: Web) {
         },
     });
 
-    return defineExtension({ name: "grid", tools: [view, place, arrange, line, undo] });
+    const hideTool = defineTool({
+        name: "grid_hide",
+        description:
+            "Hide session cards on one of your person's grids (they keep their places, their lines hide with them) or show them again; join turns on or off sessions made from its cards (forks, sessions they start, task sessions) joining that grid by themselves. Your person sees it, with Undo.",
+        parameters: obj(
+            {
+                place: str({ description: "loose, or project:<KEY>" }),
+                hide: opt(arr(str({ description: "s<session id>" }))),
+                show: opt(arr(str({ description: "s<session id>" }))),
+                join: opt(bool()),
+            },
+            { open: true },
+        ),
+        replay: "safe",
+        execute: async (args, api) => {
+            const person = personOf(api.conversationId);
+            const session = Number(api.conversationId);
+            const where = gridArg(args.place);
+            const said: string[] = [];
+
+            if ((args.hide ?? []).length === 0 && (args.show ?? []).length === 0 && args.join === undefined) {
+                throw new Error("Give cards to hide or show, or join.");
+            }
+
+            for (const [cards, hidden] of [[args.hide ?? [], true], [args.show ?? [], false]] as const) {
+                if (cards.length === 0) {
+                    continue;
+                }
+
+                const changed = hide(person, where, cards, hidden);
+
+                if (changed.length === 0) {
+                    said.push(`${cards.join(", ")} ${hidden ? "were hidden" : "showed"} already.`);
+                    continue;
+                }
+
+                const item = keepPiChange(person, session, {
+                    kind: hidden ? "hide" : "show",
+                    count: changed.length,
+                    what: listed(person, changed),
+                    place: where,
+                    card: changed[0]!,
+                    undo: { hide: { place: where, cards: changed, hidden: !hidden } },
+                });
+
+                said.push(`${hidden ? "Hid" : "Showed"} ${changed.join(", ")} on ${where}; your person can undo it (change ${item.id}).`);
+            }
+
+            if (args.join !== undefined) {
+                setJoin(person, where, args.join);
+                said.push(args.join ? `Sessions made from a card on ${where} join it by themselves.` : `Sessions made from a card on ${where} no longer join it by themselves.`);
+            }
+
+            return reply(said.join(" "));
+        },
+    });
+
+    return defineExtension({ name: "grid", tools: [view, place, arrange, line, undo, hideTool] });
 }

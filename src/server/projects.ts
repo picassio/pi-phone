@@ -1367,6 +1367,18 @@ export class Projects {
         return this.#runs("SELECT * FROM pocket_task_runs WHERE conversation_id = ? ORDER BY created_at DESC LIMIT 1", conversationId)[0];
     }
 
+    /**
+     * The session each task session works for (PP-718): its newest run's `reportTo`, the session that ran it (task_run)
+     * and hears its reports, when that is another; by the task session's id. One read of the runs, for the session list.
+     */
+    runReporters(): Map<string, string> {
+        const rows = this.#db
+            .prepare("SELECT conversation_id, report_to FROM pocket_task_runs WHERE conversation_id IS NOT NULL AND report_to IS NOT NULL AND report_to != conversation_id ORDER BY created_at")
+            .all() as { conversation_id: string; report_to: string }[];
+
+        return new Map(rows.map((row) => [row.conversation_id, row.report_to]));
+    }
+
     /** The run a review session reads the branch of (PP-359). */
     runOfReviewSession(conversationId: string): Run | undefined {
         return this.#runs("SELECT * FROM pocket_task_runs WHERE review_session = ? ORDER BY created_at DESC LIMIT 1", conversationId)[0];

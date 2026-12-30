@@ -63,12 +63,13 @@ export const DEFERRED_TOOLS: readonly string[] = [
     "session_group_delete",
     // What sessions' commands left running (PP-704): Running now shows them, with Stop.
     "background_processes",
-    // The Grid, a drop-in that comes with pi-phone (PP-701): only while it is on; Pi arranging it (PP-705).
+    // The Grid, a drop-in that comes with pi-phone (PP-701): only while it is on; Pi arranging it (PP-705), hiding cards (PP-718).
     "grid_view",
     "grid_place",
     "grid_arrange",
     "grid_line",
     "grid_undo",
+    "grid_hide",
     // Old sessions searched and read (PP-588).
     "session_search",
     "session_entries",

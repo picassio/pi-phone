@@ -151,6 +151,7 @@ export function cardsOf(entries, members) {
         const parent =
             (entry.forkOf === undefined ? undefined : toCard(entry.forkOf)) ??
             (entry.startedFrom === undefined ? undefined : toCard(entry.startedFrom)) ??
+            (entry.ranBy === undefined ? undefined : toCard(entry.ranBy)) ??
             (lead !== undefined && lead !== entry.id ? sessionCard(lead) : undefined);
 
         cards.push({ id: sessionCard(entry.id), entry, ...(parent === undefined ? {} : { parent }) });
@@ -216,7 +217,7 @@ export function foldsOf(entries, members, now) {
 /**
  * The lines between `cards`: one a person drew between two sessions, which carries their messages (`routes`: the app's
  * lines, `{ id, a, b, replies }`, PP-702), a subagent to its session, a fork to its origin, a task session to its board's
- * main session, a session to the one that started it, and a session to one it sent a message in the last half hour
+ * main session, a task session to the session that ran its task (`run`, PP-718), a session to the one that started it, and a session to one it sent a message in the last half hour
  * (`sends`: `{ from, to, at }`, server times). One line per pair of cards, the first of these that holds; a message
  * between two cards already joined passes along their line. Then a note to each session joined to it (`notes`: the
  * notes on this grid, `{ id, links }`). A session's cell hangs from it by a subagent's line (`cells`, `cellsOf`, PP-712).
@@ -256,6 +257,13 @@ export function linesOf(cards, sends = [], now = Date.now(), routes = [], notes 
     for (const card of cards) {
         if (card.entry.board?.role === "task") {
             add("task", card.id, leads.get(card.entry.board.key));
+        }
+    }
+
+    // A task session to the session that ran its task and hears its reports (PP-718), when that is not its board's lead.
+    for (const card of cards) {
+        if (card.entry.ranBy !== undefined) {
+            add("run", card.id, byId.get(card.entry.ranBy));
         }
     }
 
@@ -430,8 +438,9 @@ export function inverseOps(all, ops) {
 /**
  * Session `id`'s family (PP-705, the owner's 2026-12-30: one call puts them on the grid, so their lines show; PP-718's
  * auto-join and its count on a card read it too): its forks and the sessions it started, the one it was forked from or
- * started by, and, for a board's main session, the board's task sessions (for a task session, its board's main session).
- * The same relations its lines are drawn from (`cardsOf`, `linesOf`). None archived; oldest first.
+ * started by, the task sessions it ran (task_run) and the session that ran its task (PP-718, `ranBy`), and, for a board's
+ * main session, the board's task sessions (for a task session, its board's main session). The same relations its lines
+ * are drawn from (`cardsOf`, `linesOf`). None archived; oldest first.
  */
 export function familyOf(entries, id) {
     const sessions = sessionsOf(entries).filter((entry) => entry.state !== "archived");
@@ -449,11 +458,106 @@ export function familyOf(entries, id) {
                 entry.startedFrom === id ||
                 entry.id === me.forkOf ||
                 entry.id === me.startedFrom ||
+                entry.ranBy === id ||
+                entry.id === me.ranBy ||
                 (key !== undefined && entry.board?.key === key && ((me.board.role === "lead" && entry.board.role === "task") || (me.board.role === "task" && entry.board.role === "lead")))),
     );
 
     return family.toSorted((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0) || a.id - b.id).map((entry) => entry.id);
 }
+
+/**
+ * Why a session is linked to another (`linkedOff`): its fork or origin, one it started or its starter, a task session it
+ * ran or the session that ran its task (PP-718), its board's task session or main session, a message lately.
+ */
+export const LINKS = ["fork", "origin", "started", "starter", "ran", "runner", "task", "lead", "sent"];
+
+/**
+ * The sessions linked to each session on grid `place` that are not on it (PP-718, a card's "+N linked"): its family as
+ * `familyOf` has it (forks and origin, the sessions it started and its starter, its board's task sessions or main
+ * session), then those it messaged or was messaged by in the last half hour (`sends`, server times), none archived. By
+ * session id, only those with some: `{ id, why, on }`, oldest first and those only messaged last, `why` one of `LINKS`
+ * (the first that holds) and `on` the grid it is on now (putting it here moves it) or null. Each relation is read once,
+ * not once a card.
+ */
+export function linkedOff(entries, all, place, sends = [], now = Date.now()) {
+    const sessions = sessionsOf(entries).filter((entry) => entry.state !== "archived");
+    const byId = new Map(sessions.map((entry) => [entry.id, entry]));
+    const members = membersOf(all?.[place]);
+    const found = new Map();
+    const add = (from, to, why) => {
+        if (from === to || !members.has(from) || members.has(to) || !byId.has(from) || !byId.has(to)) {
+            return;
+        }
+
+        const links = found.get(from) ?? new Map();
+
+        if (!links.has(to)) {
+            links.set(to, why);
+        }
+
+        found.set(from, links);
+    };
+    const boards = new Map();
+
+    for (const entry of sessions.toSorted((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0) || a.id - b.id)) {
+        if (entry.forkOf !== undefined) {
+            add(entry.forkOf, entry.id, "fork");
+            add(entry.id, entry.forkOf, "origin");
+        }
+
+        if (entry.startedFrom !== undefined) {
+            add(entry.startedFrom, entry.id, "started");
+            add(entry.id, entry.startedFrom, "starter");
+        }
+
+        if (entry.ranBy !== undefined) {
+            add(entry.ranBy, entry.id, "ran");
+            add(entry.id, entry.ranBy, "runner");
+        }
+
+        if (entry.board !== undefined) {
+            const board = boards.get(entry.board.key) ?? { leads: [], tasks: [] };
+
+            (entry.board.role === "lead" ? board.leads : board.tasks).push(entry.id);
+            boards.set(entry.board.key, board);
+        }
+    }
+
+    for (const { leads, tasks } of boards.values()) {
+        for (const lead of leads) {
+            for (const task of tasks) {
+                add(lead, task, "task");
+                add(task, lead, "lead");
+            }
+        }
+    }
+
+    for (const send of sends) {
+        if (now - send.at < SEND_SHOWN_MS) {
+            add(send.from, send.to, "sent");
+            add(send.to, send.from, "sent");
+        }
+    }
+
+    return new Map(
+        [...found].map(([id, links]) => [
+            id,
+            [...links]
+                .toSorted(([a, whyA], [b, whyB]) => Number(whyA === "sent") - Number(whyB === "sent") || (byId.get(a).createdAt ?? 0) - (byId.get(b).createdAt ?? 0) || a - b)
+                .map(([other, why]) => ({ id: other, why, on: gridOf(all, other) ?? null })),
+        ]),
+    );
+}
+
+/**
+ * The cards hidden on grid `place` (PP-718: the person keeps them there, with their places, but does not see them or
+ * their lines; `hidden` theirs, by grid): those still on it.
+ */
+export const hiddenOn = (hidden, all, place) => new Set((hidden?.[place] ?? []).filter((id) => all?.[place]?.[id] !== undefined));
+
+/** Whether a card is hidden (`hidden`, `hiddenOn`'s): a session's card that is, and its subagents' cell with it. */
+export const isHidden = (hidden, card) => hidden.has(card.id) || (card.id.startsWith("c") && hidden.has(card.parent));
 
 /**
  * Ops as a browser sent them, checked (`grid.ts` takes only these): a list of 1 to 50 of `{ place, put?, remove? }`, each

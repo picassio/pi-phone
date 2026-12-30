@@ -167,6 +167,105 @@ function AddPanel({ candidates, boardName, onAdd, onClose }) {
     </div>`;
 }
 
+/** Why a session is linked to the card (`model.js` `LINKS`), in words. */
+const whyWords = (why) =>
+    ({
+        fork: t("its fork"),
+        origin: t("forked from"),
+        started: t("it started"),
+        starter: t("started it"),
+        ran: t("runs a task for it"),
+        runner: t("ran its task"),
+        task: t("task session"),
+        lead: t("board's main session"),
+        sent: t("messages lately"),
+    })[why] ?? "";
+
+/** Where a session is now, if on another grid: putting it here moves it (one grid at most). */
+const onWords = (on) => (on === null ? "" : on === "loose" ? t("on the other grid") : t("on board {name}'s grid", { name: on.slice("project:".length) }));
+
+/**
+ * A card's linked sessions that are not on this grid (PP-718, its "+N linked"): each with why it is linked and where it is
+ * now, ticked (Tick all), and Put on the grid, by the card, where their lines show.
+ */
+function LinkedPanel({ title, linked, onPut, onClose }) {
+    const [ticked, setTicked] = useState(() => new Set(linked.map((each) => each.id)));
+    const chosen = linked.filter((each) => ticked.has(each.id));
+    const all = linked.length > 0 && chosen.length === linked.length;
+    const toggle = (id) =>
+        setTicked((was) => {
+            const next = new Set(was);
+
+            next.has(id) ? next.delete(id) : next.add(id);
+
+            return next;
+        });
+
+    return html`<div class="grid-panel" data-part="grid-linked-panel" role="dialog" aria-label=${t("Linked to {title}", { title })} onKeyDown=${(event) => event.key === "Escape" && onClose()}>
+        <header class="grid-panel-head">
+            <strong class="grid-panel-heading">${t("Linked to {title}", { title })}</strong>
+            <button class="icon-button" aria-label=${t("Close")} title=${t("Close")} onClick=${onClose}><${Icon} name="close" size=${18} /></button>
+        </header>
+        <p class="muted grid-panel-note">${t("Not on this grid: put them by it, and their lines show.")}</p>
+        <label class="grid-panel-row all">
+            <input type="checkbox" checked=${all} disabled=${linked.length === 0} onChange=${() => setTicked(all ? new Set() : new Set(linked.map((each) => each.id)))} />
+            <span>${t("Tick all")}</span>
+            <span class="muted">${tn(linked.length, "{n} session", "{n} sessions")}</span>
+        </label>
+        <div class="grid-panel-list">
+            ${
+                linked.length === 0
+                    ? html`<p class="muted grid-panel-none">${t("Every session linked to it is on this grid.")}</p>`
+                    : linked.map(
+                          (each) => html`<label key=${each.id} class="grid-panel-row" data-session=${each.id}>
+                              <input type="checkbox" checked=${ticked.has(each.id)} onChange=${() => toggle(each.id)} />
+                              <span class="grid-panel-title">${each.title}</span>
+                              <span class="muted grid-panel-on">${[whyWords(each.why), onWords(each.on)].filter(Boolean).join(" · ")}</span>
+                          </label>`,
+                      )
+            }
+        </div>
+        <footer class="grid-panel-foot">
+            <button class="button ghost" onClick=${onClose}>${t("Cancel")}</button>
+            <button class="button primary" data-part="grid-linked-put" disabled=${chosen.length === 0} onClick=${() => onPut(chosen.map((each) => each.id))}>
+                ${chosen.length === 0 ? t("Put on the grid") : tn(chosen.length, "Put {n} on the grid", "Put {n} on the grid")}
+            </button>
+        </footer>
+    </div>`;
+}
+
+/**
+ * The cards hidden on this grid (PP-718): each with Show (one that asks for the person, or failed, says so), and Show all.
+ * They keep their places, so each shows again where it stood.
+ */
+function HiddenPanel({ cards, onShow, onClose }) {
+    return html`<div class="grid-panel" data-part="grid-hidden-panel" role="dialog" aria-label=${t("Hidden cards")} onKeyDown=${(event) => event.key === "Escape" && onClose()}>
+        <header class="grid-panel-head">
+            <strong class="grid-panel-heading">${t("Hidden cards")}</strong>
+            <button class="icon-button" aria-label=${t("Close")} title=${t("Close")} onClick=${onClose}><${Icon} name="close" size=${18} /></button>
+        </header>
+        <p class="muted grid-panel-note">${t("They stay on the grid where they stood, their lines with them.")}</p>
+        <div class="grid-panel-list">
+            ${
+                cards.length === 0
+                    ? html`<p class="muted grid-panel-none">${t("No card is hidden here.")}</p>`
+                    : cards.map(
+                          (card) => html`<div key=${card.id} class="grid-panel-row" data-card=${card.id}>
+                              <span class=${`grid-find-dot mood-${card.mood}`}></span>
+                              <span class="grid-panel-title">${card.title}</span>
+                              ${card.needs && html`<span class="grid-panel-needs" data-part="grid-hidden-row-needs">${t("needs you")}</span>`}
+                              <button class="button ghost grid-panel-act" data-part="grid-show-one" aria-label=${t("Show {title}", { title: card.title })} onClick=${() => onShow([card.id])}>${t("Show")}</button>
+                          </div>`,
+                      )
+            }
+        </div>
+        <footer class="grid-panel-foot">
+            <button class="button ghost" onClick=${onClose}>${t("Close")}</button>
+            <button class="button primary" data-part="grid-show-all" disabled=${cards.length === 0} onClick=${() => onShow(cards.map((card) => card.id))}>${t("Show all")}</button>
+        </footer>
+    </div>`;
+}
+
 /** The search that finds a card by its title (Kurowire's /), and flies to the one chosen. */
 function Find({ cards, onGo, onClose }) {
     const [query, setQuery] = useState("");
@@ -207,9 +306,18 @@ function Find({ cards, onGo, onClose }) {
  * answer, a message, a line, a subagent, fork, stop, archive, take off the grid (PP-702).
  */
 function CardMenu({ at, title, items, onClose }) {
-    return html`<div class="grid-menu" data-part="grid-menu" role="menu" aria-label=${title} style=${`left:${at.x}px;top:${at.y}px`} onKeyDown=${(event) => event.key === "Escape" && onClose()}>
+    const place = at.bottom === undefined ? `top:${at.y}px` : `bottom:${at.bottom}px;max-height:calc(100% - ${at.bottom + 8}px);overflow-y:auto`;
+
+    return html`<div class="grid-menu" data-part="grid-menu" role="menu" aria-label=${title} style=${`left:${at.x}px;${place}`} onKeyDown=${(event) => event.key === "Escape" && onClose()}>
         ${items.map(
-            (item) => html`<button key=${item.part} role="menuitem" class=${item.danger ? "danger" : ""} data-part=${item.part} onClick=${item.run}>${item.label}${item.small && html`<small>${item.small}</small>`}</button>`,
+            (item) => html`<button
+                key=${item.part}
+                role=${item.checked === undefined ? "menuitem" : "menuitemcheckbox"}
+                aria-checked=${item.checked}
+                class=${item.danger ? "danger" : ""}
+                data-part=${item.part}
+                onClick=${item.run}
+            >${item.label}${item.small && html`<small>${item.small}</small>`}</button>`,
         )}
     </div>`;
 }
@@ -246,5 +354,5 @@ function Toast({ text, titles, onUndo, action, onClose }) {
     </div>`;
 }
 
-    return { MakerMark, roleWords, Welcome, AddPanel, Find, CardMenu, Toast, Kuro };
+    return { MakerMark, roleWords, Welcome, AddPanel, LinkedPanel, HiddenPanel, Find, CardMenu, Toast, Kuro };
 }
