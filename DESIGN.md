@@ -1622,6 +1622,45 @@ so Pi changes them through the settings tools; "the last session" is the one the
     Undo, faces, collapsed, lines, fold, menu and Undo, find, tidy, pan, pinch, held drag kept, tap opens, mouse and
     wheel, far glance, motion on the clock and still with reduced motion, a message's dot, See on the grid, nothing
     spills, 60 cards' frame times, only reported on CI, and their work counted).
+  - **Sectors, cells, guardrails, Freeze and Kill** (PP-723, under PP-703; Kurowire rows 64, 65, 70, 83, 84, 87). All of
+    it is the drop-in's data per person (`host.data` `sectors`, `cells`, `settings[grid].guard`/`.frozen`) and general
+    host API, no `POCKET_API` change:
+    - A **sector** (`k<n>`: grid, name, `worktree` or `core`, folder, root, branch, members) is a worktree made as a task
+      run's (`place-worktrees.ts` `placeWorktree`, which `project-runs.ts` now uses too: `.worktrees/sector-<name>`,
+      branch `sector/<name>`, through `host.worktrees.make`, the owner's) or the project's folder. A session moved in
+      gets its folder (`host.sessions.update` `folder`, `commands.configure` cwd: from its next step); `POST start` with
+      `sector` starts one there. Closing (`host.worktrees.close`) runs `git worktree remove` without force, so uncommitted
+      changes refuse it, named; the branch stays (Kurowire keeps `refs/kurowire/closed/…`; a branch is pi-phone's
+      ref, as task runs keep theirs), and its sessions go back to the root. The page draws each sector as a frame
+      around its sessions' cards (`model.js` `sectorFrames`, worked out with the model: a pan does no work for it), its
+      label at a fixed size on screen (`--grid-label`) above the frame.
+    - A **cell** (`g<n>` card: goal of 400 characters at most, lead, members) draws its sessions as rows
+      (`GroupCard`); their own cards are not drawn and their lines go to it (`linesOf` `alias`). Tell everyone is
+      `host.sessions.send` to each, its request id `<key>:<session>`, so a retry sends nothing twice.
+    - **Guardrails** are enforced by the drop-in's own `beforeTool` hook (Pi Durable's `hook(ToolTask)`): only
+      `session_start`, `session_fork`, `task_run`, `subagent` spawn, `task_merge` and `session_send` are looked at, so
+      every other call returns at once. Refused: a start while the grid is frozen, inside a cell, with `spawn` off, or
+      with `most` sessions on it (subagents do not count); `task_merge` with `merge` off; a send or start past `sends`
+      an hour (counted by `SessionControl.used`, as `sessionSendLimit` is). `push` is said only, in the
+      `grid-guardrails` turn note, which tells a session on a grid its sector, cell, guardrails and freeze once each
+      time they change. A git merge or push in a command is not looked at: the sheet's table says so.
+    - **Freeze** (`session-freeze.ts`, `<data>/session-freeze.json`): a frozen session (or its subagents) starts no new
+      run; the person's own words still go. Held, durably, with the request id they came with: a `session_send` to or
+      from one (a negative number, which `session_unsend` takes back), and any `commands.submit` with `via` (a task
+      run's report, a line's word, review findings). A line delivers none to it (`session-routes.ts`); a schedule that
+      comes due sleeps `FROZEN_RETRY_MS` and looks again; `session_start` from one is refused. Unfreezing sends what
+      waited, in order, and pumps the lines. Messages already queued in a running session's inbox go with its run (Pi
+      Durable places follow-ups at the run's end; holding those would need the durable queue itself).
+    - **Kill** names before (`GET kill`): each run and its subagents, each task run that ends without its answer and
+      who is told, each message on a line withdrawn or left without its answer, each queue (`commands.queuedTexts`),
+      held messages, and what the sessions' commands left running (`host.processes.list` for a person). Then it
+      freezes the grid first (nobody is told or set to work again), stops each run without holding its queue, withdraws
+      the lines' messages, and with the switch stops the processes. Pi's `grid_settings` kill asks on a card naming the
+      same, and leaves its own run out.
+    - Tools (deferred): `grid_sector`, `grid_cell`, `grid_settings`. Tests: `test/grid-sectors.test.ts` (worktree and
+      its runs, branch kept, dirty refused, cell told once, guardrails refused with why, Freeze and Undo, Kill named and
+      done), `test/grid-sectors-ui.test.ts` (Chrome: frames and a cell's rows, a pan over them does no box, face, card
+      or model work, Freeze chip and Undo, the kill switch, Tell everyone, the guardrails' table, nothing spills).
 - **Lines that carry messages** (PP-702, `session-routes.ts`; the owner's form ACAGNWAQ, 2026-12-29: a line drawn on the
   Grid lets two sessions message each other, the answer coming back along it). The owner removed pi-pocket's linked
   sessions and Agent Teams on 2026-10-17 (section 3); their reports came back by themselves from every started session,
