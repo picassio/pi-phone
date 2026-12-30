@@ -589,7 +589,12 @@ test("a session started from a card joins by it; a card's +N linked puts the res
     await see(`return JSON.stringify(document.querySelector('[data-card="s${lead}"] .grid-card-glance .grid-linked-count')?.textContent === "+1")`, "+1 in its glance");
     await page.evaluate(`document.querySelector(".grid-stage").focus(); return "true";`);
     await page.input([{ type: "key", key: "0" }]);
-    await see(`return JSON.stringify(document.querySelector('[data-card="s${lead}"] [data-part="grid-linked"]')?.getClientRects().length > 0)`, "its chip at 100 %");
+    // Once the zoom is drawn (a frame later on a slow machine): measured before, the chip was at the zoom it came from.
+    await see(
+        `return JSON.stringify(document.querySelector(".grid-world").style.transform.startsWith("scale(1)") && document.querySelector('[data-card="s${lead}"] [data-part="grid-linked"]')?.getClientRects().length > 0)`,
+        "its chip at 100 %",
+    );
+    await pause(100);
     const chip = await inPage<{ w: number; h: number; text: string }>(
         `const box = document.querySelector('[data-card="s${lead}"] [data-part="grid-linked"]'); return JSON.stringify({ w: box.getBoundingClientRect().width, h: box.getBoundingClientRect().height, text: box.textContent.trim() });`,
     );
