@@ -66,7 +66,7 @@ Each line links to its part of [docs/features.md](docs/features.md), which has t
 - Pi reads, starts and messages other sessions (one it started, or whose task it ran, answers it by itself), and
   searches every old session through a word index.
   [Other sessions](docs/features.md#plan-mode-schedules-and-other-sessions)
-- What Pi leaves running (dev servers, test runs, tunnels, on the phone and Linux machines) shows in Running now, the
+- What Pi leaves running (dev servers, test runs, tunnels, on the phone, Linux and Windows machines) shows in Running now, the
   session's top bar and its Grid card, with ports, output and Stop. [Left running](docs/features.md#plan-mode-schedules-and-other-sessions)
 - The Grid (comes with pi-phone, off until you turn it on): the sessions you put on it as large cards on an endless
   plane, as Kurowire's: each with its live conversation and a message box in the card, a head with Kuro's face, its part,

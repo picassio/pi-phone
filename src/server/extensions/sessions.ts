@@ -420,7 +420,7 @@ export default function createSessions(host: PocketHost) {
     const processes = defineTool({
         name: "background_processes",
         description:
-            "What sessions' commands left running in the background (dev servers, watchers, test runs, tunnels), on this phone and Linux machines: command, since, ports, the end of its output; Running now shows them, with Stop. " +
+            "What sessions' commands left running in the background (dev servers, watchers, test runs, tunnels), on this phone, Linux and Windows machines: command, since, ports, the end of its output; Running now shows them, with Stop. " +
             "list: this session's (all: every session's you may see). stop: one by its id (on a machine, asks your person on a card first).",
         parameters: obj(
             {

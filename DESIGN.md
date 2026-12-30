@@ -1717,10 +1717,21 @@ so Pi changes them through the settings tools; "the last session" is the one the
   is left there, and when Running now asks and the look is older than 4 s / 30 s; machines with something left are kept
   in `<data>/background.json` too. Stop: SIGTERM to the tree's processes that are still the ones seen (pid and
   start), SIGKILL 3 s later; one on a machine only after a yes (`confirm` from the app's question, an approval card for
-  `background_processes`). macOS and Windows machines are not looked at yet. Shown in Running now (`BoardSession.processes`,
+  `background_processes`). Windows machines (PP-714) have no `/proc`, and Windows gives no simple way to read another
+  process's environment: `WINDOWS_SCRIPT` runs Windows PowerShell (64-bit, `-EncodedCommand` from Git Bash) with a
+  little C# (`Add-Type`, C# 5 for 5.1's compiler) that opens each process the account may read, finds its PEB with
+  `NtQueryInformationProcess`, and reads its environment, command line and standard output handle with
+  `ReadProcessMemory` (64-bit layouts); the handle, duplicated, names the output file when it is a disk file. Start is
+  its creation time in hundredths of a second since 1601, with the machine's own now as the reference, so `since` holds
+  on the phone's clock. Ports by process from `Get-NetTCPConnection -State Listen` (none listening is no error, other
+  trouble is). Chosen over a job object per command, which would need pi-env's daemon to make one and keep it after the
+  command ends; the PEB read needs nothing of the daemon and survives restarts, as `/proc` does. Stop on Windows:
+  `taskkill /PID` for TERM (no signal there: a window closes, a console program refuses), `Stop-Process -Force` 3 s
+  later. macOS machines are not looked at yet (PP-713). Shown in Running now (`BoardSession.processes`,
   a session with only that is on the board, with no prompt), the session list (`processes: { count, ports }`, the top
   bar's chip) and `host.sessions.list` (the Grid's card chip). Tests: `test/background.test.ts` (parsers, trees, ports,
-  and a real server left running, found with its port and output, stopped), `test/running-board.test.ts`.
+  and a real server left running, found with its port and output, stopped; a Windows machine that answers as one),
+  `test/running-board.test.ts`.
 - **Diagrams** (`web/rich.js`, pele 1.6.0 pinned): a ```mermaid block in any Markdown (replies, wiki pages, later
   interview questions) is a rich block of kind `mermaid` (`richKind` in `ui.js`), shown as **Diagram** with its code a
   tab away. pele is one 0.7 MB module, served as `/vendor/pele.mjs` and imported the first time a diagram shows.
