@@ -18,6 +18,9 @@
     --grid-fail: var(--err);
     --grid-lead: var(--hl-kw);
     --grid-lead-tint: color-mix(in srgb, var(--hl-kw) 12%, var(--card-2));
+    /* As words: a little toward the theme's text, so they keep 4.5:1 on the card and its tints in dark and light. */
+    --grid-run-ink: color-mix(in oklab, var(--grid-run) 68%, var(--text));
+    --grid-wait-ink: color-mix(in oklab, var(--grid-wait) 50%, var(--text));
     /* A message or a task on its way along a line is cyan; its answer coming back, green (PP-702, Kurowire's colours). */
     --grid-out: var(--grid-run);
     --grid-answer: var(--grid-done);
@@ -334,11 +337,11 @@
 }
 
 .grid-pill[data-mood="works"] {
-    --pill: var(--grid-run);
+    --pill: var(--grid-run-ink);
 }
 
 .grid-pill[data-mood="waits"] {
-    --pill: var(--grid-wait);
+    --pill: var(--grid-wait-ink);
 }
 
 .grid-pill[data-mood="calls"] {
@@ -707,7 +710,7 @@
     align-items: center;
     gap: 8px;
     border-color: color-mix(in srgb, var(--grid-run) 40%, transparent);
-    color: var(--grid-run);
+    color: var(--grid-run-ink);
 }
 
 .grid-chip.works::before {
@@ -715,7 +718,7 @@
     width: 10px;
     height: 10px;
     border-radius: 50%;
-    background: currentColor;
+    background: var(--grid-run);
 }
 
 .grid-chip-icon {
@@ -1280,7 +1283,7 @@
     gap: 0;
     min-width: 16px;
     min-height: 16px;
-    padding: 0 3px;
+    padding: 0 4px;
 }
 
 .grid-stage[data-far] .grid-line-chip .grid-line-words {
@@ -1747,7 +1750,7 @@
 }
 
 .grid-card-model.waits {
-    color: var(--grid-wait);
+    color: var(--grid-wait-ink);
 }
 
 /* Its part on a board (Kurowire's role badges): who leads in its magenta, the others quieter. */

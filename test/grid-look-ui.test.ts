@@ -180,6 +180,7 @@ type Look = {
     chips: Record<string, { text: string; tone: string; contrast: number; mono: boolean }>;
     cards: Record<string, { mood: string; pill: string; pillMood: string; border: string; mark: string; doing: string; background: string }>;
     run: string;
+    runInk: string;
     wait: string;
     done: string;
 };
@@ -219,6 +220,7 @@ const look = () =>
                 }];
             })),
             run: token("--grid-run"),
+            runInk: token("--grid-run-ink"),
             wait: token("--grid-wait"),
             done: token("--grid-done"),
         });
@@ -354,7 +356,7 @@ test("a task between two cards: its line lit with its title, both cards lit; ans
     assert.deepEqual([nova.pill, nova.pillMood, nova.mark], ["Waiting", "waits", working.wait], "the one waiting on it: blue, Waiting");
     assert.match(nova.doing, /^Waiting on (Magic-link endpoint|Sign-in screen for the web app) \+1$/, "whom it waits on, under its name");
     assert.match(await inPage<string>(`return JSON.stringify(document.querySelector('[data-part="grid-running"]')?.textContent.trim() ?? "")`), /^3 running$/);
-    assert.equal(await inPage<string>(`return JSON.stringify(getComputedStyle(document.querySelector('[data-part="grid-running"]')).color)`), working.run, "N running in cyan");
+    assert.equal(await inPage<string>(`return JSON.stringify(getComputedStyle(document.querySelector('[data-part="grid-running"]')).color)`), working.runInk, "N running in cyan");
     assert.equal(
         await inPage<string>(`return JSON.stringify(getComputedStyle(document.querySelector('.grid-map-card[data-mood="works"]')).fill)`),
         working.run,
