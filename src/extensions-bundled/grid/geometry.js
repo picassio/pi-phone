@@ -126,65 +126,7 @@ export function lineBetween(a, b) {
     return { from: edgeToward(a, centreOf(b)), to: edgeToward(b, centreOf(a)) };
 }
 
-/**
- * The line between two boxes as Kurowire draws its uplinks: straight runs at right angles, out of the sides that face
- * each other and across at the middle of the gap (a single straight run when the sides line up). Side by side, it
- * leaves by the left and right; one above the other, by the bottom and top. Undefined when they overlap.
- */
-export function elbowBetween(a, b, others = []) {
-    if (overlapping(a, b)) {
-        return undefined;
-    }
-
-    const [ca, cb] = [centreOf(a), centreOf(b)];
-    const apartX = Math.max(b.x - (a.x + a.w), a.x - (b.x + b.w));
-    const apartY = Math.max(b.y - (a.y + a.h), a.y - (b.y + b.h));
-    // A run that goes through another card hides behind it, and reads as joining that one: the turn goes in the gap
-    // beside one end or the other, where it is clear, as Kurowire's router goes around cards (without its search).
-    const clear = (points) =>
-        points.slice(1).every((point, index) => {
-            const from = points[index];
-            const run = { x: Math.min(from.x, point.x) + 1, y: Math.min(from.y, point.y) + 1, w: Math.max(0, Math.abs(point.x - from.x) - 2), h: Math.max(0, Math.abs(point.y - from.y) - 2) };
-
-            return !others.some((box) => overlapping(run, box));
-        });
-    const pick = (candidates, make) => {
-        const routes = candidates.map(make);
-
-        return routes.find(clear) ?? routes[0];
-    };
-
-    if (apartX >= apartY) {
-        const [from, to] = cb.x > ca.x ? [{ x: a.x + a.w, y: ca.y }, { x: b.x, y: cb.y }] : [{ x: a.x, y: ca.y }, { x: b.x + b.w, y: cb.y }];
-        const side = Math.sign(to.x - from.x);
-        const turns = [(from.x + to.x) / 2, to.x - side * 20, from.x + side * 20].map((mid) => [from, { x: mid, y: from.y }, { x: mid, y: to.y }, to]);
-        // Else out into the gap beside each end, and across in the gap between their rows (or above or below both).
-        const across = [
-            a.y + a.h < b.y ? (a.y + a.h + b.y) / 2 : b.y + b.h < a.y ? (b.y + b.h + a.y) / 2 : undefined,
-            Math.min(a.y, b.y) - 20,
-            Math.max(a.y + a.h, b.y + b.h) + 20,
-        ].filter((y) => y !== undefined);
-        const around = across.map((y) => [
-            from,
-            { x: from.x + side * 20, y: from.y },
-            { x: from.x + side * 20, y },
-            { x: to.x - side * 20, y },
-            { x: to.x - side * 20, y: to.y },
-            to,
-        ]);
-
-        return from.y === to.y && clear([from, to]) ? [from, to] : ([...turns, ...around].find(clear) ?? (from.y === to.y ? [from, to] : turns[0]));
-    }
-
-    const [from, to] = cb.y > ca.y ? [{ x: ca.x, y: a.y + a.h }, { x: cb.x, y: b.y }] : [{ x: ca.x, y: a.y }, { x: cb.x, y: b.y + b.h }];
-    const side = Math.sign(to.y - from.y);
-
-    return from.x === to.x
-        ? [from, to]
-        : pick([(from.y + to.y) / 2, to.y - side * 20, from.y + side * 20], (mid) => [from, { x: from.x, y: mid }, { x: to.x, y: mid }, to]);
-}
-
-/** A run of points as an SVG path. */
+/** A run of points as an SVG path, its corners sharp (the line being drawn; the lines' own are `routing.js`'s). */
 export const pathOf = (points) => points.map((point, index) => `${index === 0 ? "M" : "L"}${point.x} ${point.y}`).join(" ");
 
 /** Each point of a run with how far along it is, 0 to 1: the keyframes of something that travels it at an even pace. */
@@ -200,7 +142,7 @@ export function alongOf(points) {
     });
 }
 
-/** The point halfway along a route (`points`, as `elbowBetween` gives them): where a line's words sit. */
+/** The point halfway along a route (`points`, as `routing.js` gives them): where a line's words sit. */
 export function midpointOf(points) {
     const along = alongOf(points);
 

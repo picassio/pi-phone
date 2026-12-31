@@ -75,7 +75,8 @@ Each line links to its part of [docs/features.md](docs/features.md), which has t
 - The Grid (comes with pi-phone, off until you turn it on): the sessions you put on it as large cards on an endless
   plane, as Kurowire's: each with its live conversation and a message box in the card, a head with Kuro's face, its part,
   model and state; a session's subagents as one cell of rows; one grid per board and one for the rest; lines join related
-  sessions (drag from a card's dot to draw one) and carry the messages between them; a toolbar (select, pan, + Agent,
+  sessions (drag from a card's dot to draw one) and carry the messages between them, as Kurowire draws them: around the
+  cards, the lines of a side side by side, corners rounded, thicker far out, a ring at the end of who leads; a toolbar (select, pan, + Agent,
   note, line, tidy); pan, pinch, drag to place, tap to bring a card near (zoomed out it is the compact card). Hold on the empty grid for a new
   session or a note (a page in Documents); Connect to… draws a line along which a session's messages go and their
   answers come back once (blue out, green answered; cut it, take a message back); Stop, Archive and Take off name what
@@ -217,7 +218,7 @@ pi-phone is mostly other people's work, put together for a phone. Thank you to e
 - **[sim-use](https://github.com/lycorp-jp/sim-use)** by LY Corporation (Apache-2.0, Copyright 2026 LY Corporation): phone control's outline of the screen (`src/server/phone-outline.ts`, from its `AndroidOutlineRenderer` and classifiers) and its accessibility service (`PiAccessibility.java`, `PhoneControl.java`, from its device bridge's tree, gesture, input and capture handlers), ported and changed; see `third_party/sim-use/` (its license and NOTICE).
 - **[jev-ultrafast](https://github.com/browser-use/jev-ultrafast)** by Browser Use (MIT, Copyright (c) 2026 Browser Use): Pi's browser reads pages with its `snapshot.js` (adapted in `src/server/browser/snapshot.js`), and acts with its act-time checks (the element as observed, in view, not covered). Ideas also from [jev-ra](https://github.com/brnyxx/jev-ra) (MIT) and [browser-use](https://github.com/browser-use/browser-use) (MIT); the browser panel's design from [Kuvo Code](https://github.com/serhatandic/kuvo-code) (ideas only, no code).
 - **[pi-roam-computer-use](https://github.com/badlogic/pi-roam-computer-use)** by Mario Zechner (badlogic) (MIT, Copyright (c) 2026 Mario Zechner): the computer-use drivers' protocol, and the driver client after its `protocol.ts`, `driver-process.ts` and `drivers.ts` (`src/server/computer/`); see `third_party/pi-roam-computer-use/`.
-- **[Kurowire](https://github.com/pasevin/kurowire)** by Aleksandr Pasevin (MIT, Copyright (c) 2026 Aleksandr Pasevin): the Grid's Kuro face (its paths, moods and motion), its camera geometry, gestures, collapsed and far cards, and its overlays, ported from React to the Grid drop-in in `src/extensions-bundled/grid/`; see `third_party/kurowire/`.
+- **[Kurowire](https://github.com/pasevin/kurowire)** by Aleksandr Pasevin (MIT, Copyright (c) 2026 Aleksandr Pasevin): the Grid's Kuro face (its paths, moods and motion), its camera geometry, gestures, collapsed and far cards, its overlays, and its lines and their routing (v0.18), ported from React to the Grid drop-in in `src/extensions-bundled/grid/`; see `third_party/kurowire/`.
 
 ### Contributed
 

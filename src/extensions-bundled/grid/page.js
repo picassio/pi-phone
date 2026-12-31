@@ -20,7 +20,6 @@ import {
     cellSize,
     CELL_ROWS,
     centredOn,
-    elbowBetween,
     FAR,
     fitted,
     flightAt,
@@ -44,6 +43,7 @@ import {
     zoomedTo,
 } from "./geometry.js";
 import { hubAfter, spotsBy } from "./arrange.js";
+import { Router, routed } from "./routing.js";
 import { createGestures } from "./gestures.js";
 import {
     addOps,
@@ -670,6 +670,10 @@ function GridPage({ close, place: wanted, focus }) {
     const stage = useRef(null);
     const world = useRef(null);
     const glows = useRef(null);
+    /** The lines' layer: how thick they are drawn (`--grid-thick`) is set on it alone, as the camera rests. */
+    const linesLayer = useRef(null);
+    /** The lines' routes, kept until a card near one moves (PP-736, Kurowire's `Router`). */
+    const router = useRef(null);
     const camera = useRef(null);
     const size = useRef({ width: 0, height: 0 });
     const frame = useRef(0);
@@ -688,7 +692,7 @@ function GridPage({ close, place: wanted, focus }) {
     /** The part of the grid the small map draws: every card, with room around. */
     const mapFrame = useRef(null);
     /** What the last paint set, so a frame that changes nothing of it sets nothing. */
-    const painted = useRef({ unit: 0, unzoom: "", label: "" });
+    const painted = useRef({ unit: 0, unzoom: "", label: "", thick: "" });
     /** Each card's element as last made, with what it showed (`cardNode`). */
     const cards = useRef(new Map());
     /** The next change of places glides (PP-705): one that came from elsewhere, a tidy, an Undo; not a drag let go here. */
@@ -1528,6 +1532,10 @@ function GridPage({ close, place: wanted, focus }) {
             element.toggleAttribute("data-small-labels", cam.zoom < 0.8);
         }
 
+        if (painted.current.thick === "") {
+            thicken();
+        }
+
         if (zoomWords.current !== null) {
             zoomWords.current.textContent = `${Math.round(cam.zoom * 100)}%`;
         }
@@ -1545,6 +1553,24 @@ function GridPage({ close, place: wanted, focus }) {
             }
         }
     };
+    /**
+     * Lines thicker far out, as Kurowire's (`--thick`: 0.85 of the inverse of the zoom, between 1 and 3.4), so they still
+     * show at 15 %: set on their layer alone once the camera rests (a pan or a pinch restyles nothing), and as it changes.
+     */
+    const thicken = () => {
+        const cam = camera.current;
+
+        if (cam === null || linesLayer.current === null) {
+            return;
+        }
+
+        const thick = Math.min(3.4, Math.max(1, 0.85 / cam.zoom)).toFixed(2);
+
+        if (painted.current.thick !== thick) {
+            painted.current.thick = thick;
+            linesLayer.current.style.setProperty("--grid-thick", thick);
+        }
+    };
     const schedule = () => {
         frame.current ||= requestAnimationFrame(paint);
     };
@@ -1557,7 +1583,10 @@ function GridPage({ close, place: wanted, focus }) {
         // letters are drawn again sharp at the zoom it stopped at.
         world.current?.style.setProperty("will-change", "transform");
         clearTimeout(settleTimer.current);
-        settleTimer.current = setTimeout(() => world.current?.style.removeProperty("will-change"), 250);
+        settleTimer.current = setTimeout(() => {
+            world.current?.style.removeProperty("will-change");
+            thicken();
+        }, 250);
 
         if (save) {
             clearTimeout(saveTimer.current);
@@ -2352,7 +2381,8 @@ function GridPage({ close, place: wanted, focus }) {
         }
 
         const line = now.lines.find((each) => each.id === found.id) ?? linesOf(now.cards, [send], serverNow()).find((each) => each.id === found.id);
-        const route = line === undefined ? undefined : routeOf(line, at);
+        // The way it is drawn; a line of a message just sent, not drawn yet, the direct elbow.
+        const route = line === undefined ? undefined : (geometry.current.paths?.get(line.id)?.points ?? elbowOf(line, at));
 
         if (route === undefined) {
             return;
@@ -2498,11 +2528,19 @@ function GridPage({ close, place: wanted, focus }) {
     geometry.current.moods = moods;
 
     const allBoxes = [...shown, ...cellsShown, ...groupsShown].filter((card) => card.spot !== undefined).map((card) => ({ ...boxOf(card.id), mood: card.mood }));
-    // A line with work on it (either end at work, waiting on the other, or calling for you) is lit, and flows. Each turns
-    // where it passes no other card, when it can.
-    const obstacles = [...allBoxes, ...noteBoxes];
+    // A line with work on it (either end at work, waiting on the other, or calling for you) is lit, and flows. Each goes
+    // around the cards, the lines of a side side by side (PP-736); while a card is dragged its lines go straight.
+    router.current ??= new Router(countWork);
+    const paths = router.current.routes(
+        [...allBoxes, ...noteBoxes],
+        model.lines.map((line) => ({ key: line.id, a: line.from, b: line.to })),
+        drag === null ? undefined : new Set([drag.card]),
+    );
+
+    geometry.current.paths = paths;
+
     const lines = model.lines.flatMap((line) => {
-        const route = routeOf(line, boxOf, obstacles.filter((box) => box.id !== line.from && box.id !== line.to));
+        const route = paths.get(line.id);
         // A drawn line has its newest message's words at its middle (PP-702): blue on its way, green answered.
         const label = labelOf(line, routes.messages);
         const live =
@@ -2514,7 +2552,7 @@ function GridPage({ close, place: wanted, focus }) {
 
         return route === undefined
             ? []
-            : [{ ...line, d: pathOf(route), ends: [route[0], route.at(-1)], live, faded, dim, label, mid: line.kind === "route" || line.kind === "note" ? midpointOf(route) : undefined }];
+            : [{ ...line, d: route.path, ring: ringOf(route.points, leadOf(line, model.hub)), live, faded, dim, label, mid: line.kind === "route" || line.kind === "note" ? midpointOf(route.points) : undefined }];
     });
     const bounds = boundsOf(allBoxes);
     // The small map draws every card, with a card's room around them.
@@ -2578,9 +2616,21 @@ function GridPage({ close, place: wanted, focus }) {
             <div class="grid-dots" ref=${dots} aria-hidden="true"></div>
             <div class="grid-world" ref=${world}>
                 ${model.sectors.map((frame) => html`<${SectorFrame} key=${frame.id} frame=${frame} onMenu=${onSectorMenu} />`)}
-                <svg class="grid-lines" aria-hidden="true">
+                <svg class="grid-lines" ref=${linesLayer} aria-hidden="true">
                     ${lines.map((line) => html`<path key=${line.id} data-line=${line.id} class=${`grid-line ${line.kind} ${line.live ? "live" : ""} ${line.faded ? "faded" : ""} ${line.dim ? "dim" : ""}`} d=${line.d} />`)}
-                    ${lines.map((line) => line.ends.map((end, index) => html`<circle key=${`${line.id}-${index}`} class=${`grid-line-end ${line.live ? "live" : ""} ${line.faded ? "faded" : ""} ${line.dim ? "dim" : ""}`} cx=${end.x} cy=${end.y} r="5" />`))}
+                    ${lines.map(
+                        (line) =>
+                            line.ring !== undefined &&
+                            html`<circle
+                                key=${`${line.id}-ring`}
+                                data-ring=${line.id}
+                                class=${`grid-line-end ${line.live ? "live" : ""} ${line.faded ? "faded" : ""} ${line.dim ? "dim" : ""}`}
+                                cx=${line.ring.x}
+                                cy=${line.ring.y}
+                                r="4.5"
+                                style=${`--grid-ring-x: ${line.ring.dx}; --grid-ring-y: ${line.ring.dy}`}
+                            />`,
+                    )}
                     ${guides.map(
                         (guide, index) => html`<line
                             key=${`guide-${index}`}
@@ -3125,11 +3175,39 @@ function askLines(ids, setLines) {
     return GridPage;
 }
 
-/** The route of a line between two cards, at right angles (`elbowBetween`); undefined when one is not placed or they overlap. */
-function routeOf(line, boxOf, others = []) {
+/** The direct elbow of a line between two cards, out of the sides that face each other; undefined when one is not placed or they overlap. */
+function elbowOf(line, boxOf) {
     const [a, b] = [boxOf(line.from), boxOf(line.to)];
 
-    return a === undefined || b === undefined ? undefined : elbowBetween(a, b, others);
+    return a === undefined || b === undefined ? undefined : routed([a, b], [{ key: line.id, a: line.from, b: line.to }]).get(line.id)?.points;
+}
+
+/**
+ * Which end of a line leads (PP-736, Kurowire's ring at the end of who leads): a session, its fork, task session or the
+ * one it started hang off the other end (`to`); a message came from its sender (`from`); a line drawn between two
+ * sessions, or a note's, has none, unless one end is the grid's main card.
+ */
+function leadOf(line, hub) {
+    if (["subagent", "fork", "task", "run", "started"].includes(line.kind)) {
+        return "to";
+    }
+
+    if (line.kind === "send") {
+        return "from";
+    }
+
+    return hub === null || hub === undefined ? undefined : line.to === hub ? "to" : line.from === hub ? "from" : undefined;
+}
+
+/** Where the ring of a line's leading end goes: at its end, beside the card (`dx`, `dy`: the way the line leaves it). */
+function ringOf(points, lead) {
+    if (lead === undefined || points.length < 2) {
+        return undefined;
+    }
+
+    const [at, next] = lead === "from" ? [points[0], points[1]] : [points.at(-1), points.at(-2)];
+
+    return { x: at.x, y: at.y, dx: Math.sign(next.x - at.x), dy: Math.sign(next.y - at.y) };
 }
 
 /** Where a card's dot on `side` is: the middle of that side, where lines leave it (PP-712). */
