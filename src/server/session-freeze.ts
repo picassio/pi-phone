@@ -86,14 +86,15 @@ export class SessionFreeze {
      * messages went.
      */
     async set(user: User, ids: readonly number[], frozen: boolean): Promise<{ changed: number[]; released: number }> {
-        this.#app.requireSteer(user);
+        // The step check (PP-730): the person as they are now, with nothing awaited before the store changes.
+        this.#app.rightNow(user, undefined, "steer");
 
         for (const id of ids) {
             if (!Number.isSafeInteger(id) || this.#app.sessionMeta(id as unknown as ConversationId) === undefined) {
                 throw new Error(`There is no session #${String(id)}.`);
             }
 
-            this.#app.requireSee(user, id as unknown as ConversationId);
+            this.#app.rightNow(user, id as unknown as ConversationId, "steer");
         }
 
         const changed = [...new Set(ids)].filter((id) => (this.#store.frozen[String(id)] !== undefined) !== frozen);

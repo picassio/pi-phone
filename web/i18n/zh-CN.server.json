@@ -1002,5 +1002,9 @@
     "{1} is answering this card now.": "{1} 正在回答此卡片。",
     "This card asks other people: you are not one of them.": "此卡片询问的是其他人：你不在其中。",
     "You answered this card already ({1}).": "你已回答过此卡片（{1}）。",
-    "An answer names the card's step (step): reload the page to see the card as it is now.": "回答须注明卡片的步骤（step）：请重新加载页面查看卡片当前的样子。"
+    "An answer names the card's step (step): reload the page to see the card as it is now.": "回答须注明卡片的步骤（step）：请重新加载页面查看卡片当前的样子。",
+    "You are no longer a member here.": "你已不再是这里的成员。",
+    "{1} can no longer steer here: nothing was changed.": "{1} 已不能在这里引导 Pi：没有任何更改。",
+    "Your access changed meanwhile: nothing was changed.": "你的权限刚刚变更：没有任何更改。",
+    "You can no longer open {1}.": "你已不能再打开 {1}。"
 }

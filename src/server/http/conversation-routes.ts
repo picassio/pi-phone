@@ -5,7 +5,6 @@ import { basename, extname, join, resolve, sep } from "node:path";
 import { pipeline } from "node:stream/promises";
 import type { ConversationId } from "@earendil-works/pi-durable";
 import type { Attachment, SubmitRequest } from "../commands.ts";
-import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { ContextPart } from "../context-policy.ts";
 import type { SubagentPart } from "../subagent-defaults.ts";
 import { stopWatches } from "../extensions/ci-watch.ts";
@@ -365,10 +364,7 @@ export async function conversationRoutes(
         const repo = body.repo;
         const runId = body.runId;
 
-        await app.harness.commit(
-            (tx) => stopWatches(tx, id, (watch) => watch.repo === repo && watch.runId === runId),
-            BACKGROUND_CONTEXT,
-        );
+        await app.commitAs(user, id, "steer", (tx) => stopWatches(tx, id, (watch) => watch.repo === repo && watch.runId === runId));
 
         return json(response, 200, { ok: true });
     }
@@ -402,9 +398,10 @@ export async function conversationRoutes(
         }
 
         const helpers = app.interviewHelpers;
+        const check = app.checkFor(user, id, "steer");
 
         if (body.action === "more") {
-            return json(response, 200, { interview: await helpers.moreOptions(id, body.callId, body.question) });
+            return json(response, 200, { interview: await helpers.moreOptions(id, body.callId, body.question, check) });
         }
 
         if (body.action === "review") {
@@ -412,11 +409,11 @@ export async function conversationRoutes(
         }
 
         if (body.action === "use-review") {
-            return json(response, 200, { interview: await helpers.useReview(id, body.callId, body.question, body.review) });
+            return json(response, 200, { interview: await helpers.useReview(id, body.callId, body.question, body.review, check) });
         }
 
         if (body.action === "ask" && typeof body.option === "string" && typeof body.prompt === "string") {
-            return json(response, 200, { interview: await helpers.ask(id, body.callId, body.question, body.option, body.prompt) });
+            return json(response, 200, { interview: await helpers.ask(id, body.callId, body.question, body.option, body.prompt, check) });
         }
 
         throw new HttpError(400, "action is more, review, use-review, or ask (with option and prompt)");
@@ -875,6 +872,8 @@ export async function conversationRoutes(
         }
 
         await app.conversation(id);
+        // The step check (PP-730): the file is made at once after it, as the body streams in.
+        app.rightNow(user, id, "steer");
         const name = safeName(url.searchParams.get("name") ?? "upload");
         const directory = app.workspace.uploadDirectory(id);
         // Unique, and never written over: pasted images all arrive as image.png, often at once.

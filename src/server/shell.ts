@@ -355,6 +355,9 @@ export class Shell {
                 requests.items[key] = created;
             }
 
+            // Still one who drives here, as the command is stored to run (PP-730).
+            await app.stepCheck(tx, user, id, "drive");
+
             return { taskId: created, made: true };
         }, BACKGROUND_CONTEXT).catch((error: unknown) => {
             if (typed !== undefined) {
@@ -390,6 +393,8 @@ export class Shell {
             return;
         }
 
+        // Pi Durable stops it in a commit of its own: the step check right before it is asked for (PP-730).
+        app.rightNow(user, id, "steer");
         await app.harness.abortTask(task.id, BACKGROUND_CONTEXT);
     }
 

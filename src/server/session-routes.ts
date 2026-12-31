@@ -691,6 +691,7 @@ export class SessionRoutes {
 
     // ─── The store ───
 
+    /** In the store's queue, right before its change (PP-730's step check): the person as they are now. */
     #steers(user: User, ids: readonly number[]): void {
         this.#app.requireSteer(user);
 
@@ -699,7 +700,7 @@ export class SessionRoutes {
                 throw new Error(`There is no session #${id}.`);
             }
 
-            this.#app.requireSee(user, id as unknown as ConversationId);
+            this.#app.rightNow(user, id as unknown as ConversationId, "steer");
         }
     }
 

@@ -1001,5 +1001,9 @@
     "{1} is answering this card now.": "{1} đang trả lời thẻ này.",
     "This card asks other people: you are not one of them.": "Thẻ này hỏi những người khác: bạn không nằm trong số đó.",
     "You answered this card already ({1}).": "Bạn đã trả lời thẻ này rồi ({1}).",
-    "An answer names the card's step (step): reload the page to see the card as it is now.": "Câu trả lời phải nêu bước của thẻ (step): hãy tải lại trang để thấy thẻ như hiện tại."
+    "An answer names the card's step (step): reload the page to see the card as it is now.": "Câu trả lời phải nêu bước của thẻ (step): hãy tải lại trang để thấy thẻ như hiện tại.",
+    "You are no longer a member here.": "Bạn không còn là thành viên ở đây.",
+    "{1} can no longer steer here: nothing was changed.": "{1} không còn điều khiển được ở đây: không có gì được thay đổi.",
+    "Your access changed meanwhile: nothing was changed.": "Quyền của bạn vừa thay đổi: không có gì được thay đổi.",
+    "You can no longer open {1}.": "Bạn không còn mở được {1}."
 }

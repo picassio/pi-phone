@@ -55,6 +55,7 @@ import type { ApprovalTransition, PendingApprovalsApi, ResolvedApproval } from "
 import { HttpError } from "./errors.ts";
 import type { TurnAnnotator } from "./turn-notes.ts";
 import type { InboxApi } from "./inbox.ts";
+import type { StepCheck } from "./step-check.ts";
 
 export type { CommandEnvProvider, CommandRun, HiddenValue } from "./hidden.ts";
 
@@ -855,8 +856,11 @@ export interface ProcessesHost {
     list(source: SessionSource, all: boolean): Promise<{ processes: LeftProcessView[]; problems: string[] }>;
     /** The tree `key`, when the person may steer its session; an error says why not. */
     find(source: SessionSource, key: string): LeftProcessView;
-    /** Stop it: SIGTERM, then SIGKILL to what is still there. */
-    stop(key: string): Promise<{ stopped: boolean; left: number }>;
+    /**
+     * Stop it: SIGTERM, then SIGKILL to what is still there. Its step check (PP-730) is `find`'s again, right before: the
+     * card that may come between takes a while.
+     */
+    stop(source: SessionSource, key: string): Promise<{ stopped: boolean; left: number }>;
 }
 
 /** What the Documents extension hands drop-ins (`host.documents.provide`): its scopes, and one call on a scope. */
@@ -1137,6 +1141,17 @@ export interface PocketHost {
     signOutEverywhere(userId: string): void;
     /** Whether a person may see a session, as the app decides it for them (`canSee`). */
     canSee(userId: string, conversationId: ConversationId): boolean;
+    /**
+     * The step check of a tool's write (PP-730), for a writer that takes one (`schedules.add`, `pause`, `cancel`): last in
+     * its commit, it refuses the write once the person the run works for can no longer steer there, or the call stopped.
+     */
+    runCheck(conversationId: ConversationId, context: { readonly abortSignal?: AbortSignal | undefined }): StepCheck;
+    /**
+     * A drop-in's step check (PP-730) right before a write of its own (`host.data.set`) that comes after a wait: throws a
+     * 403 once the person `source` means (`{ person }`, or the one a session works for) may no longer use a part of the
+     * module open to `access`, as `web.route`'s `access` decided before the wait.
+     */
+    stepCheck(source: SessionSource, access: WebAccess): void;
     /**
      * Ask the person Pi works for on a card in the session, as an approval asks: their answer, with the values they
      * typed, goes to the extension, never to Pi or into the transcript. Do not keep the values in a memo or a document.

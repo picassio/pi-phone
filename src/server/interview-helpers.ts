@@ -15,6 +15,7 @@ import type { PocketApp } from "./app.ts";
 import { HttpError } from "./errors.ts";
 import { type Interview, interviewEndedText, InterviewsDoc, type OptionValue, type Question } from "./interviews.ts";
 import { askSessionModel } from "./side-model.ts";
+import type { StepCheck } from "./step-check.ts";
 
 const context = BACKGROUND_CONTEXT;
 const MAX_NEW_OPTIONS = 3;
@@ -86,8 +87,11 @@ export class InterviewHelpers {
         return { interview, question };
     }
 
-    /** Change the waiting interview, and give it back as it is now. */
-    #change(id: ConversationId, callId: string, change: (item: Interview) => void): Promise<Interview> {
+    /**
+     * Change the waiting interview, and give it back as it is now. `check`: the right of whoever asked for it, last in the
+     * commit (PP-730): the model's answer takes a while, and access may go meanwhile.
+     */
+    #change(id: ConversationId, callId: string, check: StepCheck, change: (item: Interview) => void): Promise<Interview> {
         return this.#app.harness.commit(async (tx) => {
             const item = (await tx.doc(InterviewsDoc, id)).items[callId];
 
@@ -100,13 +104,14 @@ export class InterviewHelpers {
             }
 
             change(item);
+            await check(tx);
 
             return JSON.parse(JSON.stringify(item)) as Interview;
         }, context);
     }
 
     /** Up to three new options, added to the question: the interview as it is now. */
-    async moreOptions(id: ConversationId, callId: string, questionId: string): Promise<Interview> {
+    async moreOptions(id: ConversationId, callId: string, questionId: string, check: StepCheck): Promise<Interview> {
         const { interview, question } = await this.#find(id, callId, questionId);
         const have = (question.options ?? []).map(labelOf);
 
@@ -138,7 +143,7 @@ export class InterviewHelpers {
             throw new HttpError(502, "The model had no new options.");
         }
 
-        return this.#change(id, callId, (item) => {
+        return this.#change(id, callId, check, (item) => {
             const target = item.questions.questions.find((each) => each.id === questionId)!;
 
             target.options = [...(target.options ?? []), ...fresh];
@@ -175,7 +180,7 @@ export class InterviewHelpers {
      * Use a review: the question's words and options become the proposal's. Choices for options that are gone are
      * dropped from the draft; the others, and notes on them, stay. Rich options' content goes with them, by position.
      */
-    async useReview(id: ConversationId, callId: string, questionId: string, review: unknown): Promise<Interview> {
+    async useReview(id: ConversationId, callId: string, questionId: string, review: unknown, check: StepCheck): Promise<Interview> {
         const proposal = review as Partial<Review> | null;
 
         if (
@@ -191,7 +196,7 @@ export class InterviewHelpers {
             throw new HttpError(400, "A review is a question with at least two options");
         }
 
-        return this.#change(id, callId, (item) => {
+        return this.#change(id, callId, check, (item) => {
             const target = item.questions.questions.find((each) => each.id === questionId);
 
             if (target === undefined || (target.type !== "single" && target.type !== "multi")) {
@@ -248,7 +253,7 @@ export class InterviewHelpers {
     }
 
     /** Ask about one option: the model's answer joins the option's thread, kept with the interview. */
-    async ask(id: ConversationId, callId: string, questionId: string, option: string, prompt: string): Promise<Interview> {
+    async ask(id: ConversationId, callId: string, questionId: string, option: string, prompt: string, check: StepCheck): Promise<Interview> {
         const { interview, question } = await this.#find(id, callId, questionId);
         const asked = prompt.trim().slice(0, MAX_ASK_CHARS);
 
@@ -282,7 +287,7 @@ export class InterviewHelpers {
             throw new HttpError(502, "The model gave no answer. Try again.");
         }
 
-        return this.#change(id, callId, (item) => {
+        return this.#change(id, callId, check, (item) => {
             item.asked ??= {};
             item.asked[key] = [...(item.asked[key] ?? []), { q: asked, a: reply.text, at: Date.now() }].slice(-MAX_THREAD);
         });

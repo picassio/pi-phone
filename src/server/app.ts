@@ -54,8 +54,13 @@ import {
     type Skill,
 } from "@earendil-works/pi-coding-agent";
 import {
+    type AgentChange,
     AgentDoc,
     type AgentState,
+    configure,
+    ResetEntry,
+    type Submission,
+    type SubmissionDraft,
     type CommitPublication,
     type Conversation,
     type ConversationId,
@@ -75,6 +80,7 @@ import {
     type Storage,
     type SubmissionId,
     ToolTask,
+    type Tx,
     UsageDoc,
     type UsageState,
 } from "@earendil-works/pi-durable";
@@ -126,8 +132,11 @@ import {
     SubagentsDoc,
     subagentNameOf,
     ReviewLoopDoc,
+    type Turns,
     TurnsDoc,
 } from "./docs.ts";
+import type { Right, StepCheck } from "./step-check.ts";
+import { stopped } from "./stopped.ts";
 import { describe, HttpError } from "./errors.ts";
 import { HOOK_IDS, HOOKS, type HooksView, isHookId } from "./hooks.ts";
 import { ExtensionCommands } from "./extension-commands.ts";
@@ -2364,6 +2373,15 @@ export class PocketApp {
 
                 return user !== undefined && this.canSee(user, conversationId);
             },
+            runCheck: (conversationId, callContext) => this.runCheck(conversationId, callContext),
+            stepCheck: (source, access) => {
+                const person = typeof source === "object" ? source.person : this.attribution.requesterOf(source as ConversationId);
+                const now = person === undefined ? undefined : this.config.userById(person);
+
+                if (now === undefined || !mayUse(now, access) || (typeof source !== "object" && !this.canSteer(now.id, source as ConversationId))) {
+                    throw new HttpError(403, "Your access changed meanwhile: nothing was changed.");
+                }
+            },
             ask: (request, askContext) => ask(this.approvals, (asked, at) => askedAt(this.harness, asked, at), request, askContext),
             dropIns: {
                 replaces: (pkg) => this.dropInReplaces(pkg),
@@ -3835,7 +3853,7 @@ export class PocketApp {
 
         const root = this.rootOf(id);
 
-        await this.harness.commit(async (tx) => {
+        await this.commitAs(user, id, "drive", async (tx) => {
             const meta = (await tx.doc(SessionsDoc)).items[String(root)];
 
             if (meta === undefined) {
@@ -3847,7 +3865,7 @@ export class PocketApp {
             } else {
                 meta.voiceMode = mode;
             }
-        }, context);
+        });
 
         // A call going on there now follows.
         await this.voiceBridge.modeChanged(Number(root), this.voiceModeOf(root));
@@ -4821,12 +4839,21 @@ export class PocketApp {
         }
     }
 
-    /** While take turns is on, only the driver sends to Pi or changes its settings. */
+    /**
+     * While take turns is on, only the driver sends to Pi or changes its settings. With the person and their access as
+     * they are once the session's turns are read (PP-730): called right before a write outside the store, it is that
+     * write's step check.
+     */
     async requireDriver(id: ConversationId, user: User): Promise<void> {
         this.requireSteer(user);
         const turns = await this.harness.snapshot(TurnsDoc, this.rootOf(id), context);
 
-        if (turns?.on !== true || turns.driver === user.id) {
+        this.rightNow(user, id, "drive", turns ?? { on: false, asks: [] });
+    }
+
+    /** The wheel: while take turns is on, only its driver may. */
+    #requireWheel(turns: Turns, user: User): void {
+        if (!turns.on || turns.driver === user.id) {
             return;
         }
 
@@ -4838,6 +4865,126 @@ export class PocketApp {
                 ? "Take turns is on: take the wheel first."
                 : `${driver.name} is driving. Ask to drive first.`,
         );
+    }
+
+    /**
+     * Step check (PP-730, after Chord's design §6 "Step checks"): a right and the write it permits are one decision. A
+     * route checks first (`requireSee`, `requireSteer`, `requireDriver`) to answer at once; the commit that writes checks
+     * again, last, after its own reads, with the person as they are now. Access taken away in between (a guest's
+     * session, steering, the wheel, starting sessions) refuses the write as the first check would have, and nothing of
+     * the commit is written. An access change that comes after it finds the write done (`#cancelRevoked`).
+     */
+    async stepCheck(tx: Tx, user: User, id: ConversationId | undefined, right: Right): Promise<void> {
+        const turns = right === "drive" ? ((await tx.doc(TurnsDoc, this.rootOf(this.#rightOf(id, right)))) as Turns) : undefined;
+
+        this.rightNow(user, id, right, turns);
+    }
+
+    /**
+     * The step check of a tool's write (PP-730): the person the run works for may still steer there, last in the write's
+     * commit, and a stopped call writes nothing (PP-649, `stopped`). A run nobody asked for (a schedule's own) has no person
+     * to check.
+     */
+    runCheck(id: ConversationId, call: { readonly abortSignal?: AbortSignal | undefined }): StepCheck {
+        return async () => {
+            stopped(call);
+            const by = this.attribution.requesterOf(id);
+
+            if (by !== undefined && !this.canSteer(by, id)) {
+                throw new HttpError(403, `${this.config.userById(by)?.name ?? "The person Pi works for"} can no longer steer here: nothing was changed.`);
+            }
+        };
+    }
+
+    /** `stepCheck` as a commit's check, for a writer that takes one (`Schedules.add`, `Goals.set`, …). */
+    checkFor(user: User, id: ConversationId | undefined, right: Right): StepCheck {
+        return (tx) => this.stepCheck(tx, user, id, right);
+    }
+
+    /** A commit whose writes need `right`: `change`, then its step check, in the one commit. */
+    commitAs<T>(user: User, id: ConversationId | undefined, right: Right, change: (tx: Tx) => T | Promise<T>): Promise<T> {
+        return this.harness.commit(async (tx) => {
+            const result = await change(tx);
+
+            await this.stepCheck(tx, user, id, right);
+
+            return result;
+        }, context);
+    }
+
+    /** `Conversation.configure` of `target` (by default the session checked) with the step check, in one commit. */
+    configureAs(user: User, id: ConversationId, right: Right, change: AgentChange, target: ConversationId = id): Promise<void> {
+        return this.commitAs(user, id, right, (tx) => configure(tx, target, change));
+    }
+
+    /** `Conversation.submit` with the step check: the admission and the check in one commit. Its submission. */
+    async submitAs(user: User, id: ConversationId, right: Right, draft: SubmissionDraft): Promise<Submission> {
+        const conversation = await this.conversation(id);
+        const admitted = await this.commitAs(user, id, right, (tx) => conversation.admit(tx, draft));
+        const submission = await this.harness.submission(admitted, context);
+
+        if (submission === undefined) {
+            throw new Error(`Submission ${String(admitted)} of ${String(id)} is not there after its commit`);
+        }
+
+        return submission;
+    }
+
+    /**
+     * `Conversation.reset` with the step check: Pi Durable's write of a `pi.reset` entry that starts a new context, with
+     * the handoff as its user message, admitted in the commit that checks.
+     */
+    async resetAs(user: User, id: ConversationId, right: Right, handoff: string | undefined): Promise<void> {
+        const model = handoff === undefined ? {} : { model: [{ role: "user" as const, content: handoff, timestamp: this.now() }] };
+
+        await this.submitAs(user, id, right, { type: "write", entry: { kind: ResetEntry.kind, head: "self", ...model } });
+    }
+
+    /**
+     * The step check of a write outside the store (a file, a process, an answer to a card, what the app keeps in
+     * memory): called right before it, with nothing awaited between. `turns`, for `drive`: the session's, as just read.
+     */
+    rightNow(user: User, id: ConversationId | undefined, right: Right, turns?: Turns): void {
+        const now = this.config.userById(user.id);
+
+        if (now === undefined) {
+            throw new HttpError(403, "You are no longer a member here.");
+        }
+
+        if (id !== undefined) {
+            this.requireSee(now, id);
+        }
+
+        if (right === "see") {
+            this.#rightOf(id, right);
+
+            return;
+        }
+
+        this.requireSteer(now);
+
+        if (right === "start" && now.sessions !== undefined) {
+            throw new HttpError(403, "You were invited to one session and cannot start new ones.");
+        }
+
+        if (right === "drive") {
+            this.#rightOf(id, right);
+
+            if (turns === undefined) {
+                throw new Error("A drive check needs the session's take turns");
+            }
+
+            this.#requireWheel(turns, now);
+        }
+    }
+
+    /** The session a right of one session is checked in: `see` and `drive` name it. */
+    #rightOf(id: ConversationId | undefined, right: Right): ConversationId {
+        if (id === undefined) {
+            throw new Error(`A ${right} check names its session`);
+        }
+
+        return id;
     }
 
     #noteChat(id: ConversationId, messages: readonly ChatMessage[] | undefined): boolean {
@@ -4920,7 +5067,7 @@ export class PocketApp {
         this.requireSee(user, id);
         this.requireSteer(user);
 
-        return this.subagentRetire.retire(id, 0);
+        return this.subagentRetire.retire(id, 0, this.checkFor(user, id, "steer"));
     }
 
     /** The owner chooses how many days a subagent stays idle before it is retired (PP-515); 0: never. */
@@ -5097,6 +5244,22 @@ export class PocketApp {
         for (const name of feeds ?? []) {
             if (!isFeed(name)) {
                 throw new HttpError(400, `Not a feed: ${JSON.stringify(name).slice(0, 40)} (sessions or running).`);
+            }
+        }
+
+        // The step check (PP-730), with nothing awaited before the references are held: the person as they are now may
+        // still open each module's page (its browser part's access), as the body came in after the route's check.
+        const now = this.config.userById(user.id);
+
+        if (now === undefined) {
+            throw new HttpError(403, "You are no longer a member here.");
+        }
+
+        for (const ref of refs) {
+            const access = this.webs.pageAccess(ref.slice(PAGE_PREFIX.length).split(":")[0]!);
+
+            if (access !== undefined && !mayUse(now, access)) {
+                throw new HttpError(403, `You can no longer open ${ref}.`);
             }
         }
 
@@ -8446,7 +8609,7 @@ export class PocketApp {
             throw new HttpError(413, "This answer's state is too large to keep");
         }
 
-        await this.harness.commit(async (tx) => {
+        await this.commitAs(user, id, "steer", async (tx) => {
             const doc = await tx.doc(OpenUiStateDoc, id);
 
             doc.items[key] = { state: JSON.parse(JSON.stringify(state)) as { [key: string]: JsonValue }, at: Date.now() };
@@ -8457,7 +8620,7 @@ export class PocketApp {
                     delete doc.items[old];
                 }
             }
-        }, context);
+        });
     }
 
     /** An interview Pi asked in a conversation, by its call: questions, the draft so far, and how it ended. */
@@ -8530,7 +8693,7 @@ export class PocketApp {
 
         const draft = body.draft === undefined ? undefined : await this.#placeInterviewPhotos(id, callId, body.draft);
 
-        const saved = await this.harness.commit(async (tx) => {
+        const saved = await this.commitAs(user, id, "steer", async (tx) => {
             const item = (await tx.doc(InterviewsDoc, id)).items[callId];
 
             if (item === undefined) {
@@ -8560,7 +8723,7 @@ export class PocketApp {
             }
 
             return JSON.parse(JSON.stringify(item)) as Interview;
-        }, context);
+        });
 
         if (action !== "save") {
             const waiting = this.approvals
@@ -8786,6 +8949,8 @@ export class PocketApp {
             throw new HttpError(403, refused);
         }
 
+        // The step check (PP-730): the person as they are now, with nothing awaited before the answer.
+        this.rightNow(user, request.conversationId, "steer");
         const decided = this.approvals.settle(
             id,
             flow.step,
@@ -9130,11 +9295,22 @@ export class PocketApp {
 
         // The runs first, at once (PP-649, from pi-pocket 0.34.0 #580): a call whose hooks let it through while this
         // looked for queued messages would start for someone who may no longer steer.
-        const stops = this.busyConversations()
-            .filter((id) => this.attribution.requesterOf(id) === userId && !this.canSteer(userId, id))
-            .map((id) => this.commands.stopFor(id, `${name} can no longer steer here`));
+        const revoked = (id: ConversationId) => this.attribution.requesterOf(id) === userId && !this.canSteer(userId, id);
+        const stopping = new Set(this.busyConversations().filter(revoked));
+        const stops = [...stopping].map((id) => this.commands.stopFor(id, `${name} can no longer steer here`));
         const queued: { id: SubmissionId; conversationId: ConversationId }[] = [];
         let cursor: Cursor | undefined;
+
+        // A commit whose step check passed just before the change (PP-730) may not be published yet: an empty commit
+        // after it is delivered once it is, so what it admitted is found below, and a run it started is stopped too.
+        await this.harness.commit(() => undefined, context);
+
+        for (const id of this.busyConversations()) {
+            if (!stopping.has(id) && revoked(id)) {
+                stopping.add(id);
+                stops.push(this.commands.stopFor(id, `${name} can no longer steer here`));
+            }
+        }
 
         do {
             const page = await storage.scanSubmissions({ status: "queued" }, 256, cursor, context);
@@ -9517,7 +9693,7 @@ export class PocketApp {
             throw new HttpError(400, "A comment needs a file, a side (new, old, or file), a line for a line's comment, and words.");
         }
 
-        return this.harness.commit(async (tx) => {
+        return this.commitAs(user, id, "steer", async (tx) => {
             const state = await tx.doc(ReviewLoopDoc, id);
 
             if (added !== undefined) {
@@ -9537,7 +9713,7 @@ export class PocketApp {
             }
 
             return state.comments.map((each) => ({ ...each }));
-        }, context);
+        });
     }
 
     /**
@@ -9550,7 +9726,7 @@ export class PocketApp {
 
         const sha = await makeCheckpoint((command) => this.runIn(this.cwdOf(id), command, 60));
         const checkpoint = { sha, at: Date.now() };
-        const text = await this.harness.commit(async (tx) => {
+        const text = await this.commitAs(user, id, "steer", async (tx) => {
             const state = await tx.doc(ReviewLoopDoc, id);
             const feedback = composeFeedback(state.comments);
 
@@ -9558,7 +9734,7 @@ export class PocketApp {
             state.checkpoint = checkpoint;
 
             return feedback;
-        }, context);
+        });
 
         return { text, checkpoint };
     }
@@ -10727,7 +10903,7 @@ export class PocketApp {
         const at = checkCompactAt(value, true);
         const root = this.rootOf(id);
 
-        await this.harness.commit(async (tx) => {
+        await this.commitAs(user, id, "drive", async (tx) => {
             const meta = (await tx.doc(SessionsDoc)).items[String(root)];
 
             if (meta === undefined) {
@@ -10739,7 +10915,7 @@ export class PocketApp {
             } else {
                 meta.compactAt = at;
             }
-        }, context);
+        });
     }
 
     /**

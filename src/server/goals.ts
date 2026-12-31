@@ -9,6 +9,7 @@ import type { ConversationId, TaskId } from "@earendil-works/pi-durable";
 import type { PocketApp } from "./app.ts";
 import { type Goal, type GoalCheck, GoalDoc } from "./docs.ts";
 import { HttpError } from "./errors.ts";
+import type { StepCheck } from "./step-check.ts";
 
 const context = BACKGROUND_CONTEXT;
 
@@ -40,9 +41,10 @@ export class Goals {
 
     /**
      * Set a goal. With Lancet Guard on, it must allow the command outright: the check runs after every answer without
-     * asking anyone, so it may not be a command the guard would have asked about or blocked.
+     * asking anyone, so it may not be a command the guard would have asked about or blocked. `right`: the setter's right,
+     * last in its commit (PP-730).
      */
-    async set(id: ConversationId, by: string, command: string): Promise<Goal> {
+    async set(id: ConversationId, by: string, command: string, right: StepCheck): Promise<Goal> {
         const app = this.#app;
         const check = command.trim();
 
@@ -69,13 +71,14 @@ export class Goals {
 
         await app.harness.commit(async (tx) => {
             (await tx.doc(GoalDoc, id)).goal = goal;
+            await right(tx);
         }, context);
 
         return goal;
     }
 
-    /** Drop the goal; true when there was one. */
-    async clear(id: ConversationId): Promise<boolean> {
+    /** Drop the goal; true when there was one. `check`: the right it needs, last in its commit (PP-730). */
+    async clear(id: ConversationId, check: StepCheck): Promise<boolean> {
         return this.#app.harness.commit(async (tx) => {
             const doc = await tx.doc(GoalDoc, id);
 
@@ -84,6 +87,7 @@ export class Goals {
             }
 
             delete doc.goal;
+            await check(tx);
 
             return true;
         }, context);

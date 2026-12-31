@@ -10,6 +10,7 @@ import { ScheduleDoc, SubagentsDoc, subagentNameOf } from "./docs.ts";
 import { PHONE } from "./background.ts";
 import { HttpError } from "./errors.ts";
 import type { JobsHost, LeftProcessView, ProcessesHost } from "./host.ts";
+import type { SessionSource } from "./session-feed.ts";
 import { COMMAND_TASK } from "./extension-commands.ts";
 import { type JobRecord, type JobView, jobView, shownJobs } from "./jobs.ts";
 import { projectEntry } from "./projection.ts";
@@ -446,6 +447,19 @@ export async function stopLeftProcess(app: PocketApp, user: User, id: Conversati
 /** What sessions' commands left running, for Pi's tool (`host.processes`, PP-704), as the person Pi works for may see it. */
 export function processesHost(app: PocketApp): ProcessesHost {
     const titleOf = (session: number): string => app.sessionCatalogue()[String(session)]?.title ?? "New session";
+    // The tree `key`, when the person Pi works for may steer its session, as they are now.
+    const steerable = (source: SessionSource, key: string) => {
+        const person = app.sessionFeed.person(source);
+        const found = app.background.find(key);
+
+        if (found === undefined || !app.canSee(person, found.session as unknown as ConversationId)) {
+            throw new Error(`Nothing left running has the id ${key}: it may have ended. List them again.`);
+        }
+
+        app.rightNow(person, found.session as unknown as ConversationId, "steer");
+
+        return found;
+    };
     const view = (session: number, each: BoardProcess): LeftProcessView => ({ ...each, session, title: titleOf(session) });
 
     return {
@@ -469,14 +483,7 @@ export function processesHost(app: PocketApp): ProcessesHost {
             };
         },
         find(source, key) {
-            const person = app.sessionFeed.person(source);
-            const found = app.background.find(key);
-
-            if (found === undefined || !app.canSee(person, found.session as unknown as ConversationId)) {
-                throw new Error(`Nothing left running has the id ${key}: it may have ended. List them again.`);
-            }
-
-            app.requireSteer(person);
+            const found = steerable(source, key);
 
             return {
                 key: found.key,
@@ -490,7 +497,7 @@ export function processesHost(app: PocketApp): ProcessesHost {
                 ports: found.ports,
             };
         },
-        stop: (key) => app.background.stop(key),
+        stop: (source, key) => app.background.stop(steerable(source, key).key),
     };
 }
 

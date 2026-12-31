@@ -91,6 +91,8 @@ export class TurnNotes {
         context: Context,
         /** In the admission's commit, before it writes: throws to hold the message back (a Stop under way, PP-646). */
         gate: (tx: Tx) => Promise<void> = async () => {},
+        /** Last in the admission's commit: throws to refuse it (the sender's right to send, PP-730's step check). */
+        check: (tx: Tx) => Promise<void> = async () => {},
     ): Promise<SubmissionId | undefined> {
         if (this.#annotators.length === 0) {
             return undefined;
@@ -144,6 +146,8 @@ export class TurnNotes {
                     });
                 }
             }
+
+            await check(tx);
 
             return submissionId;
         }, context);

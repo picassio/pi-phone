@@ -878,6 +878,11 @@ export class ExtensionWebs {
         }
     }
 
+    /** Who a module's pages are for (its browser part's access); undefined for a module with none, an app page's. */
+    pageAccess(module: string): WebAccess | undefined {
+        return this.#parts.get(module)?.client?.access;
+    }
+
     /** What a module's web part has, for the Extensions sheet. */
     describe(
         file: string,

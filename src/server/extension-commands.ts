@@ -447,6 +447,8 @@ export class ExtensionCommands {
                 }
 
                 requests.items[requestId] = Number(created);
+                // Still one who may run it, as its task is made (PP-730): a global one is the owner's.
+                await app.stepCheck(tx, user, id, command.scope === "global" ? "see" : "drive");
                 made = true;
 
                 return created;
@@ -478,6 +480,8 @@ export class ExtensionCommands {
         }
 
         if (task.state.status !== "terminal") {
+            // Pi Durable stops it in a commit of its own: the step check right before it is asked for (PP-730).
+            app.rightNow(user, id, "steer");
             await app.harness.abortTask(task.id, context);
         }
     }

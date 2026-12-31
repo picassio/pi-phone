@@ -102,13 +102,13 @@ export default function createSchedules(host: PocketHost) {
                     }
 
                     stopped(context);
-                    const { schedule: item } = await host.schedules.pause(api.conversationId, args.id, false, { id: "pi" });
+                    const { schedule: item } = await host.schedules.pause(api.conversationId, args.id, false, { id: "pi" }, host.runCheck(api.conversationId, context));
 
                     return reply(`Resumed, ${answer.by} allowed it: ${line(item)}`);
                 }
 
                 stopped(context);
-                const { schedule: item, changed } = await host.schedules.pause(api.conversationId, args.id, paused, { id: "pi" });
+                const { schedule: item, changed } = await host.schedules.pause(api.conversationId, args.id, paused, { id: "pi" }, host.runCheck(api.conversationId, context));
 
                 return reply(`${changed ? (paused ? "Paused" : "Resumed") : paused ? "Already paused:" : "Not paused:"} ${line(item)}`);
             }
@@ -129,7 +129,7 @@ export default function createSchedules(host: PocketHost) {
                 stopped(context);
 
                 return reply(
-                    (await host.schedules.cancel(api.conversationId, args.id))
+                    (await host.schedules.cancel(api.conversationId, args.id, host.runCheck(api.conversationId, context)))
                         ? `Cancelled ${args.id}.`
                         : `There is no schedule ${args.id}.`,
                 );
@@ -149,7 +149,7 @@ export default function createSchedules(host: PocketHost) {
                 ...(args.compact_before === true ? { compactBefore: true } : {}),
             };
             stopped(context);
-            const added = await host.schedules.add(api.conversationId, request);
+            const added = await host.schedules.add(api.conversationId, request, host.runCheck(api.conversationId, context));
 
             return reply(`Scheduled ${line(added)}`);
         },

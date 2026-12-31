@@ -46,7 +46,7 @@ export class FolderFavorites {
 
         const path = normalize(request.path).replace(/\/$/, "") || "/";
 
-        await app.harness.commit(async (tx) => {
+        await app.commitAs(user, undefined, "start", async (tx) => {
             const doc = await tx.doc(FolderFavoritesDoc);
             const folders = [...(doc.users[user.id] ?? [])];
 
@@ -64,7 +64,7 @@ export class FolderFavorites {
             } else {
                 doc.users[user.id] = folders.filter((folder) => folder !== path);
             }
-        }, BACKGROUND_CONTEXT);
+        });
     }
 
     /** Only committed lists reach browsers, and only the list belonging to the signed-in person. */

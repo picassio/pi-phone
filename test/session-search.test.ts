@@ -13,6 +13,7 @@ import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi
 import type { ConversationId } from "@earendil-works/pi-durable";
 import { SessionsDoc, SubagentsDoc } from "../src/server/docs.ts";
 import { ftsQuery, indexPace, SEARCH_FILE, SEARCH_FOLDER, termsOf } from "../src/server/session-index.ts";
+import { UPKEEP } from "../src/server/step-check.ts";
 
 // The build starts at once and pauses little: the tests wait for it, not for a minute.
 indexPace.startMs = 0;
@@ -101,7 +102,7 @@ test("search finds a word in an old archived session and in a retired subagent, 
     await tell(parent, "spawn counter Count the quokkas on Rottnest.");
     await settled(parent);
     retiredId = Number((await app.harness.snapshot(SubagentsDoc, parent, context))!.agents.counter!.conversationId);
-    assert.deepEqual((await app.subagentRetire.retire(parent, 0)).map((each) => each.name), ["counter"]);
+    assert.deepEqual((await app.subagentRetire.retire(parent, 0, UPKEEP)).map((each) => each.name), ["counter"]);
 
     await search().indexer.drain();
 

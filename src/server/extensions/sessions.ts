@@ -475,7 +475,7 @@ export default function createSessions(host: PocketHost) {
             }
 
             stopped(context);
-            const result = await host.processes.stop(found.key);
+            const result = await host.processes.stop(api.conversationId, found.key);
 
             return reply(result.stopped ? `Stopped ${found.command}.` : `${result.left} of its processes are still there after SIGTERM and SIGKILL.`);
         },

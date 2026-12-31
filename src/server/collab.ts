@@ -117,7 +117,7 @@ export class Collab {
         const mentions = this.#mentions(text, user.id);
         const messageId = `${user.id.slice(0, 8)}-${clientKey(request.requestId)}`;
         let created = false;
-        const message = await app.harness.commit(async (tx) => {
+        const message = await app.commitAs(user, id, "see", async (tx) => {
             const doc = await tx.doc(ChatDoc, id);
             const existing = doc.messages.find((each) => each.id === messageId);
 
@@ -144,7 +144,7 @@ export class Collab {
             created = true;
 
             return fresh;
-        }, context);
+        });
 
         this.setTyping(id, user, null);
 
@@ -265,7 +265,7 @@ export class Collab {
             throw new HttpError(404, "No such message");
         }
 
-        await app.harness.commit(async (tx) => {
+        await app.commitAs(user, id, "see", async (tx) => {
             const doc = await tx.doc(ReactionsDoc, id);
             const key = String(entryId);
 
@@ -296,7 +296,7 @@ export class Collab {
             if (Object.keys(byEmoji).length === 0) {
                 delete doc.entries[key];
             }
-        }, context);
+        });
     }
 
     /** Pin a transcript entry or a chat message, or unpin it when it is pinned already. */
@@ -357,7 +357,7 @@ export class Collab {
             throw new HttpError(400, "entryId or chatId is required");
         }
 
-        const pinned = await app.harness.commit(async (tx) => {
+        const pinned = await app.commitAs(user, id, "see", async (tx) => {
             const doc = await tx.doc(PinsDoc, id);
             const at = doc.items.findIndex((each) => each.id === pin.id);
 
@@ -374,7 +374,7 @@ export class Collab {
             }
 
             return true;
-        }, context);
+        });
 
         if (pinned) {
             await this.activity(id, user, `pinned “${snippet(pin.text, 60)}”`, false);
@@ -394,7 +394,7 @@ export class Collab {
         }
 
         await app.conversation(id);
-        const saved = await app.harness.commit(async (tx) => {
+        const saved = await app.commitAs(user, id, "see", async (tx) => {
             const doc = await tx.doc(NotesDoc, id);
 
             if (doc.rev !== rev) {
@@ -412,7 +412,7 @@ export class Collab {
             doc.at = Date.now();
 
             return { text: doc.text, rev: doc.rev, by: doc.by, at: doc.at };
-        }, context);
+        });
 
         await this.activity(id, user, "updated the notes", false);
 
@@ -437,7 +437,7 @@ export class Collab {
         let line: string | undefined;
 
         try {
-            await app.harness.commit(async (tx) => {
+            await app.commitAs(user, id, "steer", async (tx) => {
                 const doc = await tx.doc(TurnsDoc, root);
                 const isDriver = doc.driver === user.id;
 
@@ -536,7 +536,7 @@ export class Collab {
                 } else {
                     throw new HttpError(400, "Unknown take turns action");
                 }
-            }, context);
+            });
         } finally {
             // Opened only to see who is here (the request came from a subagent's view): close it again like any other.
             app.releaseRoom(room);

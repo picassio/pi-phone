@@ -63,7 +63,7 @@ export class SessionGroups {
         const sessions = request.sessions === undefined ? [] : this.#sessions(request.sessions);
         let touched: SessionGroup | undefined;
 
-        const mine = await app.harness.commit(async (tx) => {
+        const mine = await app.commitAs(user, undefined, "start", async (tx) => {
             const doc = await tx.doc(SessionGroupsDoc);
             const was = doc.users[user.id] ?? empty();
             // Groups made before `usedAt` count as used long ago.
@@ -168,7 +168,7 @@ export class SessionGroups {
             doc.users[user.id] = { groups, members };
 
             return { groups, members };
-        }, BACKGROUND_CONTEXT);
+        });
 
         return { ...view(mine), ...(touched === undefined ? {} : { group: touched }) };
     }

@@ -86,8 +86,9 @@ type Host = {
     };
     processes: {
         list(source: Source, all: boolean): Promise<{ processes: { key: string; session: number; title: string; command: string; ports: number[]; machine?: string }[]; problems: string[] }>;
-        stop(key: string): Promise<{ stopped: boolean; left: number }>;
+        stop(source: Source, key: string): Promise<{ stopped: boolean; left: number }>;
     };
+    stepCheck(source: Source, access: "owner" | "steer" | "view"): void;
     approvals: {
         request(
             request: { id: string; conversationId: unknown; taskId: unknown; callId: string; tool: string; subject: string; reason: string; createdAt: number },
@@ -1171,7 +1172,9 @@ export default function createGrid(host: Host, web: Web) {
 
         return entries.filter((entry) => entry.kind === "session" && entry.state !== "archived" && members.has(entry.id));
     };
+    // Kept after a worktree was made or sessions moved (PP-730's step check): only for one who may still steer here.
     const saveSectors = (person: string, sectors: Sectors) => {
+        host.stepCheck({ person }, "steer");
         host.data.set(person, SECTORS, sectors);
         web.send("sectors", sectors.items, { to: person });
     };
@@ -1604,7 +1607,7 @@ export default function createGrid(host: Host, web: Web) {
                     await host.sessions.withdraw({ person }, item.message);
                     withdrawn += 1;
                 } else if (item.kind === "process" && processes && item.key !== undefined) {
-                    ended += (await host.processes.stop(item.key)).stopped ? 1 : 0;
+                    ended += (await host.processes.stop({ person }, item.key)).stopped ? 1 : 0;
                 }
             } catch (error) {
                 host.notice("warning", `The Grid's Kill could not end all of it: ${error instanceof Error ? error.message : String(error)}`);
@@ -2075,6 +2078,8 @@ export default function createGrid(host: Host, web: Web) {
                 return reply(`Every card already stands so on ${where}: nothing moved.`);
             }
 
+            // The step check (PP-730), with nothing awaited before the cards move: the person Pi works for still steers.
+            host.stepCheck(session, "steer");
             const { item } = arrangeFor(person, session, [{ place: where, put: moved }], {
                 kind: args.as === "tidy" ? "tidy" : "line-up",
                 count: moved.length,
@@ -2266,6 +2271,9 @@ export default function createGrid(host: Host, web: Web) {
             const person = personOf(api.conversationId);
             const where = gridArg(args.place);
 
+            // The step check (PP-730): the person Pi works for still steers here, as the call starts what it writes.
+            host.stepCheck(Number(api.conversationId), "steer");
+
             if (args.action === "make") {
                 return reply((await makeSector(person, where, { name: args.sector, kind: args.kind, folder: args.folder, cards: args.cards })).said);
             }
@@ -2304,6 +2312,9 @@ export default function createGrid(host: Host, web: Web) {
         execute: async (args, api) => {
             const person = personOf(api.conversationId);
             const where = gridArg(args.place);
+
+            // The step check (PP-730), with nothing awaited before a cell's change.
+            host.stepCheck(Number(api.conversationId), "steer");
 
             if (args.action === "make") {
                 return reply(makeCell(person, where, { goal: args.goal, cards: args.cards, lead: args.lead }).said);
@@ -2360,6 +2371,10 @@ export default function createGrid(host: Host, web: Web) {
             const person = personOf(api.conversationId);
             const where = gridArg(args.place);
             const said: string[] = [];
+
+            // The step check (PP-730), with nothing awaited before the guardrails change; Freeze and Kill check in
+            // `SessionFreeze.set`, after the card.
+            host.stepCheck(Number(api.conversationId), "steer");
             const asked = Object.fromEntries((["spawn", "most", "merge", "push", "sends"] as const).flatMap((key) => (args[key] === undefined ? [] : [[key, key === "most" || key === "sends" ? (args[key] as number) < 0 ? null : Math.trunc(args[key] as number) : args[key]]])));
 
             if (Object.keys(asked).length > 0) {
