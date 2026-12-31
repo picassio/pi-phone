@@ -32,6 +32,10 @@ import {
     type TaskState,
     TYPES,
 } from "../projects.ts";
+import { countWork } from "../work.ts";
+
+/** How long a board's changes gather before the tabs that show it hear of them, once (PP-728). */
+const BOARD_CHANGES_MS = 250;
 
 const reply = (text: string, isError = false) => ({
     output: [{ type: "text" as const, text }],
@@ -137,8 +141,23 @@ export default function createProjects(host: PocketHost, web: ExtensionWeb) {
     });
     // The Projects page, the task sheet, and the session menu's board switch (`projects-web/`).
     web.client("projects-web", view);
-    // Open boards follow changes as they happen.
-    boards.onChange((projectId) => web.send("changed", { projectId }));
+    // Open boards follow changes as they happen (PP-728): the changes of a beat told once, as the projects they were in,
+    // only to the tabs that show the Projects page or one of its sheets (each reads again what it shows as it opens).
+    let changedProjects = new Set<string>();
+    let changedTimer: NodeJS.Timeout | undefined;
+
+    boards.onChange((projectId) => {
+        changedProjects.add(projectId);
+        changedTimer ??= setTimeout(() => {
+            const projectIds = [...changedProjects];
+
+            changedTimer = undefined;
+            changedProjects = new Set();
+            countWork("board.changes");
+            web.send("changed", { projectIds }, { shown: true });
+        }, BOARD_CHANGES_MS);
+    });
+    web.onDispose(() => clearTimeout(changedTimer));
 
     if (remote !== undefined) {
         // Each step of a run here goes to the shared board, so the others see whose Pi works on it, and where (PP-41).

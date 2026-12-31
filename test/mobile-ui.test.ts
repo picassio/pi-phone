@@ -619,9 +619,13 @@ test("replayed data keeps equal items but applies changed facts and a fresh cloc
         };
         let result;
 
+        // The session list comes as a feed (PP-728, \`feed.js\`): each payload here the whole, a new snapshot each.
+        let rev = 1;
+        const list = (sessions) => ({ rev: rev++, whole: { sessions } });
+
         try {
             send("hello", hello);
-            send("sessions", before.sessions);
+            send("sessions", list(before.sessions));
             send("users", before.users);
             const equalIsQuiet = changes === 0;
             const clockIsFresh = Math.abs(serverClockOffset() - 120_000) < 1000;
@@ -629,18 +633,18 @@ test("replayed data keeps equal items but applies changed facts and a fresh cloc
             const changed = before.sessions.map((session) => session.id === ${Number(first)}
                 ? { ...session, title: "A changed server title" } : session).reverse();
 
-            send("sessions", changed);
-            const list = store.state.sessions;
-            const changedSession = list.find((session) => session.id === ${Number(first)});
+            send("sessions", list(changed));
+            const shown = store.state.sessions;
+            const changedSession = shown.find((session) => session.id === ${Number(first)});
             const changedIsNew = changedSession !== before.sessions.find((session) => session.id === ${Number(first)}) &&
                 changedSession.title === "A changed server title";
-            const othersAreKept = list.filter((session) => session.id !== ${Number(first)})
+            const othersAreKept = shown.filter((session) => session.id !== ${Number(first)})
                 .every((session) => before.sessions.includes(session));
-            const orderIsNew = list.every((session, index) => session.id === changed[index].id);
+            const orderIsNew = shown.every((session, index) => session.id === changed[index].id);
             const count = changes;
 
-            send("sessions", changed);
-            const replayIsQuiet = store.state.sessions === list && changes === count;
+            send("sessions", list(changed));
+            const replayIsQuiet = store.state.sessions === shown && changes === count;
 
             send("hello", { ...hello, user: { ...hello.user, name: "A changed person" },
                 server: { ...hello.server, home: "/a/changed/home" } });

@@ -313,10 +313,11 @@ import { type Client, reportingOf, Room, ROOM_DOCS, type SubagentModel, subagent
 import { Schedules } from "./schedules.ts";
 import { Goals } from "./goals.ts";
 import { listHash } from "./list-hash.ts";
+import { FEED_PREFIX, FEED_PROTOCOL, type FeedName, type FeedSnapshot, feedRef, forgetFeed, isFeed, sendFeed, snapshotOf } from "./feeds.ts";
 import { Shell } from "./shell.ts";
 import { BackgroundProcesses } from "./background.ts";
 import { Jobs } from "./jobs.ts";
-import { processesHost } from "./running.ts";
+import { processesHost, runningBoard } from "./running.ts";
 import {
     loadSessionSkills,
     machineToolSkills,
@@ -333,7 +334,7 @@ import { machineTempFolders, phoneTempFolders } from "./ui-reminder.ts";
 import { Workspace } from "./workspace.ts";
 import { whyUnanswered } from "./subagent-runs.ts";
 import { countWork, encodeEvent } from "./work.ts";
-import { BOARD_REF, MAX_TAB_REFERENCES, PAGE_PREFIX, REFERENCE, References, sessionRef } from "./references.ts";
+import { BOARD_REF, MAX_TAB_REFERENCES, PAGE_PREFIX, REFERENCE, References, SHEET_PREFIX, sessionRef } from "./references.ts";
 
 const context = BACKGROUND_CONTEXT;
 
@@ -351,6 +352,15 @@ const CLEANUP_LIMIT_MS = 3000;
 export const BROWSER_IDLE_MS = 30 * 60_000;
 /** How often idle tabs are looked for. */
 const BROWSER_SWEEP_MS = 60_000;
+/** How often Running now is worked out for a person while a tab of theirs has it open (PP-728): what its poll was. */
+const RUNNING_BEAT_MS = 2000;
+/** A notice the same as one a tab got this long ago at most is folded into it (PP-728): a burst shows once. */
+const NOTICE_FOLD_MS = 1500;
+/**
+ * Who sees the same session list and subagents board (PP-728): the owner (whose rows say what only they know, such as a
+ * session gone to Pi on a machine), everyone else who sees every session, or one person's own sessions.
+ */
+const audienceOf = (user: User): string => (user.sessions !== undefined ? `user:${user.id}` : user.role === "owner" ? "owner" : "");
 /** The extension module with the subagent tool, rebuilt when the models subagents may use change. */
 const SUBAGENTS_FILE = "subagents.ts";
 const WEB_FILE = "web.ts";
@@ -1037,6 +1047,32 @@ export class PocketApp {
     readonly #subagents = new Map<ConversationId, SubagentsOf>();
     #sessions: Record<string, SessionMeta> = {};
     #sessionsTimer: NodeJS.Timeout | undefined;
+    /**
+     * The newest snapshot of each feed (PP-728, `feeds.ts`), by who sees the same: the session list and the subagents
+     * board by `audienceOf` (everyone who sees every session, or one person's own), Running now by person.
+     */
+    readonly #listSnaps = new Map<string, FeedSnapshot>();
+    readonly #boardSnaps = new Map<string, FeedSnapshot>();
+    readonly #runningSnaps = new Map<string, FeedSnapshot>();
+    /** People whose Running now is being worked out now, and those for whom it must be again once it is. */
+    readonly #runningBusy = new Set<string>();
+    readonly #runningAgain = new Set<string>();
+    /**
+     * Running now as a feed (PP-728): worked out every `RUNNING_BEAT_MS` for a person while a tab of theirs has the sheet
+     * open (`feed:running`), sent as what changed; nothing at all while none has.
+     */
+    readonly #runningFollow = this.references.follow(feedRef("running"), (person) => {
+        const timer = setInterval(() => void this.#runningBeat(person), RUNNING_BEAT_MS);
+
+        timer.unref();
+
+        return [
+            () => {
+                clearInterval(timer);
+                this.#runningSnaps.delete(person);
+            },
+        ];
+    });
     /** The extensions installed now: every conversation runs with them, except PiP's own, which PiP alone selects. */
     #registry: Registry | undefined;
     /** What extensions get, kept for the app's own checks that need it (`#mcpRefusal`). */
@@ -1676,14 +1712,19 @@ export class PocketApp {
             changed: (access) => this.#websChanged(access),
             // One event of a drop-in's goes to each tab of whom it is for, made JSON once (PP-715): a person with three
             // tabs open costs one encode, not three.
-            deliver: (part, access, event, data, to) => {
+            deliver: (part, access, event, data, to, shown) => {
                 const payload = { module: part.module, event, data };
                 let json: string | undefined;
+                // `shown` (PP-728): only the tabs that show one of the module's pages or sheets now.
+                const page = `${PAGE_PREFIX}${part.module}:`;
+                const sheet = `${SHEET_PREFIX}${part.module}:`;
+                const shows = (client: Client) => this.references.holds(client).some((ref) => ref.startsWith(page) || ref.startsWith(sheet));
 
                 for (const client of this.#clients) {
                     if (
                         (to === undefined || client.user.id === to) &&
-                        mayUse(client.user, access)
+                        mayUse(client.user, access) &&
+                        (shown !== true || shows(client))
                     ) {
                         json ??= encodeEvent("ext", payload);
                         countWork("send:ext");
@@ -3181,9 +3222,28 @@ export class PocketApp {
                       this.canSee(client.user, conversationId);
 
             if (reaches) {
-                client.send("notice", { level, message });
+                this.#sendNotice(client, level, message);
             }
         }
+    }
+
+    /**
+     * One notice to one tab, unless it just got the same one (PP-728): a burst of the same notice (a loop that warns, the
+     * same failure from several places) shows once, not once a change.
+     */
+    #sendNotice(client: Client, level: "info" | "warning" | "error", message: string): void {
+        const key = `${level}\0${message}`;
+        const now = Date.now();
+
+        if (client.noticed?.key === key && now - client.noticed.at < NOTICE_FOLD_MS) {
+            countWork("notice.folded");
+
+            return;
+        }
+
+        client.noticed = { key, at: now };
+        countWork("send:notice");
+        client.send("notice", { level, message });
     }
 
     /** A notice for the owner's tabs alone: about what only they may change. */
@@ -3192,7 +3252,7 @@ export class PocketApp {
 
         for (const client of this.#clients) {
             if (client.user.role === "owner") {
-                client.send("notice", { level, message });
+                this.#sendNotice(client, level, message);
             }
         }
     }
@@ -3947,7 +4007,18 @@ export class PocketApp {
         }
 
         client.send("hello", this.#helloFor(client, hello));
-        this.#sendSessions(client, this.sessions(client.user));
+
+        // The feeds it follows from its first view (PP-728); older code follows the session list always, holding nothing.
+        for (const ref of (client.protocol ?? 1) < FEED_PROTOCOL ? [] : (client.feedsNamed ?? [])) {
+            this.references.hold(client, ref);
+        }
+
+        // Its first list whole, once: or nothing but the number, when it names the one it holds (`sl`).
+        this.#sessionsTo(client, true);
+
+        if (this.#follows(client, "running")) {
+            void this.#runningBeat(client.user.id);
+        }
 
         if (client.user.role === "owner" && this.themes.failure !== undefined) {
             client.send("notice", { level: "warning", message: this.themes.failure });
@@ -4034,6 +4105,9 @@ export class PocketApp {
 
         if (!this.#online(client.user.id)) {
             this.#peopleChanged(client.user.id);
+            // A person's own feeds go with their last tab (PP-728): everyone's stay, for the next tab that comes.
+            this.#listSnaps.delete(`user:${client.user.id}`);
+            this.#boardSnaps.delete(`user:${client.user.id}`);
         }
 
         if (client.conversationId === undefined) {
@@ -4981,6 +5055,8 @@ export class PocketApp {
 
             client.board = on;
             client.boardSent = undefined;
+            // A board that opens has nothing of it yet: its first is the whole.
+            forgetFeed(client, "subagents");
 
             if (on) {
                 this.references.hold(client, BOARD_REF);
@@ -4989,7 +5065,7 @@ export class PocketApp {
             }
 
             if (on) {
-                this.#sendBoard(client, this.subagents(client.user));
+                this.#sendBoard([client], this.subagents(client.user));
             }
         }
     }
@@ -4999,14 +5075,20 @@ export class PocketApp {
      * page). It holds them until it says another list or its link drops; the modules that follow them (`web.follow`)
      * run their work for the person meanwhile. A list numbered `seq` below one already taken arrived late, and is dropped.
      */
-    setReferences(user: User, connection: string, refs: readonly string[], seq?: number): void {
+    setReferences(user: User, connection: string, refs: readonly string[], seq?: number, feeds?: readonly string[]): void {
         if (refs.length > MAX_TAB_REFERENCES) {
             throw new HttpError(400, `A tab shows ${MAX_TAB_REFERENCES} pages at most.`);
         }
 
         for (const ref of refs) {
-            if (!REFERENCE.test(ref) || !ref.startsWith(PAGE_PREFIX)) {
-                throw new HttpError(400, `Not a page reference: ${JSON.stringify(ref).slice(0, 80)} (page:<module>:<id>).`);
+            if (!REFERENCE.test(ref) || !(ref.startsWith(PAGE_PREFIX) || ref.startsWith(SHEET_PREFIX))) {
+                throw new HttpError(400, `Not a page reference: ${JSON.stringify(ref).slice(0, 80)} (page:<module>:<id> or sheet:<module>:<id>).`);
+            }
+        }
+
+        for (const name of feeds ?? []) {
+            if (!isFeed(name)) {
+                throw new HttpError(400, `Not a feed: ${JSON.stringify(name).slice(0, 40)} (sessions or running).`);
             }
         }
 
@@ -5023,7 +5105,34 @@ export class PocketApp {
                 client.referencesSeq = seq;
             }
 
-            this.references.replace(client, PAGE_PREFIX, refs);
+            this.references.replace(client, PAGE_PREFIX, refs.filter((ref) => ref.startsWith(PAGE_PREFIX)));
+            // The module sheets it shows (PP-728): what `web.send(…, { shown: true })` goes to, besides its pages.
+            this.references.replace(client, SHEET_PREFIX, refs.filter((ref) => ref.startsWith(SHEET_PREFIX)));
+
+            if (feeds !== undefined) {
+                this.#followFeeds(client, feeds as readonly FeedName[]);
+            }
+        }
+    }
+
+    /**
+     * What feeds a tab follows now (PP-728), as it says with what it shows: one it starts following gets what changed
+     * since what it has (the session list it kept while hidden) or the whole; one it stops, nothing more.
+     */
+    #followFeeds(client: Client, feeds: readonly FeedName[]): void {
+        const had = new Set(this.references.holds(client).filter((ref) => ref.startsWith(FEED_PREFIX)));
+
+        this.references.replace(client, FEED_PREFIX, feeds.map((name) => feedRef(name)));
+
+        if (!had.has(feedRef("sessions")) && this.#follows(client, "sessions")) {
+            this.#scheduleSessions();
+        }
+
+        if (had.has(feedRef("running")) && !this.#follows(client, "running")) {
+            // Its sheet closed, and with it what it showed: the next time it opens, the whole again.
+            forgetFeed(client, "running");
+        } else if (!had.has(feedRef("running")) && this.#follows(client, "running")) {
+            void this.#runningBeat(client.user.id);
         }
     }
 
@@ -7006,13 +7115,28 @@ export class PocketApp {
         } Every browser_* tool works there now; browser_detach lets go and stops the relay.`;
     }
 
-    /** Send a tab's board its subagents, unless they are what it last got. */
-    #sendBoard(client: Client, entries: SubagentEntry[]): void {
-        const json = JSON.stringify(entries);
+    /**
+     * Send the boards of tabs that see the same their subagents: older code the whole, unless it is what it last got; a
+     * tab that takes feeds (PP-728), what changed since what it has, made once for those that have the same.
+     */
+    #sendBoard(clients: readonly Client[], entries: SubagentEntry[]): void {
+        const newer = clients.filter((client) => (client.protocol ?? 1) >= FEED_PROTOCOL);
 
-        if (json !== client.boardSent) {
-            client.boardSent = json;
-            client.send("subagents", entries);
+        if (newer.length > 0) {
+            sendFeed("subagents", newer, this.#snapshot(this.#boardSnaps, audienceOf(newer[0]!.user), { subagents: entries }));
+        }
+
+        for (const client of clients) {
+            if ((client.protocol ?? 1) >= FEED_PROTOCOL) {
+                continue;
+            }
+
+            const json = JSON.stringify(entries);
+
+            if (json !== client.boardSent) {
+                client.boardSent = json;
+                client.send("subagents", entries);
+            }
         }
     }
 
@@ -7339,34 +7463,162 @@ export class PocketApp {
         this.#sessionsTimer = setTimeout(() => {
             this.#sessionsTimer = undefined;
             countWork("list.beat");
-            const all = this.sessions();
-            const allJson = encodeEvent("sessions", all);
-            let board: SubagentEntry[] | undefined;
+            // Only the tabs that follow the list get it (PP-728): a hidden tab does not, and with none, and no drop-in that
+            // listens nor a board open, the beat reads nothing.
+            const followers = this.#listFollowers();
+            const boards = [...this.#clients].filter((client) => client.board === true);
+            const listening = this.sessionFeed.listening() > 0;
 
-            for (const client of this.#clients) {
-                const scope = client.user.sessions;
+            if (followers.length === 0 && boards.length === 0 && !listening) {
+                countWork("list.idle");
+                // What it would tell of sessions just made is forgotten, as when nobody listens (PP-718).
+                this.sessionFeed.changed([]);
 
-                if (scope === undefined) {
-                    this.#sendSessions(client, all, allJson);
-                } else {
-                    // Scoped lists need their own metadata projection, not just a filter over the global list.
-                    this.#sendSessions(client, this.sessions(client.user));
+                return;
+            }
+
+            let all: ReturnType<PocketApp["sessions"]> | undefined;
+            const everyone = () => (all ??= this.sessions());
+            let told: ReturnType<PocketApp["sessions"]> | undefined;
+            // Tabs by who sees the same list: everyone who sees every session, or one person's own (a scoped list needs
+            // its own projection, not just a filter over everyone's), each list worked out once a beat.
+            const audiences = new Map<string, Client[]>();
+
+            for (const client of followers) {
+                const audience = audienceOf(client.user);
+
+                audiences.set(audience, [...(audiences.get(audience) ?? []), client]);
+            }
+
+            for (const [audience, tabs] of audiences) {
+                const rows = audience === "" ? everyone() : this.sessions(tabs[0]!.user);
+
+                // The owner's list or everyone's has every session: drop-ins hear of those just made from it, read once.
+                if (audience === "owner" || audience === "") {
+                    told ??= rows;
                 }
 
-                if (client.board === true) {
-                    board ??= this.subagents();
-                    this.#sendBoard(
-                        client,
-                        scope === undefined
-                            ? board
-                            : board.filter((entry) => scope.includes(String(entry.id))),
-                    );
+                const older = tabs.filter((client) => (client.protocol ?? 1) < FEED_PROTOCOL);
+                const newer = tabs.filter((client) => (client.protocol ?? 1) >= FEED_PROTOCOL);
+
+                if (older.length > 0) {
+                    // Made JSON once a beat for every tab that gets it whole (PP-715), not again by each tab's stream.
+                    const json = encodeEvent("sessions", rows);
+
+                    for (const client of older) {
+                        this.#sendSessions(client, rows, json);
+                    }
+                }
+
+                if (newer.length > 0) {
+                    sendFeed("sessions", newer, this.#snapshot(this.#listSnaps, audience, { sessions: rows }));
+                }
+            }
+
+            if (boards.length > 0) {
+                const board = this.subagents();
+                const byAudience = new Map<string, Client[]>();
+
+                for (const client of boards) {
+                    const audience = audienceOf(client.user);
+
+                    byAudience.set(audience, [...(byAudience.get(audience) ?? []), client]);
+                }
+
+                for (const tabs of byAudience.values()) {
+                    const scope = tabs[0]!.user.sessions;
+
+                    this.#sendBoard(tabs, scope === undefined ? board : board.filter((entry) => scope.includes(String(entry.id))));
                 }
             }
 
             // Drop-ins that listen hear what changed for their person (PP-706), and the sessions just made (PP-718).
-            this.sessionFeed.changed(all);
+            this.sessionFeed.changed(listening ? (told ?? everyone()) : []);
         }, 400);
+    }
+
+    /** The feed of `audience` in `snapshots` now: the one it had when nothing changed, so tabs that have it get nothing. */
+    #snapshot(snapshots: Map<string, FeedSnapshot>, audience: string, parts: Parameters<typeof snapshotOf>[0]): FeedSnapshot {
+        const now = snapshotOf(parts, snapshots.get(audience));
+
+        snapshots.set(audience, now);
+
+        return now;
+    }
+
+    /** Whether the tab follows the feed `name` now (PP-728): holds its reference. Older code follows the list always. */
+    #follows(client: Client, name: FeedName): boolean {
+        return (name === "sessions" && (client.protocol ?? 1) < FEED_PROTOCOL) || this.references.holds(client).includes(feedRef(name));
+    }
+
+    /** The tabs that follow the session list now: those that hold it, and older code, which follows it always. */
+    #listFollowers(): Client[] {
+        const holding = new Set(this.references.holders(feedRef("sessions")));
+
+        return [...this.#clients].filter((client) => (client.protocol ?? 1) < FEED_PROTOCOL || holding.has(client));
+    }
+
+    /**
+     * Send one tab its session list now, as it connects or its rights change: whole to older code; as a feed to a tab
+     * that follows it, what changed since what it has (the whole, the first time on a connection: or, `held`, only the
+     * number when it named the snapshot it holds). A tab that does not follow it gets nothing.
+     */
+    #sessionsTo(client: Client, held = false, user = client.user): void {
+        if ((client.protocol ?? 1) < FEED_PROTOCOL) {
+            this.#sendSessions(client, this.sessions(user));
+
+            return;
+        }
+
+        if (!this.#follows(client, "sessions")) {
+            return;
+        }
+
+        // The list of its audience, as a beat works it out, and kept as the audience's newest: a tab that connects again
+        // holding it gets only the number.
+        const audience = audienceOf(user);
+        const now = this.#snapshot(this.#listSnaps, audience, { sessions: audience === "" ? this.sessions() : this.sessions(user) });
+
+        sendFeed("sessions", [client], now, held ? (each) => each.sessionsHeld === String(now.rev) : undefined);
+    }
+
+    /**
+     * Running now for one person (PP-728): worked out once for all their tabs that follow it, each sent what changed
+     * since what it has. One at a time per person: a beat asked meanwhile runs once after.
+     */
+    async #runningBeat(person: string): Promise<void> {
+        if (this.#runningBusy.has(person)) {
+            this.#runningAgain.add(person);
+
+            return;
+        }
+
+        const following = () => this.references.holders(feedRef("running")).filter((client) => client.user.id === person && this.#clients.has(client));
+        const user = this.config.userById(person);
+
+        if (user === undefined || following().length === 0) {
+            return;
+        }
+
+        this.#runningBusy.add(person);
+
+        try {
+            countWork("running.beat");
+            const board = await runningBoard(this, user);
+            const tabs = following();
+
+            if (tabs.length > 0) {
+                sendFeed("running", tabs, this.#snapshot(this.#runningSnaps, person, { sessions: board.sessions, schedules: board.schedules }));
+            }
+        } catch (error) {
+            this.#log(`Running now for ${user.name} failed: ${describe(error)}`);
+        } finally {
+            this.#runningBusy.delete(person);
+
+            if (this.#runningAgain.delete(person)) {
+                void this.#runningBeat(person);
+            }
+        }
     }
 
     /**
@@ -8928,12 +9180,12 @@ export class PocketApp {
             }
 
             client.send("hello", this.#helloFor(client, await this.hello(user)));
-            this.#sendSessions(client, this.sessions(user));
+            this.#sessionsTo(client, false, user);
 
             // An open board too: it must not keep subagents of sessions no longer shared.
             if (client.board === true) {
                 client.boardSent = undefined;
-                this.#sendBoard(client, this.subagents(user));
+                this.#sendBoard([client], this.subagents(user));
             }
         }
     }
@@ -11304,6 +11556,8 @@ export class PocketApp {
     close(): Promise<void> {
         this.#closing ??= (async () => {
             clearTimeout(this.#sessionsTimer);
+            // Running now's beats stop for everyone who has it open (PP-728).
+            this.#runningFollow();
             clearInterval(this.#browserSweep);
             clearInterval(this.#clockTimer);
             clearTimeout(this.#wakeTimer);
