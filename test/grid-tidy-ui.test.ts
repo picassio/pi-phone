@@ -4,7 +4,7 @@
 // tidy each inside its own frame, the frames clear of each other, and a second tidy moves none of theirs. The frames are measured as drawn (`[data-sector]`).
 // With `GRID_SHOTS=<folder>`, a picture before and after the tidy at 390, 1280 and 1920 px for the ticket; with
 // `GRID_HOLD=<port>`, the server stays up on that port after the tidy (for the layout check), until `GRID_HOLD_S` seconds.
-import { type App, cleanUp, cleanUpAll, lastText, newSession, openApp, owner, root, scriptedModel, until, work } from "./helpers.ts";
+import { type App, cleanUp, cleanUpAll, GRID_FILLED, lastText, newSession, openApp, owner, root, scriptedModel, until, work } from "./helpers.ts";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
@@ -156,6 +156,7 @@ async function openGrid(): Promise<void> {
 const showAll = async () => {
     await page.evaluate(`document.querySelector('.grid-tools [aria-label="Show every card"]').click(); return "true";`);
     await pause(900);
+    await see(GRID_FILLED, "the cards in sight filled");
 };
 
 async function pictures(name: string): Promise<void> {

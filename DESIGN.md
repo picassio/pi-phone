@@ -1724,6 +1724,24 @@ so Pi changes them through the settings tools; "the last session" is the one the
       rings, `freeSpot`. Never above or below the card, so its line is short and goes round nothing. A card that becomes
       the main card by those that join it (`joinOps`: two hang from it now) is larger (PP-719) and reaches over the first
       one beside it; that one is put by it again first (`moved`, with its Undo), so the crew still stands three a side.
+    - **300 cards** (PP-739, Kurowire `ef20b2c` `stores/sight.ts`, `grid/stage.ts` `useSight`, `cards/shell.tsx`,
+      `stores/awake.ts`). Measured first (`test/grid-300-ui.test.ts`, master 1c807c82 at 390 and 1280): every card was
+      drawn whole (21,014 elements in the world far out), each frame of a pan or a pinch looked at all 300 for last lines
+      (600 near, for conversations too), far out the page read 84 sessions' contexts for last lines, and near it opened
+      9 to 12 conversations. Now `sight.js` decides what each card holds as the view rests, or moves slower than
+      0.45 px/ms (looked at most every 120 ms): `near` all of it, `name` its far words, `mark` (smaller than 46 by 22 px
+      on screen, from 10 %, the least zoom now as Kurowire's) and `bare` (more than 240 px out of sight) nothing, its
+      colour by its mood (`.grid-card[data-sight]`). Changes are filled from the middle outwards at Kurowire's costs a
+      frame (all at once where frames are dear), and each card hears only of its own look (`useSight`), so a change
+      draws only the cards it changes and a pan draws none. The cards in a part of the grid come from squares of 500
+      grid units (`geometry.js` `indexOf`, `boxesIn`, made once a model), so `cull` looks at those around the view, not
+      at all of them, and far out at none (no last line shows there, so none is asked: looking from afar reads no
+      session). Near, the 3 cards nearest the middle show their conversation, a phone 1 (`talksAtOnce`; the server still
+      allows `MAX_TALKS`); the rest show their state and last line from the feed, anew each beat. Last lines are kept
+      in `<data>/last-lines.json` (`session-feed.ts`, written 2 s after a change and as the server stops): one from
+      before a restart holds until the session's next run ends, so a restart reads no context again. A card written in
+      or carried keeps all on it (`sight.keep`). Not taken: Kurowire's `glance` level between near and far (pi-phone's
+      far words are its `Named`), and waking a conversation only when pressed (pi-phone runs no process per session).
     - A **cell** (`g<n>` card: goal of 400 characters at most, lead, members) draws its sessions as rows
       (`GroupCard`); their own cards are not drawn and their lines go to it (`linesOf` `alias`). Tell everyone is
       `host.sessions.send` to each, its request id `<key>:<session>`, so a retry sends nothing twice.

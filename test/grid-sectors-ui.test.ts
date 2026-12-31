@@ -3,7 +3,7 @@
 // over them works out no box, face or card (as PP-715's counters); "N running" opens Freeze and the kill switch, which
 // names what it stops; Freeze shows on the chip and Undo takes it back; Tell everyone reaches each of a cell's sessions;
 // the guardrails' sheet says what is enforced and what is only said; nothing spills at 390, 1280 and 1920 pixels.
-import { type App, cleanUp, cleanUpAll, lastText, newSession, openApp, owner, root, scriptedModel, until } from "./helpers.ts";
+import { type App, cleanUp, cleanUpAll, GRID_FILLED, lastText, newSession, openApp, owner, root, scriptedModel, until } from "./helpers.ts";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
@@ -74,6 +74,21 @@ async function openGrid(): Promise<void> {
     await page.evaluate(`localStorage.setItem("pi-phone.grid.place", "loose"); return "true";`);
     await page.navigate(`${base}/?page=grid:main`);
     await see(`return JSON.stringify(document.querySelectorAll("[data-sector]").length === 2 && document.querySelector('[data-card="${cell}"]') !== null)`, "two sectors and a cell", 20_000);
+    await see(GRID_FILLED, "the cards in sight filled");
+}
+
+/** A tap brings card `id` near, as a person does to read it: far out it holds its name alone (PP-739). */
+async function near(id: string): Promise<void> {
+    await page.evaluate(`
+        const card = document.querySelector('[data-card="${id}"]');
+        const box = card.getBoundingClientRect();
+        const at = { clientX: box.left + box.width / 2, clientY: box.top + box.height / 2, pointerId: 73, pointerType: "touch", bubbles: true, cancelable: true };
+        card.dispatchEvent(new PointerEvent("pointerdown", at));
+        card.dispatchEvent(new PointerEvent("pointerup", at));
+        return "true";
+    `);
+    await see(`return JSON.stringify(document.querySelector('[data-card="${id}"]')?.dataset.sight === "near")`, `${id} near`);
+    await pause(300);
 }
 
 before(async () => {
@@ -132,6 +147,8 @@ test("two sectors frame their cards with name and branch, a cell is one card of 
     await openGrid();
     await page.evaluate(`document.querySelector('.grid-tools [aria-label="Show every card"]').click(); return "true";`);
     await pause(1500);
+    // Far out the cell holds its name alone (PP-739): a tap brings it near, as a person reads it.
+    await near(cell);
 
     const looks = await inPage<{ labels: string[]; rows: number; goal: string; memberCards: number }>(`
         return JSON.stringify({
@@ -146,6 +163,11 @@ test("two sectors frame their cards with name and branch, a cell is one card of 
     assert.equal(looks.rows, 3, "a row for each of its sessions");
     assert.equal(looks.goal, "Find out why checkout is slow, and fix it.");
     assert.equal(looks.memberCards, 0, "its sessions are its rows, not cards of their own");
+
+    // Every card in sight again, at rest: the pan starts there.
+    await page.evaluate(`document.querySelector('.grid-tools [aria-label="Show every card"]').click(); return "true";`);
+    await pause(1500);
+    await see(GRID_FILLED, "the cards in sight filled");
 
     type Work = Record<string, number>;
     const work = () => inPage<Work>(`return JSON.stringify(window.piGridWork())`);
@@ -209,6 +231,7 @@ test("N running opens the kill switch, which names what it stops; it stops the r
 
 test("Tell everyone on a cell sends each of its sessions one message, as the person's words", real, async () => {
     await openGrid();
+    await near(cell);
     await click(`[data-card="${cell}"] [data-part="grid-group-tell"]`);
     await see(shown('[data-part="grid-send"] textarea'), "the box");
     await page.evaluate(`

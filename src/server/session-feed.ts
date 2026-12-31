@@ -5,6 +5,8 @@
  * see; the messages sessions sent each other lately; and the last words of each, redacted. The first user is the Grid
  * (PP-701), a drop-in that comes with pi-phone.
  */
+import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import type { ConversationId } from "@earendil-works/pi-durable";
 import type { PocketApp, SubagentEntry } from "./app.ts";
 import type { User } from "./config.ts";
@@ -121,6 +123,9 @@ export const SEND_KEEP_MS = 30 * 60_000;
 const MAX_SENDS = 200;
 /** How much of Pi's last words an entry carries, and how many sessions one `lastLines` reads (each reads a context). */
 const LINE_CHARS = 160;
+/** Where the last lines are kept across restarts (PP-739), in the app's data folder, and how soon after a change. */
+const LINES_FILE = "last-lines.json";
+const LINES_SAVE_MS = 2000;
 export const LINES_AT_ONCE = 12;
 /** Settled by hand stays so through activity this soon after (its run's own end); idle a day settles (`web/session-settle.js`). */
 const SETTLE_GRACE_MS = 10_000;
@@ -194,7 +199,8 @@ export class SessionFeed {
     readonly #listeners = new Set<Listener>();
     #sends: SessionSend[] = [];
     /** The end of each session's last answer, with the run's end it is of: read once, kept. */
-    readonly #lines = new Map<number, { text: string; endedAt: number | undefined }>();
+    #lines: Map<number, { text: string; endedAt: number | undefined }> | undefined;
+    #saving: ReturnType<typeof setTimeout> | undefined;
     /** The sessions made in the last `MADE_MS`, with what they were made from as last told (`created`); none while nobody listens. */
     readonly #made = new Map<number, { key: string; at: number }>();
 
@@ -203,10 +209,69 @@ export class SessionFeed {
         // A run that ends says its last words to the phone (redacted): its entry carries them at once.
         app.phoneEvents.subscribe((event) => {
             if (event.kind === "done" && event.session > 0) {
-                this.#lines.set(event.session, { text: event.text.slice(0, LINE_CHARS), endedAt: app.sessionState(event.session as unknown as ConversationId)?.endedAt });
+                this.#keep(event.session, event.text.slice(0, LINE_CHARS), app.sessionState(event.session as unknown as ConversationId)?.endedAt);
                 this.changed();
             }
         });
+    }
+
+    /**
+     * The last lines as kept, read from `LINES_FILE` the first time (PP-739, Kurowire 0.18: looking at the grid wakes
+     * nobody, a restart too): one from before the restart holds until the session's next run ends, as no run has ended
+     * since (`endedAt` unknown).
+     */
+    #kept(): Map<number, { text: string; endedAt: number | undefined }> {
+        if (this.#lines === undefined) {
+            const file = join(this.#app.dataDir, LINES_FILE);
+            let saved: Record<string, string> = {};
+
+            // A file that does not read (cut short, written by hand) is as none: the lines are read again as they are asked.
+            try {
+                saved = existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as Record<string, string>) : {};
+            } catch {
+                saved = {};
+            }
+
+            this.#lines = new Map(Object.entries(saved).map(([id, text]) => [Number(id), { text, endedAt: undefined }]));
+        }
+
+        return this.#lines;
+    }
+
+    /** Keep session `id`'s last line, and write them all down a moment later (`LINES_SAVE_MS`), of the sessions still there. */
+    #keep(id: number, text: string, endedAt: number | undefined): void {
+        this.#kept().set(id, { text, endedAt });
+
+        if (this.#saving === undefined) {
+            this.#saving = setTimeout(() => this.#save(), LINES_SAVE_MS);
+            this.#saving.unref();
+        }
+    }
+
+    #save(): void {
+        clearTimeout(this.#saving);
+        this.#saving = undefined;
+        const app = this.#app;
+        const file = join(app.dataDir, LINES_FILE);
+        const out: Record<string, string> = {};
+
+        for (const [session, line] of this.#kept()) {
+            if (app.sessionState(session as unknown as ConversationId) === undefined) {
+                this.#kept().delete(session);
+            } else {
+                out[String(session)] = line.text;
+            }
+        }
+
+        writeFileSync(`${file}.tmp`, JSON.stringify(out));
+        renameSync(`${file}.tmp`, file);
+    }
+
+    /** The server stops: what is to be written down is, now. */
+    close(): void {
+        if (this.#saving !== undefined) {
+            this.#save();
+        }
     }
 
     /** The person whose eyes `source` means; a session without anyone to act for, or no such person, is refused. */
@@ -264,7 +329,7 @@ export class SessionFeed {
             const { path, machineId } = parsePlace(item.cwd);
             const machine = machineId === undefined ? undefined : app.places.machineOf(item.cwd)?.name;
             const counts = (item as { subagents?: Partial<Record<string, number>> }).subagents ?? {};
-            const line = this.#lines.get(item.id);
+            const line = this.#kept().get(item.id);
             const failure = (item as { failure?: string }).failure;
             const forkOf = item.forkedFrom?.id;
             const startedFrom = item.linkedFrom?.id;
@@ -437,16 +502,17 @@ export class SessionFeed {
                 continue;
             }
 
-            const kept = this.#lines.get(id);
+            const kept = this.#kept().get(id);
 
             if (kept !== undefined && kept.endedAt === state.endedAt) {
                 out[String(id)] = kept.text;
                 continue;
             }
 
+            countWork("lines.read");
             const text = app.secrets.redact(await app.lastAnswer(conversation), id).slice(0, LINE_CHARS);
 
-            this.#lines.set(id, { text, endedAt: state.endedAt });
+            this.#keep(id, text, state.endedAt);
             out[String(id)] = text;
         }
 

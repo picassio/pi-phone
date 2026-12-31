@@ -21,6 +21,12 @@ export type WorkName =
     | "talk.live"
     | "talk.held"
     | "talk.bytes"
+    /**
+     * Looking at the Grid wakes nobody (PP-739, Kurowire 0.18): a card's conversation opened for a tab (`setTalks`), and a
+     * session's context read for its last line (`SessionFeed.lastLines`, once until its next run ends).
+     */
+    | "talk.open"
+    | "lines.read"
     /** The holders of a reference changed (`references.ts`, PP-732): a tab came to something, left it, or its link dropped. */
     | "presence.change"
     /** A person's followed work started (`References.follow`): the first of their tabs came to what it follows. */

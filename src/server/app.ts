@@ -4276,6 +4276,8 @@ export class PocketApp {
     async #talk(client: Client, id: ConversationId): Promise<void> {
         let room: Room;
 
+        countWork("talk.open");
+
         try {
             room = await this.room(id);
         } catch {
@@ -11580,6 +11582,8 @@ export class PocketApp {
             // First: a look at idle sessions that fired while the rest closes read a closed storage ("Session is closed").
             this.paraCapture.stop();
             this.sessionRoutes.close();
+            // The last lines kept for the Grid are written down (PP-739), while the sessions are still known.
+            this.sessionFeed.close();
             // The session search's build stops, its batch that runs ends, before the storage closes (PP-588).
             const searchClosed = this.sessionSearch.close();
             this.mediaSync.close();

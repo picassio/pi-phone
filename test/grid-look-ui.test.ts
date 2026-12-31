@@ -1,11 +1,11 @@
 // The Grid's colours and states in a real browser (PP-738, as Kurowire 0.18 draws them): at rest the lines are thin and
 // muted, each pill says Ready and the main card's body is tinted; a task between two cards lights its line (cyan, a
 // glow) with the task's title on it, and both cards: the one at work cyan and Running, the one waiting on it blue and
-// "Waiting on …"; answered, the line calms down and says "Answered: …" in green a while, then nothing. Far out (15 %)
+// "Waiting on …"; answered, the line calms down and says "Answered: …" in green a while, then nothing. Far out (16 %)
 // each card's face and name read at 12 px and more, in its state's colour, as on the small map; "N running" is cyan.
 // Counted in the page (`window.piGridWork()`, PP-715): one session's start draws its card and its line only, a pan none.
 // With `GRID_SHOTS=<folder>`, a picture of each state at 390, 1280 and 1920 px for the ticket.
-import { type App, cleanUp, cleanUpAll, lastText, newSession, openApp, owner, root, scriptedModel, until, work } from "./helpers.ts";
+import { type App, cleanUp, cleanUpAll, GRID_FILLED, lastText, newSession, openApp, owner, root, scriptedModel, until, work } from "./helpers.ts";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
@@ -126,12 +126,15 @@ async function openGrid(camera?: { x: number; y: number; zoom: number }): Promis
 
     if (camera === undefined) {
         await showAll();
+    } else {
+        await see(GRID_FILLED, "the cards in sight filled");
     }
 }
 
 const showAll = async () => {
     await page.evaluate(`document.querySelector('.grid-tools [aria-label="Show every card"]').click(); return "true";`);
     await pause(900);
+    await see(GRID_FILLED, "the cards in sight filled");
 };
 
 /** A picture of the grid at each width, fitted, without loading it again (what a line says a while stays). */
@@ -151,6 +154,7 @@ async function zoomIn(zoom: number): Promise<void> {
     }
 
     await pause(900);
+    await see(GRID_FILLED, "the cards in sight filled");
 }
 
 async function pictures(name: string): Promise<void> {
@@ -271,6 +275,16 @@ const look = () =>
         });
     `);
 
+/** What the cards show from 50 %, where each holds all of it (PP-739), the view fitted again after. */
+async function nearLook(): Promise<Look> {
+    await zoomIn(50);
+    const seen = await look();
+
+    await showAll();
+
+    return seen;
+}
+
 const forked = () => `fork:${card("iris")}:${card("kaito")}`;
 /** How thick a line at rest is drawn, fitted (the first test's). */
 let restWidth = 0;
@@ -292,12 +306,16 @@ test("at rest: thin muted lines, no words on them, each pill Ready, the main car
     assert.deepEqual(rest.chips, {}, "no words on a line at rest");
     restWidth = Math.max(...Object.values(rest.lines).map((line) => line.width));
 
+    // The cards near enough to hold their heads (fitted, the four are a little under 50 %, where a card holds its far
+    // words alone: PP-739).
+    const { cards } = await nearLook();
+
     for (const name of ["nova", "kaito", "mika", "iris"] as const) {
-        assert.equal(rest.cards[card(name)]!.pill, "Ready", `${name} Ready`);
-        assert.equal(rest.cards[card(name)]!.pillMood, "awake");
+        assert.equal(cards[card(name)]!.pill, "Ready", `${name} Ready`);
+        assert.equal(cards[card(name)]!.pillMood, "awake");
     }
 
-    assert.notEqual(rest.cards[card("nova")]!.background, rest.cards[card("kaito")]!.background, "the main card's body tinted");
+    assert.notEqual(cards[card("nova")]!.background, cards[card("kaito")]!.background, "the main card's body tinted");
 
     // At 60 %, near: its head as Kurowire's (`glance/face.tsx`): its face, its name (and the maker's mark) over its part and
     // its model, its pill beside them, its buttons at the right; every name of 30 letters or fewer reads whole, the pill's
@@ -398,13 +416,15 @@ test("a task between two cards: its line lit with its title, both cards lit; ans
         assert.ok(working.chips[id]!.contrast >= 4.5, `${id}'s words read: ${working.chips[id]!.contrast}`);
     }
 
-    const [kaito, nova] = [working.cards[card("kaito")]!, working.cards[card("nova")]!];
+    // The cards from 50 %, where each holds its head (PP-739).
+    const workingNear = await nearLook();
+    const [kaito, nova] = [workingNear.cards[card("kaito")]!, workingNear.cards[card("nova")]!];
 
     assert.deepEqual([kaito.pill, kaito.pillMood, kaito.mark], ["Running", "works", working.run], "the one at work: cyan, Running");
     assert.deepEqual([nova.pill, nova.pillMood], ["Waiting", "waits"], "the one waiting on it: Waiting, in the accent as Kurowire's");
     assert.equal(nova.border.replace(/\s/g, "") === kaito.border.replace(/\s/g, ""), false, "its edge its own, not the one at work's");
     // Who leads, as Kurowire's operator: its part in its colour, its sights in it whatever its state.
-    assert.equal(working.role[card("nova")], "Main|lead", "its part, Main");
+    assert.equal(workingNear.role[card("nova")], "Main|lead", "its part, Main");
     assert.equal(nova.mark, working.lead, "its sights in the lead's colour");
     assert.equal(nova.doing, "Waiting on Magic-link endpoint and Sign-in screen for the web app", "whom it waits on, two by name (Kurowire's `doing`)");
 
@@ -433,14 +453,19 @@ test("a task between two cards: its line lit with its title, both cards lit; ans
     assert.equal(await inPage<number>(`return JSON.stringify(document.getAnimations().filter((each) => each.effect?.getTiming().iterations === Infinity).length)`), 0, "nothing loops in CSS");
     await pictures("working");
 
-    // Far out (15 %): each card's face and name read at 12 px and more on screen, in its state's colour.
+    // Far out (16 %, ten steps from 100 %): each card's face and name read at 12 px and more on screen, in its state's
+    // colour. (At 10 %, the least, a card is its colour alone: PP-739.)
     await page.evaluate(`document.querySelector(".grid-stage").focus(); return "true";`);
+    await page.input([{ type: "key", key: "0" }]);
 
-    for (let step = 0; step < 14; step++) {
+    for (let step = 0; step < 10; step++) {
         await page.input([{ type: "key", key: "-" }]);
     }
 
-    await see(`return JSON.stringify(document.querySelector(".grid-zoom-words").textContent === "15%" && document.querySelector(".grid-stage").hasAttribute("data-far"))`, "far out at 15 %");
+    await see(
+        `return JSON.stringify(document.querySelector(".grid-zoom-words").textContent === "16%" && document.querySelector(".grid-stage").hasAttribute("data-far") && [...document.querySelectorAll("[data-card]")].every((card) => card.dataset.sight === "name"))`,
+        "far out at 16 %, each card its name",
+    );
     await pause(400);
     const far = await inPage<Record<string, { ref: number; face: number; outline: string }>>(`
         return JSON.stringify(Object.fromEntries([...document.querySelectorAll("[data-card]")].map((card) => [card.dataset.card, {

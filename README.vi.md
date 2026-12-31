@@ -93,7 +93,9 @@ Mỗi dòng dẫn tới mục tương ứng trong [docs/features.md](docs/featur
   Thêm › Hiện thẻ ẩn để thấy chúng mờ đi). Phiên chính nổi bật (to hơn, có viền và nhãn "Chính"; là phiên chính của
   bảng, phiên có nhiều thẻ nối về nhất, hoặc thẻ bạn chọn Đặt làm thẻ chính), phiên đã xong mờ đi (Thêm › Làm mờ thẻ
   đã xong), nhìn từ xa mỗi thẻ ghi mã ngắn (PP-712, #993), và Thêm › Ẩn các phiên đã xong hoặc Chọn nhiều thẻ để ẩn hay
-  gỡ nhiều thẻ cùng lúc, có Hoàn tác. Sector: một khung thẻ mà các phiên trong đó làm việc trong một git worktree
+  gỡ nhiều thẻ cùng lúc, có Hoàn tác. Hàng trăm thẻ vẫn mượt như Kurowire 0.18: ở xa mỗi thẻ là mặt, trạng thái và
+  tên, xa nhất chỉ là một màu (cần bạn và lỗi thì sáng); ở gần, 3 thẻ gần giữa nhất (điện thoại 1) hiện hội thoại;
+  nhìn từ xa không đọc phiên nào. Sector: một khung thẻ mà các phiên trong đó làm việc trong một git worktree
   của dự án (nhánh sector/<tên>) hoặc ngay thư mục dự án; phiên mới tạo trong đó làm việc ở đó, đóng sector thì nhánh
   vẫn giữ. Cell: các phiên cùng một mục tiêu thành một thẻ, mỗi phiên một hàng, có người dẫn và Nhắn mọi người; trong
   cell không ai tạo phiên. Thêm › Rào chắn…: có được tạo phiên hay subagent, tối đa bao nhiêu phiên, có được merge,
