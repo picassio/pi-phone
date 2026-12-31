@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import type { ProgressClock } from "@earendil-works/chord/output";
-import { INTERRUPTED, JOB_PACE_MS, type JobRecord, Jobs } from "../src/server/jobs.ts";
+import { CUT_OFF_SHOWN_MS, INTERRUPTED, JOB_PACE_MS, type JobRecord, Jobs, jobView, shownJobs } from "../src/server/jobs.ts";
 import { resetWork, workCounts } from "../src/server/work.ts";
 
 const count = (name: "job.start" | "job.mark" | "job.commit" | "job.end") => workCounts()[name] ?? 0;
@@ -236,4 +236,50 @@ test("ended jobs beyond keep go, oldest first; running ones stay", async () => {
     assert.equal(existsSync(join(dir, "jobs", `${ended[0]}.json`)), false);
     assert.equal(readdirSync(join(dir, "jobs")).length, 3);
     assert.equal(jobs.list({ kind: "ci.watch", key: "o/r#1@5" })[0]?.phase, "running");
+});
+
+test("Running now shows the running jobs and those a restart cut off within a day, unless a later one of its key carries on (PP-733)", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "jobs-"));
+    let now = 1_766_000_000_000;
+    const before = new Jobs({ dataDir: dir, now: () => now++ });
+    const install = before.start("machine-tools.install", { label: "Install ocu on devbox", args: { tools: ["ocu"] } });
+    const watch = before.start("ci.watch", { label: "Watch o/r#7", args: {}, key: "o/r#7@1", conversation: 4 });
+    const done = before.start("video.make", { label: "kling: a boat", args: {} });
+
+    install.say("installing ocu");
+    install.write("fetching ocu 1.4\nunpacking\n");
+    await before.flush();
+    await done.finish({ path: "videos/boat.mp4" });
+    // A crash: the next start finds both still running and records them cut off.
+    const after = new Jobs({ dataDir: dir, now: () => now++ });
+    const cut = after.list();
+
+    assert.deepEqual(
+        shownJobs(cut, now).map((each) => each.id),
+        [watch.id, install.id],
+        "both cut-off jobs, newest first; the finished one not",
+    );
+
+    const view = jobView(after.get(install.id)!);
+
+    assert.deepEqual(
+        { phase: view.phase, status: view.status, tail: view.tail, error: view.error, args: (view as Record<string, unknown>).args },
+        { phase: "interrupted", status: "installing ocu", tail: "fetching ocu 1.4\nunpacking\n", error: INTERRUPTED, args: undefined },
+        "its view: where it got to and its output, never its arguments",
+    );
+
+    // Pi Durable carries the watch on: a job of its key again, running; the cut-off one shows no more.
+    const resumed = after.start("ci.watch", { label: "Watch o/r#7", args: {}, key: "o/r#7@1", conversation: 4 });
+
+    assert.deepEqual(
+        shownJobs(after.list(), now).map((each) => each.id),
+        [resumed.id, install.id],
+    );
+    // A day on, the cut-off install is gone from Running now (its record stays, for the jobs tool).
+    assert.deepEqual(
+        shownJobs(after.list(), now + CUT_OFF_SHOWN_MS).map((each) => each.id),
+        [resumed.id],
+    );
+    assert.equal(after.get(install.id)?.phase, "interrupted");
+    await resumed.finish();
 });

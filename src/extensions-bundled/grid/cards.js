@@ -5,6 +5,10 @@
 // zoomed out, the compact card (PP-701's) says the job instead; far out, a glance. A session's subagents are one cell: a
 // row for each. Dots on a card's edges draw lines from it. The toolbar at the foot of the grid. Each draws what it is
 // given; the page (`page.js`) holds the state and does the work.
+//
+// Ported from Kurowire ef20b2c (MIT, (c) 2026 Aleksandr Pasevin; third_party/kurowire, PP-738): the head (`glance/face.tsx`
+// `Face`, `RoleTag`), the pill (`glance/pill.tsx` `pillOf`, `PillView`), what a card says far out (`glance/far.tsx`
+// `Named`: its face and the sign of its pill), and that a card says whether it leads (`cards/shell.tsx` `data-operator`).
 import { HUB_SCALE } from "./geometry.js";
 import { kuroOf } from "./kuro.js";
 import { countWork } from "./work.js";
@@ -20,6 +24,12 @@ const GLYPHS = {
     collapse: { stroke: "M10 4v6H4M14 20v-6h6M4 10l6-6M20 14l-6 6" },
     expand: { stroke: "M4 10V4h6M20 14v6h-6M4 4l6 6M20 20l-6-6" },
     more: { fill: "M5 10.2a1.8 1.8 0 1 1 0 3.6 1.8 1.8 0 0 1 0-3.6Zm7 0a1.8 1.8 0 1 1 0 3.6 1.8 1.8 0 0 1 0-3.6Zm7 0a1.8 1.8 0 1 1 0 3.6 1.8 1.8 0 0 1 0-3.6Z" },
+    // The signs of Kurowire's pills (`glance/pill.tsx`, Pi's icons there): ready, waiting, needs you, failed, done.
+    "pill-dot": { fill: "M12 8.5a3.5 3.5 0 1 1 0 7 3.5 3.5 0 0 1 0-7Z" },
+    "pill-more": { fill: "M6 10a2 2 0 1 1 0 4 2 2 0 0 1 0-4Zm6 0a2 2 0 1 1 0 4 2 2 0 0 1 0-4Zm6 0a2 2 0 1 1 0 4 2 2 0 0 1 0-4Z" },
+    "pill-clock": { stroke: "M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17ZM12 7.5V12l3 2" },
+    "pill-warning": { stroke: "M12 3.5 2.5 20h19ZM12 9.5v4.5M12 17h.01" },
+    "pill-check": { stroke: "M5 12.5l4.5 4.5L19 7" },
     // An eye shut: the cards one hides on a grid (PP-718).
     hidden: { stroke: "M3 3l18 18M10.6 6.1A9.6 9.6 0 0 1 12 6c5 0 8.5 4.5 9.5 6-.5.8-1.6 2.2-3.1 3.5M6.3 7.8C4.5 9 3.2 10.8 2.5 12c1 1.5 4.5 6 9.5 6 1.6 0 3-.4 4.2-1.1M9.9 9.9a3 3 0 0 0 4.2 4.2" },
 };
@@ -28,6 +38,23 @@ const GLYPHS = {
 export const SIDES = ["left", "right", "top", "bottom"];
 
 const coarse = matchMedia("(pointer: coarse)");
+
+/**
+ * How each of Kuro's moods looks in a pill, as Kurowire's `pillOf` (`glance/pill.tsx`): its look (the colour) and its sign
+ * (`null`: the ring of one that runs). Kurowire's tones are pi-phone's moods: working works, waiting waits, needs calls,
+ * failed hurt, answered glad (Done, new), idle awake (Ready) or asleep (Done).
+ */
+const LOOKS = {
+    awake: ["ready", "pill-dot"],
+    works: ["running", null],
+    waits: ["waiting", "pill-more"],
+    calls: ["needs", "pill-clock"],
+    hurt: ["failed", "pill-warning"],
+    glad: ["done", "pill-check"],
+    asleep: ["done", "pill-check"],
+};
+/** A far ref's length, as the sheet sizes it: a longer one a little smaller, so it stays whole. */
+const refLength = (ref) => (ref.length > 8 ? "l" : ref.length > 6 ? "m" : undefined);
 
 export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
     const { html, Icon, Markdown, Spinner, useLayoutEffect, useRef, useState } = pocket;
@@ -225,7 +252,7 @@ export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
 
     /** Its state in a word, with its model and how long it works or rests, and what its commands left running. */
     const StateRow = ({ mood, label, pill, model, time, stuck, left, leftLabel, showModel, extra }) => html`<div class="grid-card-state">
-        <span class="grid-pill" data-mood=${mood} title=${label}>${pill}</span>
+        <${Pill} mood=${mood} word=${pill} title=${label} />
         ${extra}
         ${
             left !== undefined &&
@@ -265,12 +292,33 @@ export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
     /** The same number, far out or in a card's glance: words would not read there, and nothing there is pressed. */
     const LinkedCount = ({ linked }) => linked > 0 && html`<span class="grid-linked-count" aria-hidden="true">+${linked}</span>`;
 
-    /** Who it is, as the compact card says it: the face, the title and the maker's mark, its part and model. */
-    const Who = ({ mood, title, maker, tags }) => html`<div class="grid-card-head compact">
+    /**
+     * How it does, in one word and its colour, with its sign (Kurowire's `PillView`, `glance/pill.tsx`); `brief`: its sign
+     * alone. An answer not seen yet has a dot on its corner. The ring of one that runs turns on the app's clock
+     * (`motion.js` turns), not a looping CSS animation.
+     */
+    const Pill = ({ mood, word, title, brief = false }) => {
+        const [look, sign] = LOOKS[mood] ?? LOOKS.awake;
+
+        return html`<span class="grid-pill" data-mood=${mood} data-look=${look} data-new=${mood === "glad" ? "" : undefined} data-brief=${brief ? "" : undefined} title=${title}
+            >${sign === null ? html`<span class="grid-spinner"></span>` : html`<${Glyph} name=${sign} size=${14} />`}<span class="grid-pill-word">${word}</span></span
+        >`;
+    };
+
+    /**
+     * What it is, in a tag by its name (Kurowire's `RoleTag`, `glance/face.tsx`; "always there, so a name is never taken for
+     * it"): who leads in the lead's colour (the grid's main card, Main; a board's lead), else its board's key and part, a
+     * subagent, or an agent.
+     */
+    const Role = ({ role, badges, leads }) =>
+        html`<span class="grid-badge grid-role" data-role=${role} data-operator=${leads ? "" : undefined} data-part="grid-role">${badges.join(" · ")}</span>`;
+
+    /** Who it is, as the compact card says it: the face, the title and the maker's mark; its part and model under them. */
+    const Who = ({ mood, title, maker, tags, role, badges, leads }) => html`<div class="grid-card-head compact">
         <${Kuro} mood=${mood} />
         <div class="grid-card-who">
             <span class="grid-card-name"><strong class="grid-card-title">${title}</strong><${MakerMark} maker=${maker} /></span>
-            <span class="grid-card-where">${tags}</span>
+            <span class="grid-card-where"><${Role} role=${role} badges=${badges} leads=${leads} />${tags}</span>
         </div>
     </div>`;
 
@@ -321,6 +369,7 @@ export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
             picked,
             short,
             words,
+            waitsOn,
             open,
             onMore,
             onFold,
@@ -332,11 +381,17 @@ export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
             onFocus,
             drafts,
         } = props;
-        const tags = [...badges, model].filter(Boolean).join(" · ");
+        // Under its name: its model, or whom it waits on while it waits (Kurowire's `detailOf`, "Waiting on Iris").
+        const doing = waitsOn ?? model;
+        // Its part (Kurowire's `roleOf`): the grid's main card's, a board's, a subagent's, else an agent's.
+        const parts = hub && badges.length === 0 ? [t("Main")] : badges.length > 0 ? badges : [role === "subagent" ? t("Subagent") : t("Agent")];
+        const part = hub ? "lead" : role;
+        // Who leads stands out among those it leads (Kurowire's operators, `cards/shell.tsx` `leads`).
+        const leads = hub || role === "lead";
         const chip = html`<${LinkedChip} id=${id} title=${title} linked=${linked} onLinked=${onLinked} />`;
         // Collapsed, its "+N" is in its state's line; open, in its head's tags (never in the glance, where nothing is pressed).
         const state = html`<${StateRow} mood=${mood} label=${label} pill=${pill} model=${model} time=${time} stuck=${stuck} left=${left} leftLabel=${leftLabel} showModel=${!collapsed} extra=${collapsed ? chip : null} />`;
-        const compact = html`<${Who} mood=${mood} title=${title} maker=${maker} tags=${collapsed ? tags : where} />
+        const compact = html`<${Who} mood=${mood} title=${title} maker=${maker} role=${part} badges=${parts} leads=${leads} tags=${collapsed ? doing : where} />
             ${state}
             <div class="grid-card-last">${collapsed ? (step ?? job) : last}</div>
             <${Foot} id=${id} schedule=${schedule} asks=${asks} onAnswer=${onAnswer} />`;
@@ -346,6 +401,7 @@ export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
             class=${`grid-card agent role-${role} ${collapsed ? "collapsed" : "open"} ${lifted ? "lifted" : ""} ${selected ? "selected" : ""} ${faded ? "faded" : ""} ${hub ? "hub" : ""} ${finished ? "finished" : ""} ${picked ? "picked" : ""}`}
             data-card=${id}
             data-mood=${mood}
+            data-operator=${leads && !finished ? "" : undefined}
             style=${`transform:translate(${x}px,${y}px)${hub ? ` scale(${HUB_SCALE})` : ""};width:${w}px;height:${h}px`}
             role="group"
             tabindex="0"
@@ -368,16 +424,20 @@ export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
                       </div>`
                     : html`<div class="grid-card-near">
                           <header class="grid-card-head large" data-grip="">
-                              <${Kuro} mood=${mood} />
-                              <div class="grid-card-who">
-                                  <span class="grid-card-name"><strong class="grid-card-title">${title}</strong><${MakerMark} maker=${maker} /></span>
-                                  <span class="grid-card-tags">
-                                      ${badges.length > 0 && html`<span class="grid-badge">${badges.join(" · ")}</span>`}
-                                      <span class="grid-card-model">${model}</span>
-                                      ${chip}
-                                  </span>
+                              <div class="grid-face">
+                                  <${Kuro} mood=${mood} />
+                                  <div class="grid-card-who">
+                                      <span class="grid-card-name"
+                                          ><strong class="grid-card-title" title=${title}>${title}</strong><span class="grid-yields"><${MakerMark} maker=${maker} /></span
+                                      ></span>
+                                      <span class="grid-card-tags">
+                                          <${Role} role=${part} badges=${parts} leads=${leads} />
+                                          <span class="grid-card-model" title=${model}>${doing}</span>
+                                          ${chip}
+                                      </span>
+                                  </div>
+                                  <${Pill} mood=${mood} word=${pill} title=${waitsOn ?? label} />
                               </div>
-                              <span class="grid-pill" data-mood=${mood} title=${label}>${pill}</span>
                               ${
                                   fold !== undefined &&
                                   html`<button
@@ -414,8 +474,8 @@ export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
                       </div>
                       <div class="grid-card-glance" aria-hidden="true">${compact}<${LinkedCount} linked=${onLinked === undefined ? 0 : linked} /></div>`
             }
-            <div class="grid-card-far" aria-hidden="true">
-                <${Kuro} mood=${mood} />
+            <div class="grid-card-far" aria-hidden="true" data-len=${refLength(short)}>
+                <span class="grid-far-sign"><${Kuro} mood=${mood} /><span class="grid-far-mark" data-look=${(LOOKS[mood] ?? LOOKS.awake)[0]}></span></span>
                 <strong class="grid-far-ref" data-part="grid-far-ref">${short}</strong>
                 ${words !== "" && html`<span class="grid-far-words">${words}</span>`}
                 <${LinkedCount} linked=${onLinked === undefined ? 0 : linked} />
@@ -452,7 +512,7 @@ export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
                         <strong class="grid-card-title">${t("Subagents")}</strong>
                         <span class="grid-card-where">${tn(count, "{n} agent · led by {lead}", "{n} agents · led by {lead}", { lead: leadTitle })}</span>
                     </div>
-                    <span class="grid-pill" data-mood=${mood} title=${label}>${pill}</span>
+                    <${Pill} mood=${mood} word=${pill} title=${label} />
                     ${onMore !== undefined && html`<${HeadButton} part="grid-card-more" label=${t("{title}: what can be done", { title: t("Subagents") })} onClick=${(event) => onMore(id, event.currentTarget)}><${Glyph} name="more" size=${16} /></${HeadButton}>`}
                 </header>
                 <p class="grid-cell-goal" title=${asked ?? ""}>${asked ?? ""}</p>
@@ -488,7 +548,7 @@ export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
                         <span class="grid-card-where">${tn(count, "{n} agent · led by {lead}", "{n} agents · led by {lead}", { lead: leadTitle })}</span>
                     </div>
                 </div>
-                <div class="grid-card-state"><span class="grid-pill" data-mood=${mood}>${pill}</span></div>
+                <div class="grid-card-state"><${Pill} mood=${mood} word=${pill} title=${label} /></div>
                 <div class="grid-cell-faces">${rows.map((row) => html`<${Kuro} key=${row.card} mood=${row.mood} />`)}</div>
             </div>
             <div class="grid-card-far" aria-hidden="true">
@@ -521,7 +581,7 @@ export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
                         <strong class="grid-card-title">${t("Cell")}</strong>
                         <span class="grid-card-where" title=${t("Led by {lead}", { lead: leadTitle })}>${tn(count, "{n} session", "{n} sessions")}</span>
                     </div>
-                    <span class="grid-pill" data-mood=${mood} title=${label}>${pill}</span>
+                    <${Pill} mood=${mood} word=${pill} title=${label} />
                     <${HeadButton} part="grid-card-more" label=${t("{title}: what can be done", { title: t("Cell") })} onClick=${(event) => onMore(id, event.currentTarget)}><${Glyph} name="more" size=${16} /></${HeadButton}>
                 </header>
                 <p class="grid-cell-goal" data-part="grid-group-goal" title=${goal}>${goal}</p>
@@ -555,7 +615,7 @@ export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
                         <span class="grid-card-where">${tn(count, "{n} session · led by {lead}", "{n} sessions · led by {lead}", { lead: leadTitle })}</span>
                     </div>
                 </div>
-                <div class="grid-card-state"><span class="grid-pill" data-mood=${mood}>${pill}</span></div>
+                <div class="grid-card-state"><${Pill} mood=${mood} word=${pill} title=${label} /></div>
                 <div class="grid-cell-faces">${rows.map((row) => html`<${Kuro} key=${row.card} mood=${row.mood} />`)}</div>
             </div>
             <div class="grid-card-far" aria-hidden="true">

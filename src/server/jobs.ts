@@ -80,6 +80,63 @@ export const INTERRUPTED = "pi-phone stopped while it ran (a restart, an update 
 
 const ID = /^[a-z0-9]{6,16}-[0-9a-f]{6}$/;
 
+/**
+ * A job as Running now, the owner's tabs (each paced commit as a `job` event) and Pi's `jobs` tool see it (PP-733): what it
+ * is and does, where it got to, and the end of its output; never its arguments nor its result.
+ */
+export type JobView = {
+    id: string;
+    kind: string;
+    label: string;
+    phase: JobPhase;
+    startedAt: number;
+    /** When it was last written: the newer of two views of a job is the one with the later `at`. */
+    at: number;
+    endedAt?: number;
+    status?: string;
+    /** The end of its output (`JOB_OUTPUT`: its last 200 lines, 8 KB at most). */
+    tail: string;
+    /** The lines before `tail` the bound dropped. */
+    droppedLines: number;
+    conversation?: number;
+    error?: string;
+};
+
+/** A record as its view. */
+export function jobView(record: JobRecord): JobView {
+    return {
+        id: record.id,
+        kind: record.kind,
+        label: record.label,
+        phase: record.phase,
+        startedAt: record.startedAt,
+        at: record.at,
+        ...(record.endedAt === undefined ? {} : { endedAt: record.endedAt }),
+        ...(record.status === undefined ? {} : { status: record.status }),
+        tail: record.output.text,
+        droppedLines: record.output.droppedLines,
+        ...(record.conversation === undefined ? {} : { conversation: record.conversation }),
+        ...(record.error === undefined ? {} : { error: record.error }),
+    };
+}
+
+/** How long Running now shows a job a restart cut off, after it was cut off. */
+export const CUT_OFF_SHOWN_MS = 24 * 60 * 60_000;
+
+/**
+ * The jobs Running now shows (PP-733), of `records` newest first: those running, and those a restart cut off within
+ * `CUT_OFF_SHOWN_MS`, unless a later job of the same kind and key carries its work on (a CI watch Pi Durable resumed).
+ */
+export function shownJobs(records: readonly JobRecord[], now: number): JobRecord[] {
+    return records.filter(
+        (record) =>
+            record.phase === "running" ||
+            (record.phase === "interrupted" &&
+                now - (record.endedAt ?? record.at) < CUT_OFF_SHOWN_MS &&
+                (record.key === undefined || !records.some((later) => later.kind === record.kind && later.key === record.key && later.startedAt > record.startedAt))),
+    );
+}
+
 /** `value` as JSON keeps it (a copy; undefined members out). */
 export function jsonOf(value: unknown): JsonValue {
     return JSON.parse(JSON.stringify(value ?? null)) as JsonValue;

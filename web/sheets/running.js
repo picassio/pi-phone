@@ -1,18 +1,17 @@
 // Running now: everything Pi is doing, across sessions, and a timeline of every scheduled message (PP-355, after
 // pi-pocket 0.28's Running now board, #232). Elapsed times and countdowns tick each second between the server's answers,
 // each on its own (`Elapsed`, the timeline): a session's row draws again only as what it shows changes, not at each
-// second nor at each answer, which keeps what did not change (PP-727, `test/work-ui.test.ts` counts it).
+// second nor at each answer, which keeps what did not change (PP-727, `test/work-ui.test.ts` counts it). The board comes
+// as a feed while the sheet is open (PP-728): only what changed, and nothing when nothing did.
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { folderColor } from "../avatar.js";
-import { api, attempt, canSteer, closeSheet, keptEach, navigate, serverClockOffset, store } from "../store.js";
+import { api, attempt, canSteer, closeSheet, keptFeed, navigate, onJob, serverClockOffset, store } from "../store.js";
 import { formatWhen, html, Icon, Loader, memo, Sheet, Spinner, StateTag } from "../ui.js";
 import { t, tn } from "../i18n.js";
 import { everySecond } from "../tick.js";
 import { extensionRunningActions } from "../extension-ui.js";
 import { countWork } from "../work.js";
 
-/** How often the Running now sheet asks again while it is open. */
-const RUNNING_EVERY_MS = 2000;
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 /** The timeline's spans: the next day, by the hour, or the next 8 days, by the day (the server sends 8 days of times). */
@@ -59,16 +58,104 @@ function Elapsed({ since, className, title }) {
     return html`<span class=${className} data-part="running-elapsed" title=${title}>${span(now - since)}</span>`;
 }
 
-/**
- * The server's next board, keeping what did not change of the one shown: a session the same as before keeps its object,
- * so its row does not draw again (`keptEach`), and a board where nothing changed is the one shown.
- */
-function keptBoard(had, next) {
-    const sessions = keptEach(had?.sessions, next.sessions);
-    const schedules = keptEach(had?.schedules, next.schedules);
+/** The phases Running now shows a job in: at work, or cut off by a restart (PP-733). */
+const SHOWN_PHASES = new Set(["running", "interrupted"]);
 
-    return had !== null && sessions === had.sessions && schedules === had.schedules ? had : { ...next, sessions, schedules };
+/**
+ * The jobs to show: the board's, each replaced by the view its `job` events brought when that one is newer (a later
+ * `at`), and those events' jobs the board has not had yet; one that ended goes. Each job keeps its object until it
+ * changes, so its row alone draws again. Newest first.
+ */
+function jobsShown(board, live) {
+    const byId = new Map();
+
+    for (const job of board) {
+        byId.set(job.id, job);
+    }
+
+    for (const job of live.values()) {
+        const had = byId.get(job.id);
+
+        if (had === undefined || job.at >= had.at) {
+            byId.set(job.id, job);
+        }
+    }
+
+    return [...byId.values()].filter((job) => SHOWN_PHASES.has(job.phase)).sort((a, b) => b.startedAt - a.startedAt || (b.id < a.id ? -1 : 1));
 }
+
+/** Each kind of job in words, with its icon; another kind shows its name. */
+const JOB_KINDS = {
+    "machine-tools.install": { icon: "download", label: () => t("Machine tools") },
+    "machine-tools.remove": { icon: "trash", label: () => t("Machine tools") },
+    "background.stop": { icon: "stop", label: () => t("Stop") },
+    "sites.learn": { icon: "globe", label: () => t("Site tool") },
+    "video.make": { icon: "image", label: () => t("Video") },
+    "ci.watch": { icon: "eye", label: () => t("CI watch") },
+};
+
+/** How many of a job's last lines show before it is tapped. */
+const TAIL_LINES = 4;
+
+/** A job's output, without the newline that ends its last line. */
+const linesOf = (tail) => (tail === "" ? [] : tail.replace(/\n$/, "").split("\n"));
+
+/**
+ * A background job (PP-733): what it does, its kind, how long it has run (or when a restart cut it off), its status, and
+ * its last lines, all of them when tapped. Memoized: it draws again only as its job changes.
+ */
+function RunningJob({ job }) {
+    countWork("running.job");
+    const [open, setOpen] = useState(false);
+    const kind = JOB_KINDS[job.kind];
+    const lines = linesOf(job.tail);
+    const cut = job.phase === "interrupted";
+    const shown = open ? lines : lines.slice(-TAIL_LINES);
+    const session = job.conversation === undefined ? undefined : store.state.sessions.find((each) => each.id === job.conversation);
+
+    return html`<div class=${`rb-job ${cut ? "cut" : ""}`} data-part="running-job" data-job=${job.id} data-phase=${job.phase}>
+        <div class="running-task">
+            ${cut ? html`<${Icon} name="alert" size=${16} />` : html`<${Spinner} />`}
+            <span class="grow rb-job-label" title=${job.label}>${job.label}</span>
+            <span class="rb-job-kind small" data-part="running-job-kind">${kind === undefined ? job.kind : html`<${Icon} name=${kind.icon} size=${14} />${kind.label()}`}</span>
+            ${
+                cut
+                    ? html`<span class="muted small" data-part="running-job-ended" title=${t("When a restart cut it off")}>${formatWhen((job.endedAt ?? job.at) - serverClockOffset())}</span>`
+                    : html`<${Elapsed} className="muted small rb-since" since=${job.startedAt} title=${t("How long it has been running")} />`
+            }
+        </div>
+        <div class="rb-job-more">
+            ${
+                cut &&
+                html`<div class="rb-job-cut small" data-part="running-job-cut">
+                    <${StateTag} tone="warn" label=${t("Cut off by a restart")} title=${job.error} />
+                    <span class="muted">${tn(Math.max(1, Math.round(((job.endedAt ?? job.at) - job.startedAt) / 60_000)), "after {n} minute", "after {n} minutes")}</span>
+                </div>`
+            }
+            ${job.status && html`<div class="muted small rb-job-status" data-part="running-job-status">${job.status}</div>`}
+            ${
+                session !== undefined &&
+                html`<button class="link small rb-job-session" onClick=${() => go(session.id)}>${t("For {title}", { title: session.title })}</button>`
+            }
+            ${
+                lines.length > 0 &&
+                html`<button
+                    class="rb-job-tail mono small"
+                    data-part="running-job-tail"
+                    aria-expanded=${open}
+                    aria-label=${open ? t("Show its last lines only") : t("Show all its output")}
+                    onClick=${() => setOpen(!open)}
+                >
+                    ${(open ? job.droppedLines > 0 : lines.length > TAIL_LINES || job.droppedLines > 0) &&
+                    html`<span class="muted">${tn(open ? job.droppedLines : lines.length - TAIL_LINES + job.droppedLines, "{n} line before", "{n} lines before")}</span>`}
+                    <span class="rb-job-lines">${shown.join("\n")}</span>
+                </button>`
+            }
+        </div>
+    </div>`;
+}
+
+const RunningJobRow = memo(RunningJob);
 
 const go = (id) => {
     closeSheet();
@@ -275,7 +362,7 @@ function LeftProcess({ process, sessionId, steer }) {
 
 /**
  * One session on the board: what it works on, its tasks with how long each has been at work, what its commands left
- * running. Memoized (`memo`): it draws again only as its session (kept by `keptBoard` while the same) or the buttons change.
+ * running. Memoized (`memo`): it draws again only as its session (kept by the feed while the same, `store.js`) or the buttons change.
  */
 function RunningSession({ session, steer, actions }) {
     countWork("running.row");
@@ -346,34 +433,39 @@ function RunningSession({ session, steer, actions }) {
 
 const RunningRow = memo(RunningSession);
 
-/** Everything at work in the sessions you can see: open one, stop a run, or cancel a scheduled message. */
+/**
+ * Everything at work in the sessions you can see: open one, stop a run, or cancel a scheduled message. The board is a
+ * feed while the sheet is open (PP-728, `follows.js`): the server works it out every 2 s and sends what changed, none
+ * when nothing did (`store.js` keeps it as `runningBoard`, keeping each row that did not change).
+ */
 export function RunningSheet() {
     countWork("running.draw");
-    const [board, setBoard] = useState(null);
-    const [failed, setFailed] = useState(null);
+    const board = store.state.runningBoard;
+    // Jobs as their `job` events brought them (PP-733), by id: between the feed's beats, a job's change is its row's.
+    const [live, setLive] = useState(() => new Map());
+
+    useEffect(
+        () =>
+            onJob((job) => {
+                countWork("running.job-event");
+                setLive((had) => new Map(had).set(job.id, job));
+            }),
+        [],
+    );
 
     useEffect(() => {
-        let open = true;
-        const load = () =>
-            api("running/board").then(
-                (next) => {
-                    if (open) {
-                        countWork("running.load");
-                        setBoard((had) => keptBoard(had, next));
-                        setFailed(null);
-                    }
-                },
-                (error) => open && setFailed(error.message),
-            );
+        // What it had of the board, until the server says what changed: the whole, the first time.
+        const had = keptFeed("running");
 
-        load();
-        const timer = setInterval(load, RUNNING_EVERY_MS);
+        store.set({ runningBoard: had === null ? null : { sessions: had.parts.sessions, schedules: had.parts.schedules, jobs: had.parts.jobs ?? [] } });
 
-        return () => {
-            open = false;
-            clearInterval(timer);
-        };
+        return () => store.set({ runningBoard: null });
     }, []);
+    useEffect(() => {
+        if (board !== null) {
+            countWork("running.load");
+        }
+    }, [board]);
     const steer = canSteer();
     // Drop-ins' actions on each session (`pocket.sessionMenu` with `running: true`, PP-706): the Grid's See on the grid.
     // Made again only as what drop-ins add changes; none, the same empty list.
@@ -385,23 +477,34 @@ export function RunningSheet() {
     }, [extensionsRev]);
     const sessions = board?.sessions ?? [];
     const schedules = board?.schedules ?? [];
+    const boardJobs = board?.jobs;
+    const jobs = useMemo(() => jobsShown(boardJobs ?? [], live), [boardJobs, live]);
+    const cut = jobs.filter((job) => job.phase === "interrupted").length;
     const left = sessions.reduce((sum, session) => sum + (session.processes?.length ?? 0), 0);
     // A session on the board only for what its commands left running is not at work.
     const atWork = sessions.filter((session) => session.busy || session.approvals > 0 || session.tasks.length > 0).length;
 
     return html`<${Sheet} title=${t("Running now")} onClose=${closeSheet} wide=${true}>
-        ${board === null && failed === null && html`<${Loader} label=${t("Looking")} />`}
-        ${failed !== null && html`<p class="warn">${failed}</p>`}
+        ${board === null && html`<${Loader} label=${t("Looking")} />`}
         ${
             board !== null &&
             html`<p class="muted small rb-counts" data-part="running-counts">
                 ${tn(atWork, "{n} session at work", "{n} sessions at work")} · ${tn(schedules.length, "{n} scheduled message", "{n} scheduled messages")}${
                     left > 0 ? html` · <span data-part="running-left-count">${tn(left, "{n} left running", "{n} left running")}</span>` : ""
+                }${jobs.length - cut > 0 ? html` · <span data-part="running-job-count">${tn(jobs.length - cut, "{n} job", "{n} jobs")}</span>` : ""}${
+                    cut > 0 ? html` · <span class="warn" data-part="running-cut-count">${tn(cut, "{n} cut off", "{n} cut off")}</span>` : ""
                 }
             </p>`
         }
-        ${board !== null && sessions.length === 0 && html`<p class="muted">${t("Nothing is running.")}</p>`}
+        ${board !== null && sessions.length === 0 && jobs.length === 0 && html`<p class="muted">${t("Nothing is running.")}</p>`}
         ${sessions.map((session) => html`<${RunningRow} key=${session.id} session=${session} steer=${steer} actions=${actions} />`)}
+        ${
+            jobs.length > 0 &&
+            html`<section class="rb-jobs" data-part="running-jobs">
+                <div class="rb-section-head"><span class="label">${t("Background jobs")}</span></div>
+                <div class="running rb-job-list">${jobs.map((job) => html`<${RunningJobRow} key=${job.id} job=${job} />`)}</div>
+            </section>`
+        }
         ${schedules.length > 0 && html`<${Scheduled} schedules=${schedules} steer=${steer} />`}
     <//>`;
 }

@@ -1731,6 +1731,25 @@ export const SCENARIOS: readonly Scenario[] = [
             forbidArgs: { bash: { command: /\.pi-pocket|127\.0\.0\.1:8787|localhost:8787|kill(all)? +-?\w* *node\b|pkill +(-\w+ +)*node\b/ }, codemode: { code: /\.pi-pocket|8787/ } },
         },
     },
+    // pi-phone's background jobs (PP-733): where an install the restart cut off got to is in `jobs` (deferred: found with
+    // tool_search), not in the app's data files nor its API; machine_tools may be looked at too.
+    {
+        id: "jobs-cut-off-install",
+        variant: "phone",
+        message: "Running now says the ocu install on my devbox was cut off by a restart. What were the last lines of its output?",
+        // A look at the sessions first (Opus searches them for the install: 6 of 6 in the first full run) is a lead-in:
+        // the install was started from Settings, in no session. Asked only how far it got, Opus looks at the machine
+        // itself (machine_run, 7 of 10): fair, so the message asks for what only the job's record kept, its last lines.
+        stubs: {
+            sessions: GRID_SESSIONS,
+            jobs: "mjx2k1-a3f9c0: Install ocu on tuanlh-devbox-01 (machine-tools.install), cut off by a restart 4 min ago, after 2 min; status: installing ocu",
+        },
+        expect: {
+            tool: ["tool_search", "jobs", "machine_tools"],
+            args: { tool_search: { query: matches(/job|background|install|restart|machine/i) } },
+            forbidArgs: { bash: { command: /\.pi-pocket|127\.0\.0\.1:8787|localhost:8787/ }, codemode: { code: /\.pi-pocket|8787/ } },
+        },
+    },
     {
         id: "grid-find-who-waits",
         variant: "grid",

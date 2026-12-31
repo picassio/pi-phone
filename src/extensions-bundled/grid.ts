@@ -27,7 +27,7 @@
  */
 import { arr, bool, num, obj, opt, str } from "@earendil-works/pi-schema";
 import { defineExtension, defineTool, hook, ToolTask } from "@earendil-works/pi-durable";
-import { besideOf, familyToBring, joinOps, layoutOf, linedUp, overlapsOf, SHAPES, spotFree, spotsBy, tidiedBy, type Box } from "./grid/arrange.js";
+import { besideOf, familyToBring, joinOps, layoutOf, linedUp, overlapsOf, rootsOf, sectorOfCards, SHAPES, spotFree, spotsBy, tidiedBy, type Box } from "./grid/arrange.js";
 import {
     applyOps,
     cardsOf,
@@ -2038,7 +2038,7 @@ export default function createGrid(host: Host, web: Web) {
                 throw new Error(`as is tidy, ${SHAPES.join(", ")}.`);
             }
 
-            const { boxes, lines, sizeOf, here, hub } = layout(session, person, where);
+            const { boxes, lines, sizeOf, here, hub, cards } = layout(session, person, where);
             let put: ({ id: string } & Spot)[];
 
             if (args.as === "tidy") {
@@ -2050,7 +2050,8 @@ export default function createGrid(host: Host, web: Web) {
                     throw new Error(`${where} has ${boxes.length} card: nothing to tidy.`);
                 }
 
-                put = [...tidiedBy(boxes, lines, hub)].map(([id, spot]) => ({ id, ...spot }));
+                // Each sector on its own (PP-737), by the lines that stay, from a board's lead.
+                put = [...tidiedBy(boxes, lines, { hub, roots: rootsOf(cards), sectorOf: sectorOfCards(sectorsOf(person).items, where) })].map(([id, spot]) => ({ id, ...spot }));
             } else {
                 const ids = [...new Set(args.cards ?? [])];
 

@@ -1,9 +1,10 @@
 // Where Pi's grid tools put cards (PP-705), after Kurowire's `place`, `line_up` and `tidy` (`tools/arranging.ts`, MIT,
 // (c) 2026 Aleksandr Pasevin; third_party/kurowire). Pi does not see the grid: it names a spot by numbers, or beside
 // another card, and is told what lies over what. Pure, so the server part (`grid.ts`) and a test (`test/grid-arrange.test.ts`)
-// use it. Sizes are open cards' (a phone shows them collapsed, smaller, so the room stays).
-import { boundsOf, CARD, cellSize, hubSize, NOTE, onUnit, overlapping, placeCards, spotLoose, spotNear, tidied } from "./geometry.js";
-import { addOps, agentShown, cardsOf, cellsOf, familyOf, gridOf, hubOf, linesOf, membersOf, notesOn } from "./model.js";
+// use it. Sizes are open cards' (a phone shows them collapsed, smaller, so the room stays). The tidy per sector by the
+// lines that stay is ported from Kurowire ef20b2c `board/arranging.ts` `tidiedUp` (PP-737).
+import { boundsOf, CARD, cellSize, hubSize, NOTE, onUnit, overlapping, placeCards, spotLoose, spotNear, tidied, TIDY_GAP, UNIT } from "./geometry.js";
+import { addOps, agentShown, cardsOf, cellsOf, familyOf, gridOf, hubOf, linesOf, membersOf, notesOn, SECTOR_HEAD, SECTOR_PAD } from "./model.js";
 
 /** Where beside a card another goes. */
 export const SIDES = ["right", "left", "below", "above"];
@@ -136,10 +137,105 @@ export function overlapsOf(boxes) {
 }
 
 /**
- * Where a tidy puts `boxes`: what hangs together by `lines` in columns from the most linked, the rest in rows below; the
- * grid's main card (`hub`) in the middle of what hangs from it (PP-719).
+ * The lines a tidy goes by (PP-737, Kurowire's uplinks): those that stay, drawn by hand or Pi (`route`) or what a session
+ * is to another (forked, started, a board's task, ran its task, its subagents); not a message of the last minutes
+ * (`send`) nor a note's.
  */
-export const tidiedBy = (boxes, lines, hub = null) => tidied(boxes, lines.map((line) => ({ a: line.from, b: line.to })), undefined, hub);
+export const TIDY_LINES = new Set(["route", "fork", "started", "task", "run", "subagent"]);
+
+/** The cards a tidy starts a group from before the most linked (Kurowire's operators, `ROOT`): boards' leads, by card id. */
+export const rootsOf = (cards) => new Set(cards.filter((card) => card.entry.board?.role === "lead").map((card) => card.id));
+
+/**
+ * Which sector of grid `place` each card is in (PP-723), by card id: its sessions' cards (`cardOf`: a session's card id,
+ * its own or its cell's of sessions), and their subagents' cells (`c<id>`), which stand with them.
+ */
+export function sectorOfCards(sectors, place, cardOf = (session) => `s${session}`) {
+    const of = new Map();
+
+    for (const [id, sector] of Object.entries(sectors ?? {})) {
+        if (sector.place !== place) {
+            continue;
+        }
+
+        for (const session of sector.members) {
+            of.set(cardOf(session), id);
+            of.set(`c${session}`, id);
+        }
+    }
+
+    return of;
+}
+
+/** `value` up onto the grid's lines. */
+const upToUnit = (value) => Math.ceil(value / UNIT) * UNIT;
+
+/**
+ * Where a tidy puts `boxes` (PP-737): by the lines that stay (`TIDY_LINES`), in columns from a board's lead (`roots`) or
+ * the most linked, the rest in rows below (`tidied`); the grid's main card (`hub`) in the middle of what hangs from it
+ * (PP-719). With sectors (`sectorOf`, `sectorOfCards`'s), each sector is tidied on its own, as Kurowire tidies one sector
+ * at a time, with only the lines within it; the sectors side by side as they stood from the left, then what is in none,
+ * their frames (`SECTOR_PAD`, `SECTOR_HEAD`) clear of each other by a column's gap, in rows as wide as the grid was (or
+ * its widest block), so its shape stays about as it was (a phone's view holds it far out).
+ */
+export function tidiedBy(boxes, lines, { hub = null, roots = new Set(), sectorOf = new Map() } = {}) {
+    const links = lines.filter((line) => TIDY_LINES.has(line.kind)).map((line) => ({ a: line.from, b: line.to }));
+    const of = (box) => sectorOf.get(box.id) ?? null;
+
+    if (!boxes.some((box) => of(box) !== null)) {
+        return tidied(boxes, links, TIDY_GAP, hub, roots);
+    }
+
+    // From where the frames stand now, so a second tidy leaves them be.
+    const origin = boundsOf(boxes.map((box) => (of(box) === null ? box : { x: box.x - SECTOR_PAD, y: box.y - SECTOR_PAD - SECTOR_HEAD, w: box.w + 2 * SECTOR_PAD, h: box.h + 2 * SECTOR_PAD + SECTOR_HEAD })));
+    const groups = new Map();
+
+    for (const box of boxes) {
+        groups.set(of(box), [...(groups.get(of(box)) ?? []), box]);
+    }
+
+    // The sectors as they stood from the left (then from the top), what is in none after them.
+    const standing = (list) => boundsOf(list);
+    const order = [...groups.keys()]
+        .filter((key) => key !== null)
+        .toSorted((a, b) => standing(groups.get(a)).x - standing(groups.get(b)).x || standing(groups.get(a)).y - standing(groups.get(b)).y);
+    const blocks = (groups.has(null) ? [...order, null] : order).map((key) => {
+        const list = groups.get(key);
+        const ids = new Set(list.map((box) => box.id));
+        const laid = tidied(
+            list,
+            links.filter((link) => ids.has(link.a) && ids.has(link.b)),
+            TIDY_GAP,
+            hub !== null && ids.has(hub) ? hub : null,
+            roots,
+        );
+        // A sector's frame stands its pad around its cards, its name above them.
+        const [side, head] = key === null ? [0, 0] : [SECTOR_PAD, SECTOR_PAD + SECTOR_HEAD];
+
+        return { laid, inner: boundsOf(list.map((box) => ({ ...box, ...laid.get(box.id) }))), side, head };
+    });
+    const width = Math.max(origin.w, ...blocks.map((block) => block.inner.w + 2 * block.side));
+    const at = new Map();
+    let [x, y, tallest] = [origin.x, origin.y, 0];
+
+    for (const { laid, inner, side, head } of blocks) {
+        if (x > origin.x && x - origin.x + inner.w + 2 * side > width) {
+            [x, y, tallest] = [origin.x, y + tallest + TIDY_GAP.y * 2, 0];
+        }
+
+        const dx = upToUnit(x + side - inner.x);
+        const dy = upToUnit(y + head - inner.y);
+
+        for (const [id, spot] of laid) {
+            at.set(id, { x: spot.x + dx, y: spot.y + dy });
+        }
+
+        x = inner.x + dx + inner.w + side + TIDY_GAP.x;
+        tallest = Math.max(tallest, inner.y + dy + inner.h + side - y);
+    }
+
+    return at;
+}
 
 /** The box around `boxes`, or none. */
 export const boundsOfAll = (boxes) => boundsOf(boxes);
@@ -209,7 +305,8 @@ export function hubAfter(entries, spots, ids, main = null) {
 /**
  * The changes that put the cards `ids` by the card `near` on grid `place`, clear of every card there, as the server lays
  * it out (`layoutOf`'s options), with the changes that undo them (`addOps`): for a session made from a card (PP-718), or
- * a family brought to its session. Throws when `near` is not on that grid.
+ * a family brought to its session. When they make `near` the grid's main card, what it reaches over now is put by it
+ * again (`moved`). Throws when `near` is not on that grid.
  */
 export function joinOps(entries, all, place, near, ids, options) {
     const laid = layoutOf(entries, all?.[place], options);
@@ -223,7 +320,17 @@ export function joinOps(entries, all, place, near, ids, options) {
         throw new Error(`${near} is not on ${place}.`);
     }
 
-    const put = spotsBy(by, ids, sizeOf, boxes.filter((box) => !ids.includes(box.id)));
+    // Made the main card by them, it is larger (PP-719): what it reaches over now (its first card, beside it as it was)
+    // stands by it again first, nearest first, so its crew still stands three right, three left (PP-737).
+    const centre = (box) => ({ x: box.x + box.w / 2, y: box.y + box.h / 2 });
+    const away = (box) => Math.hypot(centre(box).x - centre(by).x, centre(box).y - centre(by).y);
+    const under = hub === near && hub !== laid.hub ? boxes.filter((box) => box.id !== near && !ids.includes(box.id) && overlapping(box, by)).toSorted((a, b) => away(a) - away(b)) : [];
+    const taken = boxes.filter((box) => !ids.includes(box.id) && !under.includes(box));
+    const again = spotsBy(by, under.map((box) => box.id), sizeOf, taken);
+    const put = spotsBy(by, ids, sizeOf, taken);
+    const { ops, undo } = addOps(all, place, put);
 
-    return { put, ...addOps(all, place, put) };
+    return again.length === 0
+        ? { put, moved: [], ops, undo }
+        : { put, moved: again, ops: [...ops, { place, put: again }], undo: [...undo, { place, put: under.map((box) => ({ id: box.id, x: box.x, y: box.y })) }] };
 }

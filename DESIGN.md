@@ -1538,6 +1538,55 @@ so Pi changes them through the settings tools; "the last session" is the one the
   - **Motion** on the app's one clock (`pocket.tick` with `motion.js`'s kinds): Kuro reads while it works, blinks while
     it waits, hops while it calls; a line with work flows at 16 px/s; ready and asleep faces stand still, so a grid at
     rest keeps the clock quiet (Kurowire 0.8's calm default). A message passing is a finite Web Animation along the line.
+  - **Lines** (PP-736, pack G1 of PP-735; `grid/routing.js`, after Kurowire 0.18's `routing.ts`, `routing/*.ts` at
+    `ef20b2c`): at right angles out of the sides that face each other, out 24 before they turn, each corner a quadratic
+    curve of radius 10. Lines that share a side are a bundle: at most 28 apart around its middle (40 of its ends left
+    free), in the order of their other ends, so they never cross. A line whose direct elbow goes through a card goes
+    around it: A* on the lines the cards' edges give (±24), a turn costing 60 units of length, only cards within 600 of
+    its ends counted. `Router` keeps each route with its reach until its ends, or a card within its reach, stand
+    elsewhere: a pan draws nothing, a change that moves no card keeps every route, a card moved works out its lines and
+    those near it. While a card is dragged its lines take the direct elbow and the others stay (Kurowire 0.17's drag fix);
+    let go, they go around again. Counted (`route`, `route.search`, `route.kept`, `route.straight`;
+    `test/grid-links-ui.test.ts`). Strokes are in grid units, thicker far out (`--grid-thick`, 0.85 of the inverse zoom
+    between 1 and 3.4, set on the lines' layer as the camera rests, never while it moves). Kin (cell, fork, task, run,
+    started) share one quiet solid line, a drawn line is the out colour, only recent messages and notes are dotted; one
+    ring at the end of who leads (the parent, the starter, the sender, the main card), none at the other.
+  - **Colours and states** (PP-738, pack G3 of PP-735; the owner, 2026-12-31: "Kurowire is that colourful", with his
+    pictures of Kurowire 0.18, then "port it from their code, don't make it up"): ported from Kurowire's source at
+    `ef20b2c` (`third_party/kurowire/README.md` lists file by file). Its tokens (`kurowire.module.css`, `themes/sheet.ts`)
+    are the app theme's colours on `.grid-page`: `--accent` is `--grid-run` (`--hl-op`, cyan as its Neon theme; at work
+    and waiting alike, `--grid-wait` is the same), `--good` `--grid-done`, `--warn`, `--bad` `--grid-fail`, `--quiet`
+    `--muted`, `--operator` `--grid-lead` (`--hl-kw`); its Neon theme's light is the grid's (glow 20 %, sights, operator
+    tint 14 %, uplink widths 3 and 7, words on their colour). Words in the accent are `--grid-run-ink` (45 % toward
+    `--text`: measured, the pure colour is 3.8 to 4.3:1 on a card, the main card's paper the least). Cards
+    (`cards/cards.module.css`): the edge by how it does (at work accent 55 % and its light, a 26 px shadow at the glow
+    share; needing you warn and its light; failed bad; an answer unseen good 70 %), the two sights (`::before`, one box
+    of gradients) in that colour, quiet at rest; who leads (`data-operator`: the main card, a board's lead) on paper
+    tinted 14 % with its line, its writing field and its sights in its colour; selected and far rings as thick on the
+    screen from anywhere by `--grid-resting`, set as the camera rests (Kurowire's `camera.resting`), never at a pinch's
+    step: a width that followed every step had grid-ui's 60-card pan and pinch at p95 50 to 67 ms against 33. So are
+    `--grid-unzoom` (far letters) and `--grid-label` (a drawn line's words) now, both on the stage: each change of them
+    styles every card anew, and they changed at every 5 % of a pinch; meanwhile the plane's scale carries them (Kurowire's
+    `FromAfar`: "laid out anew by it, so only once the view rests"). Sights are drawn only where they say something (at
+    work, waiting, needing you, failed, an answer unseen, who leads, selected), in `currentColor`, and a far card's sign
+    is one masked box: on all 60 cards, and with a variable set on each, they cost grid-ui's pinch +50 % style work. The head
+    (`.head`, `glance/face.tsx`): 52 high, Kuro, the name and maker's mark over a role tag (always one: Main, a board's
+    key and part, Subagent, Agent) and the model or whom it waits on (`doing`: "Waiting on Cy and Dee", "Waiting on 3
+    agents", a cell as one), the pill beside them; the mark, then the pill's word, go before the name is cut (a flex
+    shrink of a million, as Kurowire's), so a name of 30 letters reads whole at 60 %; collapse and ⋯ 32 px without a
+    finger on a wide screen, a thumb's 44 with one. The pill (`pillOf`): Ready, Running with its ring, Waiting, Needs
+    you, Failed, Done (with a dot while the answer is unseen); far out its sign beside the face (`Named`). Lines
+    (`links/line.tsx`): the quiet line over its faint light; work on it (a kin session at work at its far end, a
+    message on its way along a drawn line) makes it the accent at 45 %, heavier, its light stronger and breathing, and a
+    dashed flow goes over it toward who does the work at Neon's pace (`900ms steps(18)`); a message's pulse runs along
+    it once (a dash of 0.14 of its length, 1.1 s, a Web Animation); the work's name is on its middle (`FlowLabels`:
+    mono 13 px in grid units, a dot; not far out, not when the card doing it is collapsed); answered, the line calms at
+    once and says "Answered: …" on green for 2.6 s (`SHOWS`, its `pass` keyframes), then a draw takes it off. What
+    Kurowire loops in CSS (the flow, the light's breath, the pill's ring) runs on the app's clock (`motion.js` flows,
+    breathes, turns): the no-looping-css rule. Not taken: Kurowire's lift shadow on every card, and its role tag's 10.6 px
+    letters (12 here). Each line's element is made again only as it changes (`lineNode`, counted `line`): a session's
+    start draws its card and its own line, a pan none (`test/grid-look-ui.test.ts`, which also takes the pictures with
+    `GRID_SHOTS`).
   - **Cards** (PP-712, the owner's "why does our grid not look like the original?", 2026-12-29; `grid/cards.js`): as
     Kurowire's large cards, 400×500 at 100 % (`CARD`): a head (Kuro, title, maker's mark, the board part as badges,
     the model short, `shortModel`; a pill of the mood; the subagents' count that folds their cell; collapse; ⋯), the
@@ -1673,6 +1722,24 @@ so Pi changes them through the settings tools; "the last session" is the one the
       ref, as task runs keep theirs), and its sessions go back to the root. The page draws each sector as a frame
       around its sessions' cards (`model.js` `sectorFrames`, worked out with the model: a pan does no work for it), its
       label at a fixed size on screen (`--grid-label`) above the frame.
+    - **Tidy and placement** (PP-737, Kurowire `ef20b2c` `geometry.ts` `tidied`, `board/arranging.ts` `tidiedUp`,
+      `board/spots.ts` `crewSpot`): `arrange.js` `tidiedBy` is the one tidy of the page and of `grid_arrange`. It goes by
+      `TIDY_LINES` (route, fork, started, task, run, subagent; not `send`, which a message of the last 30 minutes draws,
+      nor `note`), with boards' leads as roots (`rootsOf`, Kurowire's `ROOT`) and the main card's `hubbed` group first;
+      gaps 140 by 60, loose rows at least 1600 wide. Before, a tidy laid out the whole grid at once by every line, and
+      a line across two sectors pulled one's cards into the other's columns: the frames grew over each other (the
+      repro, two sectors of three and one line across, is `test/grid-arrange.test.ts`). Now each sector
+      (`sectorOfCards`: its sessions' cards, their cells of sessions and their subagents' cells, hidden ones too) is
+      tidied on its own with the lines within it, like Kurowire, whose sectors are grids of their own; the blocks stand
+      side by side by where they stood, their frames' pad and head counted, what is in no sector last, in rows as wide
+      as the grid was (or its widest block: a phone's view, at 15 % at least, still holds a grid kept narrow); from where the
+      frames stand, so a second tidy moves nothing. A card placed by another (`geometry.js` `spotNear`, used by
+      `placeCards`, `spotsBy`, `joinOps`) takes Kurowire's `aroundLead`: right of it then left, rows 0, 1, -1 centred on
+      it, a row as tall as the new card and 50; then, where Kurowire fills rows 2 and -2, a second column (pi-phone's
+      cards are 500 tall, Kurowire's crew 340); then rows to 2 and -2 farther out; 20 clear of every card; past 40
+      rings, `freeSpot`. Never above or below the card, so its line is short and goes round nothing. A card that becomes
+      the main card by those that join it (`joinOps`: two hang from it now) is larger (PP-719) and reaches over the first
+      one beside it; that one is put by it again first (`moved`, with its Undo), so the crew still stands three a side.
     - A **cell** (`g<n>` card: goal of 400 characters at most, lead, members) draws its sessions as rows
       (`GroupCard`); their own cards are not drawn and their lines go to it (`linesOf` `alias`). Tell everyone is
       `host.sessions.send` to each, its request id `<key>:<session>`, so a retry sends nothing twice.
@@ -1753,7 +1820,31 @@ so Pi changes them through the settings tools; "the last session" is the one the
   work from their first reference under the prefix to their last: drop-ins get it as `web.follow` (their own
   `page:<module>:` pages, for people their browser part lets in, started as the version installs), which took the
   place of the Grid's lease (`grid/watches.js`, PP-711); `pocket.onConnect` tells a page to read again once its link
-  came back. Feeds follow the same references next (PP-728).
+  came back. Feeds follow the same references (PP-728, next).
+- **Feeds only while followed, as folded deltas** (PP-728, epic PP-716, after Chord's design §11, "Followed members and
+  demand" and its watches that fold while the receiver is busy; the Grid proved both, PP-715; `src/server/feeds.ts`,
+  `web/feed.js`, `web/follows.js`). A tab follows a feed by holding `feed:<name>`: named as it connects (`f`) and with
+  each list of what it shows after (`POST /api/references`, `feeds`). The session list is followed while the tab is in
+  sight (everything in the app reads it), Running now while its sheet is open and in sight. A feed goes only to the
+  tabs that hold it, and its work runs only while one does: a beat of the session list with no follower, no board open
+  and no drop-in listening reads nothing (`list.idle`); Running now, which tabs polled every 2 s, is worked out every
+  2 s per person while one of their tabs follows it (`References.follow`) and sent only as it changes. What goes is
+  what changed since what each tab has (one module for both sides, `web/feed.js`): a feed is named parts of rows with
+  an `id`; the server makes a snapshot once a beat for those who see the same (each row made JSON once, the parts that
+  did not change kept) and for each snapshot tabs hold the update once (`sendFeed`: the rows that changed or came, the
+  order when a row came, went or moved; the whole when that is no larger), so a burst within a beat is one update and a
+  tab back in sight gets all it missed folded into one. Snapshots are numbered from the clock (`rev`), so a server
+  started again never reuses one; a delta from a number the tab does not have is a gap (`FeedGap`): it connects again
+  and reads the whole once. A new connection reads the whole once, or only the number when it names the one it holds
+  (`sl`, which was the list's hash, PP-491). The subagents board takes the same deltas (whole as it opens). Tabs below
+  protocol 6 follow the list always and get it whole. Notices: the same one again to a tab within 1.5 s is folded into
+  it (`notice.folded`); those about a session reach only its tabs, as before. Modules' events: `web.send(…, { shown:
+  true })` goes only to the tabs that show one of the module's pages or sheets (`sheet:<module>:<id>`, which the tab
+  holds beside its page; not a page, so `web.follow` does not start for it); the Projects board gathers its changes for
+  250 ms into one `changed` (`projectIds`) for those tabs. The session view was already followed (each session opened
+  is its own connection, and its updates carry only what changed). Counted (`whole:`, `delta:`, `held:`, `bytes:`,
+  `send:<event>`, `running.beat`, `board.changes`; `test/feeds.test.ts`): a tab that does not follow gets nothing; ten
+  renames go as at most two deltas; a tab back in sight gets one; a reconnect reads the whole once.
 - **Drop-ins that come with pi-phone, and the API the Grid needs** (PP-706, epic PP-700; the owner's form WiFFGQYb: the
   Grid is a drop-in shipped in the APK, off by default, and the app adds only general drop-in API for it). All of it is
   addition: `POCKET_API` stays 2.
@@ -1811,10 +1902,21 @@ so Pi changes them through the settings tools; "the last session" is the one the
   is left there, and when Running now asks and the look is older than 4 s / 30 s; machines with something left are kept
   in `<data>/background.json` too. Stop: SIGTERM to the tree's processes that are still the ones seen (pid and
   start), SIGKILL 3 s later; one on a machine only after a yes (`confirm` from the app's question, an approval card for
-  `background_processes`). macOS and Windows machines are not looked at yet. Shown in Running now (`BoardSession.processes`,
+  `background_processes`). Windows machines (PP-714) have no `/proc`, and Windows gives no simple way to read another
+  process's environment: `WINDOWS_SCRIPT` runs Windows PowerShell (64-bit, `-EncodedCommand` from Git Bash) with a
+  little C# (`Add-Type`, C# 5 for 5.1's compiler) that opens each process the account may read, finds its PEB with
+  `NtQueryInformationProcess`, and reads its environment, command line and standard output handle with
+  `ReadProcessMemory` (64-bit layouts); the handle, duplicated, names the output file when it is a disk file. Start is
+  its creation time in hundredths of a second since 1601, with the machine's own now as the reference, so `since` holds
+  on the phone's clock. Ports by process from `Get-NetTCPConnection -State Listen` (none listening is no error, other
+  trouble is). Chosen over a job object per command, which would need pi-env's daemon to make one and keep it after the
+  command ends; the PEB read needs nothing of the daemon and survives restarts, as `/proc` does. Stop on Windows:
+  `taskkill /PID` for TERM (no signal there: a window closes, a console program refuses), `Stop-Process -Force` 3 s
+  later. macOS machines are not looked at yet (PP-713). Shown in Running now (`BoardSession.processes`,
   a session with only that is on the board, with no prompt), the session list (`processes: { count, ports }`, the top
   bar's chip) and `host.sessions.list` (the Grid's card chip). Tests: `test/background.test.ts` (parsers, trees, ports,
-  and a real server left running, found with its port and output, stopped), `test/running-board.test.ts`.
+  and a real server left running, found with its port and output, stopped; a Windows machine that answers as one),
+  `test/running-board.test.ts`.
 - **Jobs** (PP-731, `jobs.ts`, after Chord's jobs, its design §15): one shape for background work that outlives the call
   that starts it. Intent: `Jobs.start` writes the record (`running`, kind, label, arguments as JSON, conversation, key)
   to `<data>/jobs/<id>.json` before the work begins. Run: output into a tail (`OutputBuffer` of `chord/output`, the last
@@ -1832,8 +1934,17 @@ so Pi changes them through the settings tools; "the last session" is the one the
   by the next `site_learn` read of that site, with its moves), video making (`video.make`: the provider's job and
   states; one cut off is told once after the session's next `video_generate`), CI watches (`ci.watch`, key run and task:
   a line per status, the report). Counted (`work.ts`): `job.start`, `job.mark`, `job.commit`, `job.end`, `send:job`;
-  tests assert counts, not times. No page shows `job` yet. Tests: `test/jobs.test.ts`,
-  `test/machine-tools-jobs.test.ts`, and the moved jobs' own (`background`, `sites`, `videos`, `ci-watch`).
+  tests assert counts, not times. Tests: `test/jobs.test.ts`, `test/machine-tools-jobs.test.ts`, and the moved jobs'
+  own (`background`, `sites`, `videos`, `ci-watch`).
+  Shown (PP-733): `job` carries `jobView` (kind, label, phase, times, status, the output's tail and the lines it dropped,
+  conversation, error; never the arguments or result), and goes only to the owner's tabs that follow Running now (PP-728).
+  Running now's feed has a `jobs` part: `shownJobs`, the running ones and those cut off within a day, unless a later job
+  of the same kind and key carries it on; the owner sees every one, anyone else those of sessions they may see. The
+  sheet (`web/sheets/running.js`) takes `job` events outside the store (`onJob`) into a map by id and shows, of each job,
+  the newer of the feed's row and the event's (by `at`), so between the feed's beats a job's change draws its row alone (memoized, `running.job`; `running.job-event` counts the events):
+  its kind, how long it has run or when it was cut off ("Cut off by a restart"), its status, its last 4 lines (all of
+  them when tapped). Pi's `jobs` (deferred) lists them, or one with its last lines. Tests: `test/jobs.test.ts`,
+  `test/running-board.test.ts`, `test/work-ui.test.ts` (in a Chromium: one job's output draws its row alone).
 - **Diagrams** (`web/rich.js`, pele 1.6.0 pinned): a ```mermaid block in any Markdown (replies, wiki pages, later
   interview questions) is a rich block of kind `mermaid` (`richKind` in `ui.js`), shown as **Diagram** with its code a
   tab away. pele is one 0.7 MB module, served as `/vendor/pele.mjs` and imported the first time a diagram shows.
@@ -5305,7 +5416,9 @@ so Pi changes them through the settings tools; "the last session" is the one the
   their own (`Elapsed`, the timeline), so neither an answer every 2 s nor the second draws the sheet. Counts gate the
   build, on CI too; times are only reported (PP-721). Seen, left for PP-728: each beat works out every row of the list,
   the list draws once a second while a session works (only the working rows with it), and each board of Running now
-  reads every session's schedules.
+  reads every session's schedules. PP-728 sends the list as what changed and only to tabs in sight, and Running now only
+  as it changes; a beat still works out every row (each made JSON once, to compare), and a board still reads every
+  session's schedules, once a beat per person now rather than once a poll per tab.
 - **Self-hosting**: the agent works on a clone of this repo in `home/projects`, pushes, CI publishes a release, and
   the app updates from it (section 5).
 - **Projects** (extension `extensions/projects.ts`, off by default; the store is `projects.ts`): project boards whose
@@ -5770,8 +5883,12 @@ so Pi changes them through the settings tools; "the last session" is the one the
 5. `gradle assembleDebug` (one variant: debuggable, for `run-as` over adb) signed with the fixed key from secrets
    (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, alias `pi-phone`).
 6. When the tests and the build pass on `master`, a GitHub release `build-<run>` with `pi-phone.apk`, `rootfs.bin`,
-   `runtime.bin`, `termux-packages.json`, and `manifest.json`; the last 10 are kept. The repository is public, so
-   the phone downloads without credentials.
+   `runtime.bin`, `termux-packages.json`, and `manifest.json`; the last 10 by build number are kept. The repository is
+   public, so the phone downloads without credentials. Releases go one at a time (the release job's `concurrency`
+   group, never cancelled midway; GitHub cancels an older build still waiting when a newer one queues), and a build
+   whose number a release already reached is not released (`scripts/releases.ts order`), so Latest, which phones
+   update from, is always the highest build (PP-734: build-666 published after build-667 and became Latest). The notes
+   start at the highest release below the build, its tag fetched when the checkout lacks it.
 
 ### Updates
 

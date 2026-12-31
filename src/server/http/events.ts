@@ -11,6 +11,7 @@ import { accepted, streamCompressor } from "./compress.ts";
 import { conversationId, json } from "./io.ts";
 import { loopLabel } from "../loop-watch.ts";
 import { encodeEvent } from "../work.ts";
+import { feedsOf } from "../feeds.ts";
 
 /** How long a poll waits for events before answering empty, and how long an unpolled session lives. */
 const POLL_HOLD_MS = 25_000;
@@ -71,8 +72,10 @@ function newClient(url: URL, user: User, send: Client["send"], request: Incoming
         conversationId: raw === null || raw === "" ? undefined : conversationId(raw),
         // What the tab's code understands of updates: none named is older code.
         protocol: Number(url.searchParams.get("p")) || 1,
-        // The session list the tab holds already (PP-491).
+        // The session list the tab holds already (PP-491): its hash, or the feed's snapshot number (PP-728).
         ...(held === null || held === "" ? {} : { sessionsHeld: held.slice(0, 40) }),
+        // The feeds it follows from its first view (PP-728): the rest of what it shows it says after.
+        feedsNamed: feedsOf(url.searchParams.get("f")),
         sentEntries: new Set(),
         orderKey: "",
         send,

@@ -260,8 +260,11 @@ export type RouteMatch =
 interface Options {
     /** Browser modules for the people `access` lets in changed: their tabs must hear which to load. */
     changed?: (access: WebAccess[]) => void;
-    /** Send a browser module's event to the tabs it loads in (`to`: one person's). */
-    deliver?: (part: WebPart, access: WebAccess, event: string, data: unknown, to?: string) => void;
+    /**
+     * Send a browser module's event to the tabs it loads in (`to`: one person's; `shown`: only the tabs that show one of
+     * its pages or sheets now, PP-728).
+     */
+    deliver?: (part: WebPart, access: WebAccess, event: string, data: unknown, to?: string, shown?: boolean) => void;
     log?: (message: string) => void;
     /** Tell the owner something wrong with a module that they can mend (its browser module gone, say). */
     warn?: (message: string) => void;
@@ -420,6 +423,12 @@ export class ExtensionWebs {
             return problem("to", "`to` is a person's id");
         }
 
+        const shown = (options as { shown?: unknown } | undefined)?.shown;
+
+        if (shown !== undefined && typeof shown !== "boolean") {
+            return problem("shown", "`shown` is true or false");
+        }
+
         // A replaced or removed version sends nothing, and says nothing: its timers may still run for a moment.
         if (part.disposed) {
             return;
@@ -470,7 +479,7 @@ export class ExtensionWebs {
 
         part.sending.events++;
         part.sending.bytes += bytes;
-        this.#options.deliver?.(part, part.client.access, event, JSON.parse(json), to);
+        this.#options.deliver?.(part, part.client.access, event, JSON.parse(json), to, shown === true);
     }
 
     /** A command as registered, checked: its name must not take a built-in command's, or another module's. */

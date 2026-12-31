@@ -72,18 +72,23 @@ Mỗi dòng dẫn tới mục tương ứng trong [docs/features.md](docs/featur
   [Các phiên khác](docs/features.md#plan-mode-schedules-and-other-sessions)
 - Việc chạy nền giữ một bản ghi kèm phần cuối output (cài tool lên máy, Stop, lượt học site, làm video, theo dõi CI):
   việc nào bị một lần khởi động lại cắt ngang thì Pi được báo một lần, kèm chỗ nó dừng (`machine_tools status`,
-  `site_learn` hoặc `video_generate` kế tiếp).
+  `site_learn` hoặc `video_generate` kế tiếp). Đang chạy hiện các việc đang chạy, trực tiếp với các dòng cuối, và các việc
+  bị khởi động lại cắt ngang; Pi liệt kê chúng bằng `jobs`.
 - Lưới (đi kèm pi-phone, tắt cho tới khi bạn bật): các phiên bạn đặt lên thành thẻ lớn trên một mặt phẳng vô hạn, như của
   Kurowire: mỗi thẻ có cuộc trò chuyện đang diễn ra và ô nhắn tin ngay trong thẻ, đầu thẻ có mặt Kuro, vai trò, model và
   trạng thái; các subagent của một phiên gom thành một ô (cell) nhiều dòng; mỗi bảng một lưới và một lưới cho phần còn lại;
-  đường nối các phiên liên quan (kéo từ chấm trên cạnh thẻ để vẽ) và tin nhắn chạy dọc theo; thanh công cụ (chọn, kéo, +
+  đường nối các phiên liên quan (kéo từ chấm trên cạnh thẻ để vẽ) và tin nhắn chạy dọc theo, vẽ như Kurowire: đi vòng quanh
+  thẻ, các đường cùng cạnh chạy song song, góc bo tròn, dày hơn khi thu nhỏ, một vòng tròn ở đầu người dẫn; màu như Kurowire:
+  viền và nhãn trạng thái của thẻ sáng theo trạng thái (đang chạy và đang chờ xanh cyan, xong xanh lá, lỗi đỏ; port từ code của Kurowire), thẻ
+  chính có nền pha màu, đường đang mang việc sáng lên kèm tên việc trên đường, rồi "Đã trả lời: …" màu xanh lá; thanh công cụ (chọn, kéo, +
   Agent, ghi chú, nối, xếp gọn); kéo, chụm để thu phóng, giữ thẻ để dời, chạm để đưa thẻ lại gần (thu nhỏ thì là thẻ gọn). Giữ ngón trên chỗ trống để mở phiên mới hay tạo
   ghi chú (một trang trong Tài liệu); "Nối với…" vẽ đường để tin của một phiên đi theo và câu trả lời quay về đúng một lần
   (xanh dương khi đi, xanh lá khi đã trả lời; cắt đường, rút tin); Dừng, Lưu trữ và Gỡ khỏi lưới đều nói trước cái gì
   sẽ mất; có Activity, lịch và câu hỏi của Pi ngay trên thẻ. Nhờ Pi sắp lưới: đặt một phiên lên cùng các phiên liên quan,
   xếp hàng thẻ, xếp gọn, vẽ hay cắt đường nối (không bao giờ vẽ lại đường bạn đã cắt); thẻ trượt tới chỗ mới, thông báo
-  có Hoàn tác. Phiên sinh ra từ một thẻ (nhánh rẽ, phiên nó bắt đầu, task nó chạy, phiên công việc của bảng) tự vào lưới đó cạnh thẻ,
-  có Hoàn tác (Thêm › Phiên mới tự vào để tắt theo từng lưới); "+N" trên thẻ liệt kê các phiên liên quan chưa ở
+  có Hoàn tác. Xếp gọn chỉ theo các đường nối bền (không tính tin nhắn mấy phút gần đây hay đường của ghi chú), bắt đầu từ
+  thẻ chính và phiên chính của các bảng; mỗi sector xếp riêng trong khung của nó, các khung nằm cạnh nhau. Phiên sinh ra từ một thẻ (nhánh rẽ, phiên nó bắt đầu, task nó chạy, phiên công việc của bảng) tự vào lưới đó cạnh thẻ
+  (ba thẻ bên phải, ba bên trái, canh giữa theo thẻ đó, rồi một cột xa hơn; không bao giờ ngay trên hay dưới), có Hoàn tác (Thêm › Phiên mới tự vào để tắt theo từng lưới); "+N" trên thẻ liệt kê các phiên liên quan chưa ở
   trên lưới để đặt cạnh nó; Ẩn giữ thẻ trên lưới nhưng không hiện nó và các đường nối ("N đang ẩn" ở trên, có Hiện;
   Thêm › Hiện thẻ ẩn để thấy chúng mờ đi). Phiên chính nổi bật (to hơn, có viền và nhãn "Chính"; là phiên chính của
   bảng, phiên có nhiều thẻ nối về nhất, hoặc thẻ bạn chọn Đặt làm thẻ chính), phiên đã xong mờ đi (Thêm › Làm mờ thẻ
@@ -219,7 +224,7 @@ pi-phone phần lớn là công sức của người khác, được ghép lại
 - **[sim-use](https://github.com/lycorp-jp/sim-use)** của LY Corporation (Apache-2.0, Copyright 2026 LY Corporation): bản phác màn hình của điều khiển điện thoại (`src/server/phone-outline.ts`, từ `AndroidOutlineRenderer` và các bộ phân loại) và dịch vụ trợ năng (`PiAccessibility.java`, `PhoneControl.java`, từ các trình xử lý cây, cử chỉ, nhập liệu và chụp của device bridge), chuyển và chỉnh sửa; xem `third_party/sim-use/` (giấy phép và NOTICE).
 - **[jev-ultrafast](https://github.com/browser-use/jev-ultrafast)** của Browser Use (MIT, Copyright (c) 2026 Browser Use): trình duyệt của Pi đọc trang bằng `snapshot.js` (đã chỉnh trong `src/server/browser/snapshot.js`), và thao tác với các kiểm tra lúc hành động (phần tử đúng như đã quan sát, trong tầm nhìn, không bị che). Ý tưởng cũng từ [jev-ra](https://github.com/brnyxx/jev-ra) (MIT) và [browser-use](https://github.com/browser-use/browser-use) (MIT); thiết kế khung trình duyệt từ [Kuvo Code](https://github.com/serhatandic/kuvo-code) (chỉ ý tưởng, không dùng mã).
 - **[pi-roam-computer-use](https://github.com/badlogic/pi-roam-computer-use)** của Mario Zechner (badlogic) (MIT, Copyright (c) 2026 Mario Zechner): giao thức của các driver computer use, và driver client viết theo `protocol.ts`, `driver-process.ts`, `drivers.ts` của nó (`src/server/computer/`); xem `third_party/pi-roam-computer-use/`.
-- **[Kurowire](https://github.com/pasevin/kurowire)** của Aleksandr Pasevin (MIT, Copyright (c) 2026 Aleksandr Pasevin): mặt Kuro của Lưới (đường vẽ, các tâm trạng và chuyển động), hình học camera, cử chỉ, thẻ thu gọn và nhìn từ xa, các nút phủ, chuyển từ React sang drop-in Lưới trong `src/extensions-bundled/grid/`; xem `third_party/kurowire/`.
+- **[Kurowire](https://github.com/pasevin/kurowire)** của Aleksandr Pasevin (MIT, Copyright (c) 2026 Aleksandr Pasevin): mặt Kuro của Lưới (đường vẽ, các tâm trạng và chuyển động), hình học camera, cử chỉ, thẻ thu gọn và nhìn từ xa, các nút phủ, đường nối và cách tìm đường của chúng (v0.18), chuyển từ React sang drop-in Lưới trong `src/extensions-bundled/grid/`; xem `third_party/kurowire/`.
 
 ### Đóng góp
 

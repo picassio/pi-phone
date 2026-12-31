@@ -34,7 +34,7 @@ import type { CoreSecrets } from "./core-secrets.ts";
 import type { PolicyStore } from "./policy.ts";
 import type { Machines } from "./machines.ts";
 import type { MachineTools, ToolOffer } from "./machine-tools.ts";
-import type { Jobs } from "./jobs.ts";
+import type { JobPhase, Jobs, JobView } from "./jobs.ts";
 import type { SshKeys } from "./ssh-keys.ts";
 import type { PhoneApp, PhoneControl } from "./phone-control.ts";
 import type { ComputerApp, ComputerControl } from "./computer-control.ts";
@@ -839,6 +839,17 @@ export type LeftProcessView = {
     tail?: string;
 };
 
+/** A background job as Pi's `jobs` tool shows it (PP-733): its view, with the session it works for and its title. */
+export type JobEntry = JobView & { session?: number; title?: string };
+
+/** Background jobs for Pi's `jobs` (PP-733), as the person Pi works for may see them: the owner every one, others their sessions'. */
+export interface JobsHost {
+    /** The newest first, of `phase` when given. */
+    list(source: SessionSource, filter: { phase?: JobPhase }): JobEntry[];
+    /** One job; an error when there is none the person may see. */
+    get(source: SessionSource, id: string): JobEntry;
+}
+
 /** What sessions' commands left running, for Pi's `background_processes` (PP-704), as the person Pi works for may see it. */
 export interface ProcessesHost {
     /** Looked at now: what this session left running, or (`all`) every session the person may see; and the places that could not be looked at. */
@@ -862,6 +873,8 @@ export interface PocketHost {
     readonly approvals: Approvals;
     /** What sessions' commands left running (PP-704). */
     readonly processes: ProcessesHost;
+    /** Background jobs as the person Pi works for may see them (PP-733), for `jobs`. */
+    readonly runningJobs: JobsHost;
     /**
      * Git worktrees at a place (PP-723, `place-worktrees.ts`; the Grid's sectors): `make` one of the repository at `place`
      * on `branch`, in `.worktrees/<name>` (found again when made before), and `close` one (its folder goes, its branch
@@ -1419,10 +1432,12 @@ export interface ExtensionWeb {
      */
     client(entry: string, options?: { access?: WebAccess }): void;
     /**
-     * Send the browser module an event (`pocket.on(event, …)` there): to everyone it loads for, or to one person. Never
-     * throws: an event it cannot send (not JSON, too large) goes to the server's log instead.
+     * Send the browser module an event (`pocket.on(event, …)` there): to everyone it loads for, or to one person. `shown`:
+     * only to the tabs that show one of its pages or sheets now (PP-728): for what only those listen to, such as a board
+     * that reads itself again; a page or sheet that opens later reads what it shows as it opens. Never throws: an event it
+     * cannot send (not JSON, too large) goes to the server's log instead.
      */
-    send(event: string, data?: unknown, options?: { to?: string }): void;
+    send(event: string, data?: unknown, options?: { to?: string; shown?: boolean }): void;
     /** An error for a route to throw: whoever asked gets `status` (400 to 599) and `message` as they are. */
     error(status: number, message: string): Error;
     /**

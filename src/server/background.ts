@@ -3,8 +3,10 @@
  * the background and that outlives the command. Every command a session runs carries two marks in its environment,
  * `PI_PHONE_SESSION` (its conversation) and `PI_PHONE_RUN` (the command), which every process it starts inherits; once
  * the command has ended, the processes still carrying its marks are left running. They are found in `/proc`: on this
- * phone (and the server edition's Linux) read directly, on a Linux machine by one script through its pi-env daemon.
- * macOS and Windows machines are not looked at yet (follow-ups of PP-704).
+ * phone (and the server edition's Linux) read directly, on a Linux machine by one script through its pi-env daemon. A
+ * Windows machine has no `/proc`: its look (PP-714) is a Windows PowerShell script with a little C#, which reads each
+ * process's environment from its PEB (`NtQueryInformationProcess`, `ReadProcessMemory`), and its listening ports from
+ * `Get-NetTCPConnection`. macOS machines are not looked at yet (PP-713).
  *
  * Each one is a tree: the process whose parent is not left running itself (a shell's `npm run dev &` leaves npm, which
  * runs vite), with every left process under it. It shows what the top one runs, since when, the ports the tree listens
@@ -82,9 +84,15 @@ export type RawProcess = {
     tail?: string;
     /** The inodes of its sockets (Linux: matched with the listening ones). */
     sockets: number[];
+    /** The ports it listens on, where the system says so by process (Windows). */
+    listens?: number[];
 };
 
-/** One look at a place: its processes carrying marks, its uptime, and (Linux) the listening sockets by inode. */
+/**
+ * One look at a place: its processes carrying marks, the seconds since what their `start` counts from (the boot on
+ * Linux; on Windows 1601, as its file times count), and where the ports are known (Linux, Windows) the listening
+ * sockets by inode (empty on Windows, whose processes say their ports in `listens`).
+ */
 export type Scan = { processes: RawProcess[]; uptimeSeconds: number; listening?: Map<number, number> };
 
 /** A process tree left running by a session's command, as the app shows it. */
@@ -414,6 +422,318 @@ export function parseLinuxScan(output: string): Scan {
     return { processes, uptimeSeconds, listening };
 }
 
+/**
+ * The C# of the Windows look (C# 5, which Windows PowerShell 5.1's compiler takes): every process this account may read
+ * whose environment holds `PI_PHONE_RUN`, from its PEB (64-bit layouts: PROCESS_BASIC_INFORMATION's PebBaseAddress at
+ * 8 and InheritedFromUniqueProcessId at 40; the PEB's ProcessParameters at 0x20; in RTL_USER_PROCESS_PARAMETERS,
+ * StandardOutput at 0x28, CommandLine at 0x70, Environment at 0x80, EnvironmentSize at 0x3F0). Lines as the Linux
+ * script's, with `W <ppid> <start> <R|Z>` (its start in hundredths of a second since 1601) for its stat, its command
+ * line as one string, and the file its output goes to (its standard output handle, a disk file's) in base64.
+ */
+const WINDOWS_CSHARP = [
+    "using System; using System.Collections.Generic; using System.Diagnostics; using System.Globalization; using System.IO; using System.Runtime.InteropServices; using System.Text;",
+    "public static class PiPhoneLeft {",
+    '  [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint access, bool inherit, int pid);',
+    '  [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);',
+    '  [DllImport("kernel32.dll")] static extern bool ReadProcessMemory(IntPtr h, IntPtr at, byte[] buffer, IntPtr size, out IntPtr read);',
+    '  [DllImport("kernel32.dll")] static extern bool GetProcessTimes(IntPtr h, out long created, out long exited, out long kernel, out long user);',
+    '  [DllImport("kernel32.dll")] static extern bool GetExitCodeProcess(IntPtr h, out uint code);',
+    '  [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();',
+    '  [DllImport("kernel32.dll")] static extern bool DuplicateHandle(IntPtr fromProcess, IntPtr from, IntPtr toProcess, out IntPtr to, uint access, bool inherit, uint options);',
+    '  [DllImport("kernel32.dll")] static extern uint GetFileType(IntPtr h);',
+    '  [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern uint GetFinalPathNameByHandleW(IntPtr h, StringBuilder path, uint size, uint flags);',
+    '  [DllImport("ntdll.dll")] static extern int NtQueryInformationProcess(IntPtr h, int kind, byte[] info, int size, out int written);',
+    "  static byte[] Read(IntPtr h, long at, long size) {",
+    "    if (at == 0 || size <= 0 || size > (1 << 22)) return null;",
+    "    byte[] buffer = new byte[size]; IntPtr read;",
+    "    return ReadProcessMemory(h, new IntPtr(at), buffer, new IntPtr(size), out read) && read.ToInt64() == size ? buffer : null;",
+    "  }",
+    "  static string B64(byte[] bytes, int count) { return Convert.ToBase64String(bytes, 0, count); }",
+    "  static string B64(string text) { byte[] bytes = Encoding.UTF8.GetBytes(text); return B64(bytes, bytes.Length); }",
+    "  static string OutputFile(int pid, long handle) {",
+    "    if (handle == 0) return null;",
+    // PROCESS_DUP_HANDLE
+    "    IntPtr process = OpenProcess(0x40, false, pid); if (process == IntPtr.Zero) return null;",
+    "    try {",
+    // DUPLICATE_SAME_ACCESS
+    "      IntPtr own; if (!DuplicateHandle(process, new IntPtr(handle), GetCurrentProcess(), out own, 0, false, 2)) return null;",
+    "      try {",
+    // FILE_TYPE_DISK only: a pipe's or a console's name is never asked (a pipe's may block).
+    "        if (GetFileType(own) != 1) return null;",
+    "        StringBuilder path = new StringBuilder(1024); uint length = GetFinalPathNameByHandleW(own, path, 1024, 0);",
+    "        if (length == 0 || length >= 1024) return null;",
+    "        string text = path.ToString();",
+    String.raw`        if (text.StartsWith(@"\\?\UNC\")) return @"\\" + text.Substring(8);`,
+    String.raw`        return text.StartsWith(@"\\?\") ? text.Substring(4) : text;`,
+    "      } finally { CloseHandle(own); }",
+    "    } finally { CloseHandle(process); }",
+    "  }",
+    "  static string Tail(string path, int bytes) {",
+    "    try {",
+    "      using (FileStream file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) {",
+    "        int count = (int)Math.Min(file.Length, bytes); byte[] buffer = new byte[count]; file.Seek(-count, SeekOrigin.End);",
+    "        int got = 0; while (got < count) { int read = file.Read(buffer, got, count - got); if (read <= 0) break; got += read; }",
+    "        return B64(buffer, got);",
+    "      }",
+    "    } catch (Exception) { return null; }",
+    "  }",
+    "  static void Look(IntPtr h, int pid, string session, string run, int tailBytes, List<string> lines) {",
+    "    byte[] basic = new byte[48]; int written;",
+    "    if (NtQueryInformationProcess(h, 0, basic, 48, out written) != 0) return;",
+    "    byte[] peb = Read(h, BitConverter.ToInt64(basic, 8) + 0x20, 8); if (peb == null) return;",
+    "    long at = BitConverter.ToInt64(peb, 0);",
+    "    byte[] head = Read(h, at, 8); if (head == null) return;",
+    "    int size = BitConverter.ToInt32(head, 4); if (size < 0x3F8) return;",
+    "    byte[] parameters = Read(h, at, size); if (parameters == null) return;",
+    "    byte[] environment = Read(h, BitConverter.ToInt64(parameters, 0x80), BitConverter.ToInt64(parameters, 0x3F0)); if (environment == null) return;",
+    "    string marks = null, kept = null;",
+    "    foreach (string record in Encoding.Unicode.GetString(environment).Split((char)0)) {",
+    "      if (record.StartsWith(run, StringComparison.Ordinal)) marks = record;",
+    "      else if (record.StartsWith(session, StringComparison.Ordinal)) kept = record;",
+    "    }",
+    "    if (marks == null) return;",
+    "    long created, exited, kernel, user; uint code;",
+    "    if (!GetProcessTimes(h, out created, out exited, out kernel, out user) || !GetExitCodeProcess(h, out code)) return;",
+    "    int length = BitConverter.ToUInt16(parameters, 0x70);",
+    "    byte[] command = length == 0 ? new byte[0] : Read(h, BitConverter.ToInt64(parameters, 0x78), length); if (command == null) return;",
+    '    lines.Add("P " + pid);',
+    '    lines.Add("E " + (kept == null ? "" : kept + " ") + marks);',
+    // STILL_ACTIVE: 259; anything else has exited and is kept only by a handle someone holds.
+    '    lines.Add("W " + BitConverter.ToInt64(basic, 40) + " " + (created / 100000) + " " + (code == 259 ? "R" : "Z"));',
+    '    lines.Add("C " + B64(command, command.Length));',
+    "    string output = OutputFile(pid, BitConverter.ToInt64(parameters, 0x28));",
+    "    if (output != null) {",
+    '      lines.Add("F " + B64(output));',
+    '      string tail = Tail(output, tailBytes); if (tail != null) lines.Add("O " + tail);',
+    "    }",
+    "  }",
+    "  public static List<string> Scan(string session, string run, int tailBytes) {",
+    "    List<string> lines = new List<string>();",
+    '    lines.Add("U " + (DateTime.UtcNow.ToFileTimeUtc() / 10000 / 1000.0).ToString("R", CultureInfo.InvariantCulture));',
+    "    foreach (Process each in Process.GetProcesses()) {",
+    "      int pid = each.Id; each.Dispose();",
+    "      if (pid == 0 || pid == 4) continue;",
+    // PROCESS_QUERY_INFORMATION | PROCESS_VM_READ: another account's processes (and protected ones) refuse it.
+    "      IntPtr h = OpenProcess(0x410, false, pid); if (h == IntPtr.Zero) continue;",
+    // A process that ends while it is read is skipped, as on Linux.
+    "      try { Look(h, pid, session, run, tailBytes, lines); } catch (Exception) { } finally { CloseHandle(h); }",
+    "    }",
+    "    return lines;",
+    "  }",
+    "}",
+].join("\n");
+
+/** A Windows PowerShell script, as `-EncodedCommand` takes it: UTF-16LE in base64. */
+const encodedPowerShell = (lines: readonly string[]): string => Buffer.from(lines.join("\n"), "utf16le").toString("base64");
+
+/**
+ * Windows PowerShell from Git Bash (the shell pi-env's daemon runs command lines with on Windows): an encoded script
+ * needs no quoting, and MSYS's conversion of arguments that look like paths is off for it.
+ */
+const powerShellFromGitBash = (lines: readonly string[]): string =>
+    [
+        'command -v powershell.exe >/dev/null 2>&1 || { echo "Processes left running on Windows are read with Windows PowerShell, which this machine lacks." >&2; exit 9; }',
+        "export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'",
+        `exec powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ${encodedPowerShell(lines)}`,
+    ].join("\n");
+
+/**
+ * The look on a Windows machine: the C# above, then the listening ports of the processes it found
+ * (`Get-NetTCPConnection -State Listen`, `T <pid> <port>`). A 64-bit Windows PowerShell only, as the PEB is read with the
+ * 64-bit layout; no listening socket at all is no error, any other trouble reading the ports is.
+ */
+export const WINDOWS_SCRIPT = powerShellFromGitBash([
+    "$ErrorActionPreference = 'Stop'",
+    "$ProgressPreference = 'SilentlyContinue'",
+    "if (-not [Environment]::Is64BitProcess) { [Console]::Error.WriteLine('Processes left running are read with a 64-bit Windows PowerShell; this one is 32-bit.'); exit 8 }",
+    `Add-Type -TypeDefinition @'\n${WINDOWS_CSHARP}\n'@`,
+    `$lines = [PiPhoneLeft]::Scan('${SESSION_MARK}=', '${RUN_MARK}=', ${TAIL_BYTES})`,
+    "$pids = @{}",
+    "foreach ($line in $lines) { if ($line.StartsWith('P ')) { $pids[[int]$line.Substring(2)] = $true } }",
+    "if ($pids.Count -gt 0) {",
+    "  if (-not (Get-Command Get-NetTCPConnection -ErrorAction SilentlyContinue)) { [Console]::Error.WriteLine('Get-NetTCPConnection is not on this Windows (it comes with Windows 8 and Server 2012): its ports cannot be read.'); exit 7 }",
+    "  $listening = @(Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue -ErrorVariable portErrors)",
+    "  foreach ($problem in $portErrors) { if ([string]$problem.CategoryInfo.Category -ne 'ObjectNotFound') { throw $problem } }",
+    "  foreach ($socket in $listening) { if ($pids.ContainsKey([int]$socket.OwningProcess)) { $lines.Add('T ' + $socket.OwningProcess + ' ' + $socket.LocalPort) } }",
+    "}",
+    "[Console]::Out.Write([string]::Join([string][char]10, $lines.ToArray()) + [char]10)",
+]);
+
+/**
+ * Stop processes on a Windows machine. Windows has no SIGTERM: TERM asks with `taskkill` (a window closes; a console
+ * program refuses, and gets KILL), KILL ends them (`Stop-Process -Force`, TerminateProcess). A pid already gone is no
+ * error.
+ */
+export function windowsKillScript(pids: readonly number[], signal: "TERM" | "KILL"): string {
+    const list = pids.map((pid) => String(Math.trunc(pid))).join(",");
+
+    return powerShellFromGitBash([
+        signal === "TERM"
+            ? `foreach ($id in @(${list})) { & taskkill.exe /PID $id 2>&1 | Out-Null }`
+            : `Stop-Process -Id ${list} -Force -ErrorAction SilentlyContinue`,
+        "exit 0",
+    ]);
+}
+
+/**
+ * A Windows command line's words, as programs read them (`CommandLineToArgvW`): the program's name up to the next quote
+ * when it starts with one (backslashes as they are), else up to a space; then words split at spaces outside quotes,
+ * where 2n backslashes before a quote are n and the quote opens or closes, 2n+1 are n and a quote, `""` within quotes
+ * is a quote, and other backslashes are themselves.
+ */
+export function windowsArgv(line: string): string[] {
+    const words: string[] = [];
+    let at = 0;
+
+    if (line.startsWith('"')) {
+        const close = line.indexOf('"', 1);
+
+        words.push(close < 0 ? line.slice(1) : line.slice(1, close));
+        at = close < 0 ? line.length : close + 1;
+    } else {
+        const space = line.search(/[ \t]/);
+
+        words.push(space < 0 ? line : line.slice(0, space));
+        at = space < 0 ? line.length : space;
+    }
+
+    while (at < line.length) {
+        while (line[at] === " " || line[at] === "\t") {
+            at++;
+        }
+
+        if (at >= line.length) {
+            break;
+        }
+
+        let word = "";
+        let quoted = false;
+
+        while (at < line.length && (quoted || (line[at] !== " " && line[at] !== "\t"))) {
+            if (line[at] === "\\") {
+                let count = 0;
+
+                while (line[at] === "\\") {
+                    count++;
+                    at++;
+                }
+
+                if (line[at] === '"') {
+                    word += "\\".repeat(Math.floor(count / 2));
+
+                    if (count % 2 === 1) {
+                        word += '"';
+                        at++;
+                    }
+                } else {
+                    word += "\\".repeat(count);
+                }
+            } else if (line[at] === '"') {
+                if (quoted && line[at + 1] === '"') {
+                    word += '"';
+                    at += 2;
+                } else {
+                    quoted = !quoted;
+                    at++;
+                }
+            } else {
+                word += line[at];
+                at++;
+            }
+        }
+
+        words.push(word);
+    }
+
+    return words.filter((word, index) => index > 0 || word !== "");
+}
+
+/** What `WINDOWS_SCRIPT` printed, as a look: every port known by process, so `listening` is there and empty. */
+export function parseWindowsScan(output: string): Scan {
+    const processes: RawProcess[] = [];
+    const ports = new Map<number, number[]>();
+    let uptimeSeconds: number | undefined;
+    let current: Partial<RawProcess> & { marks?: ReturnType<typeof parseMarks> } = {};
+    const flush = () => {
+        const marks = current.marks;
+
+        if (current.pid !== undefined && marks !== undefined && current.ppid !== undefined && current.start !== undefined && current.state !== undefined) {
+            processes.push({
+                pid: current.pid,
+                ppid: current.ppid,
+                start: current.start,
+                state: current.state,
+                conversation: marks.conversation,
+                run: marks.run,
+                argv: current.argv ?? [],
+                ...(current.out === undefined ? {} : { out: current.out }),
+                ...(current.tail === undefined ? {} : { tail: current.tail }),
+                sockets: [],
+            });
+        }
+
+        current = {};
+    };
+
+    for (const line of output.replace(/\r/g, "").split("\n")) {
+        const kind = line.slice(0, 1);
+        const rest = line.slice(2);
+
+        switch (kind) {
+            case "U":
+                uptimeSeconds = rest.trim() === "" ? undefined : Number(rest);
+                break;
+            case "P":
+                flush();
+                current.pid = Number(rest);
+                break;
+            case "E":
+                current.marks = parseMarks(rest.trim().split(" "));
+                break;
+            case "W": {
+                const [ppid, start, state] = rest.trim().split(" ");
+
+                if (Number.isSafeInteger(Number(ppid)) && Number.isSafeInteger(Number(start)) && (state === "R" || state === "Z")) {
+                    Object.assign(current, { ppid: Number(ppid), start: Number(start), state });
+                }
+
+                break;
+            }
+            case "C":
+                current.argv = windowsArgv(fromBase64(rest));
+                break;
+            case "F":
+                current.out = fromBase64(rest);
+                break;
+            case "O":
+                current.tail = fromBase64(rest);
+                break;
+            case "T": {
+                flush();
+                const [pid, port] = rest.trim().split(" ").map(Number);
+
+                if (pid !== undefined && port !== undefined && validPort(port)) {
+                    ports.set(pid, [...new Set([...(ports.get(pid) ?? []), port])].sort((a, b) => a - b));
+                }
+
+                break;
+            }
+        }
+    }
+
+    flush();
+
+    if (uptimeSeconds === undefined || !Number.isFinite(uptimeSeconds)) {
+        throw new Error("The machine did not say its time: did Windows PowerShell run the look?");
+    }
+
+    return {
+        processes: processes.map((each) => (ports.has(each.pid) ? { ...each, listens: ports.get(each.pid)! } : each)),
+        uptimeSeconds,
+        listening: new Map(),
+    };
+}
+
 // ─── What is left running ───
 
 /**
@@ -456,9 +776,13 @@ export function treesOf(processes: readonly RawProcess[], live: ReadonlySet<stri
         });
 }
 
-/** A command line to show: its words, quoted where they hold spaces, cut short. */
+/**
+ * A command line to show: its words, in double quotes where they hold spaces or quotes (a quote in one with a backslash,
+ * a line break as `\n`; other backslashes as they are, as Windows' paths have them), cut short.
+ */
 export function commandOf(argv: readonly string[]): string {
-    const line = argv.map((word) => (/[\s"']/.test(word) ? JSON.stringify(word) : word)).join(" ");
+    const quote = (word: string) => `"${word.replaceAll('"', '\\"').replaceAll("\n", "\\n").replaceAll("\r", "\\r").replaceAll("\t", "\\t")}"`;
+    const line = argv.map((word) => (/[\s"']/.test(word) ? quote(word) : word)).join(" ");
 
     return line.length > COMMAND_CHARS ? `${line.slice(0, COMMAND_CHARS - 1)}…` : line;
 }
@@ -786,19 +1110,23 @@ export class BackgroundProcesses {
             throw new Error("The machine was removed.");
         }
 
-        if (machine.platform !== "linux") {
-            throw new Error(`Processes left running are looked for on Linux machines only, not yet on ${machine.platform ?? "a machine not connected yet"}.`);
+        if (machine.platform !== "linux" && machine.platform !== "windows") {
+            throw new Error(`Processes left running are looked for on Linux and Windows machines only, not yet on ${machine.platform ?? "a machine not connected yet"}.`);
         }
 
+        const windows = machine.platform === "windows";
         const env = this.#host.envOf(state.cwd);
         let output = "";
+        let errors = "";
         const result = await env.exec(
-            LINUX_SCRIPT,
+            windows ? WINDOWS_SCRIPT : LINUX_SCRIPT,
             {
                 timeout: SCAN_SECONDS,
                 onOutput: (text, _context, info) => {
                     if (info.stream === "stdout") {
                         output += text;
+                    } else {
+                        errors += text;
                     }
                 },
             },
@@ -809,7 +1137,18 @@ export class BackgroundProcesses {
             throw new Error(result.error.message);
         }
 
-        return parseLinuxScan(output);
+        if (!windows) {
+            return parseLinuxScan(output);
+        }
+
+        // The Linux script reads what it may and says so by its lines; Windows PowerShell stops at its first trouble.
+        if (result.value.exitCode !== 0) {
+            const said = errors.replace(/\r/g, "").trim().split("\n").slice(-6).join("\n");
+
+            throw new Error(`The look on Windows ended with exit code ${result.value.exitCode}${said === "" ? "" : `: ${said}`}`);
+        }
+
+        return parseWindowsScan(output);
     }
 
     async #kill(place: string, pids: readonly number[], signal: "TERM" | "KILL"): Promise<void> {
@@ -831,7 +1170,8 @@ export class BackgroundProcesses {
             return;
         }
 
-        const result = await this.#host.envOf(state.cwd).exec(`kill -${signal} ${pids.join(" ")} 2>/dev/null; true`, { timeout: SCAN_SECONDS }, context);
+        const script = this.#host.machine(place)?.platform === "windows" ? windowsKillScript(pids, signal) : `kill -${signal} ${pids.join(" ")} 2>/dev/null; true`;
+        const result = await this.#host.envOf(state.cwd).exec(script, { timeout: SCAN_SECONDS }, context);
 
         if (!result.ok) {
             throw new Error(`The machine did not take the signal: ${result.error.message}`);
@@ -908,7 +1248,9 @@ export class BackgroundProcesses {
                 if (scan.listening !== undefined) {
                     const listening = scan.listening;
 
-                    ports = [...new Set(tree.flatMap((each) => each.sockets.map((inode) => listening.get(inode)).filter((port): port is number => port !== undefined)))];
+                    ports = [
+                        ...new Set(tree.flatMap((each) => [...each.sockets.map((inode) => listening.get(inode)).filter((port): port is number => port !== undefined), ...(each.listens ?? [])])),
+                    ];
                 } else {
                     const named = [...new Set(tree.flatMap((each) => portsNamed(each.argv, each.port, each.tail)))].filter((port) => port !== own);
                     const open = await Promise.all(named.map(answers));

@@ -2,7 +2,7 @@
 // message they work on and when each task started, every scheduled message with its next times and whether it is held,
 // only what each person may see; and in a real Chromium, the timeline, the countdowns that tick between answers, and a
 // held schedule that says it is cancelled at its time. With PHONE_SHOTS, screenshots at 390 and 1280 px go there.
-import { type App, cleanUp, lastText, newSession, openApp, owner, root, scriptedModel, until } from "./helpers.ts";
+import { type App, cleanUp, lastText, modelTexts, newSession, openApp, owner, root, scriptedModel, until } from "./helpers.ts";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
@@ -23,7 +23,18 @@ const route: FauxResponseStep = (request) => {
     const { role, text } = lastText(request as never);
 
     if (role === "toolResult") {
-        return fauxAssistantMessage([fauxText("done waiting")]);
+        return fauxAssistantMessage([fauxText(`done waiting: ${text}`)]);
+    }
+
+    // PP-733: Pi's jobs tool, a list or one job.
+    if (text.endsWith("list the jobs")) {
+        return fauxAssistantMessage([fauxToolCall("jobs", {})], { stopReason: "toolUse" });
+    }
+
+    const one = /show the job (\S+)$/.exec(text);
+
+    if (one !== null) {
+        return fauxAssistantMessage([fauxToolCall("jobs", { id: one[1]!, lines: 1 })], { stopReason: "toolUse" });
     }
 
     if (text.endsWith("wait a while")) {
@@ -153,6 +164,56 @@ test("a server Pi left running shows on the board and in the session list, with 
     assert.deepEqual(await stop.json(), { stopped: true, left: 0 });
     assert.equal((await ours())?.processes, undefined);
     await until(() => app.sessions(owner(app)).find((each) => each.id === Number(id))?.processes === undefined, "the list without it");
+});
+
+test("background jobs: the board has the running ones with their output's end and those a restart cut off, as each person may see them; Pi's jobs tool lists them (PP-733)", async () => {
+    const id = await newSession(app);
+    const install = app.jobs.start("machine-tools.install", { label: "Install ocu on devbox", args: { machine: "m1", tools: ["ocu"] } });
+
+    // Started a moment later, so it is the newer.
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    const watch = app.jobs.start("ci.watch", { label: "Watch o/r#7", args: {}, key: "o/r#7@1", conversation: Number(id) });
+
+    install.say("installing ocu");
+    install.write("fetching ocu 1.4\nunpacking\n");
+    watch.write("attempt 1 in_progress\n");
+    await app.jobs.flush();
+    // Cut off as a clean restart records it (a crash is found the same way at the next start: test/jobs.test.ts).
+    await watch.interrupt();
+
+    const ours = async (user = owner(app)) => (await runningBoard(app, user)).jobs.filter((each) => each.id === install.id || each.id === watch.id);
+    const [cut, running] = await ours();
+
+    assert.deepEqual([cut?.id, cut?.phase, running?.id, running?.phase], [watch.id, "interrupted", install.id, "running"], "newest first");
+    assert.equal(running?.status, "installing ocu");
+    assert.equal(running?.tail, "fetching ocu 1.4\nunpacking\n");
+    assert.equal(cut?.tail, "attempt 1 in_progress\n");
+    assert.equal((running as Record<string, unknown> | undefined)?.args, undefined, "never its arguments");
+
+    // Someone who sees only the session sees its job alone, not the owner's install.
+    const scoped = app.config.addUser("Kai", "guest", [String(id)]).user;
+
+    try {
+        assert.deepEqual((await ours(scoped)).map((each) => each.id), [watch.id]);
+    } finally {
+        app.config.removeUser(scoped.id);
+    }
+
+    // Pi's jobs tool: the list, then one job's last line.
+    await app.commands.submit(id, owner(app), { text: "please list the jobs", requestId: "jobs-1" });
+    await until(() => !app.isBusy(id), "the list");
+    await app.commands.submit(id, owner(app), { text: `please show the job ${install.id}`, requestId: "jobs-2" });
+    await until(() => !app.isBusy(id), "the job");
+
+    const said = (await modelTexts(app, id)).filter((each) => each.includes("done waiting:"));
+
+    assert.match(said[0] ?? "", new RegExp(`${install.id}: Install ocu on devbox \\(machine-tools.install\\), running for 0 min; status: installing ocu`));
+    assert.match(said[0] ?? "", new RegExp(`${watch.id}: Watch o/r#7 \\(ci.watch\\), cut off by a restart 0 min ago, after 0 min; for session #${id}`));
+    assert.match(said[1] ?? "", /Its last 1 lines \(1 before them not shown\):\\nunpacking"/);
+
+    // Ended, it leaves the board.
+    await install.finish();
+    assert.deepEqual((await ours()).map((each) => each.id), [watch.id]);
 });
 
 test(

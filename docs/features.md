@@ -399,16 +399,25 @@ what Pi changes with `setting_change`, after you approve a card.
   waits on and the message it works on (a tap shows it whole), each task with how long it has been at work, and Stop;
   then every scheduled message on a timeline (the next 24 hours or 8 days, a lane per session, a mark each time one goes
   out), with a countdown, its repeat, who set it, Cancel, and a held one saying why and that it is cancelled (a repeat
-  held by a spend limit: skipped) at its time unless that changes first. Times move each second.
+  held by a spend limit: skipped) at its time unless that changes first. Times move each second. While it is open the
+  server works it out every 2 s and sends only what changed; with it closed, nothing.
 - **Left running.** What a session's commands start in the background and leave running (a dev server, a watcher, a
-  test run, an ssh tunnel), on the phone and on Linux machines (macOS and Windows machines not yet): each one in Running
+  test run, an ssh tunnel), on the phone and on Linux and Windows machines (macOS machines not yet): each one in Running
   now under its session, with what it runs, since when, the ports it listens on, and (a tap) where its output goes and
   its last lines, keys hidden; Stop sends it SIGTERM, then SIGKILL a few seconds later, after a question for one on a
   machine. A chip in the session's top bar and on its Grid card says how many, with a port, and opens Running now. Pi
   has `background_processes` (found with `tool_search`): the list, and Stop, which asks you on a card for a machine.
   Every command a session runs carries `PI_PHONE_SESSION` and `PI_PHONE_RUN` in its environment, which is how its
   processes are found; on the phone, Android hides which ports a process listens on, so the ports it names (in its
-  command or its output) count when they answer.
+  command or its output) count when they answer. On Windows, which has no SIGTERM, Stop asks with `taskkill` (a window
+  closes; a console program such as a dev server does not) and ends what is still there a few seconds later; finding
+  them needs Windows PowerShell 64-bit, as Windows has it.
+- **Background jobs.** pi-phone's own background work (machine-tool installs and removals, Stop of what was left
+  running, site learning runs, video making, CI watches) shows in Running now under Background jobs while it runs: what
+  it does, its kind, how long it has run, its status and its last lines, live as they come (a tap shows all it kept, up
+  to 200 lines). One a restart cut off stays there for a day, marked "Cut off by a restart" with when and its last
+  lines, unless the work carries on in a new job (a CI watch). Pi has `jobs` (found with `tool_search`): the newest
+  jobs, or one with its last lines.
 - **Other sessions.** Pi can list, read, start, message, wait for, and stop the app's other sessions, as the person it
   works for. When a session's run failed, what Pi reads there says why (the provider's error, such as a spent weekly
   limit). It can also get a stuck session going again, each time after you say yes on a card: fork it before the
@@ -459,7 +468,7 @@ what Pi changes with `setting_change`, after you approve a card.
   phone), every card is the compact card in letters as large as at 100 %: its state, model, time and last line; a tap
   brings it near. **Collapsed** (its own button, the button by the zoom or C for all, kept on each device) a card is the
   compact card at any zoom: the job, not the words, the step a subagent is at, and that step's time in amber once it has
-  gone on past a minute. Far out, each card shows Kuro and its title, large. A board's main session is teal. A green
+  gone on past a minute. Far out, each card shows Kuro and its title, large. A board's main session is tinted magenta. A green
   chip counts what the session's commands left running, with its first port, and opens Running now. Writing in a card
   on a phone keeps it in view above the keyboard.
 - **Cells**: a session's subagents are one card beside it, "N agents · led by …", with what its session was last
@@ -524,6 +533,17 @@ what Pi changes with `setting_change`, after you approve a card.
     their lines show. One of them on another grid stays there, and Pi is told so.
   - `grid_arrange` tidies the whole grid (what lines join in columns, the rest in rows) or lines up the cards Pi names
     as a row, a column or a block.
+- **Tidy** (PP-737, Kurowire's `tidied`): it goes by the lines that stay (one drawn by hand or by Pi, a fork, a session
+  started from another, a board's task, a task run, a session's subagents), not by a message of the last minutes or a
+  note's line. A group starts from the main card, then from a board's main session, else from the card with the most
+  lines; each column is centred on the tallest, and within a column the cards keep the order they stood in from the top.
+  Cards no line joins go in rows below, at least 1600 wide. Each sector is tidied on its own, with only the lines
+  within it, inside its frame; the sectors stand side by side as they stood from the left, then the cards in no sector,
+  in rows as wide as the grid was, so no frame lies over another and the grid keeps about its shape. A second tidy leaves them where they are.
+- **Where a new card goes** (PP-737, Kurowire's `crewSpot`): a card put by another (a session that joins by the card it
+  came from, a subagents' cell, "+N linked", Pi's `family`) stands three to its right (level with it, below, above),
+  then three to its left, centred on it, then in a column farther out on each side; never right above or below it, so
+  its line has no card to go round.
   - `grid_line` draws a line that carries the two sessions' messages (with answers back, or not) or cuts one. A line
     you cut, only you draw again; one Pi cut, it may draw again.
   - Each change moves the cards on your page: they glide to where they go, and new ones come in (not with reduced
@@ -557,7 +577,18 @@ what Pi changes with `setting_change`, after you approve a card.
   face, and so are its lines unless work goes along one; at work, needing you, with a new answer or failed, a card
   keeps its strength, and the main card always does. More › **Dim finished cards** turns it off per grid.
 - **Far out**, a card says its short ref large (the ticket in its title, PP-712 or RV-1, else its number, #993) with
-  the first words of the rest of its title under it, two lines at most.
+  the first words of the rest of its title under it, two lines at most; its face and ref still read at 15 %, in an
+  outline of its state's colour.
+- **Colours of a state** (PP-738, ported from Kurowire 0.18's code and its Neon theme): a card's edge, light and the
+  sights on two corners say how it does (at work and waiting cyan, needing you amber, failed red, a new answer green,
+  at rest quiet); its head has Kuro, its name, a role tag (Main, Lead, Task, Subagent, Agent) and its model or whom it
+  waits on ("Waiting on Cy and Dee", "Waiting on 3 agents"), and a pill beside them (Ready, Running with a turning
+  ring, Waiting, Needs you, Failed, Done with a dot while the answer is new) whose word steps aside before the name is
+  cut. The main card and a board's lead are on magenta paper with magenta sights. A line carrying work (a subagent,
+  fork, task or started session at work, a message on its way) lights up, glows and flows toward who does the work,
+  with the work's name on it; a message runs along it as a pulse; once answered it calms down and says "Answered: …" on
+  green for 2.6 s. Far out a card keeps a ring in its colour and its pill's sign by its face. "N running" and the small
+  map use the same colours, and a light theme has its own.
 - **Many at once**: More › **Hide finished sessions** hides every finished card but the main one, saying how many,
   with Undo (Pi: `grid_hide` with `finished`). More › **Pick several…** (or a card's ⋯ › Pick several, or Shift
   and a mouse) picks cards with a tap, or a drag from the empty grid boxes them; the bar says how many and offers
@@ -1072,7 +1103,8 @@ You watch it live in the Browser panel (beside the conversation on wide screens,
   `host.data`), draw a page edge to edge, put a button on each session in Running now, and move things on the app's
   own clock (never a looping animation; still with reduced motion). A drop-in's work for a person can run only while
   one of their tabs shows its page (`web.follow`), stopping as the last closes it or its link drops; the page reads
-  again when its link comes back (`pocket.onConnect`).
+  again when its link comes back (`pocket.onConnect`). An event can go only to the tabs that show one of its pages or
+  sheets (`web.send(…, { shown: true })`), as the Projects board's changes do, a burst of them told once.
 - **Drop-ins that come with pi-phone.** Listed in Settings › Extensions as "comes with pi-phone": written as drop-ins,
   off until you turn them on, updated with the app, and never removed.
 - **Extension builder.** Ask Pi for a new page, panel, tracker or tool in pi-phone itself and it makes a drop-in for

@@ -6,7 +6,8 @@ import { keptLayout, layoutOf, layoutPairs, layoutPatch, legacyLayout, LEGACY_KE
 import { sessionForest } from "./session-tree.js";
 import { liveMessage } from "./live.js";
 import { fitClock, moment } from "./clock.js";
-import { listHash } from "./list-hash.js";
+import { applyFeed, FeedGap } from "./feed.js";
+import { followedFeeds } from "./follows.js";
 import { createHere } from "./here.js";
 import { countWork } from "./work.js";
 import { chooseLanguage, t, tServer } from "./i18n.js";
@@ -193,6 +194,8 @@ export const store = {
         board: false,
         /** Every subagent in every session, while the board shows; null until the server's first list arrives. */
         boardAgents: null,
+        // Running now's board while its sheet is open (PP-728: a feed, `sheets/running.js`): `{ sessions, schedules }`.
+        runningBoard: null,
         /** An extension's page in the conversation's place, as the board shows (`extension-ui.js`): `{ module, id }`. */
         page: null,
         /** Counts changes to what extensions' browser modules add (`extension-ui.js`), so what shows them draws again. */
@@ -1076,6 +1079,17 @@ export function onComputerFrame(listener) {
 }
 
 const talkListeners = new Set();
+const jobListeners = new Set();
+
+/**
+ * Hear background jobs as they change (PP-733, the owner's tabs: `jobView` of each paced commit): Running now draws the
+ * job's row alone. They skip the store, which would redraw the app four times a second while an install writes.
+ */
+export function onJob(listener) {
+    jobListeners.add(listener);
+
+    return () => jobListeners.delete(listener);
+}
 
 /**
  * Hear sessions' conversations as cards show them (`talks.js`, PP-712): they skip the store, which would redraw the app
@@ -1116,6 +1130,40 @@ export function loadUsage(fresh = false) {
         (answer) => store.set((state) => ({ usage: { ...state.usage, ...usageMap(answer.usage) } })),
         () => {},
     );
+}
+
+/**
+ * What this tab has of each feed (PP-728, `feed.js`): `{ rev, parts }` as the server last sent it, so its next is what
+ * changed since. The session list's stays while the tab is hidden (it follows it again from there), and names the
+ * snapshot a new connection holds (`sl`).
+ */
+const feedsKept = { sessions: null, subagents: null, running: null };
+
+/** What this tab has of a feed now, as `feedsKept` keeps it (Running now's sheet starts from it). */
+export const keptFeed = (name) => feedsKept[name];
+
+/**
+ * A feed's payload taken: what the tab has of the feed after it, or undefined when it does not follow from what the tab
+ * has, a gap that should not be (a delta from another snapshot): then it connects again, and reads the whole once.
+ */
+function feedApplied(name, payload) {
+    try {
+        feedsKept[name] = applyFeed(feedsKept[name], payload);
+
+        return feedsKept[name];
+    } catch (error) {
+        if (!(error instanceof FeedGap)) {
+            throw error;
+        }
+
+        countWork("feed.gap");
+        console.warn(`${name}: ${error.message} Reading it whole again.`);
+        feedsKept.sessions = null;
+        feedsKept[name] = null;
+        connect();
+
+        return undefined;
+    }
 }
 
 const handlers = {
@@ -1192,27 +1240,50 @@ const handlers = {
             listener(data);
         }
     },
-    // `raw`: the event's JSON, as a stream has it; a poll's is made again, the same. Null: the list this tab named as it
-    // connected is still the server's (`sessionsHeld`, PP-491).
-    sessions: (list, raw) => {
+    // The session list as a feed (PP-728, `feed.js`): the whole once a connection, then what changed; only the number
+    // when the list this tab named as it connected is still the server's (`sl`, PP-491).
+    sessions: (payload) => {
         const state = store.state;
 
         countWork("list.apply");
 
-        if (list === null) {
+        const next = feedApplied("sessions", payload);
+
+        if (next === undefined) {
+            return;
+        }
+
+        if (payload.held === true) {
             setChanged({ sessionsLoaded: true });
 
             return;
         }
 
-        heldList = listHash(raw ?? JSON.stringify(list));
-        const sessions = keptEach(state.sessions, list);
+        const sessions = keptEach(state.sessions, next.parts.sessions);
 
         setChanged({
             sessions,
             sessionsLoaded: true,
             moving: kept(state.moving, stillMoving(state.moving, sessions)),
         });
+    },
+    // Running now while its sheet is open (PP-728): the board, as a feed, worked out on the server every 2 s and sent
+    // only as it changes (`sheets/running.js`).
+    running: (payload) => {
+        const next = feedApplied("running", payload);
+
+        if (next !== undefined && store.state.sheet?.type === "running") {
+            const had = store.state.runningBoard;
+            const sessions = keptEach(had?.sessions, next.parts.sessions);
+            const schedules = keptEach(had?.schedules, next.parts.schedules);
+            // Background jobs (PP-733): each row kept while the same, so a job's change draws its row alone.
+            const jobs = keptEach(had?.jobs, next.parts.jobs ?? []);
+
+            store.set({
+                runningBoard:
+                    had != null && sessions === had.sessions && schedules === had.schedules && jobs === had.jobs ? had : { sessions, schedules, jobs },
+            });
+        }
     },
     "folder-favorites": (folderFavorites) =>
         setChanged({ folderFavorites: kept(store.state.folderFavorites, folderFavorites) }),
@@ -1223,8 +1294,15 @@ const handlers = {
     usage: (usage) => store.set((state) => ({ usage: { ...state.usage, [usage.provider]: usage } })),
     // A theme folder came, went, or changed (`theme.js` loads its new version).
     themes: (themeList) => setChanged({ themeList: kept(store.state.themeList, themeList) }),
-    // Every subagent in every session, while this tab shows the subagents board (`subagents-board.js`).
-    subagents: (agents) => store.state.board && store.set({ boardAgents: agents }),
+    // Every subagent in every session, while this tab shows the subagents board (`subagents-board.js`), as a feed (PP-728).
+    subagents: (payload) => {
+        const next = feedApplied("subagents", payload);
+
+        if (next !== undefined && store.state.board) {
+            // A subagent that did not change keeps its object (`applyFeed`): its tile does not draw again.
+            store.set({ boardAgents: next.parts.subagents });
+        }
+    },
     view: applyView,
     // This person's PiP: its conversation, whether it works, and when it last answered (`pip.js`); null for none.
     // PiP's conversation, while this tab's PiP panel is open.
@@ -1242,6 +1320,12 @@ const handlers = {
     // A session's conversation as a card shows it (`talks.js`).
     talk: (data) => {
         for (const listener of talkListeners) {
+            listener(data);
+        }
+    },
+    // A background job's paced commit (`jobs.ts`, PP-733): Running now's row of it.
+    job: (data) => {
+        for (const listener of jobListeners) {
             listener(data);
         }
     },
@@ -1299,9 +1383,11 @@ const handlers = {
  * whole message with each update, and one whose code names none (as a tab asleep through an update keeps) the queue too.
  * 4: it takes a long session's first view in parts, newest first (`more` says how many older entries are still to come,
  * PP-607); the server sends a tab below 4 its first view whole. 5: it takes a card's conversation (`talks.js`), after
- * the first whole, as what changed (Chord's delta ops, PP-715); the server sends a tab below 5 its items whole.
+ * the first whole, as what changed (Chord's delta ops, PP-715); the server sends a tab below 5 its items whole. 6: it
+ * names the feeds it follows (`f`, then `references.js`) and takes the session list, the subagents board and Running now
+ * as folded deltas (`feed.js`, PP-728); the server sends a tab below 6 the session list always, whole.
  */
-const PROTOCOL = 5;
+const PROTOCOL = 6;
 const TRANSPORT_KEY = "pocket.transport";
 const local = /^(localhost|127\.\d+\.\d+\.\d+|\[::1\])$/.test(location.hostname);
 /** After an event stream stalls on this address, poll for a day, then try the stream again: one slow start is not forever. */
@@ -1325,20 +1411,28 @@ let streamRetries = 0;
 
 const connected = () => store.state.connection !== "open" && store.set({ connection: "open" });
 
-/**
- * The hash of the session list as the server last sent it (`listHash`): a new connection names it (`sl`), and gets no
- * list again when it is the same (PP-491). Each session opened is a new connection.
- */
-let heldList = null;
+/** The feeds this connection follows from its first view, as it named them (`f`): `references.js` says the rest after. */
+let namedFeeds = [];
+
+export const connectionFeeds = () => namedFeeds;
 
 export function connect() {
     source?.close();
     store.set({ connection: "connecting" });
     const id = store.state.conversationId;
-    const held = heldList !== null && store.state.sessionsLoaded ? `&sl=${heldList}` : "";
-    const query = `tab=${encodeURIComponent(TAB)}&p=${PROTOCOL}${id === null ? "" : `&c=${id}`}${held}`;
+    // The session list's snapshot this tab holds (PP-728): a new connection names it (`sl`), and gets no list again when
+    // it is the server's still (PP-491). Each session opened is a new connection.
+    const list = feedsKept.sessions;
+    const held = list !== null && store.state.sessionsLoaded ? `&sl=${list.rev}` : "";
 
-    source = pollHere() && !local ? pollEvents(query) : streamEvents(query);
+    namedFeeds = followedFeeds(store.state);
+
+    const query = `tab=${encodeURIComponent(TAB)}&p=${PROTOCOL}${id === null ? "" : `&c=${id}`}${held}&f=${namedFeeds.join(",")}`;
+    // The first batch, once whole, says the stream works: the session's view, or the session list when no session is open
+    // and it follows the list (a hidden tab does not: then its hello).
+    const settles = id !== null ? ["view", "missing"] : namedFeeds.includes("sessions") ? ["sessions"] : ["hello"];
+
+    source = pollHere() && !local ? pollEvents(query) : streamEvents(query, settles);
 }
 
 // A page kept for Back and Forward stays alive, frozen, and so would its stream: each holds one of the few connections a
@@ -1361,12 +1455,11 @@ addEventListener("pageshow", (event) => {
 });
 
 /** Server-sent events: one long response the server writes to as things change. */
-function streamEvents(query) {
+function streamEvents(query, settles) {
     helloAsked = moment();
     const events = new EventSource(`api/events?${query}`);
-    /** The first batch arrived whole: the session's view, or the session list when no session is open. */
+    /** The first batch arrived whole (`settles`). */
     let settled = false;
-    const settles = query.includes("&c=") ? ["view", "missing"] : ["sessions"];
     const connection = {
         close() {
             clearTimeout(fallback);

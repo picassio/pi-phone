@@ -24,7 +24,18 @@ export declare function layoutOf(
 export declare function besideOf(target: Spot & Size, size: Size, side?: string, gap?: number, taken?: readonly (Spot & Size)[]): Spot;
 export declare function linedUp(sizes: readonly (Size & { id: string })[], shape: string, gap?: number): Map<string, Spot>;
 export declare function overlapsOf(boxes: readonly Box[]): [string, string][];
-export declare function tidiedBy(boxes: readonly Box[], lines: readonly Line[], hub?: string | null): Map<string, Spot>;
+export declare const TIDY_LINES: ReadonlySet<string>;
+export declare function rootsOf(cards: readonly Card[]): Set<string>;
+export declare function sectorOfCards(
+    sectors: Record<string, { place: string; members: readonly number[] }> | undefined,
+    place: string,
+    cardOf?: (session: number) => string,
+): Map<string, string>;
+export declare function tidiedBy(
+    boxes: readonly Box[],
+    lines: readonly Line[],
+    options?: { hub?: string | null; roots?: ReadonlySet<string>; sectorOf?: ReadonlyMap<string, string> },
+): Map<string, Spot>;
 export declare function boundsOfAll(boxes: readonly (Spot & Size)[]): (Spot & Size) | undefined;
 export declare function spotFree(taken: readonly (Spot & Size)[], size: Size): Spot;
 export declare function hasCell(entries: readonly Entry[], id: number, now: number): boolean;
@@ -39,4 +50,4 @@ export declare function joinOps(
     near: string,
     ids: readonly string[],
     options: LayoutOptions,
-): { put: ({ id: string } & Spot)[]; ops: Op[]; undo: Op[] };
+): { put: ({ id: string } & Spot)[]; moved: ({ id: string } & Spot)[]; ops: Op[]; undo: Op[] };

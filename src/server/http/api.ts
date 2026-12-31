@@ -504,19 +504,24 @@ export function createApi(options: HttpOptions, auth: Auth) {
             return json(response, 200, { ok: true });
         }
 
-        // The pages a connection shows now (PP-732): it holds them until it sends another list or its link drops.
+        // The pages a connection shows now (PP-732): it holds them until it sends another list or its link drops. With
+        // `feeds`, the feeds it follows (PP-728): the session list, Running now.
         if (first === "references" && method === "POST") {
-            const body = await readJson<{ connection?: unknown; refs?: unknown; seq?: unknown }>(request);
+            const body = await readJson<{ connection?: unknown; refs?: unknown; seq?: unknown; feeds?: unknown }>(request);
 
             if (!Array.isArray(body.refs) || !body.refs.every((ref) => typeof ref === "string")) {
                 throw new HttpError(400, "refs must be a list of page references (page:<module>:<id>)");
+            }
+
+            if (body.feeds !== undefined && (!Array.isArray(body.feeds) || !body.feeds.every((name) => typeof name === "string"))) {
+                throw new HttpError(400, "feeds must be a list of feed names (sessions, running)");
             }
 
             if (body.seq !== undefined && !Number.isSafeInteger(body.seq)) {
                 throw new HttpError(400, "seq must be a whole number");
             }
 
-            app.setReferences(user, String(body.connection ?? ""), body.refs as string[], body.seq as number | undefined);
+            app.setReferences(user, String(body.connection ?? ""), body.refs as string[], body.seq as number | undefined, body.feeds as string[] | undefined);
 
             return json(response, 200, { ok: true });
         }

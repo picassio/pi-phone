@@ -234,7 +234,7 @@ test("Connect to… draws a line with a buzz; a message goes along it blue and i
 
     await page.evaluate(`
         window.__glows = [];
-        new MutationObserver((changes) => { for (const change of changes) for (const node of change.addedNodes) window.__glows.push(node.className); }).observe(document.querySelector(".grid-glows"), { childList: true });
+        new MutationObserver((changes) => { for (const change of changes) for (const node of change.addedNodes) window.__glows.push(node.getAttribute?.("class") ?? ""); }).observe(document.querySelector(".grid-pulses"), { childList: true });
         return "true";
     `);
 
@@ -242,7 +242,8 @@ test("Connect to… draws a line with a buzz; a message goes along it blue and i
 
     await see(`return JSON.stringify(document.querySelector('[data-part="grid-line-label"].out')?.textContent.includes("count the files") === true)`, "its words on the line, blue", 10_000);
     await see(`return JSON.stringify(document.querySelector('[data-part="grid-line-label"].answered')?.textContent.includes("Answered: Forty-two files.") === true)`, "Answered, green", 20_000);
-    await see(`return JSON.stringify(window.__glows.includes("grid-glow out") && window.__glows.includes("grid-glow answer"))`, "a dot each way");
+    // A pulse runs along the line each way (Kurowire's `Pulses`, PP-738).
+    await see(`return JSON.stringify(window.__glows.includes("grid-pulse out") && window.__glows.includes("grid-pulse answer"))`, "a pulse each way");
     assert.equal(app.sessionRoutes.message(id)?.state, "answered");
 
     await click('[data-part="grid-line-label"]');

@@ -9,9 +9,10 @@ import type { User } from "./config.ts";
 import { ScheduleDoc, SubagentsDoc, subagentNameOf } from "./docs.ts";
 import { PHONE } from "./background.ts";
 import { HttpError } from "./errors.ts";
-import type { LeftProcessView, ProcessesHost } from "./host.ts";
+import type { JobsHost, LeftProcessView, ProcessesHost } from "./host.ts";
 import type { SessionSource } from "./session-feed.ts";
 import { COMMAND_TASK } from "./extension-commands.ts";
+import { type JobRecord, type JobView, jobView, shownJobs } from "./jobs.ts";
 import { projectEntry } from "./projection.ts";
 import { describeMoment, describeRepeat, nextRepeat, type Repeat } from "./when.ts";
 import { countWork } from "./work.ts";
@@ -119,8 +120,56 @@ export type BoardSchedule = {
 export type RunningBoard = {
     sessions: BoardSession[];
     schedules: BoardSchedule[];
+    /** Background jobs (PP-733): those running, and those a restart cut off lately (`shownJobs`), newest first. */
+    jobs: JobView[];
     now: number;
 };
+
+/** Whether `user` may see a job: the owner every one, anyone else one that works for a session they may see. */
+function maySeeJob(app: PocketApp, user: User, record: JobRecord): boolean {
+    return user.role === "owner" || (record.conversation !== undefined && app.canSee(user, record.conversation as unknown as ConversationId));
+}
+
+/** The jobs Running now shows this person. */
+export function boardJobs(app: PocketApp, user: User): JobView[] {
+    const shown = shownJobs(app.jobs.list(), Date.now()).filter((record) => maySeeJob(app, user, record));
+
+    countWork("running.jobs", shown.length);
+
+    return shown.map(jobView);
+}
+
+/** Background jobs for Pi's `jobs` tool (`host.runningJobs`, PP-733), as the person Pi works for may see them. */
+export function jobsHost(app: PocketApp): JobsHost {
+    const titleOf = (session: number): string => app.sessionCatalogue()[String(session)]?.title ?? "New session";
+    const withTitle = (record: JobRecord) => {
+        const view = jobView(record);
+        const session = record.conversation === undefined ? undefined : Number(app.rootOf(record.conversation as unknown as ConversationId));
+
+        return session === undefined ? view : { ...view, session, title: titleOf(session) };
+    };
+
+    return {
+        list(source, filter) {
+            const person = app.sessionFeed.person(source);
+
+            return app.jobs
+                .list(filter.phase === undefined ? {} : { phase: filter.phase })
+                .filter((record) => maySeeJob(app, person, record))
+                .map(withTitle);
+        },
+        get(source, id) {
+            const person = app.sessionFeed.person(source);
+            const record = app.jobs.get(id);
+
+            if (record === undefined || !maySeeJob(app, person, record)) {
+                throw new Error(`No job has the id ${id}: list them with jobs.`);
+            }
+
+            return withTitle(record);
+        },
+    };
+}
 
 /** How many of a repeat's next times the board gets, and how far ahead it looks for them. */
 const UPCOMING = 24;
@@ -634,7 +683,7 @@ export async function runningBoard(app: PocketApp, user: User): Promise<RunningB
         }
     }
 
-    return { sessions, schedules, now: Date.now() };
+    return { sessions, schedules, jobs: boardJobs(app, user), now: Date.now() };
 }
 
 /**

@@ -67,22 +67,27 @@ Each line links to its part of [docs/features.md](docs/features.md), which has t
 - Pi reads, starts and messages other sessions (one it started, or whose task it ran, answers it by itself), and
   searches every old session through a word index.
   [Other sessions](docs/features.md#plan-mode-schedules-and-other-sessions)
-- What Pi leaves running (dev servers, test runs, tunnels, on the phone and Linux machines) shows in Running now, the
+- What Pi leaves running (dev servers, test runs, tunnels, on the phone, Linux and Windows machines) shows in Running now, the
   session's top bar and its Grid card, with ports, output and Stop. [Left running](docs/features.md#plan-mode-schedules-and-other-sessions)
 - Background work keeps a record with the end of its output (machine-tool installs, Stop, site learning runs, videos,
   CI watches): one a restart cut off is told to Pi once, where it got to (`machine_tools status`, the next `site_learn`
-  or `video_generate`).
+  or `video_generate`). Running now shows the running ones live with their last lines and those a restart cut off, and
+  Pi lists them with `jobs`.
 - The Grid (comes with pi-phone, off until you turn it on): the sessions you put on it as large cards on an endless
   plane, as Kurowire's: each with its live conversation and a message box in the card, a head with Kuro's face, its part,
   model and state; a session's subagents as one cell of rows; one grid per board and one for the rest; lines join related
-  sessions (drag from a card's dot to draw one) and carry the messages between them; a toolbar (select, pan, + Agent,
+  sessions (drag from a card's dot to draw one) and carry the messages between them, as Kurowire draws them: around the
+  cards, the lines of a side side by side, corners rounded, thicker far out, a ring at the end of who leads; in Kurowire's
+  colours and states, ported from its code: a card's edge, sights and pill lit by its state (at work and waiting cyan, done green, failed red), the main card
+  tinted, a line carrying work lit and glowing with its task's title on it, then "Answered: …" in green; a toolbar (select, pan, + Agent,
   note, line, tidy); pan, pinch, drag to place, tap to bring a card near (zoomed out it is the compact card). Hold on the empty grid for a new
   session or a note (a page in Documents); Connect to… draws a line along which a session's messages go and their
   answers come back once (blue out, green answered; cut it, take a message back); Stop, Archive and Take off name what
   ends first; the Activity, schedules and Pi's questions on the cards. Ask Pi to arrange it: put a session on it with
   its linked sessions, line cards up, tidy, draw or cut a line (never one you cut); the cards glide there, and its toast
-  has Undo. A session made from a card (a fork, one it starts, a task it runs, a task session of its board) joins that grid by the card
-  by itself, with Undo (More › New sessions join turns it off per grid); a card's "+N" lists its linked
+  has Undo. Tidy goes by the lines that stay (not a message of the last minutes or a note's), from the main card and the
+  boards' main sessions, each sector on its own inside its frame, the frames side by side. A session made from a card (a fork, one it starts, a task it runs, a task session of its board) joins that grid by the card
+  by itself (three to its right, three to its left, centred on it, then a column farther out; never above or below), with Undo (More › New sessions join turns it off per grid); a card's "+N" lists its linked
   sessions not on the grid, to put by it; Hide keeps a card on the grid without showing it or its lines ("N hidden" on
   top, with Show; More › Show hidden cards shows them faded). The main session stands out (larger, a ring and a
   "Main" badge; its board's main session, the one most hang from, or a card's Make main), finished ones step back
@@ -217,7 +222,7 @@ pi-phone is mostly other people's work, put together for a phone. Thank you to e
 - **[sim-use](https://github.com/lycorp-jp/sim-use)** by LY Corporation (Apache-2.0, Copyright 2026 LY Corporation): phone control's outline of the screen (`src/server/phone-outline.ts`, from its `AndroidOutlineRenderer` and classifiers) and its accessibility service (`PiAccessibility.java`, `PhoneControl.java`, from its device bridge's tree, gesture, input and capture handlers), ported and changed; see `third_party/sim-use/` (its license and NOTICE).
 - **[jev-ultrafast](https://github.com/browser-use/jev-ultrafast)** by Browser Use (MIT, Copyright (c) 2026 Browser Use): Pi's browser reads pages with its `snapshot.js` (adapted in `src/server/browser/snapshot.js`), and acts with its act-time checks (the element as observed, in view, not covered). Ideas also from [jev-ra](https://github.com/brnyxx/jev-ra) (MIT) and [browser-use](https://github.com/browser-use/browser-use) (MIT); the browser panel's design from [Kuvo Code](https://github.com/serhatandic/kuvo-code) (ideas only, no code).
 - **[pi-roam-computer-use](https://github.com/badlogic/pi-roam-computer-use)** by Mario Zechner (badlogic) (MIT, Copyright (c) 2026 Mario Zechner): the computer-use drivers' protocol, and the driver client after its `protocol.ts`, `driver-process.ts` and `drivers.ts` (`src/server/computer/`); see `third_party/pi-roam-computer-use/`.
-- **[Kurowire](https://github.com/pasevin/kurowire)** by Aleksandr Pasevin (MIT, Copyright (c) 2026 Aleksandr Pasevin): the Grid's Kuro face (its paths, moods and motion), its camera geometry, gestures, collapsed and far cards, and its overlays, ported from React to the Grid drop-in in `src/extensions-bundled/grid/`; see `third_party/kurowire/`.
+- **[Kurowire](https://github.com/pasevin/kurowire)** by Aleksandr Pasevin (MIT, Copyright (c) 2026 Aleksandr Pasevin): the Grid's Kuro face (its paths, moods and motion), its camera geometry, gestures, collapsed and far cards, its overlays, and its lines and their routing (v0.18), ported from React to the Grid drop-in in `src/extensions-bundled/grid/`; see `third_party/kurowire/`.
 
 ### Contributed
 

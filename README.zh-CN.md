@@ -64,15 +64,19 @@ pi-phone 把 [Pi](https://github.com/earendil-works/pi) 编程智能体装进一
 - Pi 能读取、启动其他会话并给它们发消息（它启动的会话、或它交了任务的任务会话会自动把回答发回给它），还能通过词索引搜索所有旧会话。
   [其他会话](docs/features.md#plan-mode-schedules-and-other-sessions)
 - 后台工作（在机器上安装工具、Stop、站点学习、生成视频、CI 监视）会留下记录和输出的末尾：被重启打断的会告诉 Pi 一次，
-  说明停在哪里（`machine_tools status`、下一次 `site_learn` 或 `video_generate`）。
+  说明停在哪里（`machine_tools status`、下一次 `site_learn` 或 `video_generate`）。“正在运行”实时显示运行中的任务及其最后几行，
+  以及被重启打断的任务；Pi 用 `jobs` 列出它们。
 - 网格（pi-phone 自带，打开前保持关闭）：你放上去的会话以大卡片摆在无限平面上，如 Kurowire：每张卡片里有实时对话和输入框，
   卡头有 Kuro 脸、角色、模型和状态；一个会话的子代理合成一个分组卡片（cell），每个一行；每个看板一个网格，其余共用一个；
-  连线连接相关会话（从卡片边上的圆点拖出即可画线）并承载它们之间的消息；底部工具栏（选择、平移、+ 代理、笔记、连线、整理）；
+  连线连接相关会话（从卡片边上的圆点拖出即可画线）并承载它们之间的消息，画法如 Kurowire：绕开卡片，同一边的连线并排，
+  拐角圆润，缩小时更粗，只在主导一端有一个圆环；配色如 Kurowire：卡片的边框和状态标签按状态点亮
+  （运行中与等待中青色、完成绿色、失败红色；移植自 Kurowire 的代码），主卡片底色著色，承载工作的连线发亮并显示任务名，之后绿色显示“已回答：…”；底部工具栏（选择、平移、+ 代理、笔记、连线、整理）；
   拖动、双指缩放、长按卡片移动、点击把卡片拉近（缩小时是紧凑卡片）。在空白处长按可新建会话或
   笔记（文档中的一页）；"连接到…"画出一条连线，会话的消息沿它发送、回答只返回一次（蓝色发出，绿色已回答；可剪断、可撤回）；
   停止、归档和移出网格前会先说明会失去什么；卡片上有活动记录、计划和 Pi 的问题。可以让 Pi 整理网格：把会话连同相关会话放上去、
-  排列卡片、整理、画线或剪线（你剪断的线它不会再画）；卡片滑到新位置，提示里有撤销。从卡片产生的会话（分叉、它启动的会话、它运行的任务、看板的任务会话）
-  会自动加入该网格并放在卡片旁，可撤销（更多 › 新会话自动加入，可按网格关闭）；卡片上的“+N”列出不在网格上的相关会话，可放到它旁边；
+  排列卡片、整理、画线或剪线（你剪断的线它不会再画）；卡片滑到新位置，提示里有撤销。整理只按长期存在的连线（不算最近几分钟的消息和便签的连线），从主卡片和各看板的主会话开始，
+  每个分区在自己的框内单独整理，各框并排。从卡片产生的会话（分叉、它启动的会话、它运行的任务、看板的任务会话）
+  会自动加入该网格并放在卡片旁（右边三张、左边三张，以它为中心，再往外一列；从不在它正上方或正下方），可撤销（更多 › 新会话自动加入，可按网格关闭）；卡片上的“+N”列出不在网格上的相关会话，可放到它旁边；
   隐藏让卡片留在网格上但不显示它和它的连线（顶部“N 已隐藏”可重新显示；更多 › 显示隐藏的卡片会淡显它们）。主会话更醒目（更大、有描边和“主”标记；它是看板的主会话、连到它的卡片最多的会话，或你用“设为主卡片”选的那张），已完成的会话淡化（更多 › 淡化已完成的卡片），远看时每张卡片显示短编号（PP-712、#993），更多 › 隐藏已完成的会话或选择多张可一次隐藏或移除多张，可撤销。分区：一组卡片，其中的会话在项目的一个 git worktree（分支 sector/<名称>）或项目文件夹里工作；在其中新建的会话在那里工作，关闭分区时分支保留。小组：一个目标的若干会话合成一张卡片，每个会话一行，有带领者和“告诉所有人”；小组里的会话不新建会话。更多 › 护栏…：会话能否新建会话或子代理、最多会话数、能否合并、每小时消息数（超过即拒绝）、能否推送（只在提示里说），并有一张表说明哪些是强制的。“N 个运行中”打开冻结（不开始新的运行；消息和计划等待；可撤销）和紧急停止，它逐项说出要停止的东西。[网格](docs/features.md#the-grid)
 - 项目看板（一个扩展）：每个项目有一个主会话，任务在各自的 git worktree 里运行。[项目](docs/features.md#projects)
 
@@ -189,7 +193,7 @@ pi-phone 大部分是别人的成果，只是为手机把它们组合在了一�
 - **[sim-use](https://github.com/lycorp-jp/sim-use)**，作者 LY Corporation（Apache-2.0，Copyright 2026 LY Corporation）：手机控制的屏幕大纲（`src/server/phone-outline.ts`，来自它的 `AndroidOutlineRenderer` 和分类器）与无障碍服务（`PiAccessibility.java`、`PhoneControl.java`，来自它的设备桥的树、手势、输入和截屏处理），经移植并修改；见 `third_party/sim-use/`（其许可证和 NOTICE）。
 - **[jev-ultrafast](https://github.com/browser-use/jev-ultrafast)**，作者 Browser Use（MIT，Copyright (c) 2026 Browser Use）：Pi 的浏览器用它的 `snapshot.js` 读取页面（改编为 `src/server/browser/snapshot.js`），并采用它的操作前检查（元素与观察时一致、在视野内、未被遮挡）。另有部分思路来自 [jev-ra](https://github.com/brnyxx/jev-ra)（MIT）和 [browser-use](https://github.com/browser-use/browser-use)（MIT）；浏览器面板的设计参考了 [Kuvo Code](https://github.com/serhatandic/kuvo-code)（只借鉴思路，未使用代码）。
 - **[pi-roam-computer-use](https://github.com/badlogic/pi-roam-computer-use)**，作者 Mario Zechner（badlogic）（MIT，Copyright (c) 2026 Mario Zechner）：computer use 驱动程序的协议，以及按它的 `protocol.ts`、`driver-process.ts`、`drivers.ts` 写的驱动客户端（`src/server/computer/`）；见 `third_party/pi-roam-computer-use/`。
-- **[Kurowire](https://github.com/pasevin/kurowire)**，作者 Aleksandr Pasevin（MIT，Copyright (c) 2026 Aleksandr Pasevin）：网格的 Kuro 脸（路径、情绪和动作）、相机几何、手势、收起与远观卡片和悬浮控件，从 React 移植到 `src/extensions-bundled/grid/` 中的网格扩展；见 `third_party/kurowire/`。
+- **[Kurowire](https://github.com/pasevin/kurowire)**，作者 Aleksandr Pasevin（MIT，Copyright (c) 2026 Aleksandr Pasevin）：网格的 Kuro 脸（路径、情绪和动作）、相机几何、手势、收起与远观卡片和悬浮控件，以及连线和它们的寻路（v0.18），从 React 移植到 `src/extensions-bundled/grid/` 中的网格扩展；见 `third_party/kurowire/`。
 
 ### 贡献
 
