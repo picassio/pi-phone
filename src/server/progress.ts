@@ -40,9 +40,10 @@ export type ProgressRow = {
     since: number;
     /**
      * What waits for the owner, when it waits; `simple` when Approve and Deny answer it (no form to fill); a decision Pi
-     * asks on a card (PP-284), with what opens its form on the board.
+     * asks on a card (PP-284), with what opens its form on the board. `step`: what Approve names (PP-729), so a card asked
+     * again since the board was read is not answered by it.
      */
-    approval?: { id: string; simple: boolean; interview?: { callId: string } };
+    approval?: { id: string; step?: number; simple: boolean; interview?: { callId: string } };
     /** Its subagents at work, folded under it on the board (one waiting for the owner has a row of its own). */
     subagents?: { conversationId: number; name: string; doing: string; since: number }[];
     /** How many of them, in words, for the notification's row ("4 subagents working"). */
@@ -205,7 +206,13 @@ export class Progress {
                     state: "waiting",
                     doing: asks === undefined ? t("waits: {what}", { what: short(`${request.tool} ${request.subject}`) }) : t("Pi asks you: {title}", { title: short(asks.title) }),
                     since: request.createdAt,
-                    approval: { id: request.id, simple: request.form === undefined, ...(asks === undefined ? {} : { interview: { callId: asks.callId } }) },
+                    approval: {
+                        id: request.id,
+                        ...(request.step === undefined ? {} : { step: request.step }),
+                        // A card for several people (PP-729) is answered in the app, where it says who it asks.
+                        simple: request.form === undefined && request.audience === undefined,
+                        ...(asks === undefined ? {} : { interview: { callId: asks.callId } }),
+                    },
                 });
 
                 continue;

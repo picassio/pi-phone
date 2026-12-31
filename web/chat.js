@@ -65,16 +65,20 @@ export function PeopleButton() {
     const others = presence.filter((person) => person.id !== me?.id);
     // The one shown: someone looking now, if anyone is.
     const shown = others.find((person) => !person.away) ?? others[0];
+    // This session open on another device of the person's too (PP-732): their phone and their laptop.
+    const devices = presence.find((person) => person.id === me?.id)?.devices ?? 1;
     const unread = chatUnread();
     const docked = peopleDocked();
     const label =
-        others.length === 0
-            ? t("Chat")
-            : t("Chat with {names}", { names: others.map((person) => person.name).join(", ") });
+        others.length > 0
+            ? t("Chat with {names}", { names: others.map((person) => person.name).join(", ") })
+            : devices > 1
+              ? t("Chat · open on {n} of your devices", { n: devices })
+              : t("Chat");
 
     // Quiet with no one else here and nothing unread, unless the panel is open: the menu has the chat.
     return html`<button
-        class=${`people-button badge-host ${docked ? "on" : ""} ${others.length === 0 && unread === 0 && !docked ? "quiet" : ""}`}
+        class=${`people-button badge-host ${docked ? "on" : ""} ${others.length === 0 && devices < 2 && unread === 0 && !docked ? "quiet" : ""}`}
         aria-label=${label}
         aria-pressed=${docked}
         title=${label}
@@ -82,7 +86,9 @@ export function PeopleButton() {
     >
         ${
             others.length === 0
-                ? html`<${Icon} name="chat" />`
+                ? devices > 1
+                    ? html`<${Icon} name="tablet" /><span class="people-more">${devices}</span>`
+                    : html`<${Icon} name="chat" />`
                 : html`<span class="people-here">
                       <${Avatar} person=${shown} size=${28} />
                       <span
@@ -742,8 +748,12 @@ function PeopleRoster() {
                 : person.away
                   ? t("away")
                   : person.id === me?.id
-                    ? t("here · you")
-                    : t("here");
+                    ? person.devices > 1
+                        ? t("here · you, on {n} devices", { n: person.devices })
+                        : t("here · you")
+                    : person.devices > 1
+                      ? t("here, on {n} devices", { n: person.devices })
+                      : t("here");
             const roleLabel =
                 role === "owner" ? t("owner") : role === "viewer" ? t("view only") : t("can steer");
 

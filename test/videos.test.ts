@@ -2,7 +2,9 @@
 // listed with their prices, the default Gemini Flash-Lite and the owner's setting (video.askModel, checked), a video
 // file sent as a base64 data URL with the question and its cost in the tool's usage, a tall one shrunk to 720p first
 // (with the server edition's ffmpeg fetched), a YouTube address passed as it is, and what is not one refused.
-import { type App, cleanUp, context, lastText, newSession, openApp, owner, scriptedModel, work } from "./helpers.ts";
+import { type App, cleanUp, context, lastText, newSession, openApp, owner, root, scriptedModel, work } from "./helpers.ts";
+import { VIDEO_JOB } from "../src/server/extensions/media.ts";
+import { Jobs } from "../src/server/jobs.ts";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createServer, type IncomingMessage } from "node:http";
@@ -131,13 +133,17 @@ const route: FauxResponseStep = (request) => {
     return fauxAssistantMessage([fauxText("ok")]);
 };
 let app: App;
-
-before(async () => {
-    await new Promise<void>((resolve) => stub.listen(0, "127.0.0.1", resolve));
+/** The app on the stand-in OpenRouter, opened again on the same data for a restart. */
+const open = async () => {
     const base = `http://127.0.0.1:${(stub.address() as AddressInfo).port}`;
 
     app = await openApp(scriptedModel(route), undefined, undefined, { videos: { endpoints: { openRouter: `${base}/api/v1` }, pollMs: 20 } });
     await app.models.setRuntimeApiKey("openrouter", "or-test-key");
+};
+
+before(async () => {
+    await new Promise<void>((resolve) => stub.listen(0, "127.0.0.1", resolve));
+    await open();
 
     if (engine !== undefined) {
         execFileSync(engine.ffmpeg, ["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc=duration=3:size=320x240:rate=10", "-f", "lavfi", "-i", "sine=duration=3", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", join(work, "clip.mp4")]);
@@ -229,12 +235,21 @@ test("video_generate: the job submitted with the prompt, length, shape, sound an
     assert.equal(result.details?.cost, 1.01);
     assert.equal(result.details?.video?.width, 320);
 
+    // Its making as a job (PP-731): OpenRouter's job and each state it went through, then where it was saved.
+    const [record] = app.jobs.list({ kind: VIDEO_JOB, conversation: Number(id) });
+
+    assert.equal(record?.phase, "done");
+    assert.equal(record?.status, "saved");
+    assert.match(record?.output.text ?? "", /^OpenRouter's job gen-vid-1\npending\nin_progress\ncompleted\nmade: gen-vid-1, .+\nsaved: .*\/videos\/.*\.mp4\n$/);
+    assert.equal((record?.result as { job?: string } | undefined)?.job, "gen-vid-1");
+
     // What the model does not take is said before anything is paid.
     const count = made.length;
 
     assert.match(await ask(id, "make a long one"), /takes durations \(s\) 4, 6, 8, not 20/);
     assert.match(await ask(id, "make a square one"), /takes aspects 16:9, 9:16, not 1:1/);
     assert.equal(made.length, count, "nothing submitted");
+    assert.equal(app.jobs.list({ kind: VIDEO_JOB, conversation: Number(id) }).length, 1, "no job for what was refused");
 
     // A phone's photo stored on its side goes upright (PP-304): turned by the media engine into media/, sent as that JPEG.
     assert.match(await ask(id, "make from a phone photo"), /^Made a video/);
@@ -246,6 +261,32 @@ test("video_generate: the job submitted with the prompt, length, shape, sound an
     const probe = JSON.parse(execFileSync(engine!.ffprobe, ["-v", "error", "-show_streams", "-of", "json", join(work, "media", turned[0]!)], { encoding: "utf8" })) as { streams: { width: number; height: number }[] };
 
     assert.deepEqual([probe.streams[0]!.width, probe.streams[0]!.height], [36, 64], "upright: portrait");
+});
+
+test("a video a restart cut off is told once, after the next video_generate's own words, with its provider's job (PP-731)", real, async () => {
+    const id = await newSession(app);
+
+    await app.close();
+
+    // What a crash in the middle leaves: the job's record still running, OpenRouter's job in its output.
+    const left = new Jobs({ dataDir: join(root, "data") });
+    const job = left.start(VIDEO_JOB, { label: `${DEFAULT_MAKE_MODEL}: A paper boat`, args: { prompt: "A paper boat" }, conversation: Number(id) });
+
+    job.write("OpenRouter's job gen-vid-0\npending\n");
+    job.say("pending");
+    await left.flush();
+    await open();
+
+    const [cut] = app.jobs.list({ kind: VIDEO_JOB, conversation: Number(id) });
+
+    assert.equal(cut?.phase, "interrupted");
+    assert.equal(cut?.output.text, "OpenRouter's job gen-vid-0\npending\n");
+
+    const said = await ask(id, "make a boat");
+
+    assert.match(said, /^Made a video with /);
+    assert.match(said, /An earlier video_generate here was cut off when pi-phone restarted \(.+: A paper boat, last pending\): it may have finished at its provider\. Its progress: OpenRouter's job gen-vid-0; pending\./);
+    assert.doesNotMatch(await ask(id, "make a boat"), /An earlier video_generate/, "told once");
 });
 
 test("video_ask: a file goes as a base64 mp4 with the question to the default model, its cost in the tool's usage; a YouTube address as it is", real, async () => {

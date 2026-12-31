@@ -77,6 +77,18 @@ async function withConflict<T>(run: () => Promise<T>): Promise<T> {
     }
 }
 
+/**
+ * The step of a card a tab answers (PP-729): every answer names the step it saw, so one to a card answered elsewhere,
+ * asked again or stopped is refused, never taken for the card that waits now.
+ */
+function cardStep(body: { step?: unknown }): number {
+    if (typeof body.step !== "number" || !Number.isSafeInteger(body.step)) {
+        throw new HttpError(400, "An answer names the card's step (step): reload the page to see the card as it is now.");
+    }
+
+    return body.step;
+}
+
 /** This machine's non-internal IPv4 addresses, for invite links other devices on its networks can open. */
 function lanAddresses(): string[] {
     return Object.values(networkInterfaces())
@@ -488,6 +500,23 @@ export function createApi(options: HttpOptions, auth: Auth) {
                 body.ids.slice(0, MAX_PEEKS).map((id) => conversationId(String(id))),
                 body.seq as number | undefined,
             );
+
+            return json(response, 200, { ok: true });
+        }
+
+        // The pages a connection shows now (PP-732): it holds them until it sends another list or its link drops.
+        if (first === "references" && method === "POST") {
+            const body = await readJson<{ connection?: unknown; refs?: unknown; seq?: unknown }>(request);
+
+            if (!Array.isArray(body.refs) || !body.refs.every((ref) => typeof ref === "string")) {
+                throw new HttpError(400, "refs must be a list of page references (page:<module>:<id>)");
+            }
+
+            if (body.seq !== undefined && !Number.isSafeInteger(body.seq)) {
+                throw new HttpError(400, "seq must be a whole number");
+            }
+
+            app.setReferences(user, String(body.connection ?? ""), body.refs as string[], body.seq as number | undefined);
 
             return json(response, 200, { ok: true });
         }
@@ -1114,9 +1143,9 @@ export function createApi(options: HttpOptions, auth: Auth) {
 
             // What the owner typed on a computer_sign_in card (PP-183): into the window through ocu, not to Pi.
             if (second === "asks" && parts.length > 2 && method === "POST") {
-                const body = await readJson<{ values?: unknown; remember?: unknown; useSaved?: unknown }>(request);
+                const body = await readJson<{ values?: unknown; remember?: unknown; useSaved?: unknown; step?: unknown }>(request);
 
-                if (!(await app.answerComputerSignIn(parts.slice(2).join("/"), body, user))) {
+                if (!(await app.answerComputerSignIn(parts.slice(2).join("/"), body, user, cardStep(body)))) {
                     throw new HttpError(404, "That request is no longer waiting");
                 }
 
@@ -1956,9 +1985,9 @@ export function createApi(options: HttpOptions, auth: Auth) {
 
         // What the owner typed on one of Pi's browser's cards (sign-in, code) or did on the page: into the page, not to Pi.
         if (first === "browser" && second === "asks" && parts.length > 2 && method === "POST") {
-            const body = await readJson<{ values?: unknown; remember?: unknown; useSaved?: unknown; done?: unknown }>(request);
+            const body = await readJson<{ values?: unknown; remember?: unknown; useSaved?: unknown; done?: unknown; step?: unknown }>(request);
 
-            if (!(await app.answerBrowserAsk(parts.slice(2).join("/"), body, user))) {
+            if (!(await app.answerBrowserAsk(parts.slice(2).join("/"), body, user, cardStep(body)))) {
                 throw new HttpError(404, "That request is no longer waiting");
             }
 
@@ -1967,9 +1996,9 @@ export function createApi(options: HttpOptions, auth: Auth) {
 
         // What the person Pi works for typed on an extension's question (`host.ask`): to the extension that asked alone.
         if (first === "asks" && parts.length > 1 && method === "POST") {
-            const body = await readJson<{ values?: unknown }>(request);
+            const body = await readJson<{ values?: unknown; step?: unknown }>(request);
 
-            if (!(await app.answerAsk(parts.slice(1).join("/"), body.values, user))) {
+            if (!(await app.answerAsk(parts.slice(1).join("/"), body.values, user, cardStep(body)))) {
                 throw new HttpError(404, "That request is no longer waiting");
             }
 
@@ -1978,9 +2007,9 @@ export function createApi(options: HttpOptions, auth: Auth) {
 
         // A value typed into `secret_request`'s card. Its id may hold a slash, as an approval's may.
         if (first === "secrets" && second === "requests" && parts.length > 2 && method === "POST") {
-            const body = await readJson<{ value?: unknown }>(request);
+            const body = await readJson<{ value?: unknown; step?: unknown }>(request);
 
-            if (!(await app.answerSecretRequest(parts.slice(2).join("/"), body.value, user))) {
+            if (!(await app.answerSecretRequest(parts.slice(2).join("/"), body.value, user, cardStep(body)))) {
                 throw new HttpError(404, "That request is no longer waiting");
             }
 
@@ -1989,9 +2018,9 @@ export function createApi(options: HttpOptions, auth: Auth) {
 
         // What the owner pasted and chose on Pi's Chrome Remote Desktop card (PP-263): to the machine, never to Pi.
         if (first === "crd" && second === "asks" && parts.length > 2 && method === "POST") {
-            const body = await readJson<{ command?: unknown; pin?: unknown; confirm?: unknown }>(request);
+            const body = await readJson<{ command?: unknown; pin?: unknown; confirm?: unknown; step?: unknown }>(request);
 
-            if (!(await app.answerCrdConnect(parts.slice(2).join("/"), body, user))) {
+            if (!(await app.answerCrdConnect(parts.slice(2).join("/"), body, user, cardStep(body)))) {
                 throw new HttpError(404, "That request is no longer waiting");
             }
 
@@ -1999,7 +2028,7 @@ export function createApi(options: HttpOptions, auth: Auth) {
         }
 
         if (first === "approvals" && second !== undefined && method === "POST") {
-            const body = await readJson<{ allow?: boolean; tools?: unknown; profile?: unknown }>(request);
+            const body = await readJson<{ allow?: boolean; tools?: unknown; profile?: unknown; step?: unknown }>(request);
             // The machine_add card's ticked tools (PP-177): installed once the machine is connected. The Chrome relay's
             // profile card's choice (PP-642).
             const values: Record<string, string> | undefined = Array.isArray(body.tools)
@@ -2010,7 +2039,7 @@ export function createApi(options: HttpOptions, auth: Auth) {
 
             // An id may hold a slash, which the path decoded into a part of its own: a codemode script's calls are
             // named `<call>/<n>`.
-            if (!(await app.answerApproval(parts.slice(1).join("/"), body.allow === true, user, false, values))) {
+            if (!(await app.answerApproval(parts.slice(1).join("/"), body.allow === true, user, false, values, { step: cardStep(body) }))) {
                 throw new HttpError(404, "That approval is no longer pending");
             }
 

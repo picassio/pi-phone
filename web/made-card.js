@@ -40,7 +40,7 @@ export function CreatorCard({ approval }) {
     const names = PLACES();
     const answer = (allow) => {
         setBusy(true);
-        attempt(() => actions.approve(approval.id, allow)).finally(() => setBusy(false));
+        attempt(() => actions.approve(approval, allow)).finally(() => setBusy(false));
     };
 
     return html`<div class="approval creator-card" data-part="approval">

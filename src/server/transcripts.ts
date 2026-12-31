@@ -17,6 +17,7 @@ import { transcriptMarkdown } from "./export.ts";
 import { isMediaPart, isPicturePart } from "./media-store.ts";
 import { homePath } from "./paths.ts";
 import { type ClientEntry, projectEntry } from "./projection.ts";
+import { countWork } from "./work.ts";
 
 const context = BACKGROUND_CONTEXT;
 
@@ -174,6 +175,9 @@ export class Transcripts {
         do {
             const page = await conversation.entries(query, READ_PAGE, cursor, context);
 
+            countWork("history.page");
+            countWork("history.entries", page.items.length);
+
             for (const entry of page.items) {
                 last = Math.max(last, entry.id as unknown as number);
                 const projected = projectEntry(entry, full);
@@ -221,6 +225,10 @@ export class Transcripts {
             entries,
             authors,
         });
+
+        countWork("export.build");
+        countWork("export.entries", entries.length);
+        countWork("export.chars", markdown.length);
         const slug =
             title
                 .toLowerCase()

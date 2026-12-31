@@ -371,7 +371,7 @@ test("tools on a machine: offered, installed checked against their sha256, first
     });
     // "sh" is everywhere: never offered, as the machine has its own.
     const own = { ...spec(sha256), id: "sh", name: "sh", command: "sh", onlyIfMissing: true };
-    const tools = new MachineTools(app.places, (id) => app.machines.get(id), (id, found) => app.machines.setTools(id, found), [spec(sha256), own]);
+    const tools = new MachineTools(app.places, (id) => app.machines.get(id), (id, found) => app.machines.setTools(id, found), app.jobs, [spec(sha256), own]);
     const toolsDir = join(remoteHome, ".pi", "mobile", "tools");
 
     try {
@@ -380,7 +380,7 @@ test("tools on a machine: offered, installed checked against their sha256, first
         assert.deepEqual(before.map((each) => [each.id, each.offered, each.installed, each.own === undefined]), [["hello", true, undefined, true], ["sh", false, undefined, false]]);
 
         // A wrong sum keeps nothing.
-        const wrong = new MachineTools(app.places, (id) => app.machines.get(id), () => {}, [spec("0".repeat(64))]);
+        const wrong = new MachineTools(app.places, (id) => app.machines.get(id), () => {}, app.jobs, [spec("0".repeat(64))]);
         const refused = await wrong.install(machineId, ["hello"]);
 
         assert.equal(refused.results[0]!.ok, false);
@@ -466,14 +466,14 @@ test("tools on a machine: offered, installed checked against their sha256, first
         };
 
         rmSync(toolsDir, { recursive: true, force: true });
-        const broken = new MachineTools(app.places, (id) => app.machines.get(id), () => {}, [spec("0".repeat(64)), pairSpec]);
+        const broken = new MachineTools(app.places, (id) => app.machines.get(id), () => {}, app.jobs, [spec("0".repeat(64)), pairSpec]);
         const unmet = await broken.install(machineId, ["pair"]);
 
         assert.deepEqual(unmet.results.map((each) => [each.id, each.ok]), [["hello", false], ["pair", false]]);
         assert.equal(unmet.results[1]!.said, "Pair needs hello, which did not install.");
         assert.equal(existsSync(join(toolsDir, "bin", "one")), false);
 
-        const both = new MachineTools(app.places, (id) => app.machines.get(id), () => {}, [spec(sha256), pairSpec]);
+        const both = new MachineTools(app.places, (id) => app.machines.get(id), () => {}, app.jobs, [spec(sha256), pairSpec]);
         const paired = await both.install(machineId, ["pair"]);
 
         assert.deepEqual(paired.results.map((each) => [each.id, each.ok, each.said]), [["hello", true, "hello 1.0 skip=1"], ["pair", true, "one 1.0"]]);
@@ -498,7 +498,7 @@ test("tools on a machine: offered, installed checked against their sha256, first
             whole: true,
             assets: { "linux-x64": nodeAsset, "linux-arm64": nodeAsset, "android-arm64": nodeAsset, "darwin-arm64": nodeAsset, "darwin-x64": nodeAsset },
         };
-        const apps = new MachineTools(app.places, (id) => app.machines.get(id), () => {}, [spec(sha256), appSpec]);
+        const apps = new MachineTools(app.places, (id) => app.machines.get(id), () => {}, app.jobs, [spec(sha256), appSpec]);
         const installedApp = await apps.install(machineId, ["app"]);
 
         assert.deepEqual(installedApp.results.map((each) => [each.id, each.ok]), [["app", true]], "hello is there already");

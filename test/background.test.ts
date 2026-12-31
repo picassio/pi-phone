@@ -29,6 +29,7 @@ import {
     windowsArgv,
     windowsKillScript,
 } from "../src/server/background.ts";
+import { Jobs } from "../src/server/jobs.ts";
 
 const raw = (pid: number, ppid: number, run: string, more: Partial<RawProcess> = {}): RawProcess => ({
     pid,
@@ -201,8 +202,10 @@ test("the Windows look runs Windows PowerShell from Git Bash with the C# and Get
 
 /** The module on this machine's own processes, as the app wires it (without a session list or machines). */
 function local(changes: { count: number }, dataDir = mkdtempSync(join(tmpdir(), "background-"))) {
+    const jobs = new Jobs({ dataDir });
     const background = new BackgroundProcesses({
         dataDir,
+        jobs,
         rootOf: (conversation) => (conversation === 987_658 ? 987_657 : conversation),
         machineOf: () => undefined,
         envOf: () => {
@@ -217,12 +220,12 @@ function local(changes: { count: number }, dataDir = mkdtempSync(join(tmpdir(), 
         log: () => {},
     });
 
-    return { background, dataDir };
+    return { background, dataDir, jobs };
 }
 
 test("a command's background process is found once the command ended, with its port and output, and Stop ends it", { skip: !["linux", "android"].includes(process.platform) }, async () => {
     const changes = { count: 0 };
-    const { background, dataDir } = local(changes);
+    const { background, dataDir, jobs } = local(changes);
     const work = mkdtempSync(join(tmpdir(), "background-work-"));
     const env = background.wrap(new NodeExecutionEnv({ cwd: work }), 987_658, work);
     const port = 20000 + Math.floor(Math.random() * 20000);
@@ -264,6 +267,14 @@ test("a command's background process is found once the command ended, with its p
 
         assert.deepEqual(await background.stop(left!.key), { stopped: true, left: 0 });
         assert.deepEqual(await ours(), []);
+
+        // Stop is a job (PP-731): the tree's output and the signal are kept after it is gone.
+        const [stop] = jobs.list({ kind: "background.stop" });
+
+        assert.equal(stop?.phase, "done");
+        assert.equal(stop?.conversation, 987_658);
+        assert.deepEqual(stop?.result, { stopped: true, left: 0 });
+        assert.match(stop?.output.text ?? "", /listening on port \d+ \[secret\][\s\S]*\[pi-phone\] SIGTERM to \d+/);
         assert.equal(background.counts().get(987_657), undefined);
     } finally {
         background.close();

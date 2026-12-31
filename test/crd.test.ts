@@ -5,7 +5,11 @@
 // message; the status reads not installed / installed, not connected / connected; remove uninstalls by product code;
 // only the owner's Windows x64 machines are offered it; the locked-screen note says how to unlock or to set it up.
 import assert from "node:assert/strict";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
+import { Jobs } from "../src/server/jobs.ts";
 import { describeWindowsState, parseWindowsState } from "../src/server/computer-windows.ts";
 import {
     ChromeRemoteDesktop,
@@ -262,7 +266,7 @@ test("Chrome Remote Desktop is a machine tool, unticked: offered on a Windows ma
     let found = machine();
     const recorded: Record<string, string>[] = [];
     const fake = fakeCrd();
-    const tools = new MachineTools(places, () => found, (_id, tools) => recorded.push(tools), [CRD_TOOL], fake.run);
+    const tools = new MachineTools(places, () => found, (_id, tools) => recorded.push(tools), new Jobs({ dataDir: mkdtempSync(join(tmpdir(), "crd-jobs-")) }), [CRD_TOOL], fake.run);
     const offered = (await tools.status("w1"))[0]!;
 
     assert.equal(offered.supported, true);

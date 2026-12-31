@@ -167,11 +167,13 @@ import {
 import { WebPush } from "./web-push.ts";
 import { Forwards } from "./forwards.ts";
 import { SessionControl } from "./session-control.ts";
-import { SessionFeed } from "./session-feed.ts";
+import { SessionFeed, type SessionSource } from "./session-feed.ts";
 import { type DropInData, ExtensionData } from "./extension-data.ts";
 import { SessionSearch } from "./session-search.ts";
 import { SessionRemoval } from "./session-remove.ts";
 import { SessionRoutes } from "./session-routes.ts";
+import { SessionFreeze } from "./session-freeze.ts";
+import { closePlaceWorktree, placeWorktree } from "./place-worktrees.ts";
 import { maintainAtStart, StorageCleanup } from "./storage-cleanup.ts";
 import { APP_DATABASE, moveAppTables } from "./app-database.ts";
 import { ExtensionSessions } from "./extension-sessions.ts";
@@ -251,10 +253,21 @@ import { WebSearch } from "./web/access.ts";
 import { XAI_PROVIDER, XSearch } from "./web/x-search.ts";
 import { XaiMedia, type XaiMediaOptions } from "./xai-media.ts";
 import { InterviewHelpers } from "./interview-helpers.ts";
-import { checkDraft, type Interview, InterviewsDoc } from "./interviews.ts";
+import { checkDraft, type Interview, interviewEndedText, InterviewsDoc, markStopped } from "./interviews.ts";
 import type { JsonValue } from "@earendil-works/chord/json";
 import { ANSWER_KEY, MAX_ANSWER_STATE_BYTES, MAX_ANSWER_STATES, OpenUiStateDoc } from "./openui.ts";
-import { type ApprovalAnswer, type ApprovalRequest, Approvals, type DocumentsProvider, type PocketHost, type RelayProfileForm, type WebAccess } from "./host.ts";
+import {
+    type ApprovalAnswer,
+    type ApprovalRequest,
+    Approvals,
+    type DocumentsProvider,
+    type EndedStep,
+    endedText,
+    type PocketHost,
+    type RelayProfileForm,
+    type StepHold,
+    type WebAccess,
+} from "./host.ts";
 import { pendingApprovalsFor } from "./pending-approvals.ts";
 import { TurnNotes } from "./turn-notes.ts";
 import { leaveOutRefusedTurn, markRefusals } from "./refusals.ts";
@@ -302,6 +315,7 @@ import { Goals } from "./goals.ts";
 import { listHash } from "./list-hash.ts";
 import { Shell } from "./shell.ts";
 import { BackgroundProcesses } from "./background.ts";
+import { Jobs } from "./jobs.ts";
 import { processesHost } from "./running.ts";
 import {
     loadSessionSkills,
@@ -319,6 +333,7 @@ import { machineTempFolders, phoneTempFolders } from "./ui-reminder.ts";
 import { Workspace } from "./workspace.ts";
 import { whyUnanswered } from "./subagent-runs.ts";
 import { countWork, encodeEvent } from "./work.ts";
+import { BOARD_REF, MAX_TAB_REFERENCES, PAGE_PREFIX, REFERENCE, References, sessionRef } from "./references.ts";
 
 const context = BACKGROUND_CONTEXT;
 
@@ -473,6 +488,8 @@ type SessionAsk = {
     allowedBy?: string;
     /** A card with more to answer than allow or deny (a secret, an interview, a machine): answered on its card. */
     form?: true;
+    /** The step its row's Allow and Deny name (PP-729). */
+    step?: number;
     /** When it asked (the server's clock). */
     at: number;
     /** How many calls wait in the session, its subagents' too. */
@@ -921,6 +938,8 @@ export class PocketApp {
     readonly places: Places;
     /** What sessions' commands left running (`background.ts`, PP-704). */
     readonly background: BackgroundProcesses;
+    /** Background work in one job shape (`jobs.ts`, PP-731): installs, Stop, learning runs, videos, CI watches. */
+    readonly jobs: Jobs;
     /** Pictures kept as files beside the database, or on a session's machine (PP-587, `media-store.ts`). */
     readonly media: MediaStore;
     /** Machines' pictures: pushed there from the outbox, fetched back (`media-sync.ts`). */
@@ -957,6 +976,8 @@ export class PocketApp {
     readonly sessionRemoval = new SessionRemoval(this);
     /** Lines between sessions that carry messages, with answers back along them (PP-702, `session-routes.ts`). */
     readonly sessionRoutes: SessionRoutes;
+    /** Sessions frozen, and what waits for them (PP-723, `session-freeze.ts`). */
+    readonly freeze: SessionFreeze;
     readonly storageCleanup = new StorageCleanup(this);
     /** Ordinary sessions extensions start (`extension-sessions.ts`, PP-380: `host.sessions.start`). */
     readonly extensionSessions = new ExtensionSessions(this);
@@ -971,6 +992,18 @@ export class PocketApp {
     #websAll = false;
     readonly #clients = new Set<Client>();
     readonly #rooms = new Map<ConversationId, Promise<Room>>();
+    /**
+     * What each tab shows (PP-732, `references.ts`): its session, the page over it, the subagents board. A session's
+     * people are its holders; a change to them goes to the session's tabs as `presence`.
+     */
+    readonly references = new References<Client>((ref) => {
+        if (ref.startsWith("session:")) {
+            void this.#rooms.get(Number(ref.slice("session:".length)) as ConversationId)?.then(
+                (room) => room.pushPresence(),
+                () => {},
+            );
+        }
+    });
     readonly #busy = new Set<ConversationId>();
     /**
      * The models Pi knows, kept 5 seconds for Pi Durable's many compaction reads a commit (`compactionReader`, PP-596):
@@ -1012,6 +1045,9 @@ export class PocketApp {
     readonly #extensionData: ExtensionData;
     #unsubscribeCommits: (() => void) | undefined;
     #unsubscribeApprovals: (() => void) | undefined;
+    #unobserveApprovals: (() => void) | undefined;
+    /** The newest `#endStoppedInterview`: for tests to wait on. */
+    endingInterview: Promise<void> = Promise.resolve();
     #lockFile: string;
     readonly #lockWaitMs: number | undefined;
     #closing: Promise<void> | undefined;
@@ -1048,6 +1084,7 @@ export class PocketApp {
         this.dataDir = options.dataDir;
         this.#extensionData = new ExtensionData(options.dataDir);
         this.sessionRoutes = new SessionRoutes(this, options.dataDir);
+        this.freeze = new SessionFreeze(this, options.dataDir);
         this.defaultCwd = options.defaultCwd;
         this.supervised = options.supervised;
         this.gateway = options.gateway === true;
@@ -1099,9 +1136,26 @@ export class PocketApp {
             void this.#refreshClients().catch((error: unknown) => this.log(`machines not sent to the tabs: ${describe(error)}`));
         });
         this.places = new Places(this.machines, () => this.#toolPath());
+        // Background work's records (PP-731): each paced commit goes to the owner's tabs once, made JSON once.
+        this.jobs = new Jobs({
+            dataDir: options.dataDir,
+            changed: (record) => {
+                let json: string | undefined;
+
+                for (const client of this.#clients) {
+                    if (client.user.role === "owner") {
+                        json ??= encodeEvent("job", record);
+                        countWork("send:job");
+                        client.send("job", record, json);
+                    }
+                }
+            },
+            log: (line) => this.log(line),
+        });
         // What sessions' commands leave running (PP-704): their marks on every command, and Stop.
         this.background = new BackgroundProcesses({
             dataDir: options.dataDir,
+            jobs: this.jobs,
             rootOf: (conversation) => Number(this.rootOf(conversation as unknown as ConversationId)),
             machineOf: (cwd) => parsePlace(cwd).machineId,
             envOf: (cwd) => this.places.env(cwd),
@@ -1410,6 +1464,7 @@ export class PocketApp {
             this.places,
             (id) => this.machines.get(id),
             (id, tools) => this.machines.setTools(id, tools),
+            this.jobs,
             // The Chrome relay is offered only while its setting is on (PP-636).
             () => toolsOffered(this.config.browserRelay),
             options.crdRun,
@@ -1580,6 +1635,11 @@ export class PocketApp {
         this.#lockFile = join(options.dataDir, "harness.lock");
         this.#lockWaitMs = options.lockWaitMs;
         this.#log = options.log ?? ((line) => console.log(line));
+
+        // Background work the last stop cut off (PP-731): its record says where it got to.
+        for (const record of this.jobs.interrupted) {
+            this.#log(`job ${record.id} (${record.kind}: ${record.label}) was interrupted: ${record.status ?? "no status"}`);
+        }
         // After the log: reading the gates kept by the last run may say why it ignored them.
         this.limits = new LimitGate({
             hours: () => this.config.limitWaitHours,
@@ -1633,6 +1693,13 @@ export class PocketApp {
             },
             // Everyone's tabs hear the new list in `hello`: commands are for guests too, not by a browser module's access.
             commandsChanged: () => this.#websChanged("all"),
+            // A module's work for a person while a tab of theirs shows one of its pages (PP-732), if they may use it.
+            follow: (part, listen) =>
+                this.references.follow(`page:${part.module}:`, (person) => {
+                    const user = this.config.userById(person);
+
+                    return user !== undefined && mayUse(user, part.client?.access ?? "owner") ? listen(person) : [];
+                }),
             log: (line) => this.#log(line),
             // Something about a module only the owner can mend: their tabs, as what it says can name the server's folders.
             warn: (message) => this.ownerNotice("warning", message),
@@ -1957,6 +2024,19 @@ export class PocketApp {
             approvals: this.approvals,
             // What sessions' commands left running (PP-704), for background_processes.
             processes: processesHost(this),
+            // Git worktrees at a place (PP-723: the Grid's sectors), the owner's alone.
+            worktrees: {
+                make: async (source, place, request) => {
+                    this.#worktreeOwner(source);
+
+                    return await placeWorktree((cwd, command, timeout) => this.runIn(cwd, command, timeout), await this.workspace.checkPlace(place), request);
+                },
+                close: async (source, folder) => {
+                    this.#worktreeOwner(source);
+
+                    return await closePlaceWorktree((cwd, command, timeout) => this.runIn(cwd, command, timeout), folder);
+                },
+            },
             // Each drop-in's own data, kept for each person (PP-706): the loader gives a drop-in its own as `host.data`.
             dataFor: (module) => this.dataFor(module),
             pendingApprovals: pendingApprovalsFor({
@@ -2288,6 +2368,7 @@ export class PocketApp {
             machineStore: this.machines,
             sshKeys: this.sshKeys,
             machineTools: this.machineTools,
+            jobs: this.jobs,
             phone: this.phoneControl,
             computer: this.computerControl,
             rootOf: (conversationId) => Number(this.rootOf(conversationId as unknown as ConversationId)),
@@ -2447,6 +2528,12 @@ export class PocketApp {
         });
 
         this.#unsubscribeCommits = () => commits.detach();
+        // A Stop ends the interviews its run waited on (PP-729): an answer after it would reach nobody.
+        this.#unobserveApprovals = this.approvals.observe((change) => {
+            if (change.event === "resolved" && change.outcome === "stopped" && change.request.form?.type === "interview") {
+                void this.#endStoppedInterview(change.request, change.request.form.callId);
+            }
+        });
         this.#unsubscribeApprovals = this.approvals.subscribe((id) => {
             // A call that waits for a person: the phone hears of it once, under its session.
             const pending = this.approvals.all();
@@ -3907,7 +3994,8 @@ export class PocketApp {
                 }
             }
 
-            room.pushPresence();
+            // The tab holds the session now: its people change, and its tabs hear who is here (`presence`).
+            this.references.hold(client, sessionRef(room.id));
             this.#scheduleSessions();
         } catch (error) {
             client.send("missing", {
@@ -3922,6 +4010,8 @@ export class PocketApp {
             return;
         }
 
+        // A dropped link is a departure (PP-732): from the session, the page and the board it showed, at once.
+        this.references.drop(client);
         client.browserWatch?.stop();
         client.browserWatch = undefined;
 
@@ -3965,7 +4055,7 @@ export class PocketApp {
                     room.setTyping(client.user.id, null);
                 }
 
-                room.pushPresence();
+                this.references.release(client, sessionRef(room.id));
                 room.schedule();
                 this.#scheduleSessions();
                 this.releaseRoom(room);
@@ -4893,8 +4983,47 @@ export class PocketApp {
             client.boardSent = undefined;
 
             if (on) {
+                this.references.hold(client, BOARD_REF);
+            } else {
+                this.references.release(client, BOARD_REF);
+            }
+
+            if (on) {
                 this.#sendBoard(client, this.subagents(client.user));
             }
+        }
+    }
+
+    /**
+     * The pages a connection shows now (PP-732): `page:<module>:<id>` references, the whole list each time (none: no
+     * page). It holds them until it says another list or its link drops; the modules that follow them (`web.follow`)
+     * run their work for the person meanwhile. A list numbered `seq` below one already taken arrived late, and is dropped.
+     */
+    setReferences(user: User, connection: string, refs: readonly string[], seq?: number): void {
+        if (refs.length > MAX_TAB_REFERENCES) {
+            throw new HttpError(400, `A tab shows ${MAX_TAB_REFERENCES} pages at most.`);
+        }
+
+        for (const ref of refs) {
+            if (!REFERENCE.test(ref) || !ref.startsWith(PAGE_PREFIX)) {
+                throw new HttpError(400, `Not a page reference: ${JSON.stringify(ref).slice(0, 80)} (page:<module>:<id>).`);
+            }
+        }
+
+        for (const client of this.#clients) {
+            if (client.user.id !== user.id || client.connection !== connection) {
+                continue;
+            }
+
+            if (seq !== undefined) {
+                if (seq <= (client.referencesSeq ?? -Infinity)) {
+                    continue;
+                }
+
+                client.referencesSeq = seq;
+            }
+
+            this.references.replace(client, PAGE_PREFIX, refs);
         }
     }
 
@@ -6033,6 +6162,7 @@ export class PocketApp {
 
         this.#sites ??= new Sites({
             store: this.siteStore,
+            jobs: this.jobs,
             engine: (site) => {
                 const machine = this.#siteMachine(site);
                 const name = this.siteStore.pack(site)?.name ?? site;
@@ -7208,6 +7338,7 @@ export class PocketApp {
 
         this.#sessionsTimer = setTimeout(() => {
             this.#sessionsTimer = undefined;
+            countWork("list.beat");
             const all = this.sessions();
             const allJson = encodeEvent("sessions", all);
             let board: SubagentEntry[] | undefined;
@@ -7248,12 +7379,15 @@ export class PocketApp {
         json = encodeEvent("sessions", sessions),
     ): void {
         if (json === client.sessionsSent) {
+            countWork("list.same");
+
             return;
         }
 
         const held = client.sessionsSent === undefined && client.sessionsHeld !== undefined && client.sessionsHeld === listHash(json);
 
         client.sessionsSent = json;
+        countWork("send:sessions");
         // The list made JSON once a beat for every tab that gets it (PP-715), not again by each tab's stream.
         client.send("sessions", held ? null : sessions, held ? undefined : json);
     }
@@ -7284,7 +7418,9 @@ export class PocketApp {
                 reason: request.reason.slice(0, ASK_REASON),
                 ...(request.requestedBy === undefined ? {} : { requestedBy: request.requestedBy }),
                 ...(request.allowedBy === undefined ? {} : { allowedBy: request.allowedBy }),
-                ...(request.form === undefined ? {} : { form: true as const }),
+                // A card for several people (PP-729) is answered on its card, which says whom it asks.
+                ...(request.form === undefined && request.audience === undefined ? {} : { form: true as const }),
+                ...(request.step === undefined ? {} : { step: request.step }),
                 at: request.createdAt,
                 count: (kept?.count ?? 0) + 1,
             });
@@ -7294,6 +7430,7 @@ export class PocketApp {
     }
 
     sessions(user?: User) {
+        countWork("list.read");
         const waiting = new Set(
             this.approvals.all().map((approval) => String(this.rootOf(approval.conversationId))),
         );
@@ -7344,6 +7481,7 @@ export class PocketApp {
                     (user?.sessions === undefined || user.sessions.includes(id)),
             )
             .map(([id, meta]) => {
+                countWork("list.rows");
                 const model = this.#agents.get(Number(id) as unknown as ConversationId)?.model;
                 const busy = this.#busy.has(Number(id) as unknown as ConversationId);
                 const busySince = this.#busySince.get(Number(id) as unknown as ConversationId);
@@ -7707,6 +7845,13 @@ export class PocketApp {
             return "Whoever asked for this can no longer steer here, so it cannot be allowed.";
         }
 
+        // A card for several people (PP-729): the people it asks answer it, each once, and nobody else.
+        if (request.audience !== undefined) {
+            return request.audience.people.includes(user.id)
+                ? undefined
+                : `This card asks ${request.audience.people.map((each) => this.config.userById(each)?.name ?? "someone no longer here").join(", ")}.`;
+        }
+
         // An ask (`host.ask`) is answered by the person Pi works for: what it asks for is theirs. With nobody known, the
         // owner answers it. Anyone who can steer can decline it (pi-pocket 0.22.0).
         if (request.form?.type === "ask") {
@@ -7754,43 +7899,70 @@ export class PocketApp {
      * Answer `secret_request`'s card: the value goes into Settings > Secrets, never into the conversation, and the call
      * goes on. The owner's alone: secrets are theirs.
      */
-    async answerSecretRequest(id: string, value: unknown, user: User): Promise<boolean> {
+    async answerSecretRequest(id: string, value: unknown, user: User, step?: number): Promise<boolean> {
         if (user.role !== "owner") {
             throw new HttpError(403, "Only the owner keeps secrets.");
         }
 
-        const request = this.approvals.all().find((each) => each.id === id);
+        const request = this.#cardAt(id, step, user);
 
         if (request?.form?.type !== "secret") {
             return false;
         }
 
-        const known = this.secrets.get(request.form.name);
+        const form = request.form;
+
+        return this.#holding(id, step, user, (hold) => {
+            const known = this.secrets.get(form.name);
+
+            try {
+                this.secrets.set(form.name, {
+                    value,
+                    ...(known === undefined ? { description: form.description.slice(0, 300) } : {}),
+                });
+            } catch (error) {
+                throw new HttpError(400, error instanceof Error ? error.message : String(error));
+            }
+
+            return this.answerApproval(id, true, user, true, undefined, { step, hold });
+        });
+    }
+
+    /**
+     * The card `id` as the tab that answers saw it, at `step` (PP-729): undefined when `user` knows of no such card, a
+     * 409 that says why when its step is gone.
+     */
+    #cardAt(id: string, step: number | undefined, user: User): ApprovalRequest | undefined {
+        return this.approvals.waiting(id, step, (request) => this.canSee(user, request.conversationId));
+    }
+
+    /**
+     * Run the work of `user`'s answer to card `id` (a secret kept, a sign-in typed into a page) holding its step, so a
+     * second answer meanwhile (another tab, another person) is refused and the work runs once (PP-729). A failure lets
+     * the card be answered again.
+     */
+    async #holding<T>(id: string, step: number | undefined, user: User, work: (hold: StepHold) => Promise<T>): Promise<T> {
+        const hold = this.approvals.hold(id, step, user.name);
 
         try {
-            this.secrets.set(request.form.name, {
-                value,
-                ...(known === undefined ? { description: request.form.description.slice(0, 300) } : {}),
-            });
-        } catch (error) {
-            throw new HttpError(400, error instanceof Error ? error.message : String(error));
+            return await work(hold);
+        } finally {
+            hold.release();
         }
-
-        return this.answerApproval(id, true, user, true);
     }
 
     /**
      * Answer an extension's question (`host.ask`): what the person typed, each field filled in, goes to the extension that
      * asked, never into the conversation or the request tabs see. The person Pi works for answers it (`cannotAllow`).
      */
-    async answerAsk(id: string, values: unknown, user: User): Promise<boolean> {
-        const request = this.approvals.all().find((each) => each.id === id);
+    async answerAsk(id: string, values: unknown, user: User, step?: number): Promise<boolean> {
+        const request = this.#cardAt(id, step, user);
 
         if (request?.form?.type !== "ask") {
             return false;
         }
 
-        return this.answerApproval(id, true, user, true, checkValues(request.form.fields, values));
+        return this.answerApproval(id, true, user, true, checkValues(request.form.fields, values), { step });
     }
 
     /**
@@ -7798,12 +7970,17 @@ export class PocketApp {
      * goes into the page's fields, never into the conversation, and the call goes on; "do" cards answer done or not.
      * A sign-in kept with Remember is saved in Secrets, asking before any use outside the browser. The owner's.
      */
-    async answerBrowserAsk(id: string, body: { values?: unknown; remember?: unknown; useSaved?: unknown; done?: unknown }, user: User): Promise<boolean> {
+    async answerBrowserAsk(
+        id: string,
+        body: { values?: unknown; remember?: unknown; useSaved?: unknown; done?: unknown },
+        user: User,
+        step?: number,
+    ): Promise<boolean> {
         if (user.role !== "owner") {
             throw new HttpError(403, "Only the owner answers Pi's browser: it may be signed in as them.");
         }
 
-        const request = this.approvals.all().find((each) => each.id === id);
+        const request = this.#cardAt(id, step, user);
 
         if (request?.form?.type !== "browser") {
             return false;
@@ -7812,8 +7989,21 @@ export class PocketApp {
         const form = request.form;
 
         if (form.kind === "do") {
-            return this.answerApproval(id, body.done === true, user, true);
+            return this.answerApproval(id, body.done === true, user, true, undefined, { step });
         }
+
+        return this.#holding(id, step, user, (hold) => this.#fillBrowserAsk(request, form, body, user, { step, hold }));
+    }
+
+    /** The fields of Pi's browser's card filled in, as `answerBrowserAsk` was given them, holding the card's step. */
+    async #fillBrowserAsk(
+        request: ApprovalRequest,
+        form: Extract<NonNullable<ApprovalRequest["form"]>, { type: "browser" }>,
+        body: { values?: unknown; remember?: unknown; useSaved?: unknown },
+        user: User,
+        flow: { step: number | undefined; hold: StepHold },
+    ): Promise<boolean> {
+        const id = request.id;
 
         let values: Record<string, string>;
 
@@ -7854,7 +8044,7 @@ export class PocketApp {
             });
         }
 
-        return this.answerApproval(id, true, user, true);
+        return this.answerApproval(id, true, user, true, undefined, flow);
     }
 
     /**
@@ -7863,18 +8053,31 @@ export class PocketApp {
      * session that asked still controls the machine, in its apps. A sign-in kept with Remember is saved in Secrets,
      * asking before any use. The owner's.
      */
-    async answerComputerSignIn(id: string, body: { values?: unknown; remember?: unknown; useSaved?: unknown }, user: User): Promise<boolean> {
+    async answerComputerSignIn(id: string, body: { values?: unknown; remember?: unknown; useSaved?: unknown }, user: User, step?: number): Promise<boolean> {
         if (user.role !== "owner") {
             throw new HttpError(403, "Only the owner signs in on their computer.");
         }
 
-        const request = this.approvals.all().find((each) => each.id === id);
+        const request = this.#cardAt(id, step, user);
 
         if (request?.form?.type !== "computer-sign-in") {
             return false;
         }
 
         const form = request.form;
+
+        return this.#holding(id, step, user, (hold) => this.#fillComputerSignIn(request, form, body, user, { step, hold }));
+    }
+
+    /** The elements of a computer_sign_in card filled in, as `answerComputerSignIn` was given them, holding its step. */
+    async #fillComputerSignIn(
+        request: ApprovalRequest,
+        form: Extract<NonNullable<ApprovalRequest["form"]>, { type: "computer-sign-in" }>,
+        body: { values?: unknown; remember?: unknown; useSaved?: unknown },
+        user: User,
+        flow: { step: number | undefined; hold: StepHold },
+    ): Promise<boolean> {
+        const id = request.id;
         const where = `${form.app.label} on ${form.machineName}`;
         let values: Record<string, unknown>;
 
@@ -7915,7 +8118,7 @@ export class PocketApp {
             });
         }
 
-        return this.answerApproval(id, true, user, true);
+        return this.answerApproval(id, true, user, true, undefined, flow);
     }
 
     /**
@@ -7923,20 +8126,24 @@ export class PocketApp {
      * (`ChromeRemoteDesktop.connect`), never into the conversation, the approval, or a log; the card stays open when it
      * fails (an expired code: the owner pastes a new one), with a message that holds neither. The owner's.
      */
-    async answerCrdConnect(id: string, body: { command?: unknown; pin?: unknown; confirm?: unknown }, user: User): Promise<boolean> {
+    async answerCrdConnect(id: string, body: { command?: unknown; pin?: unknown; confirm?: unknown }, user: User, step?: number): Promise<boolean> {
         if (user.role !== "owner") {
             throw new HttpError(403, "Only the owner connects Chrome Remote Desktop: it is their Google account.");
         }
 
-        const request = this.approvals.all().find((each) => each.id === id);
+        const request = this.#cardAt(id, step, user);
 
         if (request?.form?.type !== "crd-connect") {
             return false;
         }
 
-        await this.crdConnect(request.form.machine, body);
+        const machine = request.form.machine;
 
-        return this.answerApproval(id, true, user, true);
+        return this.#holding(id, step, user, async (hold) => {
+            await this.crdConnect(machine, body);
+
+            return this.answerApproval(id, true, user, true, undefined, { step, hold });
+        });
     }
 
     /** Connect Chrome Remote Desktop on a machine (the card, or the machine's row): its errors as the owner reads them. */
@@ -8002,7 +8209,32 @@ export class PocketApp {
             throw new HttpError(404, "No such interview");
         }
 
+        // Stopped, and not marked yet (`#endStoppedInterview` is on its way): as it will be, so a sheet that reads it
+        // again when its card goes says so at once (PP-729).
+        const stopped = found.status === "waiting" ? this.#stoppedInterviewCard(id, callId) : undefined;
+
+        if (stopped !== undefined) {
+            const ended = structuredClone(found);
+
+            markStopped(ended, stopped.by, stopped.at);
+
+            return ended;
+        }
+
         return found;
+    }
+
+    /** The card of interview `callId` when a Stop ended it and no card waits for it now (PP-729). */
+    #stoppedInterviewCard(id: ConversationId, callId: string): EndedStep | undefined {
+        const interviewCard = (request: ApprovalRequest) => request.conversationId === id && request.form?.type === "interview" && request.form.callId === callId;
+
+        if (this.approvals.forConversation(id).some(interviewCard)) {
+            return undefined;
+        }
+
+        const ended = this.approvals.endedWhere(interviewCard);
+
+        return ended?.outcome === "stopped" ? ended : undefined;
     }
 
     /**
@@ -8032,6 +8264,10 @@ export class PocketApp {
             throw new HttpError(403, "Only the person Pi works for here, or the owner, can send or cancel this interview.");
         }
 
+        // Its run stopped (PP-729): the interview is marked so (`#endStoppedInterview`), and until then nobody's answer goes
+        // in, as it would reach nobody.
+        const stopped = this.#stoppedInterviewCard(id, callId);
+
         const draft = body.draft === undefined ? undefined : await this.#placeInterviewPhotos(id, callId, body.draft);
 
         const saved = await this.harness.commit(async (tx) => {
@@ -8042,7 +8278,11 @@ export class PocketApp {
             }
 
             if (item.status !== "waiting") {
-                throw new HttpError(409, "This interview has ended");
+                throw new HttpError(409, interviewEndedText(item));
+            }
+
+            if (stopped !== undefined) {
+                throw new HttpError(409, endedText(stopped));
             }
 
             if (draft !== undefined) {
@@ -8073,6 +8313,24 @@ export class PocketApp {
         }
 
         return saved;
+    }
+
+    /** Mark an interview whose run was stopped as ended so, saying who stopped it (PP-729): its sheet shows it, answers are refused. */
+    #endStoppedInterview(request: ApprovalRequest, callId: string): Promise<void> {
+        const ended = this.approvals.endedWhere((each) => each.id === request.id);
+        const by = ended?.by;
+
+        this.endingInterview = this.harness
+            .commit(async (tx) => {
+                const item = (await tx.doc(InterviewsDoc, request.conversationId)).items[callId];
+
+                if (item?.status === "waiting") {
+                    markStopped(item, by, ended?.at ?? Date.now());
+                }
+            }, context)
+            .catch((error: unknown) => this.#log(`a stopped interview was not marked: ${describe(error)}`));
+
+        return this.endingInterview;
     }
 
     /**
@@ -8119,12 +8377,23 @@ export class PocketApp {
         );
     }
 
-    /** `values`: what was typed on an ask's card (`answerAsk`), for the asker alone. */
-    async answerApproval(id: string, allow: boolean, user: User, formAnswered = false, values?: Record<string, string>): Promise<boolean> {
+    /**
+     * `values`: what was typed on an ask's card (`answerAsk`), for the asker alone. `flow.step`: the card's step the tab
+     * saw (PP-729), every tab's answer names it, and one to a step that is gone is a 409 that says why; `flow.hold`: the
+     * step held while the answer's work ran (`#holding`). False when no such card is known to `user`.
+     */
+    async answerApproval(
+        id: string,
+        allow: boolean,
+        user: User,
+        formAnswered = false,
+        values?: Record<string, string>,
+        flow: { step?: number | undefined; hold?: StepHold } = {},
+    ): Promise<boolean> {
         this.requireSteer(user);
-        const request = this.approvals.all().find((each) => each.id === id);
+        const request = this.#cardAt(id, flow.step, user);
 
-        if (request === undefined || !this.canSee(user, request.conversationId)) {
+        if (request === undefined) {
             return false;
         }
 
@@ -8250,19 +8519,34 @@ export class PocketApp {
             );
         }
 
-        const refused = allow ? this.cannotAllow(user, request) : undefined;
+        // A card for several people (PP-729) is answered, yes or no, by the people it asks alone.
+        const refused = allow || request.audience !== undefined ? this.cannotAllow(user, request) : undefined;
 
         if (refused !== undefined) {
             throw new HttpError(403, refused);
         }
 
-        if (!this.approvals.answer(id, { allow, by: user.name, ...(allow && values !== undefined ? { values } : {}) })) {
+        const decided = this.approvals.settle(
+            id,
+            flow.step,
+            { allow, by: user.name, userId: user.id, ...(allow && values !== undefined ? { values } : {}) },
+            flow.hold,
+        );
+
+        if (decided === undefined) {
             return false;
         }
 
         const asked = request.form?.type === "ask";
 
         const conversationId = request.conversationId;
+
+        // One answer of several on a card for several people (PP-729): the card waits for the others.
+        if (!decided) {
+            await this.collab.activity(conversationId, user, `answered ${allow ? "yes" : "no"} on the ${request.tool} call, which waits for others: ${snippet(request.subject, 120)}`);
+
+            return true;
+        }
 
         if (request.callId !== undefined) {
             const callId = request.callId;
@@ -8428,6 +8712,17 @@ export class PocketApp {
 
         if (user === undefined) {
             throw new HttpError(404, "That person is not here any more.");
+        }
+
+        return user;
+    }
+
+    /** The owner, when `source` (a session, or a person) means the owner, for a worktree (PP-723); otherwise a 403. */
+    #worktreeOwner(source: SessionSource): User {
+        const user = this.sessionFeed.person(source);
+
+        if (user.role !== "owner") {
+            throw new HttpError(403, "Only the owner makes and closes worktrees.");
         }
 
         return user;
@@ -11018,7 +11313,9 @@ export class PocketApp {
             await this.#muse?.stop({ browsers: false }).catch(() => {});
             this.#museRelay?.close();
             // The sites' Chromes run on too (PP-670); their learning runs and sign-ins go.
-            await this.#sites?.stop({ browsers: false }).catch(() => {});
+            await this.#sites?.stop({ browsers: false, restarting: true }).catch(() => {});
+            // Background work still running is recorded interrupted, its output kept (PP-731): the next start finds it so.
+            await this.jobs.close();
             this.#antigravity.close();
             // First: a look at idle sessions that fired while the rest closes read a closed storage ("Session is closed").
             this.paraCapture.stop();
@@ -11049,6 +11346,7 @@ export class PocketApp {
             this.#boards?.close();
             this.#unsubscribeCommits?.();
             this.#unsubscribeApprovals?.();
+            this.#unobserveApprovals?.();
 
             // Modules' cleanups may wait (closing a connection), but not for long: the rest must close too.
             const cleaned = this.loader?.close();

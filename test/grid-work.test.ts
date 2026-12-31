@@ -46,13 +46,16 @@ after(async () => {
 const settle = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const count = (name: WorkName) => workCounts()[name] ?? 0;
 
-/** Call one of the Grid's routes as a tab of the owner's does. */
-async function gridRoute(method: "GET" | "POST", path: string, body: Record<string, unknown> = {}): Promise<unknown> {
-    const found = app.webs.match("grid", method, [path], owner(app));
+/** The pages a stream's tab shows, as the app says them (`web/references.js`). */
+async function holdPage(stream: ReturnType<typeof openStream>, refs: string[]): Promise<void> {
+    const connection = stream.events.find((each) => each.event === "hello")?.data.connection;
+    const response = await fetch(`${base}/api/references`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${app.config.ownerToken}`, "x-pocket": "1", "content-type": "application/json" },
+        body: JSON.stringify({ connection, refs }),
+    });
 
-    assert.ok(found !== undefined && "route" in found, `the Grid has ${method} ${path}`);
-
-    return await found.route.handle({ method, params: found.params, query: new URLSearchParams(), body, user: owner(app), signal: new AbortController().signal } as never);
+    assert.equal(response.status, 200, await response.text());
 }
 
 /** An event stream as a browser opens it (protocol 5), collecting its events until closed. */
@@ -116,8 +119,9 @@ test("three Grid tabs: one session's change is read once a beat, made JSON once,
     try {
         await until(() => streams.every((stream) => stream.events.some((each) => each.event === "hello")), "three tabs connected");
 
-        for (const [index] of streams.entries()) {
-            await gridRoute("POST", "watch", { tab: `grid-page-${index}-0000` });
+        // Each tab shows the Grid's page, as the app tells the server (PP-732).
+        for (const stream of streams) {
+            await holdPage(stream, ["page:grid:main"]);
         }
 
         await settle(900);
@@ -142,8 +146,8 @@ test("three Grid tabs: one session's change is read once a beat, made JSON once,
         // The app's own session list, as each beat sends it: made JSON once for the three tabs too.
         assert.equal(count("encode:sessions"), count("feed.beat"), `the session list made JSON once a beat, not once a tab: ${JSON.stringify(workCounts())}`);
     } finally {
-        for (const [index] of streams.entries()) {
-            await gridRoute("POST", "unwatch", { tab: `grid-page-${index}-0000` });
+        for (const stream of streams) {
+            await holdPage(stream, []);
         }
 
         await Promise.all(streams.map((stream) => stream.close()));

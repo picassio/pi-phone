@@ -12,6 +12,7 @@ import { useDragToClose } from "./gestures.js";
 import { PeekApproval, PeeksRailButton, wholeOnTile } from "./peeks.js";
 import { VoiceNewButton } from "./voice-view.js";
 import { sessionForest, unfolded } from "./session-tree.js";
+import { countWork } from "./work.js";
 import { settledAt, settledOf as settleReason } from "./session-settle.js";
 import {
     actions,
@@ -848,6 +849,8 @@ function SessionRow({
     rule,
     extActs = NO_ACTS,
 }) {
+    // A row drawn (PP-727): one session's change draws its row, not the list's (`test/work-ui.test.ts`).
+    countWork("list.row");
     // Where it rises in, in turn, when it is new to this page; null when it shows as it was. Only the first rows rise in:
     // hundreds of animations restyled every row at each frame (from pi-pocket 0.28, d932290f).
     const [arrival] = useState(() => {
@@ -1472,6 +1475,7 @@ const firstRows = () => Math.ceil(screenHeight / ROW_FLOOR);
 const TYPING_PAUSE = 300;
 
 function AllSessions({ compact = false }) {
+    countWork("list.draw");
     const { sessions, sessionsLoaded, server, pinned, sessionGroups } = store.state;
     // Sessions waiting on the linked sessions they started, which are at work (PP-337): their squares say so.
     const linkedWork = useMemo(() => linkedAtWork(sessions), [sessions]);

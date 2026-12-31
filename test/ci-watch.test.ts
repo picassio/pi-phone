@@ -23,7 +23,7 @@ import type { FauxResponseStep } from "@earendil-works/pi-ai";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import { InboxDoc } from "@earendil-works/pi-durable";
 import { CiWatchesDoc } from "../src/server/docs.ts";
-import { githubRepo, timing } from "../src/server/extensions/ci-watch.ts";
+import { CI_JOB, githubRepo, timing } from "../src/server/extensions/ci-watch.ts";
 
 /**
  * A `gh` that answers from files: `status` says whether run 101 is still going or failed, or (`json`) that it answers
@@ -168,6 +168,13 @@ test("a watched run that fails comes to Pi once, with its failed steps and the e
     // Once: no second report however long it waits.
     await new Promise((resolve) => setTimeout(resolve, 300));
     assert.equal((await modelTexts(app, id)).filter((each) => each.includes("[ci-watch] CI #7")).length, 1);
+
+    // The watch as a job (PP-731): a line per status the run went through, then its report; done once reported.
+    const [job] = app.jobs.list({ kind: CI_JOB, conversation: Number(id) });
+
+    assert.equal(job?.phase, "done");
+    assert.equal(job?.status, "reported");
+    assert.match(job?.output.text ?? "", /^attempt 1 in_progress\nattempt 1 completed failure: test failure\n\[ci-watch\] CI #7 on main: failure\. [\s\S]*Error: boom/);
 });
 
 test("a stopped watch tells nothing", async () => {
@@ -187,6 +194,11 @@ test("a stopped watch tells nothing", async () => {
     writeFileSync(status, "failed");
     await new Promise((resolve) => setTimeout(resolve, 400));
     assert.equal((await modelTexts(app, id)).some((each) => each.includes("[ci-watch] CI #7")), false);
+    assert.deepEqual(
+        app.jobs.list({ kind: CI_JOB, conversation: Number(id) }).map((each) => [each.phase, each.status]),
+        [["done", "stopped"]],
+        "its job ends stopped at the next look",
+    );
 });
 
 test("a run already finished when watched, stopped in the same turn, tells nothing: stop withdraws its queued report", async () => {
@@ -247,6 +259,7 @@ test("a watch survives a restart, and reports after it", async () => {
     const id = await newSession(app);
 
     await say(app, id, "watch the push");
+    await until(() => app.jobs.list({ kind: CI_JOB, conversation: Number(id) }).some((each) => each.output.text.includes("in_progress")), "the first look's line");
     await app.close();
     writeFileSync(status, "failed");
     app = await openApp(scriptedModel(route));
@@ -256,6 +269,14 @@ test("a watch survives a restart, and reports after it", async () => {
         "the report after the restart",
     );
     await until(async () => Object.keys(await watches(id)).length === 0, "the watch, ended");
+
+    // The restart cut the watch's job off, its lines kept; the task went on in a job of its own, which says so.
+    const jobs = app.jobs.list({ kind: CI_JOB, conversation: Number(id) });
+    const cut = jobs.find((each) => each.phase === "interrupted");
+
+    assert.deepEqual(jobs.map((each) => each.phase).sort(), ["done", "interrupted"]);
+    assert.match(cut?.output.text ?? "", /^attempt 1 in_progress\n/);
+    assert.match(jobs.find((each) => each.phase === "done")?.output.text ?? "", new RegExp(`^\\[pi-phone\\] went on after a restart \\(job ${cut?.id ?? "?"} was cut off\\)\\nattempt 1 completed failure: test failure\\n`));
 });
 
 test("the bar's Stop ends a watch through the API", async () => {
