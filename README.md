@@ -85,8 +85,9 @@ Each line links to its part of [docs/features.md](docs/features.md), which has t
   answers come back once (blue out, green answered; cut it, take a message back); Stop, Archive and Take off name what
   ends first; the Activity, schedules and Pi's questions on the cards. Ask Pi to arrange it: put a session on it with
   its linked sessions, line cards up, tidy, draw or cut a line (never one you cut); the cards glide there, and its toast
-  has Undo. A session made from a card (a fork, one it starts, a task it runs, a task session of its board) joins that grid by the card
-  by itself, with Undo (More › New sessions join turns it off per grid); a card's "+N" lists its linked
+  has Undo. Tidy goes by the lines that stay (not a message of the last minutes or a note's), from the main card and the
+  boards' main sessions, each sector on its own inside its frame, the frames side by side. A session made from a card (a fork, one it starts, a task it runs, a task session of its board) joins that grid by the card
+  by itself (three to its right, three to its left, centred on it, then a column farther out; never above or below), with Undo (More › New sessions join turns it off per grid); a card's "+N" lists its linked
   sessions not on the grid, to put by it; Hide keeps a card on the grid without showing it or its lines ("N hidden" on
   top, with Show; More › Show hidden cards shows them faded). The main session stands out (larger, a ring and a
   "Main" badge; its board's main session, the one most hang from, or a card's Make main), finished ones step back

@@ -533,6 +533,17 @@ what Pi changes with `setting_change`, after you approve a card.
     their lines show. One of them on another grid stays there, and Pi is told so.
   - `grid_arrange` tidies the whole grid (what lines join in columns, the rest in rows) or lines up the cards Pi names
     as a row, a column or a block.
+- **Tidy** (PP-737, Kurowire's `tidied`): it goes by the lines that stay (one drawn by hand or by Pi, a fork, a session
+  started from another, a board's task, a task run, a session's subagents), not by a message of the last minutes or a
+  note's line. A group starts from the main card, then from a board's main session, else from the card with the most
+  lines; each column is centred on the tallest, and within a column the cards keep the order they stood in from the top.
+  Cards no line joins go in rows below, at least 1600 wide. Each sector is tidied on its own, with only the lines
+  within it, inside its frame; the sectors stand side by side as they stood from the left, then the cards in no sector,
+  in rows as wide as the grid was, so no frame lies over another and the grid keeps about its shape. A second tidy leaves them where they are.
+- **Where a new card goes** (PP-737, Kurowire's `crewSpot`): a card put by another (a session that joins by the card it
+  came from, a subagents' cell, "+N linked", Pi's `family`) stands three to its right (level with it, below, above),
+  then three to its left, centred on it, then in a column farther out on each side; never right above or below it, so
+  its line has no card to go round.
   - `grid_line` draws a line that carries the two sessions' messages (with answers back, or not) or cuts one. A line
     you cut, only you draw again; one Pi cut, it may draw again.
   - Each change moves the cards on your page: they glide to where they go, and new ones come in (not with reduced

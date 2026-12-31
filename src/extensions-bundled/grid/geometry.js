@@ -1,6 +1,7 @@
 // The Grid's camera and placement, in grid units (PP-701): pure, so a test imports it (`test/grid-geometry.test.ts`).
 // After Kurowire's `geometry.ts` (MIT, (c) 2026 Aleksandr Pasevin; third_party/kurowire): the camera is the grid point
-// at the view's top left and a zoom, and a zoom keeps the point under the fingers where it is.
+// at the view's top left and a zoom, and a zoom keeps the point under the fingers where it is. `tidied` and `spotNear`
+// are ported from Kurowire ef20b2c `geometry.ts` `tidied` and `board/spots.ts` `crewSpot` (PP-737).
 
 export const ZOOM_MIN = 0.15;
 export const ZOOM_MAX = 2;
@@ -209,13 +210,21 @@ export function snapped(box, others, reach, grid = UNIT) {
     return { dx, dy, guides };
 }
 
+/** The room a tidy leaves between columns and between rows (Kurowire's `tidied`, `ef20b2c`). */
+export const TIDY_GAP = { x: 140, y: 60 };
+/** What one of a tidy's roots counts for among the most linked: more than any number of links (Kurowire's `ROOT`). */
+const ROOT = 1000;
+/** How wide a tidy's row of what no link joins may at least get (Kurowire's `ROW`). */
+const LOOSE_ROW = 1600;
+
 /**
- * Where a tidy puts `boxes` (Kurowire's `tidied`): what hangs together by `links` (`{ a, b }`), in columns by how many
- * links each stands from the first (the most linked), each column centred on the tallest; what no link joins goes below,
- * in rows. From where the boxes are now, on the grid's lines. With `hub` (the grid's main card, PP-719), its group comes
- * first, the main card in the middle and what hangs from it in columns either side (`hubbed`).
+ * Where a tidy puts `boxes` (Kurowire's `tidied`, `ef20b2c`): what hangs together by `links` (`{ a, b }`), in columns by
+ * how many links each stands from the first (one of `roots`, a board's lead, else the most linked), each column centred
+ * on the tallest; what no link joins goes below, in rows at least `LOOSE_ROW` wide. From where the boxes are now, on the
+ * grid's lines. With `hub` (the grid's main card, PP-719), its group comes first, the main card in the middle and what
+ * hangs from it in columns either side (`hubbed`).
  */
-export function tidied(boxes, links, gap = { x: 100, y: 40 }, hub = null) {
+export function tidied(boxes, links, gap = TIDY_GAP, hub = null, roots = new Set()) {
     const at = new Map();
     const origin = boundsOf(boxes);
 
@@ -241,9 +250,11 @@ export function tidied(boxes, links, gap = { x: 100, y: 40 }, hub = null) {
         top = hubbed(byId.get(hub), near, left, at, { x: origin.x, y: top }, gap) + gap.y * 2;
     }
 
+    const rank = (box) => (roots.has(box.id) ? ROOT : 0) + near.get(box.id).length;
+
     while (left.size > 0) {
-        // The most linked of those left starts a group; the first of several, as they stood.
-        const first = boxes.filter((box) => left.has(box.id)).reduce((best, box) => (near.get(box.id).length > near.get(best.id).length ? box : best));
+        // A root, else the most linked of those left, starts a group; the first of several, as they stood.
+        const first = boxes.filter((box) => left.has(box.id)).reduce((best, box) => (rank(box) > rank(best) ? box : best));
         const columns = [];
 
         left.delete(first.id);
@@ -269,16 +280,17 @@ export function tidied(boxes, links, gap = { x: 100, y: 40 }, hub = null) {
         top += tallest + gap.y * 2;
     }
 
+    // Kurowire's `putRows`: `gap.y` apart both ways.
     let [x, y, tallest] = [origin.x, top, 0];
-    const width = Math.max(origin.w, 4 * (Math.max(...boxes.map((box) => box.w)) + gap.x));
+    const width = Math.max(origin.w, LOOSE_ROW);
 
     for (const box of boxes.filter((each) => !at.has(each.id))) {
-        if (x > origin.x && x + box.w > origin.x + width) {
+        if (x > origin.x && x - origin.x + box.w > width) {
             [x, y, tallest] = [origin.x, y + tallest + gap.y, 0];
         }
 
         at.set(box.id, { x: onUnit(x), y: onUnit(y) });
-        x += box.w + gap.x;
+        x += box.w + gap.y;
         tallest = Math.max(tallest, box.h);
     }
 
@@ -390,46 +402,78 @@ export const centredOn = (box, size, zoom, room = { top: 0, right: 0, bottom: 0,
 export const allWithin = (boxes, view) =>
     boxes.every((box) => box.x >= view.x && box.y >= view.y && box.x + box.w <= view.x + view.w && box.y + box.h <= view.y + view.h);
 
+const free = (spot, size, taken) => !taken.some((box) => overlapping({ ...spot, w: size.w, h: size.h }, { x: box.x - GAP.x / 2, y: box.y - GAP.y / 2, w: box.w + GAP.x, h: box.h + GAP.y }));
+
+/** Room between a crew's cards (Kurowire's `spots.ts` `GAP`, `ef20b2c`). */
+const CREW_GAP = 100;
+/** How many rings of cards a crew may have around who leads it before the next goes where there is room. */
+const RINGS = 40;
 /**
- * Spots around `near`, a ring of card-sized steps at a time; in a ring, the column to the right first, from the middle
- * out and down before up: children stand in a column to the right of what they hang from.
+ * Which rows of a side each ring fills, the nearest first: three beside who leads, then a column farther out, then rows
+ * up and down too. Kurowire's second ring fills rows 2 and -2 of the first column; pi-phone's cards are taller (500, its
+ * crew's 340), so a second column comes first (PP-737).
  */
-function* around(near, size) {
-    // Steps as large as the larger of the two, so a small card never lands on the large one it hangs from.
-    const [stepX, stepY] = [Math.max(size.w, near.w ?? 0) + GAP.x, Math.max(size.h, near.h ?? 0) + GAP.y];
+const ROWS = [
+    [0, 1, -1],
+    [0, 1, -1],
+];
+const FURTHER = [0, 1, -1, 2, -2];
+/** Whether a card of `size` at `spot` keeps `gap` clear of every one of `boxes` (Kurowire's `isClear`). */
+const isClear = (boxes, size, spot, gap = UNIT) =>
+    boxes.every((box) => !(spot.x < box.x + box.w + gap && spot.x + size.w + gap > box.x && spot.y < box.y + box.h + gap && spot.y + size.h + gap > box.y));
 
-    for (let ring = 1; ring <= 12; ring++) {
-        const spots = [];
+/**
+ * The places for a card of `size` around `lead` (Kurowire's `aroundLead`, `ef20b2c`): its right, then its left, the rows
+ * centred on it and a step as tall as the new card; never right above or below it, so its line has no card to go round.
+ */
+function* aroundLead(lead, size) {
+    const level = onUnit(lead.y + ((lead.h ?? 0) - size.h) / 2);
+    const step = Math.ceil((size.h + CREW_GAP / 2) / UNIT) * UNIT;
 
-        for (let dx = -ring; dx <= ring; dx++) {
-            for (let dy = -ring; dy <= ring; dy++) {
-                if (Math.max(Math.abs(dx), Math.abs(dy)) === ring) {
-                    spots.push({ dx, dy });
-                }
+    for (let ring = 0; ring < RINGS; ring++) {
+        const out = CREW_GAP + ring * (size.w + CREW_GAP);
+
+        for (const x of [lead.x + (lead.w ?? 0) + out, lead.x - size.w - out]) {
+            for (const row of ROWS[ring] ?? FURTHER) {
+                yield { x: onUnit(x), y: level + row * step };
             }
-        }
-
-        spots.sort((a, b) => b.dx - a.dx || Math.abs(a.dy) - Math.abs(b.dy) || b.dy - a.dy);
-
-        for (const { dx, dy } of spots) {
-            yield { x: near.x + dx * stepX, y: near.y + dy * stepY };
         }
     }
 }
 
-const free = (spot, size, taken) => !taken.some((box) => overlapping({ ...spot, w: size.w, h: size.h }, { x: box.x - GAP.x / 2, y: box.y - GAP.y / 2, w: box.w + GAP.x, h: box.h + GAP.y }));
+/** How many cards `freeSpot` puts in a column before the next one (Kurowire's `COLUMN`). */
+const COLUMN = 6;
 
-/** A free spot for a card of `size` near `near` (a placed card), on the grid's lines. */
+/** A free spot of `size` right of `near`, down that column (level with it, then below and above by turns), then the next (Kurowire's `freeSpot`). */
+function freeSpot(near, taken, size) {
+    for (let column = 0; ; column++) {
+        const x = onUnit(near.x + (near.w ?? 0) + CREW_GAP + column * (size.w + CREW_GAP));
+
+        for (let row = 0; row < COLUMN; row++) {
+            const step = Math.ceil(row / 2) * (row % 2 === 1 ? 1 : -1);
+            const spot = { x, y: onUnit(near.y + step * (size.h + CREW_GAP / 2)) };
+
+            if (isClear(taken, size, spot)) {
+                return spot;
+            }
+        }
+    }
+}
+
+/**
+ * A free spot for a card of `size` by `near` (the card it hangs from, or where a card was wanted), on the grid's lines
+ * (Kurowire's `crewSpot`, `ef20b2c`): three to its right (level, below, above), three to its left, then a column farther
+ * out each side, each centred on it, so each is as near as it can be and its line has no card to go round. Past `RINGS`,
+ * right of it down a column (`freeSpot`).
+ */
 export function spotNear(near, taken, size = CARD) {
-    for (const spot of around(near, size)) {
-        const on = { x: onUnit(spot.x), y: onUnit(spot.y) };
-
-        if (free(on, size, taken)) {
-            return on;
+    for (const spot of aroundLead(near, size)) {
+        if (isClear(taken, size, spot)) {
+            return spot;
         }
     }
 
-    return { x: onUnit(near.x), y: onUnit((boundsOf(taken)?.y ?? 0) + (boundsOf(taken)?.h ?? 0) + GAP.y) };
+    return freeSpot(near, taken, size);
 }
 
 /** How many cards a row of loose ones holds before the next row. */

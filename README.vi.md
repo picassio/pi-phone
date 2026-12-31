@@ -86,8 +86,9 @@ Mỗi dòng dẫn tới mục tương ứng trong [docs/features.md](docs/featur
   (xanh dương khi đi, xanh lá khi đã trả lời; cắt đường, rút tin); Dừng, Lưu trữ và Gỡ khỏi lưới đều nói trước cái gì
   sẽ mất; có Activity, lịch và câu hỏi của Pi ngay trên thẻ. Nhờ Pi sắp lưới: đặt một phiên lên cùng các phiên liên quan,
   xếp hàng thẻ, xếp gọn, vẽ hay cắt đường nối (không bao giờ vẽ lại đường bạn đã cắt); thẻ trượt tới chỗ mới, thông báo
-  có Hoàn tác. Phiên sinh ra từ một thẻ (nhánh rẽ, phiên nó bắt đầu, task nó chạy, phiên công việc của bảng) tự vào lưới đó cạnh thẻ,
-  có Hoàn tác (Thêm › Phiên mới tự vào để tắt theo từng lưới); "+N" trên thẻ liệt kê các phiên liên quan chưa ở
+  có Hoàn tác. Xếp gọn chỉ theo các đường nối bền (không tính tin nhắn mấy phút gần đây hay đường của ghi chú), bắt đầu từ
+  thẻ chính và phiên chính của các bảng; mỗi sector xếp riêng trong khung của nó, các khung nằm cạnh nhau. Phiên sinh ra từ một thẻ (nhánh rẽ, phiên nó bắt đầu, task nó chạy, phiên công việc của bảng) tự vào lưới đó cạnh thẻ
+  (ba thẻ bên phải, ba bên trái, canh giữa theo thẻ đó, rồi một cột xa hơn; không bao giờ ngay trên hay dưới), có Hoàn tác (Thêm › Phiên mới tự vào để tắt theo từng lưới); "+N" trên thẻ liệt kê các phiên liên quan chưa ở
   trên lưới để đặt cạnh nó; Ẩn giữ thẻ trên lưới nhưng không hiện nó và các đường nối ("N đang ẩn" ở trên, có Hiện;
   Thêm › Hiện thẻ ẩn để thấy chúng mờ đi). Phiên chính nổi bật (to hơn, có viền và nhãn "Chính"; là phiên chính của
   bảng, phiên có nhiều thẻ nối về nhất, hoặc thẻ bạn chọn Đặt làm thẻ chính), phiên đã xong mờ đi (Thêm › Làm mờ thẻ

@@ -231,6 +231,43 @@ test("new cards stand by the card they hang from, on the grid's lines, never on 
     assert.ok(taken.every((box) => !overlapping({ ...spot, w: 240, h: 120 }, box)));
 });
 
+test("seven cards by one land three right, three left, then a column farther out, centred on it, never above or below (PP-737)", () => {
+    // The grid's main card, larger (PP-719), and seven it started.
+    const lead = { id: "s1", x: 1000, y: 1000, w: 600, h: 750 };
+    const cards = [{ id: "s1" }, ...[2, 3, 4, 5, 6, 7, 8].map((n) => ({ id: `s${n}`, parent: "s1" }))];
+    const { at } = placeCards(cards, { s1: lead }, (card: { parent?: string }) => card.parent, (card: { id: string }) => (card.id === "s1" ? lead : CARD));
+    const spots = [2, 3, 4, 5, 6, 7, 8].map((n) => at.get(`s${n}`));
+    // Centred on it, on the grid's lines; a row as tall as the new card and half a gap.
+    const top = onUnit(lead.y + (lead.h - CARD.h) / 2);
+    const step = Math.ceil((CARD.h + 50) / 20) * 20;
+
+    assert.ok(Math.abs(top + CARD.h / 2 - (lead.y + lead.h / 2)) <= 10);
+
+    assert.deepEqual(
+        spots.slice(0, 3).map((spot: Point) => spot.x),
+        [1700, 1700, 1700],
+        "three right, a gap of 100",
+    );
+    assert.deepEqual(spots.slice(0, 3).map((spot: Point) => spot.y), [top, top + step, top - step], "level, below, above");
+    assert.deepEqual(spots.slice(3, 6).map((spot: Point) => spot.x), [500, 500, 500], "then three left");
+    assert.deepEqual(spots.slice(3, 6).map((spot: Point) => spot.y), spots.slice(0, 3).map((spot: Point) => spot.y));
+    assert.deepEqual(spots[6], { x: 1700 + CARD.w + 100, y: spots[0].y }, "the seventh: a column farther out, level with it");
+
+    for (const spot of spots) {
+        assert.ok(spot.x >= lead.x + lead.w || spot.x + CARD.w <= lead.x, "never above or below it");
+        assert.equal(spot.x, onUnit(spot.x));
+        assert.equal(spot.y, onUnit(spot.y));
+    }
+
+    const boxes: Box[] = [lead, ...spots.map((spot: Point) => ({ ...spot, ...CARD }))];
+
+    for (const [i, box] of boxes.entries()) {
+        for (const other of boxes.slice(i + 1)) {
+            assert.equal(overlapping(box, other), false, JSON.stringify([box, other]));
+        }
+    }
+});
+
 test("a card dragged near another aligns with its edge or middle, else with the grid's lines, and says where", () => {
     const other = { x: 300, y: 100, w: 240, h: 140 };
     const near = snapped({ x: 3, y: 104, w: 240, h: 140 }, [other], 8);
@@ -273,7 +310,7 @@ test("a tidy puts the grid's main card in the middle, what hangs from it in colu
     assert.ok(s2.x > hub.x && s4.x > hub.x, "right of it, by turns");
     assert.ok(s3.x < hub.x && s5.x < hub.x, "left of it, by turns");
     assert.ok(s6.x > s2.x, "what hangs from one on its right, farther right");
-    assert.equal(s3.x + 400 + 100, hub.x, "the left column stands by its right edge, a gap from it");
+    assert.equal(s3.x + 400 + 140, hub.x, "the left column stands by its right edge, a gap from it");
     assert.ok(Math.abs(s2.y + (s4.y + 500 - s2.y) / 2 - (hub.y + 375)) <= 20, "each column centred on its middle");
     assert.ok(at.get("s9").y > Math.max(...[hub, s2, s3, s4, s5, s6].map((spot) => spot.y)) + 500, "what no line joins goes below");
 
@@ -537,7 +574,7 @@ test("a small card or a cell placed by a large one stands clear of it (PP-712)",
         }
     }
 
-    assert.deepEqual(at.get("c1"), { x: CARD.w + 60, y: 0 }, "the cell to the right of its session, level with it");
+    assert.deepEqual(at.get("c1"), { x: CARD.w + 100, y: onUnit((CARD.h - 212) / 2) }, "the cell to the right of its session, centred on it");
     assert.equal(cellSize(2).h, cellSize(0).h + 104, "a row each");
     assert.equal(cellSize(40).h, cellSize(CELL_ROWS).h + 24, "the rest counted on one line");
 });
