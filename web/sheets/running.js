@@ -1,18 +1,17 @@
 // Running now: everything Pi is doing, across sessions, and a timeline of every scheduled message (PP-355, after
 // pi-pocket 0.28's Running now board, #232). Elapsed times and countdowns tick each second between the server's answers,
 // each on its own (`Elapsed`, the timeline): a session's row draws again only as what it shows changes, not at each
-// second nor at each answer, which keeps what did not change (PP-727, `test/work-ui.test.ts` counts it).
+// second nor at each answer, which keeps what did not change (PP-727, `test/work-ui.test.ts` counts it). The board comes
+// as a feed while the sheet is open (PP-728): only what changed, and nothing when nothing did.
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { folderColor } from "../avatar.js";
-import { api, attempt, canSteer, closeSheet, keptEach, navigate, onJob, serverClockOffset, store } from "../store.js";
+import { api, attempt, canSteer, closeSheet, keptFeed, navigate, onJob, serverClockOffset, store } from "../store.js";
 import { formatWhen, html, Icon, Loader, memo, Sheet, Spinner, StateTag } from "../ui.js";
 import { t, tn } from "../i18n.js";
 import { everySecond } from "../tick.js";
 import { extensionRunningActions } from "../extension-ui.js";
 import { countWork } from "../work.js";
 
-/** How often the Running now sheet asks again while it is open. */
-const RUNNING_EVERY_MS = 2000;
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 /** The timeline's spans: the next day, by the hour, or the next 8 days, by the day (the server sends 8 days of times). */
@@ -57,18 +56,6 @@ function Elapsed({ since, className, title }) {
     const now = useNow();
 
     return html`<span class=${className} data-part="running-elapsed" title=${title}>${span(now - since)}</span>`;
-}
-
-/**
- * The server's next board, keeping what did not change of the one shown: a session the same as before keeps its object,
- * so its row does not draw again (`keptEach`), and a board where nothing changed is the one shown.
- */
-function keptBoard(had, next) {
-    const sessions = keptEach(had?.sessions, next.sessions);
-    const schedules = keptEach(had?.schedules, next.schedules);
-    const jobs = keptEach(had?.jobs, next.jobs ?? []);
-
-    return had !== null && sessions === had.sessions && schedules === had.schedules && jobs === had.jobs ? had : { ...next, sessions, schedules, jobs };
 }
 
 /** The phases Running now shows a job in: at work, or cut off by a restart (PP-733). */
@@ -375,7 +362,7 @@ function LeftProcess({ process, sessionId, steer }) {
 
 /**
  * One session on the board: what it works on, its tasks with how long each has been at work, what its commands left
- * running. Memoized (`memo`): it draws again only as its session (kept by `keptBoard` while the same) or the buttons change.
+ * running. Memoized (`memo`): it draws again only as its session (kept by the feed while the same, `store.js`) or the buttons change.
  */
 function RunningSession({ session, steer, actions }) {
     countWork("running.row");
@@ -446,12 +433,15 @@ function RunningSession({ session, steer, actions }) {
 
 const RunningRow = memo(RunningSession);
 
-/** Everything at work in the sessions you can see: open one, stop a run, or cancel a scheduled message. */
+/**
+ * Everything at work in the sessions you can see: open one, stop a run, or cancel a scheduled message. The board is a
+ * feed while the sheet is open (PP-728, `follows.js`): the server works it out every 2 s and sends what changed, none
+ * when nothing did (`store.js` keeps it as `runningBoard`, keeping each row that did not change).
+ */
 export function RunningSheet() {
     countWork("running.draw");
-    const [board, setBoard] = useState(null);
-    const [failed, setFailed] = useState(null);
-    // Jobs as their `job` events brought them (PP-733), by id: between the board's answers, a job's change is its row's.
+    const board = store.state.runningBoard;
+    // Jobs as their `job` events brought them (PP-733), by id: between the feed's beats, a job's change is its row's.
     const [live, setLive] = useState(() => new Map());
 
     useEffect(
@@ -464,27 +454,18 @@ export function RunningSheet() {
     );
 
     useEffect(() => {
-        let open = true;
-        const load = () =>
-            api("running/board").then(
-                (next) => {
-                    if (open) {
-                        countWork("running.load");
-                        setBoard((had) => keptBoard(had, next));
-                        setFailed(null);
-                    }
-                },
-                (error) => open && setFailed(error.message),
-            );
+        // What it had of the board, until the server says what changed: the whole, the first time.
+        const had = keptFeed("running");
 
-        load();
-        const timer = setInterval(load, RUNNING_EVERY_MS);
+        store.set({ runningBoard: had === null ? null : { sessions: had.parts.sessions, schedules: had.parts.schedules, jobs: had.parts.jobs ?? [] } });
 
-        return () => {
-            open = false;
-            clearInterval(timer);
-        };
+        return () => store.set({ runningBoard: null });
     }, []);
+    useEffect(() => {
+        if (board !== null) {
+            countWork("running.load");
+        }
+    }, [board]);
     const steer = canSteer();
     // Drop-ins' actions on each session (`pocket.sessionMenu` with `running: true`, PP-706): the Grid's See on the grid.
     // Made again only as what drop-ins add changes; none, the same empty list.
@@ -504,8 +485,7 @@ export function RunningSheet() {
     const atWork = sessions.filter((session) => session.busy || session.approvals > 0 || session.tasks.length > 0).length;
 
     return html`<${Sheet} title=${t("Running now")} onClose=${closeSheet} wide=${true}>
-        ${board === null && failed === null && html`<${Loader} label=${t("Looking")} />`}
-        ${failed !== null && html`<p class="warn">${failed}</p>`}
+        ${board === null && html`<${Loader} label=${t("Looking")} />`}
         ${
             board !== null &&
             html`<p class="muted small rb-counts" data-part="running-counts">

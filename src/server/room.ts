@@ -79,6 +79,7 @@ import {
 import { describeRepeat } from "./when.ts";
 import { countWork, encodeEvent } from "./work.ts";
 import { type HerePerson, sessionRef } from "./references.ts";
+import type { FeedSnapshot } from "../../web/feed.js";
 
 const context = BACKGROUND_CONTEXT;
 
@@ -240,6 +241,15 @@ export interface Client {
     boardSent?: string;
     /** The JSON of the session list this tab last got, so an unchanged list is not sent again. */
     sessionsSent?: string;
+    /**
+     * What this tab has of each feed it follows (PP-728, `feeds.ts`): the snapshot it last got, by event, so the next is
+     * what changed since. Kept while it stops following one it keeps (the session list while hidden).
+     */
+    feeds?: Map<string, FeedSnapshot>;
+    /** The last notice the tab got and when (PP-728): the same one again soon after is folded into it. */
+    noticed?: { key: string; at: number };
+    /** The feeds the tab named as it connected (`f`, as `feed:<name>` references), held from its first view. */
+    readonly feedsNamed?: readonly string[];
     /**
      * The hash (`listHash`) of the session list the tab held as it connected (`sl`): when the list is still that, its first
      * `sessions` event is null instead of the list (PP-491).

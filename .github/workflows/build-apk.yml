@@ -179,12 +179,19 @@ jobs:
           retention-days: 14
 
   # Phones update from the latest release (android/.../Updater.java): only a build whose tests passed becomes one.
+  # Builds merged minutes apart run together and reach this job in any order (PP-734: build-666 published after
+  # build-667 and became Latest). So releases go one at a time, never cancelled midway; while one runs, only the newest
+  # waiting build waits (GitHub cancels an older waiting one: newer code is coming). Holding the group, a build already
+  # passed by a higher release is not released.
   release:
     # A run by hand (workflow_dispatch) releases too: how changes to Markdown alone, which ship in the runtime, reach the app.
     if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/master'
     needs: [check, apk]
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    concurrency:
+      group: release
+      cancel-in-progress: false
     permissions:
       contents: write
     env:
@@ -202,15 +209,26 @@ jobs:
         with:
           name: pi-phone-release
           path: release
+      # The previous release (the highest build below this one) and any build at or above it already released.
+      - name: Release order
+        id: order
+        run: node scripts/releases.ts order "$GITHUB_REPOSITORY" "${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+      - name: Newer build released
+        if: steps.order.outputs.ahead != ''
+        run: |
+          echo "::notice::${{ steps.order.outputs.ahead }} is already released, so $TAG (older code) is not"
       # Every release has notes (the owner's rule): the changes since the previous one, from their commit messages.
       - name: Release notes
-        run: node scripts/release-notes.ts "$GITHUB_REPOSITORY" "$GITHUB_SHA" > "$RUNNER_TEMP/notes.md"
+        if: steps.order.outputs.ahead == ''
+        run: node scripts/release-notes.ts "$GITHUB_REPOSITORY" "$GITHUB_SHA" "${{ steps.order.outputs.previous }}" > "$RUNNER_TEMP/notes.md"
+      # The highest build so far (the order step checked, holding the group): Latest, which phones update from.
       - name: Publish
+        if: steps.order.outputs.ahead == ''
         run: |
           gh release create "$TAG" release/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
             --title "pi-phone $TAG" --notes-file "$RUNNER_TEMP/notes.md"
+      # The newest 10 by build number.
       - name: Keep the last 10 releases
         run: |
-          gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName,createdAt \
-            --jq 'sort_by(.createdAt) | reverse | .[10:] | .[].tagName' |
+          node scripts/releases.ts stale "$GITHUB_REPOSITORY" 10 |
             while read -r tag; do gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes; done

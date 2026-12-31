@@ -8,7 +8,7 @@
  *
  * `follow(prefix, listen)` is what the Grid's lease was (PP-711, `grid/watches.js`): work that runs for a person only
  * while one of their tabs holds a reference under `prefix`, started at the first and stopped with the last, without
- * pings or leases. Feeds follow the same references (PP-728).
+ * pings or leases. Feeds follow the same references (PP-728, `feeds.ts`): `feed:sessions`, `feed:running`.
  *
  * Pure: no timers, no I/O; the app tells it what changed (`PocketApp`), and a test drives it (`test/references.test.ts`).
  */
@@ -16,7 +16,7 @@ import type { User } from "./config.ts";
 import { countWork } from "./work.ts";
 
 /** A reference as tabs and modules name it. */
-export const REFERENCE = /^(?:session|page|board):[A-Za-z0-9_./:-]{1,160}$/;
+export const REFERENCE = /^(?:session|page|sheet|board|feed):[A-Za-z0-9_./:-]{1,160}$/;
 /** The most page references one tab holds at once (a page, and the pages a module's page holds beside it). */
 export const MAX_TAB_REFERENCES = 8;
 /** The reference of a tab in a session. */
@@ -25,6 +25,8 @@ export const sessionRef = (id: number): string => `session:${id}`;
 export const BOARD_REF = "board:subagents";
 /** The prefix of the page references a tab says it shows (`PocketApp.setReferences`). */
 export const PAGE_PREFIX = "page:";
+/** The prefix of a module's sheet a tab shows (`sheet:<module>:<id>`, PP-728): not a page, so `follow` does not start for it. */
+export const SHEET_PREFIX = "sheet:";
 
 /** What holds references: one tab's link (`Client`), as presence reads it. */
 export interface Holder {
@@ -96,7 +98,7 @@ export class References<H extends Holder = Holder> {
     /** `holder` shows `ref` now. Answers whether that is new. */
     hold(holder: H, ref: string): boolean {
         if (!REFERENCE.test(ref)) {
-            throw new Error(`Not a reference: ${JSON.stringify(ref)} (session:<id>, page:<module>:<id> or board:<name>).`);
+            throw new Error(`Not a reference: ${JSON.stringify(ref)} (session:<id>, page:<module>:<id>, sheet:<module>:<id>, board:<name> or feed:<name>).`);
         }
 
         let refs = this.#byHolder.get(holder);

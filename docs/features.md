@@ -399,7 +399,8 @@ what Pi changes with `setting_change`, after you approve a card.
   waits on and the message it works on (a tap shows it whole), each task with how long it has been at work, and Stop;
   then every scheduled message on a timeline (the next 24 hours or 8 days, a lane per session, a mark each time one goes
   out), with a countdown, its repeat, who set it, Cancel, and a held one saying why and that it is cancelled (a repeat
-  held by a spend limit: skipped) at its time unless that changes first. Times move each second.
+  held by a spend limit: skipped) at its time unless that changes first. Times move each second. While it is open the
+  server works it out every 2 s and sends only what changed; with it closed, nothing.
 - **Left running.** What a session's commands start in the background and leave running (a dev server, a watcher, a
   test run, an ssh tunnel), on the phone and on Linux and Windows machines (macOS machines not yet): each one in Running
   now under its session, with what it runs, since when, the ports it listens on, and (a tap) where its output goes and
@@ -1080,7 +1081,8 @@ You watch it live in the Browser panel (beside the conversation on wide screens,
   `host.data`), draw a page edge to edge, put a button on each session in Running now, and move things on the app's
   own clock (never a looping animation; still with reduced motion). A drop-in's work for a person can run only while
   one of their tabs shows its page (`web.follow`), stopping as the last closes it or its link drops; the page reads
-  again when its link comes back (`pocket.onConnect`).
+  again when its link comes back (`pocket.onConnect`). An event can go only to the tabs that show one of its pages or
+  sheets (`web.send(…, { shown: true })`), as the Projects board's changes do, a burst of them told once.
 - **Drop-ins that come with pi-phone.** Listed in Settings › Extensions as "comes with pi-phone": written as drop-ins,
   off until you turn them on, updated with the app, and never removed.
 - **Extension builder.** Ask Pi for a new page, panel, tracker or tool in pi-phone itself and it makes a drop-in for
