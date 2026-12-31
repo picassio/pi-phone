@@ -5791,8 +5791,12 @@ so Pi changes them through the settings tools; "the last session" is the one the
 5. `gradle assembleDebug` (one variant: debuggable, for `run-as` over adb) signed with the fixed key from secrets
    (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, alias `pi-phone`).
 6. When the tests and the build pass on `master`, a GitHub release `build-<run>` with `pi-phone.apk`, `rootfs.bin`,
-   `runtime.bin`, `termux-packages.json`, and `manifest.json`; the last 10 are kept. The repository is public, so
-   the phone downloads without credentials.
+   `runtime.bin`, `termux-packages.json`, and `manifest.json`; the last 10 by build number are kept. The repository is
+   public, so the phone downloads without credentials. Releases go one at a time (the release job's `concurrency`
+   group, never cancelled midway; GitHub cancels an older build still waiting when a newer one queues), and a build
+   whose number a release already reached is not released (`scripts/releases.ts order`), so Latest, which phones
+   update from, is always the highest build (PP-734: build-666 published after build-667 and became Latest). The notes
+   start at the highest release below the build, its tag fetched when the checkout lacks it.
 
 ### Updates
 
