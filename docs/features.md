@@ -563,6 +563,28 @@ what Pi changes with `setting_change`, after you approve a card.
   and a mouse) picks cards with a tap, or a drag from the empty grid boxes them; the bar says how many and offers
   **Hide N**, **Take N off** (with Undo) and the finished ones. A card's "+N" list ticks only the sessions not
   finished at first; Tick all takes the rest.
+- **Sectors** (PP-723, Kurowire's): a card's ⋯ › **Make a sector with it…** (or Pick several › ⋯ › Make a sector of
+  them…) asks a name, and whether it is **its own git worktree** (`.worktrees/sector-<name>` of the project, on the
+  branch `sector/<name>`, as a task run's) or the project's own folder. Its cards stand in a frame with its name and
+  branch on top; its sessions work in its folder from their next step, and **New session in it…** (its label's menu)
+  starts one there. Into or out of it from a card's ⋯ (out: back to the project's folder). **Close the sector**: its
+  worktree's folder goes and its branch stays, with what was committed on it; one with uncommitted changes stays open,
+  naming them. Worktrees are the owner's.
+- **Cells of sessions**: Pick several › ⋯ › **Make a cell of them…**: one goal (400 characters at most) and who leads.
+  They show as one card, a row each (Kuro, title, model, what it does, its state and time; the lead marked), with
+  **Tell everyone** (one message to each, as your own words); their lines go to it. Nobody in a cell starts sessions or
+  subagents. A row's ⋯ takes one out; the cell's ⋯ breaks it up.
+- **Guardrails** (More › Guardrails…, per grid): whether its sessions start sessions and subagents, the most sessions
+  on it, whether they merge (task_merge), the most messages and starts an hour each (all refused past them, with why),
+  and whether they push (said in their prompt only: advice, not enforced). A table on the sheet says which is enforced
+  and which only said; the sessions on the grid are told theirs, and their sector and cell, as it changes.
+- **Freeze and the kill switch**: "N running" (or More › Freeze or stop…) opens them. **Freeze**: no new run starts on
+  the grid; what runs goes on to its end, and what the sessions send each other, a task run's report, a line's message
+  and their schedules wait, held, until **Unfreeze** (the toast's Undo); you can still write to every session. The
+  **kill switch** names, by session, each run it stops, each task run that ends without its answer and who is told,
+  each message withdrawn or left without an answer, what waits in a queue, and (a switch) what their commands left
+  running; then stops them all and leaves the grid frozen. Pi: `grid_sector`, `grid_cell`, `grid_settings` (its kill
+  switch asks you on a card that names the same).
 
 ### Projects
 - **Projects** (an extension, off until you turn it on in Settings › Extensions): boards of tasks that keep work from

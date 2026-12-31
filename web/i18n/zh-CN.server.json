@@ -303,6 +303,7 @@
     "No browser at {1}.": "{1} 处没有浏览器。",
     "Conversation {1} does not exist": "对话 {1} 不存在",
     "Only the owner keeps secrets.": "只有所有者能保存密钥。",
+    "Only the owner makes and closes worktrees.": "只有所有者能创建和关闭 worktree。",
     "Only the owner answers Pi's browser: it may be signed in as them.": "只有所有者能处理 Pi 的浏览器请求：它可能以所有者身份登录。",
     "No sign-in for {1} is kept in Secrets.": "密钥中没有保存 {1} 的登录信息。",
     "Fill in {1}.": "请填写 {1}。",
@@ -995,5 +996,11 @@
     "The subagent {1} has no history yet.": "子代理 {1} 还没有历史。",
     "Only sessions and subagents can be forked": "只有会话和子代理可以分叉",
     "Nothing with that id is left running in this session: it may have ended.": "此会话中没有该 id 的进程仍在运行：它可能已结束。",
-    "It runs on {1}: say yes to stop it there (confirm).": "它在 {1} 上运行：确认后才会在那里停止它（confirm）。"
+    "It runs on {1}: say yes to stop it there (confirm).": "它在 {1} 上运行：确认后才会在那里停止它（confirm）。",
+    "This card was asked again since you saw it: answer it as it shows now.": "你看到之后此卡片已重新发起：请按它现在的样子回答。",
+    "That card is no longer waiting.": "该卡片已不在等待。",
+    "{1} is answering this card now.": "{1} 正在回答此卡片。",
+    "This card asks other people: you are not one of them.": "此卡片询问的是其他人：你不在其中。",
+    "You answered this card already ({1}).": "你已回答过此卡片（{1}）。",
+    "An answer names the card's step (step): reload the page to see the card as it is now.": "回答须注明卡片的步骤（step）：请重新加载页面查看卡片当前的样子。"
 }

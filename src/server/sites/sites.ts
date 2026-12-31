@@ -21,6 +21,7 @@ import { LearnRun, looksSigned, runWords, signerOf, templateOf } from "./learn.t
 import { onSite, replay, siteJson } from "./replay.ts";
 import { fillText, fillUrl, parseTool, readPath, requireOnSite } from "./spec.ts";
 import type { SiteStore } from "./store.ts";
+import type { Job, Jobs } from "../jobs.ts";
 import { type ApiRequest, type SiteEffect, SiteError, type SiteOutput, type SitePack, type SiteParam, type SiteTab, type SiteTool, toolName, type UiRead, type UiStep } from "./types.ts";
 
 /** The folder of a site's browser under its machine's home. */
@@ -38,6 +39,8 @@ export type SiteLimits = { minSeconds: number; perHour: number };
 
 export type SitesOptions = {
     store: SiteStore;
+    /** Learning runs as jobs (`sites.learn`, PP-731): their moves kept, recorded interrupted when a restart cuts one off. */
+    jobs: Jobs;
     /** The site's Chrome (a machine's, in `siteDir(id)`); throws when `sites.<id>.machine` names none. */
     engine: (site: string) => BrowserEngine;
     limits: (site: string) => SiteLimits;
@@ -122,6 +125,8 @@ export class Sites {
     readonly #lanes = new Map<string, Promise<void>>();
     readonly #calls = new Map<string, number[]>();
     readonly #runs = new Map<string, LearnRun>();
+    /** Each open run's job: a line per move. */
+    readonly #learnJobs = new Map<string, Job>();
     /** Each pack signer's state between calls (`<site>/<signer>`), in memory only. */
     readonly #signerStates = new Map<string, Record<string, unknown>>();
     readonly #now: () => number;
@@ -272,7 +277,7 @@ export class Sites {
             const values = Object.fromEntries(Object.entries(args).map(([key, value]) => [key, value as string | number | boolean]));
             const done = tool.steps.slice(0, step - 1).map((each): UiStep => (each.do === "open" ? { do: "open", url: fillUrl(each.url, values) } : each.do === "type" ? { ...each, text: fillText(each.text, values) } : each));
 
-            this.#runs.get(pack.id)?.dispose();
+            void this.#endRun(pack.id, "replaced by a repair");
 
             const run = new LearnRun(tab, pack, inputs, this.#deps(), done);
 
@@ -281,7 +286,7 @@ export class Sites {
                 (error: unknown) => `the recorder off (${error instanceof Error ? error.message : String(error)}; site_learn op=here starts a run with it)`,
             );
 
-            this.#runs.set(pack.id, run);
+            this.#beginRun(pack.id, run, `repair of ${tool.name} from step ${step}`);
 
             return `Repair: ${pack.name}'s tab stays where step ${step} broke, ${step === 1 ? "no step done before it" : step === 2 ? "step 1 done" : `steps 1 to ${step - 1} done`} and ${recorder}. Go on from there with site_learn site=${pack.id} op=act (op=view shows the page), ${saving}`;
         }
@@ -320,16 +325,15 @@ export class Sites {
             async () => {
                 const tab = await this.#tab(site);
 
-                this.#runs.get(site)?.dispose();
-                this.#runs.delete(site);
+                void this.#endRun(site, "replaced by a new run");
 
                 const run = new LearnRun(tab, pack, inputs, this.#deps());
 
                 await run.start();
-                this.#runs.set(site, run);
+                this.#beginRun(site, run, "url" in start ? "open" : "here");
 
                 if ("url" in start) {
-                    await run.act({ do: "open", url: start.url });
+                    await this.#move(site, run, { do: "open", url: start.url });
                 }
 
                 return runWords(run);
@@ -342,10 +346,79 @@ export class Sites {
         const run = this.#runs.get(site);
 
         if (run === undefined) {
+            // One a restart cut off (PP-731) says so once, with its moves.
+            const cut = this.#options.jobs.list({ kind: "sites.learn", key: site, phase: "interrupted" }).find((record) => record.told === undefined);
+
+            if (cut !== undefined) {
+                this.#options.jobs.told(cut.id);
+
+                const moves = cut.output.text.trim();
+
+                throw new SiteError("setup", `The learning run of ${site} was cut off when pi-phone restarted${moves === "" ? "" : `; its moves were:\n${moves}\n`}. Start one again with site_learn op=open.`);
+            }
+
             throw new SiteError("setup", `No learning run of ${site} is open: start one with site_learn op=open.`);
         }
 
         return run;
+    }
+
+    /** A run opens as a job: the steps it starts with (a repair's) are its first lines. */
+    #beginRun(site: string, run: LearnRun, how: string): void {
+        const job = this.#options.jobs.start("sites.learn", { label: `Learn a tool of ${site} (${how})`, args: { site, inputs: run.inputs, how }, key: site });
+
+        for (const step of run.steps) {
+            job.write(`${this.#stepLine(step)}\n`);
+        }
+
+        job.say(`${run.steps.length} steps`);
+        this.#runs.set(site, run);
+        this.#learnJobs.set(site, job);
+    }
+
+    /** One move of a run, with its line in the run's job (and why it failed, when it did). */
+    async #move(site: string, run: LearnRun, step: UiStep): Promise<void> {
+        const job = this.#learnJobs.get(site);
+
+        try {
+            await run.act(step);
+            job?.write(`${this.#stepLine(step)}\n`);
+        } catch (error) {
+            job?.write(`${this.#stepLine(step)}: failed (${error instanceof Error ? error.message : String(error)})\n`);
+
+            throw error;
+        } finally {
+            job?.say(`${run.steps.length} steps`);
+        }
+    }
+
+    #stepLine(step: UiStep): string {
+        const control = (each: { role?: string; name: string }) => `${each.role ?? "control"} ${JSON.stringify(each.name)}`;
+        const line =
+            step.do === "open"
+                ? `open ${step.url}`
+                : step.do === "click"
+                  ? `click ${control(step)}`
+                  : step.do === "type"
+                    ? `type ${JSON.stringify(step.text)} into ${control(step)}`
+                    : step.do === "press"
+                      ? `press ${step.key}`
+                      : `wait${step.text === undefined ? "" : ` for ${JSON.stringify(step.text)}`}${step.selector === undefined ? "" : ` for ${step.selector}`}${step.ms === undefined ? "" : ` ${step.ms} ms`}`;
+
+        return this.#options.hide === undefined ? line : this.#options.hide(line);
+    }
+
+    /** A run ends: its recorder goes, and its job ends with its steps (`interrupted` when the server stops under it). */
+    #endRun(site: string, why: string, interrupted = false): Promise<void> {
+        const run = this.#runs.get(site);
+        const job = this.#learnJobs.get(site);
+
+        run?.dispose();
+        this.#runs.delete(site);
+        this.#learnJobs.delete(site);
+
+        // A job's end catches its own write errors: nothing waits on it but the server's stop.
+        return job === undefined ? Promise.resolve() : interrupted ? job.interrupt() : job.finish({ steps: run?.steps.length ?? 0 }, why);
     }
 
     async learnAct(site: string, step: UiStep, signal?: AbortSignal): Promise<string> {
@@ -354,7 +427,7 @@ export class Sites {
         return this.#turn(
             site,
             async () => {
-                await run.act(step);
+                await this.#move(site, run, step);
 
                 return runWords(run);
             },
@@ -397,8 +470,7 @@ export class Sites {
             return `No learning run of ${site} was open.`;
         }
 
-        run.dispose();
-        this.#runs.delete(site);
+        void this.#endRun(site, "stopped");
 
         return `${site}'s learning run stopped: the recorder is off in its tab.`;
     }
@@ -486,8 +558,7 @@ export class Sites {
 
     /** The run is done with once its tool is saved. */
     saved(site: string): void {
-        this.#runs.get(site)?.dispose();
-        this.#runs.delete(site);
+        void this.#endRun(site, "its tool was saved");
     }
 
     /** Whether the site's profile is signed in, by its pack's check. */
@@ -587,18 +658,15 @@ export class Sites {
 
     /** A site's browser stops (its settings changed, or it was removed): its run and sign-in go; its profile stays. */
     async close(site: string): Promise<void> {
-        this.#runs.get(site)?.dispose();
-        this.#runs.delete(site);
+        await this.#endRun(site, "the site's browser stopped");
         await this.signIns.cancel(profileKey(site));
         await this.profiles.close([profileKey(site)]).catch((error: unknown) => this.#options.log(`sites: stopping ${site}'s browser: ${error instanceof Error ? error.message : String(error)}`));
     }
 
-    async stop({ browsers = true }: { browsers?: boolean } = {}): Promise<void> {
-        for (const run of this.#runs.values()) {
-            run.dispose();
-        }
+    /** Everything stops: site tools turned off, or (`restarting`) the server stopping, which interrupts the open runs. */
+    async stop({ browsers = true, restarting = false }: { browsers?: boolean; restarting?: boolean } = {}): Promise<void> {
+        await Promise.all([...this.#runs.keys()].map((site) => this.#endRun(site, "site tools were turned off", restarting)));
 
-        this.#runs.clear();
         await this.signIns.cancelAll();
 
         if (browsers) {

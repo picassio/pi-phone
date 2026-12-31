@@ -1,12 +1,15 @@
 // Running now: everything Pi is doing, across sessions, and a timeline of every scheduled message (PP-355, after
-// pi-pocket 0.28's Running now board, #232). Elapsed times and countdowns tick each second between the server's answers.
-import { useEffect, useState } from "preact/hooks";
+// pi-pocket 0.28's Running now board, #232). Elapsed times and countdowns tick each second between the server's answers,
+// each on its own (`Elapsed`, the timeline): a session's row draws again only as what it shows changes, not at each
+// second nor at each answer, which keeps what did not change (PP-727, `test/work-ui.test.ts` counts it).
+import { useEffect, useMemo, useState } from "preact/hooks";
 import { folderColor } from "../avatar.js";
-import { api, attempt, canSteer, closeSheet, navigate, serverClockOffset, store } from "../store.js";
-import { formatWhen, html, Icon, Loader, Sheet, Spinner, StateTag } from "../ui.js";
+import { api, attempt, canSteer, closeSheet, keptEach, navigate, serverClockOffset, store } from "../store.js";
+import { formatWhen, html, Icon, Loader, memo, Sheet, Spinner, StateTag } from "../ui.js";
 import { t, tn } from "../i18n.js";
 import { everySecond } from "../tick.js";
 import { extensionRunningActions } from "../extension-ui.js";
+import { countWork } from "../work.js";
 
 /** How often the Running now sheet asks again while it is open. */
 const RUNNING_EVERY_MS = 2000;
@@ -49,6 +52,38 @@ function useNow() {
     return now;
 }
 
+/** How long something has been at work, ticking each second by itself, so the row around it does not draw again. */
+function Elapsed({ since, className, title }) {
+    const now = useNow();
+
+    return html`<span class=${className} data-part="running-elapsed" title=${title}>${span(now - since)}</span>`;
+}
+
+/**
+ * The server's next board, keeping what did not change of the one shown: a session the same as before keeps its object,
+ * so its row does not draw again (`keptEach`), and a board where nothing changed is the one shown.
+ */
+function keptBoard(had, next) {
+    const sessions = keptEach(had?.sessions, next.sessions);
+    const schedules = keptEach(had?.schedules, next.schedules);
+
+    return had !== null && sessions === had.sessions && schedules === had.schedules ? had : { ...next, sessions, schedules };
+}
+
+const go = (id) => {
+    closeSheet();
+    navigate(id);
+};
+
+const stopCommand = (task) => {
+    const path = task.kind === "pocket.shell" ? "shell" : "extension-commands";
+
+    return attempt(() => api(`c/${task.conversationId}/${path}/${task.id}/stop`, {}));
+};
+
+/** No drop-in buttons on a row: the same array each time, so a memoized row does not draw again for it. */
+const NO_ACTIONS = Object.freeze([]);
+
 /** The ticks of the timeline: every 6 hours over a day, every day over 8, at this device's clock. */
 function ticksOf(now, range) {
     const step = range === SPANS.day ? 6 * HOUR : DAY;
@@ -84,7 +119,8 @@ function ticksOf(now, range) {
  * The scheduled messages on a timeline from now on: a lane for each session, a mark at each time one goes out (a held
  * one in the warning colour), and the list under it with what each sends, when, and Cancel.
  */
-function Scheduled({ schedules, now, steer, go }) {
+function Scheduled({ schedules, steer }) {
+    const now = useNow();
     const [range, setRange] = useState(SPANS.day);
     const lanes = new Map();
 
@@ -201,7 +237,7 @@ function Prompt({ prompt }) {
  * What a session's commands left running (PP-704): each process tree's command, how long it has run, the ports it listens
  * on and where, folded to that until tapped, when the end of its output shows; Stop, after a question for one on a machine.
  */
-function LeftProcess({ process, sessionId, steer, now }) {
+function LeftProcess({ process, sessionId, steer }) {
     const [open, setOpen] = useState(false);
     const [stopping, setStopping] = useState(false);
     const stop = () => {
@@ -223,7 +259,7 @@ function LeftProcess({ process, sessionId, steer, now }) {
             <${Icon} name="terminal" size=${16} />
             <button class="grow rb-process-command mono" aria-expanded=${open} title=${process.command} onClick=${() => setOpen(!open)}>${process.command}</button>
             ${process.ports.map((port) => html`<span class="rb-port small" key=${port} data-part="running-port">:${port}</span>`)}
-            <span class="muted small rb-since" data-part="running-elapsed" title=${t("How long it has been running")}>${span(now - process.since)}</span>
+            <${Elapsed} className="muted small rb-since" since=${process.since} title=${t("How long it has been running")} />
             ${steer && html`<button class="link small" disabled=${stopping} data-part="running-process-stop" onClick=${stop}>${stopping ? t("Stopping") : t("Stop")}</button>`}
         </div>
         ${
@@ -237,67 +273,14 @@ function LeftProcess({ process, sessionId, steer, now }) {
     </div>`;
 }
 
-/** Everything at work in the sessions you can see: open one, stop a run, or cancel a scheduled message. */
-export function RunningSheet() {
-    const [board, setBoard] = useState(null);
-    const [failed, setFailed] = useState(null);
-    const now = useNow();
+/**
+ * One session on the board: what it works on, its tasks with how long each has been at work, what its commands left
+ * running. Memoized (`memo`): it draws again only as its session (kept by `keptBoard` while the same) or the buttons change.
+ */
+function RunningSession({ session, steer, actions }) {
+    countWork("running.row");
 
-    useEffect(() => {
-        let open = true;
-        const load = () =>
-            api("running/board").then(
-                (next) => {
-                    if (open) {
-                        setBoard(next);
-                        setFailed(null);
-                    }
-                },
-                (error) => open && setFailed(error.message),
-            );
-
-        load();
-        const timer = setInterval(load, RUNNING_EVERY_MS);
-
-        return () => {
-            open = false;
-            clearInterval(timer);
-        };
-    }, []);
-    const steer = canSteer();
-
-    const go = (id) => {
-        closeSheet();
-        navigate(id);
-    };
-
-    const stopCommand = (task) => {
-        const path = task.kind === "pocket.shell" ? "shell" : "extension-commands";
-
-        return attempt(() => api(`c/${task.conversationId}/${path}/${task.id}/stop`, {}));
-    };
-    const sessions = board?.sessions ?? [];
-    const schedules = board?.schedules ?? [];
-    const left = sessions.reduce((sum, session) => sum + (session.processes?.length ?? 0), 0);
-    // A session on the board only for what its commands left running is not at work.
-    const atWork = sessions.filter((session) => session.busy || session.approvals > 0 || session.tasks.length > 0).length;
-    // Drop-ins' actions on each session (`pocket.sessionMenu` with `running: true`, PP-706): the Grid's See on the grid.
-    const actions = extensionRunningActions();
-
-    return html`<${Sheet} title=${t("Running now")} onClose=${closeSheet} wide=${true}>
-        ${board === null && failed === null && html`<${Loader} label=${t("Looking")} />`}
-        ${failed !== null && html`<p class="warn">${failed}</p>`}
-        ${
-            board !== null &&
-            html`<p class="muted small rb-counts" data-part="running-counts">
-                ${tn(atWork, "{n} session at work", "{n} sessions at work")} · ${tn(schedules.length, "{n} scheduled message", "{n} scheduled messages")}${
-                    left > 0 ? html` · <span data-part="running-left-count">${tn(left, "{n} left running", "{n} left running")}</span>` : ""
-                }
-            </p>`
-        }
-        ${board !== null && sessions.length === 0 && html`<p class="muted">${t("Nothing is running.")}</p>`}
-        ${sessions.map(
-            (session) => html`<div class="running" key=${session.id} data-part="running-session" data-session=${session.id}>
+    return html`<div class="running" data-part="running-session" data-session=${session.id}>
                 <div class="running-head">
                     <span class="folder-mark" style=${`--folder:${folderColor(session.cwd)}`} aria-hidden="true"></span>
                     <button class="link grow" onClick=${() => go(session.id)}>${session.title}</button>
@@ -328,7 +311,11 @@ export function RunningSheet() {
                             ${task.subagent && html`<span class="mono">${task.subagent}</span>: `}
                             ${task.label}
                         </span>
-                        <span class="muted small mono" data-part="running-elapsed" title=${t("How long it has been at work")}>${task.since === undefined ? task.status : span(now - task.since)}</span>
+                        ${
+                            task.since === undefined
+                                ? html`<span class="muted small mono" data-part="running-elapsed" title=${t("How long it has been at work")}>${task.status}</span>`
+                                : html`<${Elapsed} className="muted small mono" since=${task.since} title=${t("How long it has been at work")} />`
+                        }
                         ${
                             steer &&
                             task.scheduleId &&
@@ -351,11 +338,70 @@ export function RunningSheet() {
                     session.processes?.length > 0 &&
                     html`<div class="rb-left" data-part="running-left">
                         <span class="muted small">${t("Left running")}</span>
-                        ${session.processes.map((process) => html`<${LeftProcess} key=${process.key} process=${process} sessionId=${session.id} steer=${steer} now=${now} />`)}
+                        ${session.processes.map((process) => html`<${LeftProcess} key=${process.key} process=${process} sessionId=${session.id} steer=${steer} />`)}
                     </div>`
                 }
-            </div>`,
-        )}
-        ${schedules.length > 0 && html`<${Scheduled} schedules=${schedules} now=${now} steer=${steer} go=${go} />`}
+            </div>`;
+}
+
+const RunningRow = memo(RunningSession);
+
+/** Everything at work in the sessions you can see: open one, stop a run, or cancel a scheduled message. */
+export function RunningSheet() {
+    countWork("running.draw");
+    const [board, setBoard] = useState(null);
+    const [failed, setFailed] = useState(null);
+
+    useEffect(() => {
+        let open = true;
+        const load = () =>
+            api("running/board").then(
+                (next) => {
+                    if (open) {
+                        countWork("running.load");
+                        setBoard((had) => keptBoard(had, next));
+                        setFailed(null);
+                    }
+                },
+                (error) => open && setFailed(error.message),
+            );
+
+        load();
+        const timer = setInterval(load, RUNNING_EVERY_MS);
+
+        return () => {
+            open = false;
+            clearInterval(timer);
+        };
+    }, []);
+    const steer = canSteer();
+    // Drop-ins' actions on each session (`pocket.sessionMenu` with `running: true`, PP-706): the Grid's See on the grid.
+    // Made again only as what drop-ins add changes; none, the same empty list.
+    const extensionsRev = store.state.extensionsRev;
+    const actions = useMemo(() => {
+        const made = extensionRunningActions();
+
+        return made.length === 0 ? NO_ACTIONS : made;
+    }, [extensionsRev]);
+    const sessions = board?.sessions ?? [];
+    const schedules = board?.schedules ?? [];
+    const left = sessions.reduce((sum, session) => sum + (session.processes?.length ?? 0), 0);
+    // A session on the board only for what its commands left running is not at work.
+    const atWork = sessions.filter((session) => session.busy || session.approvals > 0 || session.tasks.length > 0).length;
+
+    return html`<${Sheet} title=${t("Running now")} onClose=${closeSheet} wide=${true}>
+        ${board === null && failed === null && html`<${Loader} label=${t("Looking")} />`}
+        ${failed !== null && html`<p class="warn">${failed}</p>`}
+        ${
+            board !== null &&
+            html`<p class="muted small rb-counts" data-part="running-counts">
+                ${tn(atWork, "{n} session at work", "{n} sessions at work")} · ${tn(schedules.length, "{n} scheduled message", "{n} scheduled messages")}${
+                    left > 0 ? html` · <span data-part="running-left-count">${tn(left, "{n} left running", "{n} left running")}</span>` : ""
+                }
+            </p>`
+        }
+        ${board !== null && sessions.length === 0 && html`<p class="muted">${t("Nothing is running.")}</p>`}
+        ${sessions.map((session) => html`<${RunningRow} key=${session.id} session=${session} steer=${steer} actions=${actions} />`)}
+        ${schedules.length > 0 && html`<${Scheduled} schedules=${schedules} steer=${steer} />`}
     <//>`;
 }

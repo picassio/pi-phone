@@ -162,6 +162,7 @@ export type PeekSummary = {
         reason: string;
         requestedBy?: string;
         allowedBy?: string;
+        step?: number;
     }[];
 };
 
@@ -1188,7 +1189,8 @@ export class Room {
             const summary = this.peekers.size === 0 ? undefined : this.peek();
 
             if (summary !== undefined) {
-                const json = JSON.stringify(summary);
+                // Made JSON once a beat for every tab that shows the tile (PP-727), as the talks and the session list.
+                const json = encodeEvent("peek", summary);
 
                 for (const client of this.peekers) {
                     this.#sendPeek(client, summary, json);
@@ -1368,7 +1370,7 @@ export class Room {
 
         if (summary !== undefined) {
             this.#peekSent.delete(client);
-            this.#sendPeek(client, summary, JSON.stringify(summary));
+            this.#sendPeek(client, summary, encodeEvent("peek", summary));
         }
     }
 
@@ -1390,6 +1392,7 @@ export class Room {
             return undefined;
         }
 
+        countWork("peek.compute");
         const recent: ClientEntry[] = [];
 
         for (let index = view.entries.length - 1; index >= 0; index--) {
@@ -1450,6 +1453,8 @@ export class Room {
                         ? {}
                         : { requestedBy: request.requestedBy }),
                     ...(request.allowedBy === undefined ? {} : { allowedBy: request.allowedBy }),
+                    // The step its answer names (PP-729).
+                    ...(request.step === undefined ? {} : { step: request.step }),
                 })),
         };
     }

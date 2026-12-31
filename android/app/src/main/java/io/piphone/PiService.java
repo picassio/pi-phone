@@ -156,7 +156,8 @@ public final class PiService extends Service {
             progressThread.start();
         } else if (intent != null && Progress.ACTION_APPROVE.equals(intent.getAction())) {
             String id = intent.getStringExtra(Progress.EXTRA_APPROVAL);
-            if (id != null && progress != null) progress.approve(id);
+            long step = intent.getLongExtra(Progress.EXTRA_STEP, -1);
+            if (id != null && step >= 0 && progress != null) progress.approve(id, step);
         } else if (intent != null && ACTION_PHONE_STOP.equals(intent.getAction())) {
             phoneControl.stopFromPhone();
         } else if (intent != null && ACTION_UPDATE.equals(intent.getAction())) {

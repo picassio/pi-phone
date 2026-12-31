@@ -371,6 +371,10 @@ export class SessionControl implements SessionsApi {
     ): Promise<{ id: number }> {
         const { user, root } = this.#session(caller);
 
+        if (this.#app.freeze.isFrozen(root)) {
+            throw new Error("Your person froze this session: it starts no session until they unfreeze it.");
+        }
+
         this.#spend(root);
         // Linked to the session that started it (PP-157): it shows under that one, and its spend counts toward its limit.
         const { id } = await this.#app.commands.createSession(
@@ -502,6 +506,33 @@ export class SessionControl implements SessionsApi {
         }
 
         this.#spend(root);
+        const wants = replies ?? this.repliesByDefault(caller, id);
+
+        // Either end frozen (PP-723): it waits, and goes as sent once both are unfrozen.
+        if (this.#app.freeze.isFrozen(target) || this.#app.freeze.isFrozen(root)) {
+            return this.#app.freeze.hold({ kind: "send", from: Number(root), to: Number(target), by: user.id, text: message, key, mode: now ? "steer" : "followUp", replies: wants });
+        }
+
+        return await this.#deliver(user, root, target, message, now, key, wants);
+    }
+
+    /** Whether a number `send` answered is a message held for a frozen session (PP-723), not one sent. */
+    isHeld(number: number): boolean {
+        return number < 0;
+    }
+
+    /** A message held while a session was frozen (PP-723), sent now as it was sent then; it counted once already. */
+    async deliverHeld(held: { from?: number; to: number; by: string; text: string; key: string; mode?: "steer" | "followUp"; replies?: boolean }): Promise<void> {
+        const user = this.#app.config.userById(held.by);
+
+        if (user === undefined || held.from === undefined) {
+            return;
+        }
+
+        await this.#deliver(user, held.from as unknown as ConversationId, held.to as unknown as ConversationId, held.text, held.mode === "steer", held.key, held.replies === true);
+    }
+
+    async #deliver(user: User, root: ConversationId, target: ConversationId, message: string, now: boolean, key: string, replies: boolean): Promise<number> {
         const routes = this.#app.sessionRoutes;
         const line = routes.lineBetween(Number(root), Number(target));
 
@@ -526,7 +557,7 @@ export class SessionControl implements SessionsApi {
             await routes.queue({ from: Number(root), to: Number(target), by: user.id, text: message, key, submission: Number(submissionId) });
         }
 
-        if (replies ?? this.repliesByDefault(caller, id)) {
+        if (replies) {
             await routes.expectReply({ from: Number(root), to: Number(target), by: user.id, submission: Number(submissionId), text: message });
         }
 
@@ -562,6 +593,18 @@ export class SessionControl implements SessionsApi {
      */
     async unsend(caller: SessionSource, id: number, message: number): Promise<{ text: string; attachments: Attachment[]; read?: boolean }> {
         const { user, root, target } = this.#target(caller, id, true);
+
+        // One held for a frozen session (PP-723): it never went.
+        if (message < 0) {
+            const held = this.#app.freeze.take(message, root === undefined ? undefined : Number(root));
+
+            if (held === undefined || held.to !== Number(target)) {
+                throw new Error(`No message ${message} of this session's waits for #${id}.`);
+            }
+
+            return { text: held.text, attachments: [] };
+        }
+
         const routed = root === undefined ? undefined : this.#app.sessionRoutes.message(message);
 
         if (routed !== undefined && routed.from === Number(root) && routed.to === Number(target) && routed.wants) {
@@ -627,6 +670,53 @@ export class SessionControl implements SessionsApi {
         await this.#app.sessionRoutes.release(this.#caller(source).user, to);
     }
 
+    // ─── Freeze (PP-723, `session-freeze.ts`): for drop-ins, for a person ───
+
+    /**
+     * Freeze sessions the person `source` means may steer (no new run starts in them; what runs goes on to its end, and
+     * what would start one waits), or unfreeze them, sending what waited. Answers the sessions that changed and how many
+     * held messages went.
+     */
+    async freeze(source: SessionSource, ids: readonly number[], frozen: boolean): Promise<{ changed: number[]; released: number }> {
+        if (!Array.isArray(ids) || ids.length > 500) {
+            throw new Error("host.sessions.freeze: give it up to 500 session ids.");
+        }
+
+        return await this.#app.freeze.set(this.#caller(source).user, ids, frozen === true);
+    }
+
+    /** The frozen sessions the person `source` means may see, and the messages that wait for them (PP-723). */
+    frozen(source: SessionSource): { ids: number[]; held: { id: number; from?: number; to: number; text: string; at: number }[] } {
+        const ids = this.#app.freeze.frozen(this.#caller(source).user);
+
+        return { ids, held: this.#app.freeze.held(ids).map((each) => ({ id: -each.id, ...(each.from === undefined ? {} : { from: each.from }), to: each.to, text: clip(each.text, 200), at: each.at })) };
+    }
+
+    /**
+     * What waits in each of these sessions' queues (PP-723: a Kill names what it withdraws), the person `source` means may
+     * see: how many messages, and the first words of each.
+     */
+    async queued(source: SessionSource, ids: readonly number[]): Promise<Record<string, { count: number; texts: string[] }>> {
+        const { user } = this.#caller(source);
+        const out: Record<string, { count: number; texts: string[] }> = {};
+
+        for (const id of ids.slice(0, 300)) {
+            const target = id as unknown as ConversationId;
+
+            if (this.#app.sessionMeta(target) === undefined || !this.#app.canSee(user, target)) {
+                continue;
+            }
+
+            const texts = await this.#app.commands.queuedTexts(target);
+
+            if (texts.length > 0) {
+                out[String(id)] = { count: texts.length, texts: texts.slice(0, 5).map((text) => clip(text, 120)) };
+            }
+        }
+
+        return out;
+    }
+
     /** Take a message on a line back, as a person: one not delivered is never seen; one delivered, nobody waits for it. */
     async withdraw(source: SessionSource, message: number): Promise<RouteMessage> {
         const { user, root } = this.#caller(source);
@@ -682,10 +772,20 @@ export class SessionControl implements SessionsApi {
      * Archive or bring back, settle or un-settle a session, as the person the calling session works for. Answers how many
      * repeating schedules keep running in a session it archived (PP-338).
      */
-    async update(caller: ConversationId, id: number, patch: { archived?: boolean; settled?: boolean }): Promise<{ repeating: number }> {
+    async update(caller: SessionSource, id: number, patch: { archived?: boolean; settled?: boolean; folder?: string }): Promise<{ repeating: number }> {
         const { user, target } = this.#target(caller, id, false);
+        const { folder, ...rest } = patch;
 
-        return await this.#app.commands.updateSession(target, user, patch);
+        // Its folder (PP-723: a card moved into a sector works in the sector's): Pi works there from its next step.
+        if (folder !== undefined) {
+            if (typeof folder !== "string" || folder.trim() === "") {
+                throw new Error("folder is a folder: a path, or machine:<id>:<path>.");
+            }
+
+            await this.#app.commands.configure(target, user, { cwd: folder });
+        }
+
+        return Object.keys(rest).length === 0 ? { repeating: 0 } : await this.#app.commands.updateSession(target, user, rest);
     }
 
     /**

@@ -19,6 +19,7 @@ import { parseHTML } from "linkedom";
 import { looksSigned } from "../src/server/sites/learn.ts";
 import { MD5_SOURCE } from "../src/server/sites/signers.ts";
 import { Sites } from "../src/server/sites/sites.ts";
+import { Jobs } from "../src/server/jobs.ts";
 import { packText, parsePack, parseTool, plain, project, readPath } from "../src/server/sites/spec.ts";
 import { SiteStore } from "../src/server/sites/store.ts";
 import { sitesExtension } from "../src/server/sites/tools.ts";
@@ -370,7 +371,7 @@ class FakeTab implements SiteTab {
     async press(): Promise<void> {}
 }
 
-type Rig = { clock: { now: number }; site: FakeVidhub; tab: FakeTab; store: SiteStore; sites: Sites; slept: number[]; logs: string[]; dir: string };
+type Rig = { clock: { now: number }; site: FakeVidhub; tab: FakeTab; store: SiteStore; sites: Sites; slept: number[]; logs: string[]; dir: string; jobs: Jobs };
 
 function rig(limits = { minSeconds: 3, perHour: 120 }, pack: SitePack = VIDHUB): Rig {
     const clock = { now: 1_766_000_000_000 };
@@ -380,8 +381,10 @@ function rig(limits = { minSeconds: 3, perHour: 120 }, pack: SitePack = VIDHUB):
     const store = new SiteStore(dir, () => clock.now);
     const slept: number[] = [];
     const logs: string[] = [];
+    const jobs = new Jobs({ dataDir: dir });
     const sites = new Sites({
         store,
+        jobs,
         engine: () => {
             throw new Error("no Chrome in tests");
         },
@@ -403,7 +406,7 @@ function rig(limits = { minSeconds: 3, perHour: 120 }, pack: SitePack = VIDHUB):
 
     store.savePack(pack, "the owner's own pack");
 
-    return { clock, site, tab, store, sites, slept, logs, dir };
+    return { clock, site, tab, store, sites, slept, logs, dir, jobs };
 }
 
 const SEARCH_PAGE = "https://search.vidhub.example/all?keyword=%E5%8E%9F%E7%A5%9E";
@@ -741,6 +744,64 @@ test("UI mode from a run's steps; a renamed button breaks it at that step, and t
     assert.equal(repaired.current, 2);
     assert.deepEqual(repaired.tool.mode === "ui" ? repaired.tool.steps.map((each) => (each.do === "type" ? each.text : each.do === "click" ? each.name : each.do)) : [], ["open", "{word}", "查找视频"]);
     assert.equal(((await r.sites.call("vidhub", "ui_search", { word: "x" })).value as unknown[]).length, 2);
+});
+
+test("a learning run is a job: a line per move, done when stopped, and one a restart cut off says so once with its moves (PP-731)", async () => {
+    const r = rig();
+
+    await r.sites.learnStart("vidhub", { url: "https://www.vidhub.example/ui-search" }, { word: "原神" });
+    await r.sites.learnAct("vidhub", { do: "type", role: "textbox", name: "输入关键字", text: "原神" });
+    await assert.rejects(r.sites.learnAct("vidhub", { do: "open", url: "https://elsewhere.example/" }));
+    r.sites.learnStop("vidhub");
+    await r.jobs.flush();
+
+    const [stopped] = r.jobs.list({ kind: "sites.learn" });
+
+    assert.equal(stopped?.phase, "done");
+    assert.equal(stopped?.key, "vidhub");
+    assert.equal(stopped?.status, "stopped");
+    assert.deepEqual(stopped?.result, { steps: 2 });
+    assert.match(stopped?.output.text ?? "", /^open https:\/\/www\.vidhub\.example\/ui-search\ntype "原神" into textbox "输入关键字"\nopen https:\/\/elsewhere\.example\/: failed \(.+\)\n$/);
+
+    // A run the server stopped under (a crash: its job still running on disk).
+    await r.sites.learnStart("vidhub", { url: "https://www.vidhub.example/ui-search" }, { word: "原神" });
+    await r.sites.learnAct("vidhub", { do: "click", role: "button", name: "搜索" });
+    await r.jobs.flush();
+
+    const jobs = new Jobs({ dataDir: r.dir });
+    const [cut] = jobs.list({ kind: "sites.learn", phase: "interrupted" });
+
+    assert.equal(jobs.interrupted.length, 1);
+    assert.match(cut?.output.text ?? "", /open .*ui-search\nclick button "搜索"\n/);
+
+    const after = new Sites({
+        store: r.store,
+        jobs,
+        engine: () => {
+            throw new Error("no Chrome in tests");
+        },
+        limits: () => ({ minSeconds: 3, perHour: 120 }),
+        machineName: () => "devbox",
+        show: () => ({ open: async () => "opened", close: async () => {} }),
+        placesChanged: () => {},
+        log: () => {},
+        now: () => r.clock.now,
+        sleep: async (ms) => {
+            r.clock.now += ms;
+        },
+        tab: async () => r.tab,
+        waitMs: 1000,
+        quietMs: 500,
+        settleMs: 3000,
+    });
+
+    await assert.rejects(after.learnView("vidhub"), /cut off when pi-phone restarted; its moves were:\nopen .*ui-search\nclick button "搜索"\n\. Start one again/);
+    await assert.rejects(after.learnView("vidhub"), /No learning run of vidhub is open/, "told once");
+
+    // A clean stop of the server interrupts the open run too.
+    await after.learnStart("vidhub", { here: true }, { word: "原神" });
+    await after.stop({ browsers: false, restarting: true });
+    assert.deepEqual(jobs.list({ kind: "sites.learn" }).map((each) => each.phase).sort(), ["done", "interrupted", "interrupted"]);
 });
 
 test("one request at a time per site, the gap between calls, and the hour's count", async () => {

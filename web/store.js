@@ -8,6 +8,7 @@ import { liveMessage } from "./live.js";
 import { fitClock, moment } from "./clock.js";
 import { listHash } from "./list-hash.js";
 import { createHere } from "./here.js";
+import { countWork } from "./work.js";
 import { chooseLanguage, t, tServer } from "./i18n.js";
 import { DICTATION_LANGUAGE_KEY, followVoiceLanguage } from "./android-speech.js";
 
@@ -1008,7 +1009,7 @@ function sameJson(a, b) {
 const kept = (had, next) => (sameJson(had, next) ? had : next);
 
 /** A list of items with ids, each item kept where it is the same, and the list itself when all are: one session changed draws one row again. */
-function keptEach(had, next) {
+export function keptEach(had, next) {
     if (!Array.isArray(had) || !Array.isArray(next)) {
         return next;
     }
@@ -1196,6 +1197,8 @@ const handlers = {
     sessions: (list, raw) => {
         const state = store.state;
 
+        countWork("list.apply");
+
         if (list === null) {
             setChanged({ sessionsLoaded: true });
 
@@ -1232,8 +1235,10 @@ const handlers = {
         data.conversationId === store.state.conversationId &&
         store.set({ notes: { text: data.text, rev: data.rev, by: data.by, at: data.at } }),
     // Another session as its peek tile shows it (`peeks.js`): kept after it scrolls away, as the tile's last look.
-    peek: (data) =>
-        store.set((state) => ({ peeks: { ...state.peeks, [data.conversationId]: data } })),
+    peek: (data) => {
+        countWork("peek.apply");
+        store.set((state) => ({ peeks: { ...state.peeks, [data.conversationId]: data } }));
+    },
     // A session's conversation as a card shows it (`talks.js`).
     talk: (data) => {
         for (const listener of talkListeners) {
@@ -1719,6 +1724,9 @@ export async function start() {
 
 const current = () => store.state.conversationId;
 
+/** A card's id in a path: an approval id may hold a slash (a codemode script's calls are `<call>/<n>`). */
+const cardPath = (approval) => approval.id.split("/").map(encodeURIComponent).join("/");
+
 export const actions = {
     /**
      * `inlineFiles`: the files the message mentions with @ go along with it. `requestId`: the message's, which the box
@@ -1785,17 +1793,22 @@ export const actions = {
     resend: (entryId, change = {}) => api(`c/${current()}/resend`, { entryId, ...change }),
     setPlan: (on) => api(`c/${current()}/plan`, { on }),
     stopCiWatch: (watch) => api(`c/${current()}/ci-watch/stop`, { repo: watch.repo, runId: watch.runId }),
-    /** What the owner typed on a Pi's browser card (or chose to use a kept sign-in, or did on the page). */
-    answerBrowserAsk: (id, body) => api(`browser/asks/${id.split("/").map(encodeURIComponent).join("/")}`, body),
+    /**
+     * The answers to cards take the card as it showed (`approval`): each names its step (PP-729), so an answer to a card
+     * answered in another tab, asked again, or stopped is refused with why, never taken for the card that waits now.
+     * An approval id may hold a slash.
+     *
+     * What the owner typed on a Pi's browser card (or chose to use a kept sign-in, or did on the page).
+     */
+    answerBrowserAsk: (approval, body) => api(`browser/asks/${cardPath(approval)}`, { ...body, step: approval.step }),
     /** What the owner typed on a computer_sign_in card (or chose to use a kept sign-in): into the window, never to Pi. */
-    answerComputerSignIn: (id, body) => api(`computer/asks/${id.split("/").map(encodeURIComponent).join("/")}`, body),
+    answerComputerSignIn: (approval, body) => api(`computer/asks/${cardPath(approval)}`, { ...body, step: approval.step }),
     /** Google's command and the PIN on Pi's Chrome Remote Desktop card (PP-263): to the machine through the server, never to Pi. */
-    answerCrdConnect: (id, body) => api(`crd/asks/${id.split("/").map(encodeURIComponent).join("/")}`, body),
+    answerCrdConnect: (approval, body) => api(`crd/asks/${cardPath(approval)}`, { ...body, step: approval.step }),
     /** What was typed on an extension's question (`host.ask`): to the extension that asked alone. */
-    answerAsk: (id, values) => api(`asks/${id.split("/").map(encodeURIComponent).join("/")}`, { values }),
-    /** A value typed into `secret_request`'s card: to Settings › Secrets. An approval id may hold a slash. */
-    answerSecretRequest: (id, value) =>
-        api(`secrets/requests/${id.split("/").map(encodeURIComponent).join("/")}`, { value }),
+    answerAsk: (approval, values) => api(`asks/${cardPath(approval)}`, { values, step: approval.step }),
+    /** A value typed into `secret_request`'s card: to Settings › Secrets. */
+    answerSecretRequest: (approval, value) => api(`secrets/requests/${cardPath(approval)}`, { value, step: approval.step }),
     approvePlan: () => api(`c/${current()}/plan`, { approve: true }),
     prompts: () => api(`c/${current()}/prompts`),
     trust: () => api(`c/${current()}/trust`),
@@ -1829,8 +1842,8 @@ export const actions = {
      * model it starts with, picked on the card (PP-498).
      */
     continuePiSession: (path, cwd, model) => api("pi-sessions/continue", { path, ...(cwd ? { cwd } : {}), ...(model ? { model } : {}) }),
-    /** `extra`: what a card sends with Approve (the machine_add card's ticked `tools`). */
-    approve: (id, allow, extra = {}) => api(`approvals/${encodeURIComponent(id)}`, { allow, ...extra }),
+    /** `extra`: what a card sends with Approve (the machine_add card's ticked `tools`). Names the card's step (PP-729). */
+    approve: (approval, allow, extra = {}) => api(`approvals/${encodeURIComponent(approval.id)}`, { allow, step: approval.step, ...extra }),
     /** `worktree`: the session works in a git worktree of its own, made from the folder. */
     createSession: (cwd, { worktree = false } = {}) =>
         api("sessions", { cwd, ...(worktree ? { worktree } : {}) }),

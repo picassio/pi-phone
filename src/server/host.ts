@@ -24,6 +24,7 @@ import type { ColdSubagents } from "./cold-subagent.ts";
 import type { SubagentRetirement } from "./subagent-retire.ts";
 import type { Schedules } from "./schedules.ts";
 import type { SessionControl } from "./session-control.ts";
+import type { SessionSource } from "./session-feed.ts";
 import type { DropInData } from "./extension-data.ts";
 import type { SessionSearch } from "./session-search.ts";
 import type { Para } from "./para.ts";
@@ -33,6 +34,7 @@ import type { CoreSecrets } from "./core-secrets.ts";
 import type { PolicyStore } from "./policy.ts";
 import type { Machines } from "./machines.ts";
 import type { MachineTools, ToolOffer } from "./machine-tools.ts";
+import type { Jobs } from "./jobs.ts";
 import type { SshKeys } from "./ssh-keys.ts";
 import type { PhoneApp, PhoneControl } from "./phone-control.ts";
 import type { ComputerApp, ComputerControl } from "./computer-control.ts";
@@ -49,7 +51,8 @@ import type { BrowserReport, PlacesReport } from "./extension-web.ts";
 import type { ExtensionInfo } from "./reload.ts";
 import type { McpServerForm } from "./mcp/admin.ts";
 import type { SystemPromptForm } from "./system-prompt.ts";
-import type { ApprovalTransition, PendingApprovalsApi } from "./pending-approvals.ts";
+import type { ApprovalTransition, PendingApprovalsApi, ResolvedApproval } from "./pending-approvals.ts";
+import { HttpError } from "./errors.ts";
 import type { TurnAnnotator } from "./turn-notes.ts";
 import type { InboxApi } from "./inbox.ts";
 
@@ -229,7 +232,36 @@ export interface ApprovalRequest {
     requestedBy?: string;
     /** Only this person, or the owner, may allow it (Pi resumes a schedule this person paused, PP-574); anyone who can steer may deny it. */
     allowedBy?: string;
+    /**
+     * The card's step (PP-729, Chord's flows kept by their owner): set by `Approvals` each time the card is asked, never
+     * by the asker. A tab's answer names it, so an answer to a card answered elsewhere, asked again, ended or stopped is
+     * refused with why. Counted on from the clock at start, so no step comes again after a restart.
+     */
+    step?: number;
+    /** Several people asked at once (PP-729, Chord's Questions service): who, and how their answers decide. */
+    audience?: ApprovalAudience;
+    /** The answers given so far on a card for several people: set by `Approvals`. */
+    votes?: ApprovalVote[];
 }
+
+/** How the answers of several people decide a card (PP-729). */
+export type ApprovalPolicy = "first" | "quorum" | "all";
+
+/**
+ * The people a card asks (their user ids), and how their answers decide it: `first`, the first answer; `quorum`, that
+ * many allows (more than half of them without `quorum`) allow it, and it is denied once they can no longer come; `all`,
+ * every one of them allows, and one deny denies it. Only they answer it. `quorum` and `all` take yes or no alone: no form.
+ */
+export type ApprovalAudience = { people: string[]; policy: ApprovalPolicy; quorum?: number };
+
+/** One person's answer on a card for several people. */
+export type ApprovalVote = { userId: string; by: string; allow: boolean; at: number };
+
+/** One person's answer to a card's step (`Approvals.settle`): `userId` counts it on a card for several people. */
+export type StepAnswer = { allow: boolean; by: string; userId?: string; values?: Record<string, string> };
+
+/** A card held while the work of its answer runs (`Approvals.hold`): nobody else answers it meanwhile. */
+export type StepHold = { readonly by: string; release(): void };
 
 /**
  * A library card (PP-468), the owner's alone to approve. `save`: the files as they will be (`files`, whole), and for an
@@ -349,19 +381,97 @@ export type AskAnswer =
     | { readonly answered: true; readonly by: string; readonly values: Readonly<Record<string, string>> }
     | { readonly answered: false; readonly by: string };
 
+/** How many ended cards `Approvals` keeps, to tell a late answer why its card is gone. */
+const ENDED_KEPT = 500;
+
+/** A card waiting: its request as it is now (votes come in), whose answer ends the call's wait, and who holds it. */
+type Waiting = { request: ApprovalRequest; resolve: (answer: ApprovalAnswer) => void; hold?: StepHold };
+
+/** How a card ended (PP-729): kept a while, so a late or second answer is told why it is refused. */
+export type EndedStep = { request: ApprovalRequest; outcome: ResolvedApproval["outcome"]; by?: string; at: number };
+
+/** Why an answer to a card that ended is refused, in the words a tab shows. */
+export function endedText(ended: EndedStep): string {
+    const why =
+        ended.outcome === "superseded"
+            ? "it was asked again: answer the card as it shows now."
+            : ended.outcome === "stopped"
+              ? `${ended.by ?? "someone"} stopped the session before anyone answered.`
+              : ended.outcome === "cancelled"
+                ? "its call ended before anyone answered."
+                : ended.by === "pi"
+                  ? "Pi took it back."
+                  : ended.by === "timeout" || ended.by?.includes("timed out") === true
+                    ? "it timed out before anyone answered."
+                    : `${ended.by ?? "someone"} answered it already (${ended.outcome === "allowed" ? "yes" : "no"}).`;
+
+    return `This card is no longer waiting: ${why}`;
+}
+
+/** Whether a card for several people is decided by these votes: true allowed, false denied, undefined not yet. */
+function decision(audience: ApprovalAudience, votes: readonly ApprovalVote[]): boolean | undefined {
+    const allows = votes.filter((vote) => vote.allow).length;
+    const denies = votes.length - allows;
+    const asked = audience.people.length;
+
+    if (audience.policy === "first") {
+        return votes[0]?.allow;
+    }
+
+    if (audience.policy === "all") {
+        return denies > 0 ? false : allows === asked ? true : undefined;
+    }
+
+    const needed = audience.quorum ?? Math.floor(asked / 2) + 1;
+
+    return allows >= needed ? true : asked - denies < needed ? false : undefined;
+}
+
+/** A card's audience as given, checked: an asker's mistake fails the request, before any card shows. */
+function checkAudience(request: ApprovalRequest): void {
+    const audience = request.audience;
+
+    if (audience === undefined) {
+        return;
+    }
+
+    const { people, policy, quorum } = audience;
+
+    if (!Array.isArray(people) || people.length === 0 || people.some((each) => typeof each !== "string" || each === "") || new Set(people).size !== people.length) {
+        throw new Error("An approval's audience names one or more people, each once, by their user ids.");
+    }
+
+    if (policy !== "first" && policy !== "quorum" && policy !== "all") {
+        throw new Error("An approval's audience policy is first, quorum or all.");
+    }
+
+    if (quorum !== undefined && (policy !== "quorum" || !Number.isInteger(quorum) || quorum < 1 || quorum > people.length)) {
+        throw new Error(`An approval's quorum goes with the quorum policy, a whole number from 1 to ${people.length}.`);
+    }
+
+    if (policy !== "first" && request.form !== undefined) {
+        throw new Error(`An approval for several people with the ${policy} policy takes yes or no alone: no form.`);
+    }
+}
+
 /**
  * Tool calls waiting for a human. In memory on purpose: the guard hook runs before a call's intent is stored, so after
  * a restart the hook runs again and asks again, unless its memo already holds the answer.
+ *
+ * Each card is a flow with numbered steps (PP-729, Chord's §20): asking it again makes a new step, and a tab's answer
+ * names the step it saw (`waiting`, `hold`, `settle`), so a late or second answer is refused with why (`endedText`),
+ * never taken as an answer to whatever waits now. `answer` is the asker's own: it ends whatever step waits.
  */
 export class Approvals {
-    readonly #pending = new Map<
-        string,
-        { request: ApprovalRequest; resolve: (answer: ApprovalAnswer) => void }
-    >();
+    readonly #pending = new Map<string, Waiting>();
+    readonly #ended = new Map<string, EndedStep>();
+    /** Conversations a person stops now, by who: their cards end as stopped, not as a call that ended. */
+    readonly #stopping = new Map<ConversationId, { by: string; count: number }>();
     readonly #listeners = new Set<(conversationId: ConversationId) => void>();
     readonly #observers = new Set<(change: ApprovalTransition) => void>();
     readonly #gates = new Set<(request: ApprovalRequest) => string | undefined>();
     readonly #requesterOf: (conversationId: ConversationId) => string | undefined;
+    #step = Date.now();
 
     /** `requesterOf`: who Pi works for in a conversation right now. */
     constructor(requesterOf: (conversationId: ConversationId) => string | undefined) {
@@ -369,11 +479,23 @@ export class Approvals {
     }
 
     request(asked: ApprovalRequest, context: Context): Promise<ApprovalAnswer> {
-        // Who asked is fixed now: someone writing to Pi while the call waits does not become its requester.
-        const { requestedBy: _ignored, ...rest } = asked;
+        // Who asked is fixed now: someone writing to Pi while the call waits does not become its requester. The step and
+        // the votes are this card's own.
+        const { requestedBy: _ignored, step: _step, votes: _votes, ...rest } = asked;
         const requestedBy = this.#requesterOf(asked.conversationId);
-        const request: ApprovalRequest =
-            requestedBy === undefined ? rest : { ...rest, requestedBy };
+
+        try {
+            checkAudience(rest);
+        } catch (error) {
+            return Promise.reject(error);
+        }
+
+        const request: ApprovalRequest = {
+            ...rest,
+            ...(requestedBy === undefined ? {} : { requestedBy }),
+            step: ++this.#step,
+            ...(rest.audience === undefined ? {} : { votes: [] }),
+        };
 
         // A gate may refuse it before any card shows (a codemode script past its approvals, PP-648).
         for (const gate of this.#gates) {
@@ -388,25 +510,35 @@ export class Approvals {
 
         if (existing !== undefined) {
             existing.resolve({ allow: false, by: "superseded" });
+            this.#end(existing.request, "superseded");
             this.#changed({ event: "resolved", request: existing.request, outcome: "superseded" });
         }
 
-        const answered = new Promise<ApprovalAnswer>((resolve) => {
-            this.#pending.set(request.id, { request, resolve });
+        let resolve!: (answer: ApprovalAnswer) => void;
+        const answered = new Promise<ApprovalAnswer>((done) => {
+            resolve = done;
         });
+        const entry: Waiting = { request, resolve };
 
+        this.#pending.set(request.id, entry);
+        this.#ended.delete(request.id);
         this.#emit(request.conversationId);
         this.#changed({ event: "created", request });
 
         return awaitWithContext(answered, context).finally(() => {
-            if (this.#pending.get(request.id)?.request === request) {
+            if (this.#pending.get(request.id) === entry) {
+                const stop = this.#stopping.get(request.conversationId);
+                const outcome = stop === undefined ? "cancelled" : "stopped";
+
                 this.#pending.delete(request.id);
+                this.#end(entry.request, outcome, stop?.by);
                 this.#emit(request.conversationId);
-                this.#changed({ event: "resolved", request, outcome: "cancelled" });
+                this.#changed({ event: "resolved", request: entry.request, outcome });
             }
         });
     }
 
+    /** The asker's own answer (a timeout, Pi taking it back, a site's done): it ends whatever step waits. */
     answer(id: string, answer: ApprovalAnswer): boolean {
         const pending = this.#pending.get(id);
 
@@ -414,12 +546,179 @@ export class Approvals {
             return false;
         }
 
-        this.#pending.delete(id);
-        pending.resolve(answer);
-        this.#emit(pending.request.conversationId);
-        this.#changed({ event: "resolved", request: pending.request, outcome: answer.allow ? "allowed" : "denied" });
+        this.#decide(pending, answer);
 
         return true;
+    }
+
+    /**
+     * The card `id` waiting at `step` (any step without one), or undefined when no card of that id is known. A step
+     * that is gone (answered elsewhere, asked again, timed out, its call ended or its session stopped) is a 409 that says
+     * why.
+     */
+    waiting(id: string, step?: number, may: (request: ApprovalRequest) => boolean = () => true): ApprovalRequest | undefined {
+        const entry = this.#pending.get(id);
+
+        if (entry !== undefined) {
+            // Someone who may not see the card hears nothing of it.
+            if (!may(entry.request)) {
+                return undefined;
+            }
+
+            if (step !== undefined && entry.request.step !== step) {
+                throw new HttpError(409, "This card was asked again since you saw it: answer it as it shows now.");
+            }
+
+            return entry.request;
+        }
+
+        const ended = this.#ended.get(id);
+
+        // Nor of how it ended.
+        if (ended === undefined || !may(ended.request)) {
+            return undefined;
+        }
+
+        throw new HttpError(409, endedText(ended));
+    }
+
+    /** How the newest card that `match` picks ended, of those still kept. */
+    endedWhere(match: (request: ApprovalRequest) => boolean): EndedStep | undefined {
+        return [...this.#ended.values()].findLast((ended) => match(ended.request));
+    }
+
+    /**
+     * Hold the card at `step` for `by` while the work of their answer runs (a secret saved, a sign-in typed into a page):
+     * a second answer meanwhile is refused, so that work runs once. `release` lets it be answered again (the work
+     * failed); `settle` with the hold ends it. A 409 says why when it is gone or held; a 404 when no such card is known.
+     */
+    hold(id: string, step: number | undefined, by: string): StepHold {
+        if (this.waiting(id, step) === undefined) {
+            throw new HttpError(404, "That card is no longer waiting.");
+        }
+
+        const entry = this.#pending.get(id)!;
+
+        if (entry.hold !== undefined) {
+            throw new HttpError(409, `${entry.hold.by} is answering this card now.`);
+        }
+
+        const hold: StepHold = Object.freeze({
+            by,
+            release: () => {
+                if (entry.hold === hold) {
+                    delete entry.hold;
+                }
+            },
+        });
+
+        entry.hold = hold;
+
+        return hold;
+    }
+
+    /**
+     * A person's answer to the card at `step`: decided (true), counted on a card for several people that waits for
+     * more (false), or undefined when no such card is known. Refused with why (`waiting`) when the step is gone, while
+     * someone else holds it, and on a card for several people when they are not asked or answered already.
+     */
+    settle(id: string, step: number | undefined, answer: StepAnswer, hold?: StepHold): boolean | undefined {
+        const request = this.waiting(id, step);
+
+        if (request === undefined) {
+            return undefined;
+        }
+
+        const entry = this.#pending.get(id)!;
+
+        if (entry.hold !== undefined && entry.hold !== hold) {
+            throw new HttpError(409, `${entry.hold.by} is answering this card now.`);
+        }
+
+        const audience = request.audience;
+
+        if (audience === undefined) {
+            this.#decide(entry, { allow: answer.allow, by: answer.by, ...(answer.values === undefined ? {} : { values: answer.values }) });
+
+            return true;
+        }
+
+        if (answer.userId === undefined || !audience.people.includes(answer.userId)) {
+            throw new HttpError(403, "This card asks other people: you are not one of them.");
+        }
+
+        const given = request.votes?.find((vote) => vote.userId === answer.userId);
+
+        if (given !== undefined) {
+            throw new HttpError(409, `You answered this card already (${given.allow ? "yes" : "no"}).`);
+        }
+
+        const votes = [...(request.votes ?? []), { userId: answer.userId, by: answer.by, allow: answer.allow, at: Date.now() }];
+        const decided = decision(audience, votes);
+
+        if (decided === undefined) {
+            // The same step, with one more answer: every tab shows who answered.
+            entry.request = { ...request, votes };
+            entry.hold?.release();
+            this.#emit(request.conversationId);
+
+            return false;
+        }
+
+        entry.request = { ...request, votes };
+        this.#decide(entry, {
+            allow: decided,
+            by: votes.filter((vote) => vote.allow === decided).map((vote) => vote.by).join(", "),
+            ...(audience.policy === "first" && answer.values !== undefined ? { values: answer.values } : {}),
+        });
+
+        return true;
+    }
+
+    /**
+     * `by` stops conversation `id` now: its cards that end until the function this answers is called ended because they
+     * stopped it, which a late answer is told.
+     */
+    stopping(id: ConversationId, by: string): () => void {
+        const now = this.#stopping.get(id);
+
+        this.#stopping.set(id, { by, count: (now?.count ?? 0) + 1 });
+
+        let done = false;
+
+        return () => {
+            if (done) {
+                return;
+            }
+
+            done = true;
+            const left = this.#stopping.get(id);
+
+            if (left !== undefined && left.count > 1) {
+                this.#stopping.set(id, { by: left.by, count: left.count - 1 });
+            } else {
+                this.#stopping.delete(id);
+            }
+        };
+    }
+
+    #decide(entry: Waiting, answer: ApprovalAnswer): void {
+        const { request } = entry;
+
+        this.#pending.delete(request.id);
+        entry.resolve(answer);
+        this.#end(request, answer.allow ? "allowed" : "denied", answer.by);
+        this.#emit(request.conversationId);
+        this.#changed({ event: "resolved", request, outcome: answer.allow ? "allowed" : "denied" });
+    }
+
+    #end(request: ApprovalRequest, outcome: EndedStep["outcome"], by?: string): void {
+        this.#ended.delete(request.id);
+        this.#ended.set(request.id, { request, outcome, ...(by === undefined ? {} : { by }), at: Date.now() });
+
+        if (this.#ended.size > ENDED_KEPT) {
+            this.#ended.delete(this.#ended.keys().next().value!);
+        }
     }
 
     forConversation(conversationId: ConversationId): ApprovalRequest[] {
@@ -542,9 +841,9 @@ export type LeftProcessView = {
 /** What sessions' commands left running, for Pi's `background_processes` (PP-704), as the person Pi works for may see it. */
 export interface ProcessesHost {
     /** Looked at now: what this session left running, or (`all`) every session the person may see; and the places that could not be looked at. */
-    list(source: ConversationId, all: boolean): Promise<{ processes: LeftProcessView[]; problems: string[] }>;
+    list(source: SessionSource, all: boolean): Promise<{ processes: LeftProcessView[]; problems: string[] }>;
     /** The tree `key`, when the person may steer its session; an error says why not. */
-    find(source: ConversationId, key: string): LeftProcessView;
+    find(source: SessionSource, key: string): LeftProcessView;
     /** Stop it: SIGTERM, then SIGKILL to what is still there. */
     stop(key: string): Promise<{ stopped: boolean; left: number }>;
 }
@@ -559,6 +858,15 @@ export interface PocketHost {
     readonly approvals: Approvals;
     /** What sessions' commands left running (PP-704). */
     readonly processes: ProcessesHost;
+    /**
+     * Git worktrees at a place (PP-723, `place-worktrees.ts`; the Grid's sectors): `make` one of the repository at `place`
+     * on `branch`, in `.worktrees/<name>` (found again when made before), and `close` one (its folder goes, its branch
+     * stays; refused while it has uncommitted changes). The owner's alone, for whom `source` means.
+     */
+    readonly worktrees: {
+        make(source: SessionSource, place: string, request: { branch: string; name: string }): Promise<{ folder: string; branch: string; base: string; root: string }>;
+        close(source: SessionSource, folder: string): Promise<{ branch: string; root: string }>;
+    };
     /**
      * A drop-in's own data, kept for each person (PP-706, `extension-data.ts`): the loader gives each drop-in its own as
      * `host.data`; built-in modules keep theirs in the app's documents.
@@ -928,6 +1236,8 @@ export interface PocketHost {
     readonly sshKeys: SshKeys;
     /** The tools pi-phone installs on machines (`machine-tools.ts`): `machine_add` installs those its card kept ticked. */
     readonly machineTools: MachineTools;
+    /** Background work in one job shape (`jobs.ts`, PP-731): its records, output tails and interruptions. */
+    readonly jobs: Jobs;
     /** Pi controls phones (`phone-control.ts`, PP-141): control sessions, the Never list, the phone's service. */
     readonly phone: PhoneControl;
     /** Pi controls computers (`computer-control.ts`, PP-178): sessions on machines through ocu, the Never list, the panel. */
@@ -1007,6 +1317,12 @@ export interface PocketHost {
         | "compact"
         | "removalPlan"
         | "remove"
+        | "freeze"
+        | "frozen"
+        | "queued"
+        | "used"
+        | "limitOf"
+        | "isHeld"
     >;
     /** Old sessions searched and read, as the person a session works for (`session-search.ts`, PP-588). */
     readonly sessionSearch: Pick<SessionSearch, "search" | "entries" | "sketch" | "facts">;

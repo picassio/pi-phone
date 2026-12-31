@@ -218,7 +218,7 @@ test("what is no grid, no card, too far, or no session of theirs is refused, say
     const one = await session();
 
     assert.match(await use("grid_place", { place: "PP", cards: [{ card: `s${one}`, x: 0, y: 0 }] }), /loose .* or project:<KEY>/);
-    assert.match(await use("grid_place", { place: "loose", cards: [{ card: `x${one}`, x: 0, y: 0 }] }), /s<session>, a<subagent>, c<session's cell> or n<note>/);
+    assert.match(await use("grid_place", { place: "loose", cards: [{ card: `x${one}`, x: 0, y: 0 }] }), /s<session>, a<subagent>, c<session's cell>, g<cell> or n<note>/);
     assert.match(await use("grid_place", { place: "loose", cards: [{ card: `s${one}`, x: 5e6, y: 0 }] }), /within a million/);
     assert.match(await use("grid_place", { place: "loose", cards: [{ card: "s999999", x: 0, y: 0 }] }), /no session or subagent s999999/);
     assert.match(await use("grid_place", { place: "loose" }), /Give cards to put, or remove/);

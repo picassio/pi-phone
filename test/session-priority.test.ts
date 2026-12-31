@@ -77,6 +77,8 @@ test("a session that waits carries its oldest call, and how many wait", async ()
         tool: "bash",
         subject: "npm publish",
         reason: "Publishes to a package registry",
+        // The step its row's Allow names (PP-729).
+        step: app.approvals.waiting(first)?.step,
         at: 1_000,
         count: 2,
     });

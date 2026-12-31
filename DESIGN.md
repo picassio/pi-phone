@@ -1041,6 +1041,28 @@ so Pi changes them through the settings tools; "the last session" is the one the
   `bash` commands that name the wiki folder (on the phone; a session on a machine works on that machine's files), naming
   the wiki tool to use. It keeps Pi honest rather than being a security boundary; nothing watches the folder, as only
   the tools, the Wiki page, and capture change it.
+- **Cards as flows with numbered steps** (PP-729, Chord's design.md §20 "Flows kept by their owner" and "Questions
+  service"): `Approvals.request` gives each card a `step` each time it is asked (a counter that starts at the clock, so
+  no step comes again after a restart; asking the same id again is a new step). Every answer from a tab names the step it
+  saw: the answer routes (`/api/approvals`, `/asks`, `/secrets/requests`, `/browser/asks`, `/computer/asks`,
+  `/crd/asks`) refuse an answer without one (400), and the notification's Approve and the floating board send it too.
+  `Approvals.waiting(id, step)` answers the card, or a 409 that says why its step is gone: asked again since, answered
+  ("Tuan answered it already (yes)"), timed out, Pi took it back, its call ended, or "Tuan stopped the session before
+  anyone answered" (`Commands.abort`/`stopFor` mark the conversation `stopping` while the run aborts; its cards end
+  with outcome `stopped`, which `host.pendingApprovals` reports too). The last 500 ended cards are kept for these
+  words; someone who may not see the card hears nothing. An answer whose work runs before it is given (a secret kept, a
+  sign-in typed into a page or a window, Chrome Remote Desktop connected) `hold`s the step first, so a second tab's
+  answer meanwhile is refused ("Tuan is answering this card now") and the work runs once; a failure releases it.
+  `answer(id, …)` without a step stays the asker's own (a timeout, `interview_withdraw`, a site's done). A tab re-reads
+  the cards after a reconnect from the full view (`view.approvals` with their steps); the Interview sheet reads its
+  interview again when its card leaves the view. A Stop also ends the interview its run waited on: an observer marks it
+  `cancelled` with who stopped it and why (`reason`), and `answerInterview` refuses an answer meanwhile (it would reach
+  nobody: the call is gone). **Cards for several people** (`ApprovalRequest.audience`: user ids and `first`, `quorum`
+  (more than half without `quorum`) or `all`): only they answer it, each once (`votes`, shown on the card); the step stays
+  while answers come; `quorum` is denied as soon as it can no longer be reached, `all` on its first no. `quorum` and
+  `all` take yes or no alone (no form); the decision's `by` names the people whose answers decided it. Such a card is
+  never "simple" for the notification's Approve. It is the built-in modules' (`host.approvals.request`): no tool asks
+  several people yet, as a tool's parameter is prompt text (prompt-eval first). Tests: `test/approval-steps.test.ts`.
 - **Decision cards** (PP-284; owner's mockup, 2026-10-31): an interview card is an approval request with
   `form.type: "interview"`, so the phone already hears of it and the progress board counts it as waiting. The session
   pins its open cards in `DecisionBar` (web/transcript.js, sticky at the top of the scroller); `sessions()` gives a
@@ -1623,6 +1645,45 @@ so Pi changes them through the settings tools; "the last session" is the one the
     Undo, faces, collapsed, lines, fold, menu and Undo, find, tidy, pan, pinch, held drag kept, tap opens, mouse and
     wheel, far glance, motion on the clock and still with reduced motion, a message's dot, See on the grid, nothing
     spills, 60 cards' frame times, only reported on CI, and their work counted).
+  - **Sectors, cells, guardrails, Freeze and Kill** (PP-723, under PP-703; Kurowire rows 64, 65, 70, 83, 84, 87). All of
+    it is the drop-in's data per person (`host.data` `sectors`, `cells`, `settings[grid].guard`/`.frozen`) and general
+    host API, no `POCKET_API` change:
+    - A **sector** (`k<n>`: grid, name, `worktree` or `core`, folder, root, branch, members) is a worktree made as a task
+      run's (`place-worktrees.ts` `placeWorktree`, which `project-runs.ts` now uses too: `.worktrees/sector-<name>`,
+      branch `sector/<name>`, through `host.worktrees.make`, the owner's) or the project's folder. A session moved in
+      gets its folder (`host.sessions.update` `folder`, `commands.configure` cwd: from its next step); `POST start` with
+      `sector` starts one there. Closing (`host.worktrees.close`) runs `git worktree remove` without force, so uncommitted
+      changes refuse it, named; the branch stays (Kurowire keeps `refs/kurowire/closed/…`; a branch is pi-phone's
+      ref, as task runs keep theirs), and its sessions go back to the root. The page draws each sector as a frame
+      around its sessions' cards (`model.js` `sectorFrames`, worked out with the model: a pan does no work for it), its
+      label at a fixed size on screen (`--grid-label`) above the frame.
+    - A **cell** (`g<n>` card: goal of 400 characters at most, lead, members) draws its sessions as rows
+      (`GroupCard`); their own cards are not drawn and their lines go to it (`linesOf` `alias`). Tell everyone is
+      `host.sessions.send` to each, its request id `<key>:<session>`, so a retry sends nothing twice.
+    - **Guardrails** are enforced by the drop-in's own `beforeTool` hook (Pi Durable's `hook(ToolTask)`): only
+      `session_start`, `session_fork`, `task_run`, `subagent` spawn, `task_merge` and `session_send` are looked at, so
+      every other call returns at once. Refused: a start while the grid is frozen, inside a cell, with `spawn` off, or
+      with `most` sessions on it (subagents do not count); `task_merge` with `merge` off; a send or start past `sends`
+      an hour (counted by `SessionControl.used`, as `sessionSendLimit` is). `push` is said only, in the
+      `grid-guardrails` turn note, which tells a session on a grid its sector, cell, guardrails and freeze once each
+      time they change. A git merge or push in a command is not looked at: the sheet's table says so.
+    - **Freeze** (`session-freeze.ts`, `<data>/session-freeze.json`): a frozen session (or its subagents) starts no new
+      run; the person's own words still go. Held, durably, with the request id they came with: a `session_send` to or
+      from one (a negative number, which `session_unsend` takes back), and any `commands.submit` with `via` (a task
+      run's report, a line's word, review findings). A line delivers none to it (`session-routes.ts`); a schedule that
+      comes due sleeps `FROZEN_RETRY_MS` and looks again; `session_start` from one is refused. Unfreezing sends what
+      waited, in order, and pumps the lines. Messages already queued in a running session's inbox go with its run (Pi
+      Durable places follow-ups at the run's end; holding those would need the durable queue itself).
+    - **Kill** names before (`GET kill`): each run and its subagents, each task run that ends without its answer and
+      who is told, each message on a line withdrawn or left without its answer, each queue (`commands.queuedTexts`),
+      held messages, and what the sessions' commands left running (`host.processes.list` for a person). Then it
+      freezes the grid first (nobody is told or set to work again), stops each run without holding its queue, withdraws
+      the lines' messages, and with the switch stops the processes. Pi's `grid_settings` kill asks on a card naming the
+      same, and leaves its own run out.
+    - Tools (deferred): `grid_sector`, `grid_cell`, `grid_settings`. Tests: `test/grid-sectors.test.ts` (worktree and
+      its runs, branch kept, dirty refused, cell told once, guardrails refused with why, Freeze and Undo, Kill named and
+      done), `test/grid-sectors-ui.test.ts` (Chrome: frames and a cell's rows, a pan over them does no box, face, card
+      or model work, Freeze chip and Undo, the kill switch, Tell everyone, the guardrails' table, nothing spills).
 - **Lines that carry messages** (PP-702, `session-routes.ts`; the owner's form ACAGNWAQ, 2026-12-29: a line drawn on the
   Grid lets two sessions message each other, the answer coming back along it). The owner removed pi-pocket's linked
   sessions and Agent Teams on 2026-10-17 (section 3); their reports came back by themselves from every started session,
@@ -1738,6 +1799,25 @@ so Pi changes them through the settings tools; "the last session" is the one the
   a session with only that is on the board, with no prompt), the session list (`processes: { count, ports }`, the top
   bar's chip) and `host.sessions.list` (the Grid's card chip). Tests: `test/background.test.ts` (parsers, trees, ports,
   and a real server left running, found with its port and output, stopped), `test/running-board.test.ts`.
+- **Jobs** (PP-731, `jobs.ts`, after Chord's jobs, its design §15): one shape for background work that outlives the call
+  that starts it. Intent: `Jobs.start` writes the record (`running`, kind, label, arguments as JSON, conversation, key)
+  to `<data>/jobs/<id>.json` before the work begins. Run: output into a tail (`OutputBuffer` of `chord/output`, the last
+  200 lines, 8 KB at most, dropped bytes and lines counted), a status in a few words; each change marks Chord's
+  `Progress` (the first commit at once, then one each 250 ms at most and by size at 100 KiB/s, changes in between
+  folded), and each commit writes the record and sends `job` to the owner's tabs once (made JSON once). Finish:
+  `finish`/`fail` (or `run`, which does either and throws on), once; ended records beyond 20 a kind go. A record found
+  `running` at start was cut off (a crash): recorded `interrupted` at its last write, its output kept; a clean stop
+  (`Jobs.close` in `PocketApp.close`, the sites' `stop({ restarting })`) records what runs the same way. Chosen as a
+  file per job (not one file, not the database): a running job's commit writes only its own few KB. Work Pi Durable
+  carries on across a restart (a CI watch) starts a job of its own again by its key, whose first line names the
+  cut-off one. On it: machine-tool installs and removals (`machine-tools.install`/`.remove`: the scripts' output; one cut
+  off is told once by `machine_tools status` for its machine), Stop of what was left running (`background.stop`: the
+  tree's output, each signal), site learning runs (`sites.learn`, key the site: a line per move; one cut off is told once
+  by the next `site_learn` read of that site, with its moves), video making (`video.make`: the provider's job and
+  states; one cut off is told once after the session's next `video_generate`), CI watches (`ci.watch`, key run and task:
+  a line per status, the report). Counted (`work.ts`): `job.start`, `job.mark`, `job.commit`, `job.end`, `send:job`;
+  tests assert counts, not times. No page shows `job` yet. Tests: `test/jobs.test.ts`,
+  `test/machine-tools-jobs.test.ts`, and the moved jobs' own (`background`, `sites`, `videos`, `ci-watch`).
 - **Diagrams** (`web/rich.js`, pele 1.6.0 pinned): a ```mermaid block in any Markdown (replies, wiki pages, later
   interview questions) is a rich block of kind `mermaid` (`richKind` in `ui.js`), shown as **Diagram** with its code a
   tab away. pele is one 0.7 MB module, served as `/vendor/pele.mjs` and imported the first time a diagram shows.
@@ -5191,6 +5271,25 @@ so Pi changes them through the settings tools; "the last session" is the one the
   `src/server/list-hash.ts`), and `#sendSessions` sends `null` for it when it is the same (`sessionsHeld`). Who is in
   each session (`people`) is in the list only while two people or more are connected: alone, opening a session no
   longer changes it.
+  **Work counters in every feed** (PP-727, after Chord's cost guards, its design §30; PP-715 began them for the Grid):
+  one module, `web/work.js` (`countWork`, `workCounts`, `resetWork`; `window.piWork()` in a page), which the server
+  imports through `src/server/work.ts` (it names what the server counts). Always on, never shown. Server: the session
+  list (`list.beat`, `list.read`, `list.rows`, `encode:sessions`, `send:sessions`, `list.same`), peeks (`peek.compute`,
+  `encode:peek` once a beat for every tab that shows the tile, `send:peek`), Running now (`running.read` each answer,
+  `running.sessions`, `running.tasks`, `running.schedules`: every visible session's schedules read each board), a
+  history read in pages (`history.page`, `history.entries`), the Markdown export (`export.build`, `export.entries`,
+  `export.chars`) and a whole answer compressed on the loop (`compress.sync`, `compress.bytes`), the search index
+  (`index.read`, `index.entries`, `index.write`, `index.rows`, `index.targets` for each read of every conversation,
+  `index.search`). Page: the list (`list.apply`, `list.draw` for each list shown, `list.row`), peeks (`peek.apply`,
+  `peek.tile`), Running now (`running.load`, `running.draw`, `running.row`). Tests assert the counts of a typical change
+  (`test/work.test.ts`, `test/work-ui.test.ts`): one session renamed draws its row once in each list and is made JSON
+  once a beat for three tabs; one session's message draws its tile, not the other tiles; an answer of Running now that
+  changed nothing draws no row, and a session that starts draws its own. Running now keeps what did not change of each
+  answer (`keptBoard`, `keptEach` from `store.js`), its rows are `memo` components, and its times tick in components of
+  their own (`Elapsed`, the timeline), so neither an answer every 2 s nor the second draws the sheet. Counts gate the
+  build, on CI too; times are only reported (PP-721). Seen, left for PP-728: each beat works out every row of the list,
+  the list draws once a second while a session works (only the working rows with it), and each board of Running now
+  reads every session's schedules.
 - **Self-hosting**: the agent works on a clone of this repo in `home/projects`, pushes, CI publishes a release, and
   the app updates from it (section 5).
 - **Projects** (extension `extensions/projects.ts`, off by default; the store is `projects.ts`): project boards whose

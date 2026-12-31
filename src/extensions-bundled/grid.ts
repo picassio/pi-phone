@@ -26,7 +26,7 @@
  * session's schedules on its card.
  */
 import { arr, bool, num, obj, opt, str } from "@earendil-works/pi-schema";
-import { defineExtension, defineTool } from "@earendil-works/pi-durable";
+import { defineExtension, defineTool, hook, ToolTask } from "@earendil-works/pi-durable";
 import { besideOf, familyToBring, joinOps, layoutOf, linedUp, overlapsOf, SHAPES, spotFree, spotsBy, tidiedBy, type Box } from "./grid/arrange.js";
 import {
     applyOps,
@@ -74,8 +74,27 @@ type Host = {
         send(source: Source, id: number, message: string, now: boolean, key: string): Promise<number>;
         stop(source: Source, id: number): Promise<void>;
         fork(source: Source, id: number, message: number | undefined, title?: string): Promise<{ id: number }>;
-        update(source: Source, id: number, patch: { archived?: boolean }): Promise<{ repeating: number }>;
+        update(source: Source, id: number, patch: { archived?: boolean; folder?: string }): Promise<{ repeating: number }>;
+        freeze(source: Source, ids: readonly number[], frozen: boolean): Promise<{ changed: number[]; released: number }>;
+        frozen(source: Source): { ids: number[]; held: { id: number; from?: number; to: number; text: string; at: number }[] };
+        queued(source: Source, ids: readonly number[]): Promise<Record<string, { count: number; texts: string[] }>>;
+        used(root: number): number;
     };
+    worktrees: {
+        make(source: Source, place: string, request: { branch: string; name: string }): Promise<{ folder: string; branch: string; base: string; root: string }>;
+        close(source: Source, folder: string): Promise<{ branch: string; root: string }>;
+    };
+    processes: {
+        list(source: Source, all: boolean): Promise<{ processes: { key: string; session: number; title: string; command: string; ports: number[]; machine?: string }[]; problems: string[] }>;
+        stop(key: string): Promise<{ stopped: boolean; left: number }>;
+    };
+    approvals: {
+        request(
+            request: { id: string; conversationId: unknown; taskId: unknown; callId: string; tool: string; subject: string; reason: string; createdAt: number },
+            context: unknown,
+        ): Promise<{ allow: boolean; by: string }>;
+    };
+    rootOf(conversationId: number): number;
     schedules: { list(conversationId: number): Promise<{ id: string; text: string; next: number; every?: unknown; paused?: unknown }[]> };
     documents: { call(person: string, scope: string, method: string, args: unknown[]): Promise<unknown> };
     annotateTurns(name: string, annotate: (turn: { conversationId: number; by: string }) => string | undefined | Promise<string | undefined>): () => void;
@@ -126,7 +145,36 @@ type Hidden = Record<string, string[]>;
  * step back (on unless `dim` is false).
  */
 const SETTINGS = "settings";
-type GridSettings = Record<string, { join?: boolean; dim?: boolean; main?: string }>;
+/**
+ * A grid's guardrails (PP-723, Kurowire's): whether its sessions start sessions or subagents (`spawn`), at most how many
+ * sessions it has before they start no more (`most`), whether they merge (`merge`, task_merge), whether they push (`push`:
+ * said in their prompt only), and at most how many messages and starts each sends an hour (`sends`, counted as
+ * `sessionSendLimit` counts them). Unset: allowed, no limit.
+ */
+type Guard = { spawn?: boolean; most?: number | null; merge?: boolean; push?: boolean; sends?: number | null };
+/** PP-723: `guard`, its guardrails; `frozen`, when the person froze it and which sessions (no new run starts in them). */
+type GridSettings = Record<string, { join?: boolean; dim?: boolean; main?: string; guard?: Guard; frozen?: { at: number; by: string; ids: number[] } }>;
+
+/**
+ * A person's sectors (PP-723, Kurowire's): parts of a grid whose sessions work in one folder, a git worktree of the
+ * project on `sector/<name>` (`worktree`), or the project's own folder (`core`). By id (`k<n>`); a session is in one at most.
+ */
+const SECTORS = "sectors";
+type Sector = { place: string; name: string; kind: "worktree" | "core"; folder: string; root: string; branch?: string; base?: string; members: number[]; at: number };
+type Sectors = { seq: number; items: Record<string, Sector> };
+/**
+ * A person's cells (PP-723, Kurowire's): sessions given one goal, as one card (`g<n>`), a row each, led by one; nobody in a
+ * cell starts sessions or subagents. A session is in one at most.
+ */
+const CELLS = "cells";
+type Group = { place: string; goal: string; lead: number; members: number[]; at: number };
+type Groups = { seq: number; items: Record<string, Group> };
+/** A sector's name: it names its branch (`sector/<name>`) and its folder (`.worktrees/sector-<name>`). */
+const SECTOR_NAME = /^[a-z0-9][a-z0-9-]{0,29}$/;
+/** The longest goal a cell has (Kurowire's). */
+const GOAL_MOST = 400;
+/** The tools that start a session or a subagent, which guardrails, a cell and a freeze refuse. */
+const STARTS = new Set(["session_start", "session_fork", "task_run"]);
 
 /** What Pi changed on a person's grids (PP-705), with what undoes it: the newest `KEEP_PI_CHANGES`, for Undo and `grid_undo`. */
 const PI_CHANGES = "pi-changes";
@@ -149,6 +197,8 @@ export default function createGrid(host: Host, web: Web) {
     const activityOf = (person: string): Activity[] => (host.data.get(person, ACTIVITY) as Activity[] | undefined) ?? [];
     const hiddenOf = (person: string): Hidden => (host.data.get(person, HIDDEN) as Hidden | undefined) ?? {};
     const settingsOf = (person: string): GridSettings => (host.data.get(person, SETTINGS) as GridSettings | undefined) ?? {};
+    const sectorsOf = (person: string): Sectors => (host.data.get(person, SECTORS) as Sectors | undefined) ?? { seq: 0, items: {} };
+    const groupsOf = (person: string): Groups => (host.data.get(person, CELLS) as Groups | undefined) ?? { seq: 0, items: {} };
     /** Whether sessions made from a card on the grid join it by themselves (PP-718): on, unless the person turned it off. */
     const joinsOn = (person: string, place: string) => settingsOf(person)[place]?.join !== false;
     /** The card the person made the grid's main one (PP-719), if any. */
@@ -166,11 +216,12 @@ export default function createGrid(host: Host, web: Web) {
         const entries = host.sessions.list({ person }, {});
         const ids = new Set(entries.map((entry) => entry.id));
         const notes = notesOf(person).items;
-        const known = (id: string) => (id.startsWith("n") ? notes[id] !== undefined : ids.has(Number(id.slice(1))));
+        const groups = groupsOf(person).items;
+        const known = (id: string) => (id.startsWith("n") ? notes[id] !== undefined : id.startsWith("g") ? groups[id] !== undefined : ids.has(Number(id.slice(1))));
         const unknown = checked.flatMap((op) => (op.put ?? []).map((put) => put.id)).find((id) => !known(id));
 
         if (unknown !== undefined) {
-            throw new Error(unknown.startsWith("n") ? `There is no note ${unknown}.` : `There is no session or subagent ${unknown} that you may see.`);
+            throw new Error(unknown.startsWith("n") ? `There is no note ${unknown}.` : unknown.startsWith("g") ? `There is no cell ${unknown}.` : `There is no session or subagent ${unknown} that you may see.`);
         }
 
         // What is gone (removed sessions, deleted notes) leaves as anything changes.
@@ -299,6 +350,8 @@ export default function createGrid(host: Host, web: Web) {
             notes: await notesView(person),
             hidden: hiddenOf(person),
             settings: settingsOf(person),
+            sectors: sectorsOf(person).items,
+            cells: groupsOf(person).items,
         };
     }, { access: "view" });
     web.route("POST", "change", (request) => ({ spots: failing(() => change(request.user.id, request.body.ops)) }), { access: "steer" });
@@ -483,14 +536,22 @@ export default function createGrid(host: Host, web: Web) {
                 const person = request.user.id;
                 const place = placeOf(request.body.place);
                 const message = typeof request.body.message === "string" ? request.body.message : "";
+                // In a sector (PP-723): it works in the sector's folder, and is one of its sessions.
+                const sector = request.body.sector === undefined || request.body.sector === null || request.body.sector === "" ? undefined : sectorAt(person, place, request.body.sector);
+                const cwd = sector?.[1].folder ?? (typeof request.body.cwd === "string" ? request.body.cwd : undefined);
                 const { id } = await host.sessions.create({ person }, {
-                    ...(typeof request.body.cwd === "string" ? { cwd: request.body.cwd } : {}),
+                    ...(cwd === undefined ? {} : { cwd }),
                     ...(typeof request.body.title === "string" ? { title: request.body.title } : {}),
                     message,
                     key: typeof request.body.key === "string" ? request.body.key : crypto.randomUUID(),
                 });
 
                 put(person, place, `s${id}`, request.body);
+
+                if (sector !== undefined) {
+                    joinSector(person, sector[0], [id]);
+                }
+
                 did(person, { kind: "start", text: clip(String(request.body.title || message || `#${id}`), 120), card: `s${id}`, place, by: person });
 
                 return { id };
@@ -1034,7 +1095,8 @@ export default function createGrid(host: Host, web: Web) {
         if (item.undo.ops !== undefined && item.undo.ops.length > 0) {
             const ids = new Set(host.sessions.list({ person }, {}).map((entry) => entry.id));
             const notes = notesOf(person).items;
-            const known = (id: string) => (id.startsWith("n") ? notes[id] !== undefined : ids.has(Number(id.slice(1))));
+            const groups = groupsOf(person).items;
+            const known = (id: string) => (id.startsWith("n") ? notes[id] !== undefined : id.startsWith("g") ? groups[id] !== undefined : ids.has(Number(id.slice(1))));
 
             change(person, item.undo.ops.map((op) => (op.put === undefined ? op : { ...op, put: op.put.filter((put) => known(put.id)) })));
             said.push("the cards are back where they stood");
@@ -1100,6 +1162,673 @@ export default function createGrid(host: Host, web: Web) {
         { access: "steer" },
     );
 
+    // ─── Sectors, cells, guardrails, Freeze and Kill (PP-723, Kurowire's) ───
+    /** A grid in words, as a refusal or a note says it. */
+    const gridWords = (place: string) => (place === LOOSE ? "the grid of sessions in no board" : `the grid of board ${place.slice("project:".length)}`);
+    /** The sessions on a grid, not archived: whom its Freeze, Kill and guardrails are for. */
+    const onGridOf = (person: string, place: string, entries = host.sessions.list({ person }, {})): Entry[] => {
+        const members = membersOf(spotsOf(person)[place] ?? {});
+
+        return entries.filter((entry) => entry.kind === "session" && entry.state !== "archived" && members.has(entry.id));
+    };
+    const saveSectors = (person: string, sectors: Sectors) => {
+        host.data.set(person, SECTORS, sectors);
+        web.send("sectors", sectors.items, { to: person });
+    };
+    const saveGroups = (person: string, groups: Groups) => {
+        host.data.set(person, CELLS, groups);
+        web.send("cells", groups.items, { to: person });
+    };
+    /** A sector of grid `place`, by its id (`k<n>`) or its name. */
+    const sectorAt = (person: string, place: string, value: unknown): [string, Sector] => {
+        const found = Object.entries(sectorsOf(person).items).find(([id, sector]) => sector.place === place && (id === value || sector.name === value));
+
+        if (found === undefined) {
+            throw new Error(`There is no sector ${String(value)} on ${place}.`);
+        }
+
+        return found;
+    };
+    /** The sector a session is in, if any. */
+    const sectorOfSession = (person: string, session: number): [string, Sector] | undefined =>
+        Object.entries(sectorsOf(person).items).find(([, sector]) => sector.members.includes(session) && gridOf(spotsOf(person), session) === sector.place);
+    /** The cell a session is in, if any. */
+    const groupOfSession = (person: string, session: number): [string, Group] | undefined =>
+        Object.entries(groupsOf(person).items).find(([id, group]) => group.members.includes(session) && spotsOf(person)[group.place]?.[id] !== undefined);
+    /** Session cards (`s<id>`) on grid `place`, as ids; another card is refused, saying so. */
+    const sessionsOn = (person: string, place: string, cards: unknown): number[] => {
+        if (cards === undefined) {
+            return [];
+        }
+
+        if (!Array.isArray(cards) || cards.length > 100) {
+            throw new Error("Give cards: up to 100 sessions' cards (s<id>).");
+        }
+
+        const here = spotsOf(person)[place] ?? {};
+
+        return [...new Set(cards.map(String))].map((card) => {
+            if (!/^s[1-9][0-9]{0,11}$/.test(card) || here[card] === undefined) {
+                throw new Error(`${card} is not a session's card on ${place}.`);
+            }
+
+            return Number(card.slice(1));
+        });
+    };
+    /** Note sessions as a sector's (taken out of any other), with no change to their folders: a new session started there. */
+    const joinSector = (person: string, id: string, sessions: readonly number[]) => {
+        const sectors = sectorsOf(person);
+
+        for (const [other, sector] of Object.entries(sectors.items)) {
+            sector.members = other === id ? [...new Set([...sector.members, ...sessions])] : sector.members.filter((each) => !sessions.includes(each));
+        }
+
+        saveSectors(person, sectors);
+    };
+    /** A folder inside another (both places), or the same. */
+    const within = (folder: string, root: string) => folder === root || folder.startsWith(`${root.replace(/\/+$/, "")}/`);
+    /**
+     * Move sessions into a sector (their folder becomes its folder, from their next step) or out of it (`out`: back to its
+     * project's folder, when they work in the sector's). Answers what was done, in words.
+     */
+    const moveSector = async (person: string, id: string, sessions: readonly number[], out: boolean): Promise<string> => {
+        const sector = sectorsOf(person).items[id]!;
+        const moved: number[] = [];
+
+        for (const session of sessions) {
+            const folder = host.cwdOf(session);
+            const to = out ? (within(folder, sector.folder) ? sector.root : undefined) : folder === sector.folder ? undefined : sector.folder;
+
+            if (to !== undefined && to !== folder) {
+                await host.sessions.update({ person }, session, { folder: to });
+                moved.push(session);
+            }
+        }
+
+        const sectors = sectorsOf(person);
+
+        for (const [other, each] of Object.entries(sectors.items)) {
+            each.members = out
+                ? other === id
+                    ? each.members.filter((member) => !sessions.includes(member))
+                    : each.members
+                : other === id
+                  ? [...new Set([...each.members, ...sessions])]
+                  : each.members.filter((member) => !sessions.includes(member));
+        }
+
+        saveSectors(person, sectors);
+        did(person, { kind: out ? "sector-out" : "sector-in", text: `${sector.name}: ${sessions.map((each) => clip(titleOf(person, each), 40)).join(", ")}`, place: sector.place, by: person });
+
+        return `${sessions.length === 1 ? "1 session" : `${sessions.length} sessions`} ${out ? "out of" : "into"} sector ${sector.name}${moved.length === 0 ? "" : `; ${moved.map((each) => `#${each}`).join(", ")} ${out ? `work in ${sector.root} again` : `work in ${sector.folder}`} from their next step`}.`;
+    };
+    /**
+     * Make a sector of grid `place`: a worktree of the project on `sector/<name>` (the owner's), or the project's own
+     * folder (`core`); `folder` the project's (else the first card's session's, or the grid's main card's). The cards
+     * named move into it.
+     */
+    const makeSector = async (person: string, place: string, request: { name?: unknown; kind?: unknown; folder?: unknown; cards?: unknown }): Promise<{ id: string; sector: Sector; said: string }> => {
+        const name = typeof request.name === "string" ? request.name.trim().toLowerCase() : "";
+        const kind = request.kind ?? "worktree";
+
+        if (!SECTOR_NAME.test(name)) {
+            throw new Error("A sector's name is 1 to 30 small letters, digits and -, starting with a letter or digit: it names its branch, sector/<name>.");
+        }
+
+        if (kind !== "worktree" && kind !== "core") {
+            throw new Error("kind is worktree (a git worktree of the project, on sector/<name>) or core (the project's own folder).");
+        }
+
+        if (Object.values(sectorsOf(person).items).some((sector) => sector.place === place && sector.name === name)) {
+            throw new Error(`${place} has a sector ${name} already.`);
+        }
+
+        const sessions = sessionsOn(person, place, request.cards);
+        const entries = onGridOf(person, place);
+        const first = sessions[0] ?? entries.find((entry) => entry.board?.role === "lead")?.id ?? entries[0]?.id;
+        const folder = typeof request.folder === "string" && request.folder.trim() !== "" ? request.folder.trim() : first === undefined ? undefined : host.cwdOf(first);
+
+        if (folder === undefined) {
+            throw new Error("Give folder: the project's folder (a sector works in a worktree of its repository, or in it).");
+        }
+
+        const made = kind === "worktree" ? await host.worktrees.make({ person }, folder, { branch: `sector/${name}`, name: `sector-${name}` }) : undefined;
+        const sectors = sectorsOf(person);
+        const id = `k${++sectors.seq}`;
+        const sector: Sector =
+            made === undefined
+                ? { place, name, kind: "core", folder, root: folder, members: [], at: Date.now() }
+                : { place, name, kind: "worktree", folder: made.folder, root: made.root, branch: made.branch, base: made.base, members: [], at: Date.now() };
+
+        sectors.items[id] = sector;
+        saveSectors(person, sectors);
+        did(person, { kind: "sector", text: `${name}: ${made === undefined ? `the project's folder, ${folder}` : `${made.folder} on ${made.branch} (from ${made.base})`}`, place, by: person });
+
+        const moved = sessions.length === 0 ? "" : ` ${await moveSector(person, id, sessions, false)}`;
+
+        return {
+            id,
+            sector,
+            said: `Made sector ${name} (${id}) on ${place}: ${made === undefined ? `the project's own folder, ${folder}` : `a worktree at ${made.folder} on branch ${made.branch}, from ${made.base}`}.${moved}`,
+        };
+    };
+    /** Close a sector: its worktree's folder goes (refused while it has uncommitted changes) and its branch stays; its sessions work in the project's folder again. */
+    const closeSector = async (person: string, id: string): Promise<string> => {
+        const sector = sectorsOf(person).items[id]!;
+        const closed = sector.kind === "worktree" ? await host.worktrees.close({ person }, sector.folder) : undefined;
+        const back: number[] = [];
+
+        for (const session of sector.members) {
+            if (sector.kind === "worktree" && within(host.cwdOf(session), sector.folder)) {
+                await host.sessions.update({ person }, session, { folder: sector.root }).then(
+                    () => back.push(session),
+                    () => undefined,
+                );
+            }
+        }
+
+        const sectors = sectorsOf(person);
+
+        delete sectors.items[id];
+        saveSectors(person, sectors);
+        did(person, { kind: "sector-close", text: `${sector.name}${closed === undefined ? "" : `: its branch ${closed.branch} stays`}`, place: sector.place, by: person });
+
+        return `Closed sector ${sector.name}${closed === undefined ? "" : `: its worktree's folder is gone, its branch ${closed.branch} stays (with what was committed on it)`}${back.length === 0 ? "" : `; ${back.map((each) => `#${each}`).join(", ")} work in ${sector.root} again`}.`;
+    };
+
+    const goalOf = (value: unknown): string => {
+        const goal = typeof value === "string" ? value.trim() : "";
+
+        if (goal === "" || goal.length > GOAL_MOST) {
+            throw new Error(`A cell's goal is 1 to ${GOAL_MOST} characters${goal.length > GOAL_MOST ? ` (this one has ${goal.length})` : ""}.`);
+        }
+
+        return goal;
+    };
+    /** A cell of grid `place`, by its card (`g<n>`). */
+    const groupAt = (person: string, value: unknown): [string, Group] => {
+        const id = String(value);
+        const group = groupsOf(person).items[id];
+
+        if (group === undefined) {
+            throw new Error(`There is no cell ${id}.`);
+        }
+
+        return [id, group];
+    };
+    /** Make a cell of sessions on grid `place` with one goal, led by `lead` (else the first): its card stands where its lead's did. */
+    const makeCell = (person: string, place: string, request: { goal?: unknown; cards?: unknown; lead?: unknown }): { id: string; said: string } => {
+        const goal = goalOf(request.goal);
+        const sessions = sessionsOn(person, place, request.cards);
+
+        if (sessions.length < 2) {
+            throw new Error("A cell is two sessions or more on the grid (cards s<id>).");
+        }
+
+        const lead = request.lead === undefined || request.lead === null || request.lead === "" ? sessions[0]! : Number(String(request.lead).replace(/^s/, ""));
+
+        if (!sessions.includes(lead)) {
+            throw new Error(`Its lead is one of its sessions (${sessions.map((each) => `s${each}`).join(", ")}).`);
+        }
+
+        const groups = groupsOf(person);
+
+        for (const group of Object.values(groups.items)) {
+            group.members = group.members.filter((each) => !sessions.includes(each));
+        }
+
+        const id = `g${++groups.seq}`;
+
+        groups.items[id] = { place, goal, lead, members: sessions, at: Date.now() };
+        saveGroups(person, groups);
+
+        const at = spotsOf(person)[place]?.[`s${lead}`] ?? { x: 0, y: 0 };
+
+        change(person, [{ place, put: [{ id, x: at.x, y: at.y }] }]);
+        did(person, { kind: "cell", text: `${clip(goal, 100)} (${sessions.length} sessions, led by ${clip(titleOf(person, lead), 40)})`, card: id, place, by: person });
+
+        return { id, said: `Made cell ${id} on ${place} for "${clip(goal, 80)}": ${sessions.map((each) => `#${each}`).join(", ")}, led by #${lead}. Its sessions start no sessions or subagents.` };
+    };
+    /** Change a cell's goal or lead, or who is in it; a cell left with nobody goes. */
+    const editCell = (person: string, id: string, request: { goal?: unknown; lead?: unknown; add?: unknown; remove?: unknown }): string => {
+        const groups = groupsOf(person);
+        const group = groups.items[id]!;
+        const adds = sessionsOn(person, group.place, request.add);
+        const removes = request.remove === undefined ? [] : (Array.isArray(request.remove) ? request.remove : []).map((card) => Number(String(card).replace(/^s/, "")));
+
+        if (request.goal !== undefined) {
+            group.goal = goalOf(request.goal);
+        }
+
+        for (const other of Object.values(groups.items)) {
+            if (other !== group) {
+                other.members = other.members.filter((each) => !adds.includes(each));
+            }
+        }
+
+        group.members = [...new Set([...group.members, ...adds])].filter((each) => !removes.includes(each));
+
+        if (request.lead !== undefined) {
+            const lead = Number(String(request.lead).replace(/^s/, ""));
+
+            if (!group.members.includes(lead)) {
+                throw new Error(`Its lead is one of its sessions (${group.members.map((each) => `s${each}`).join(", ")}).`);
+            }
+
+            group.lead = lead;
+        }
+
+        if (!group.members.includes(group.lead) && group.members[0] !== undefined) {
+            group.lead = group.members[0];
+        }
+
+        if (group.members.length === 0) {
+            delete groups.items[id];
+            saveGroups(person, groups);
+            change(person, [{ place: group.place, remove: [id] }]);
+
+            return `Cell ${id} has nobody left: it is gone.`;
+        }
+
+        saveGroups(person, groups);
+        did(person, { kind: "cell-edit", text: clip(group.goal, 100), card: id, place: group.place, by: person });
+
+        return `Cell ${id}: "${clip(group.goal, 80)}", ${group.members.map((each) => `#${each}`).join(", ")}, led by #${group.lead}.`;
+    };
+    /** Break a cell up: its card goes, its sessions show as cards again. */
+    const closeCell = (person: string, id: string): string => {
+        const groups = groupsOf(person);
+        const group = groups.items[id]!;
+
+        delete groups.items[id];
+        saveGroups(person, groups);
+        change(person, [{ place: group.place, remove: [id] }]);
+        did(person, { kind: "cell-close", text: clip(group.goal, 100), place: group.place, by: person });
+
+        return `Broke up cell ${id}: its ${group.members.length} sessions are cards of their own again.`;
+    };
+    /** Tell everyone in a cell: one message to each of its sessions on the grid, once each (`key` and the session make each request's id). */
+    const tellCell = async (person: string, source: Source, id: string, text: string, key: string): Promise<number[]> => {
+        const group = groupsOf(person).items[id]!;
+        const shown = new Set(onGridOf(person, group.place).map((entry) => entry.id));
+        const told: number[] = [];
+
+        for (const member of group.members.filter((each) => shown.has(each) && each !== (typeof source === "number" ? host.rootOf(source) : undefined))) {
+            await host.sessions.send(source, member, text, false, `${key}:${member}`);
+            told.push(member);
+        }
+
+        did(person, { kind: "cell-tell", text: `${id}: ${clip(text, 100)}`, card: id, place: group.place, by: typeof source === "number" ? `#${source}` : person });
+
+        return told;
+    };
+
+    /** A grid's guardrails as asked (a person's sheet, Pi's grid_settings): checked, kept, told to the person's tabs. */
+    const setGuard = (person: string, place: string, asked: Record<string, unknown>): Guard => {
+        const all = settingsOf(person);
+        const guard: Guard = { ...all[place]?.guard };
+
+        for (const key of ["spawn", "merge", "push"] as const) {
+            if (asked[key] !== undefined) {
+                if (typeof asked[key] !== "boolean") {
+                    throw new Error(`${key} is true or false.`);
+                }
+
+                guard[key] = asked[key];
+            }
+        }
+
+        for (const key of ["most", "sends"] as const) {
+            if (asked[key] !== undefined) {
+                const value = asked[key];
+
+                if (value !== null && (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0 || value > 10_000)) {
+                    throw new Error(`${key} is a whole number from 0 to 10000, or null for no limit.`);
+                }
+
+                guard[key] = value;
+            }
+        }
+
+        const next = { ...all, [place]: { ...all[place], guard } };
+
+        host.data.set(person, SETTINGS, next);
+        web.send("settings", next, { to: person });
+        did(person, { kind: "guard", text: guardWords(guard).join("; ") || "no guardrails", place, by: person });
+
+        return guard;
+    };
+    /** What a grid's guardrails say, a phrase each, as a note and grid_view say them. */
+    const guardWords = (guard: Guard): string[] => [
+        ...(guard.spawn === false ? ["its sessions start no sessions or subagents (refused)"] : []),
+        ...(guard.most === undefined || guard.most === null ? [] : [`at most ${guard.most} sessions on it: none start past that (refused)`]),
+        ...(guard.merge === false ? ["its sessions do not merge (task_merge refused)"] : []),
+        ...(guard.sends === undefined || guard.sends === null ? [] : [`each sends or starts at most ${guard.sends} times an hour (refused past it)`]),
+        ...(guard.push === false ? ["do not push branches or open pull requests: leave that to your person (advice, not enforced)"] : []),
+    ];
+
+    /**
+     * Freeze a grid (no new run starts in its sessions; what runs goes on to its end, and what would start one waits) or
+     * unfreeze it (what waited goes). Answers the grid's settings and how many held messages went.
+     */
+    const freezeGrid = async (person: string, place: string, frozen: boolean): Promise<{ settings: GridSettings; released: number; count: number }> => {
+        const all = settingsOf(person);
+        const was = all[place]?.frozen;
+        const ids = [...new Set([...onGridOf(person, place).map((entry) => entry.id), ...(frozen ? [] : (was?.ids ?? []))])];
+        const known = new Set(host.sessions.list({ person }, { scope: ids }).map((entry) => entry.id));
+        const { released } = await host.sessions.freeze({ person }, ids.filter((id) => known.has(id)), frozen);
+        const { frozen: _was, ...rest } = all[place] ?? {};
+        const next = { ...all, [place]: frozen ? { ...rest, frozen: { at: Date.now(), by: person, ids } } : rest };
+
+        host.data.set(person, SETTINGS, next);
+        web.send("settings", next, { to: person });
+        did(person, { kind: frozen ? "freeze" : "unfreeze", text: `${ids.length} sessions${released > 0 ? `, ${released} held messages sent` : ""}`, place, by: person });
+
+        return { settings: next, released, count: ids.length };
+    };
+
+    type KillItem = { kind: "run" | "task" | "answer" | "withdrawn" | "queued" | "held" | "process"; text: string; session?: number; key?: string; message?: number };
+    /**
+     * What a Kill of grid `place` stops, by name (Kurowire's kill switch): each session's run and its subagents, each task
+     * run that ends without its answer (and who is told), each message on a line withdrawn or left without its answer, what
+     * waits in a queue, and what its sessions' commands left running (stopped only with `processes`).
+     */
+    const killPlan = async (person: string, place: string, except?: number): Promise<KillItem[]> => {
+        const entries = host.sessions.list({ person }, {});
+        // Pi's own run, when Pi pressed it (grid_settings), goes on to say what it did.
+        const grid = onGridOf(person, place, entries).filter((entry) => entry.id !== except);
+        const ids = new Set(grid.map((entry) => entry.id));
+        const title = (id: number) => `"${clip(entries.find((entry) => entry.id === id)?.title ?? `#${id}`, 50)}"`;
+        const busy = (entry: Entry) => entry.state === "working" || entry.state === "limited" || (entry.subagents?.working ?? 0) + (entry.subagents?.waiting ?? 0) > 0;
+        const runs = grid.filter(busy);
+        const leads = new Map(entries.filter((entry) => entry.board?.role === "lead").map((entry) => [entry.board!.key, entry.id]));
+        const items: KillItem[] = [];
+
+        for (const entry of runs) {
+            const agents = (entry.subagents?.working ?? 0) + (entry.subagents?.waiting ?? 0);
+
+            items.push({ kind: "run", session: entry.id, text: `${title(entry.id)} stops in the middle of what it does${agents === 0 ? "" : `, with its ${agents === 1 ? "subagent" : `${agents} subagents`}`}.` });
+        }
+
+        for (const entry of runs) {
+            const to = entry.ranBy ?? (entry.board?.role === "task" ? leads.get(entry.board.key) : undefined);
+
+            if (to !== undefined && to !== entry.id) {
+                items.push({ kind: "task", session: entry.id, text: `${title(entry.id)} ends without an answer, and ${title(to)} is told it stopped.` });
+            }
+        }
+
+        for (const message of host.sessions.routes({ person }, 500).messages.filter((each) => ids.has(each.to) && ["waiting", "delivering", "delivered"].includes(each.state))) {
+            items.push(
+                message.state === "waiting"
+                    ? { kind: "withdrawn", message: message.id, session: message.to, text: `"${clip(message.text, 60)}" (${title(message.from)} to ${title(message.to)}) is withdrawn, and ${title(message.from)} is told.` }
+                    : { kind: "answer", message: message.id, session: message.to, text: `"${clip(message.text, 60)}" (${title(message.from)} to ${title(message.to)}) ends without an answer, and ${title(message.from)} is told.` },
+            );
+        }
+
+        for (const [id, queued] of Object.entries(await host.sessions.queued({ person }, runs.map((entry) => entry.id)))) {
+            items.push({ kind: "queued", session: Number(id), text: `${queued.count === 1 ? "1 message" : `${queued.count} messages`} waiting in ${title(Number(id))}'s queue ${queued.count === 1 ? "is" : "are"} withdrawn (${queued.texts.map((text) => `"${clip(text, 40)}"`).join(", ")}).` });
+        }
+
+        for (const held of host.sessions.frozen({ person }).held.filter((each) => ids.has(each.to))) {
+            items.push({ kind: "held", session: held.to, text: `"${clip(held.text, 60)}" for ${title(held.to)} still waits for the grid to be unfrozen.` });
+        }
+
+        for (const process of (await host.processes.list({ person }, true)).processes.filter((each) => ids.has(each.session))) {
+            items.push({
+                kind: "process",
+                session: process.session,
+                key: process.key,
+                text: `${clip(process.command, 60)}${process.ports.length === 0 ? "" : ` on ${process.ports.map((port) => `:${port}`).join(" ")}`}, left running by ${title(process.session)}${process.machine === undefined ? "" : ` on ${process.machine}`}.`,
+            });
+        }
+
+        return items;
+    };
+    /** The Kill: the grid frozen first (nobody is told or set to work again until it is unfrozen), then every run stopped, every message on a line to it withdrawn, and with `processes` what its commands left running. */
+    const kill = async (person: string, place: string, processes: boolean, except?: number): Promise<{ stopped: number; withdrawn: number; processes: number; plan: KillItem[] }> => {
+        const plan = await killPlan(person, place, except);
+
+        await freezeGrid(person, place, true);
+
+        let stopped = 0;
+        let withdrawn = 0;
+        let ended = 0;
+
+        for (const item of plan) {
+            try {
+                if (item.kind === "run") {
+                    await host.sessions.stop({ person }, item.session!);
+                    stopped += 1;
+                } else if ((item.kind === "withdrawn" || item.kind === "answer") && item.message !== undefined) {
+                    await host.sessions.withdraw({ person }, item.message);
+                    withdrawn += 1;
+                } else if (item.kind === "process" && processes && item.key !== undefined) {
+                    ended += (await host.processes.stop(item.key)).stopped ? 1 : 0;
+                }
+            } catch (error) {
+                host.notice("warning", `The Grid's Kill could not end all of it: ${error instanceof Error ? error.message : String(error)}`);
+            }
+        }
+
+        did(person, { kind: "kill", text: `${stopped} runs stopped, ${withdrawn} messages withdrawn${processes ? `, ${ended} processes stopped` : ""}`, place, by: person });
+
+        return { stopped, withdrawn, processes: ended, plan };
+    };
+
+    web.route(
+        "POST",
+        "sector",
+        (request) =>
+            acting(async () => {
+                const person = request.user.id;
+                const place = placeOf(request.body.place);
+                const action = request.body.action ?? "make";
+
+                if (action === "make") {
+                    const made = await makeSector(person, place, request.body);
+
+                    return { id: made.id, said: made.said };
+                }
+
+                const [id] = sectorAt(person, place, request.body.sector);
+
+                if (action === "close") {
+                    return { said: await closeSector(person, id) };
+                }
+
+                if (action === "move" || action === "out") {
+                    return { said: await moveSector(person, id, sessionsOn(person, place, request.body.cards), action === "out") };
+                }
+
+                throw new Error("action is make, move, out or close.");
+            }),
+        { access: "steer" },
+    );
+    web.route(
+        "POST",
+        "cell",
+        (request) =>
+            acting(async () => {
+                const person = request.user.id;
+                const action = request.body.action ?? "make";
+
+                if (action === "make") {
+                    return makeCell(person, placeOf(request.body.place), request.body);
+                }
+
+                const [id] = groupAt(person, request.body.id);
+
+                if (action === "edit") {
+                    return { said: editCell(person, id, request.body) };
+                }
+
+                if (action === "close") {
+                    return { said: closeCell(person, id) };
+                }
+
+                if (action === "tell") {
+                    const told = await tellCell(person, { person }, id, textOf(request.body.text, "what to tell everyone"), typeof request.body.key === "string" ? request.body.key : crypto.randomUUID());
+
+                    return { told };
+                }
+
+                throw new Error("action is make, edit, tell or close.");
+            }),
+        { access: "steer" },
+    );
+    web.route("POST", "guard", (request) => failing(() => ({ guard: setGuard(request.user.id, placeOf(request.body.place), request.body) })), { access: "steer" });
+    web.route(
+        "POST",
+        "freeze",
+        (request) =>
+            acting(async () => {
+                if (typeof request.body.frozen !== "boolean") {
+                    throw new Error("Give frozen: true (no new run starts on the grid) or false.");
+                }
+
+                return await freezeGrid(request.user.id, placeOf(request.body.place), request.body.frozen);
+            }),
+        { access: "steer" },
+    );
+    web.route("GET", "kill", (request) => acting(async () => ({ items: await killPlan(request.user.id, placeOf(request.query.get("place"))) })), { access: "steer" });
+    web.route("POST", "kill", (request) => acting(async () => await kill(request.user.id, placeOf(request.body.place), request.body.processes === true)), { access: "steer" });
+
+    /**
+     * Guardrails, cells and Freeze, enforced (PP-723): before a tool of a session on one of its person's grids runs, a
+     * start (a session or a subagent) is refused while the grid is frozen, inside a cell, when its guardrails say none, or
+     * once it has as many sessions as they allow; task_merge when they say no merging; a message or a start past their
+     * hourly count. Only these tools are looked at; for any other this returns at once.
+     */
+    const refusalOf = (name: string, args: Record<string, unknown>, conversationId: number): string | undefined => {
+        const starts = STARTS.has(name) || (name === "subagent" && args.action === "spawn");
+
+        if (!starts && name !== "task_merge" && name !== "session_send") {
+            return undefined;
+        }
+
+        const person = host.requesterOf(conversationId);
+
+        if (person === undefined) {
+            return undefined;
+        }
+
+        const root = host.rootOf(conversationId);
+        const all = spotsOf(person);
+        const place = gridOf(all, root);
+
+        if (place === undefined) {
+            return undefined;
+        }
+
+        const settings = settingsOf(person)[place] ?? {};
+        const guard = settings.guard ?? {};
+        const words = gridWords(place);
+
+        if (starts) {
+            if (settings.frozen !== undefined) {
+                return `Your person froze ${words}: no session or subagent starts on it until they unfreeze it.`;
+            }
+
+            const cell = groupOfSession(person, root);
+
+            if (cell !== undefined) {
+                return `This session is in a cell on ${words} ("${clip(cell[1].goal, 60)}", led by #${cell[1].lead}): a cell's sessions start no sessions or subagents. Ask your person instead.`;
+            }
+
+            if (guard.spawn === false) {
+                return `Your person's guardrails on ${words} say its sessions start no sessions or subagents (Grid › Guardrails): ask them instead.`;
+            }
+
+            const count = name === "subagent" || guard.most === undefined || guard.most === null ? 0 : onGridOf(person, place).length;
+
+            if (name !== "subagent" && guard.most !== undefined && guard.most !== null && count >= guard.most) {
+                return `${words.charAt(0).toUpperCase()}${words.slice(1)} has ${count} sessions, the most its guardrails allow (Grid › Guardrails): ask your person before another.`;
+            }
+        }
+
+        if (name === "task_merge" && guard.merge === false) {
+            return `Your person's guardrails on ${words} say its sessions do not merge (Grid › Guardrails): leave the merge to them.`;
+        }
+
+        if ((name === "session_send" || name === "session_start") && guard.sends !== undefined && guard.sends !== null && host.sessions.used(root) >= guard.sends) {
+            return `This session sent or started ${host.sessions.used(root)} times in the last hour, the most ${words}'s guardrails allow (Grid › Guardrails): ask your person before more.`;
+        }
+
+        return undefined;
+    };
+    const guards = hook(ToolTask, {
+        beforeTool: (call, api) => {
+            const refusal = refusalOf(call.name, call.arguments as Record<string, unknown>, Number(api.conversationId));
+
+            return refusal === undefined ? undefined : { block: refusal };
+        },
+    });
+
+    // Sessions on a grid are told, once and again as it changes, what holds for them there: its sector, its cell, its
+    // guardrails (each said to be refused, or advice only), and that it is frozen.
+    const toldGrid = new Map<number, string>();
+    const stopGridNote = host.annotateTurns("grid-guardrails", (turn) => {
+        const person = turn.by;
+        const session = host.rootOf(turn.conversationId);
+        const all = spotsOf(person);
+        const place = gridOf(all, session);
+
+        if (place === undefined) {
+            toldGrid.delete(session);
+
+            return undefined;
+        }
+
+        const settings = settingsOf(person)[place] ?? {};
+        const sector = sectorOfSession(person, session)?.[1];
+        const cell = groupOfSession(person, session)?.[1];
+        const parts = [
+            ...(sector === undefined
+                ? []
+                : [sector.kind === "worktree" ? `you work in its sector ${sector.name}, a git worktree at ${sector.folder} on branch ${sector.branch} (from ${sector.base})` : `you work in its sector ${sector.name}, the project's own folder ${sector.folder}`]),
+            ...(cell === undefined ? [] : [`you are in its cell "${cell.goal}" with #${cell.members.filter((each) => each !== session).join(", #")}, led by #${cell.lead}${cell.lead === session ? " (you)" : ""}: a cell's sessions start no sessions or subagents`]),
+            ...(settings.frozen === undefined ? [] : ["it is frozen: nothing you send goes until your person unfreezes it, and nothing starts"]),
+            ...guardWords(settings.guard ?? {}),
+        ];
+        const key = parts.join("\n");
+
+        if (parts.length === 0 || toldGrid.get(session) === key) {
+            if (parts.length === 0) {
+                toldGrid.delete(session);
+            }
+
+            return undefined;
+        }
+
+        toldGrid.set(session, key);
+
+        return `This session is on your person's Grid (${gridWords(place)}): ${parts.join("; ")}.`;
+    });
+
+    web.onDispose(stopGridNote);
+
+    /** A grid's sectors, cells, guardrails and freeze, a line each, as grid_view says them. */
+    const gridState = (person: string, place: string): string[] => {
+        const settings = settingsOf(person)[place] ?? {};
+        const sectors = Object.entries(sectorsOf(person).items).filter(([, sector]) => sector.place === place);
+        const groups = Object.entries(groupsOf(person).items).filter(([id, group]) => group.place === place && spotsOf(person)[place]?.[id] !== undefined);
+        const guard = guardWords(settings.guard ?? {});
+
+        return [
+            ...(sectors.length === 0
+                ? []
+                : [
+                      `Sectors: ${sectors
+                          .map(([id, sector]) => `${id} ${sector.name} (${sector.kind === "worktree" ? `worktree ${sector.folder} on ${sector.branch}` : `core: ${sector.folder}`}; ${sector.members.length === 0 ? "no sessions" : sector.members.map((each) => `s${each}`).join(", ")})`)
+                          .join("; ")}.`,
+                  ]),
+            ...(groups.length === 0 ? [] : [`Cells: ${groups.map(([id, group]) => `${id} "${clip(group.goal, 80)}" led by s${group.lead}: ${group.members.map((each) => `s${each}`).join(", ")}`).join("; ")}.`]),
+            ...(guard.length === 0 ? [] : [`Guardrails: ${guard.join("; ")}.`]),
+            ...(settings.frozen === undefined ? [] : [`Frozen since ${new Date(settings.frozen.at).toISOString()}: no new run starts in its sessions until your person unfreezes it.`]),
+        ];
+    };
+
     const view = defineTool({
         name: "grid_view",
         description:
@@ -1159,6 +1888,7 @@ export default function createGrid(host: Host, web: Web) {
                     ...(cuts.length === 0 ? [] : [`Cut by your person (only they draw these again): ${cuts.map((cut) => `#${cut.a} — #${cut.b}`).join(", ")}.`]),
                     overlapWords(boxes),
                     ...(mine.length === 0 ? [] : [`Pi's changes here, newest first (grid_undo takes one back): ${mine.map((item) => `${item.id} ${item.kind} ${item.what}`).join("; ")}.`]),
+                    ...gridState(person, args.place),
                 ].join("\n"),
             );
         },
@@ -1514,5 +2244,167 @@ export default function createGrid(host: Host, web: Web) {
         },
     });
 
-    return defineExtension({ name: "grid", tools: [view, place, arrange, line, undo, hideTool] });
+    // ─── PP-723: sectors, cells, guardrails, Freeze and Kill, for Pi ───
+    const sectorTool = defineTool({
+        name: "grid_sector",
+        description:
+            "A grid's sectors: make one with its cards (a git worktree of the project on sector/<name>, or core: the project's folder), move session cards in or out (their folder follows from their next step), or close one (its branch stays).",
+        parameters: obj(
+            {
+                place: str({ description: "loose, or project:<KEY>" }),
+                action: str({ description: "make, move, out or close" }),
+                sector: str({ description: "its name" }),
+                kind: opt(str({ description: "worktree (default) or core" })),
+                folder: opt(str({ description: "the project's folder" })),
+                cards: opt(arr(str({ description: "s<session id>" }))),
+            },
+            { open: true },
+        ),
+        replay: "unsafe",
+        execute: async (args, api) => {
+            const person = personOf(api.conversationId);
+            const where = gridArg(args.place);
+
+            if (args.action === "make") {
+                return reply((await makeSector(person, where, { name: args.sector, kind: args.kind, folder: args.folder, cards: args.cards })).said);
+            }
+
+            const [id] = sectorAt(person, where, args.sector);
+
+            if (args.action === "close") {
+                return reply(await closeSector(person, id));
+            }
+
+            if (args.action === "move" || args.action === "out") {
+                return reply(await moveSector(person, id, sessionsOn(person, where, args.cards ?? []), args.action === "out"));
+            }
+
+            throw new Error("action is make, move, out or close.");
+        },
+    });
+    const cellTool = defineTool({
+        name: "grid_cell",
+        description:
+            "A grid's cells: sessions given one goal (400 characters at most) as one card, led by one; nobody in a cell starts sessions or subagents. Make one, edit it (goal, lead, add, remove), tell everyone in it one message each, or close it.",
+        parameters: obj(
+            {
+                place: str({ description: "loose, or project:<KEY>" }),
+                action: str({ description: "make, edit, tell or close" }),
+                cell: opt(str({ description: "g<n>" })),
+                goal: opt(str()),
+                lead: opt(str({ description: "s<session id>" })),
+                cards: opt(arr(str({ description: "s<session id>" }))),
+                remove: opt(arr(str({ description: "s<session id>" }))),
+                text: opt(str({ description: "tell: the message" })),
+            },
+            { open: true },
+        ),
+        replay: "unsafe",
+        execute: async (args, api) => {
+            const person = personOf(api.conversationId);
+            const where = gridArg(args.place);
+
+            if (args.action === "make") {
+                return reply(makeCell(person, where, { goal: args.goal, cards: args.cards, lead: args.lead }).said);
+            }
+
+            const [id, group] = groupAt(person, args.cell);
+
+            if (group.place !== where) {
+                throw new Error(`${id} is on ${group.place}, not ${where}.`);
+            }
+
+            if (args.action === "edit") {
+                return reply(editCell(person, id, { goal: args.goal, lead: args.lead, add: args.cards, remove: args.remove }));
+            }
+
+            if (args.action === "close") {
+                return reply(closeCell(person, id));
+            }
+
+            if (args.action === "tell") {
+                if (args.text === undefined || args.text.trim() === "") {
+                    throw new Error("Give text: the message for everyone in the cell.");
+                }
+
+                const told = await tellCell(person, Number(api.conversationId), id, args.text, `grid-cell-${String(api.conversationId)}-${api.callId}`);
+
+                return reply(told.length === 0 ? `Nobody else in ${id} is on the grid to tell.` : `Told ${told.map((each) => `#${each}`).join(", ")}, one message each.`);
+            }
+
+            throw new Error("action is make, edit, tell or close.");
+        },
+    });
+    const settingsTool = defineTool({
+        name: "grid_settings",
+        description:
+            "A grid's guardrails (spawn, most sessions, merge, sends an hour: refused past them; push: advice only), Freeze (no new run starts; what runs ends) or unfreeze, and the Kill switch (stops every run there; asks on a card naming each thing it stops).",
+        parameters: obj(
+            {
+                place: str({ description: "loose, or project:<KEY>" }),
+                spawn: opt(bool()),
+                most: opt(num({ description: "sessions at most; -1: no limit" })),
+                merge: opt(bool()),
+                push: opt(bool()),
+                sends: opt(num({ description: "an hour each; -1: no limit" })),
+                frozen: opt(bool()),
+                kill: opt(bool()),
+                processes: opt(bool({ description: "kill: also stop what its commands left running" })),
+                reason: opt(str()),
+            },
+            { open: true },
+        ),
+        replay: "unsafe",
+        execute: async (args, api, context) => {
+            const person = personOf(api.conversationId);
+            const where = gridArg(args.place);
+            const said: string[] = [];
+            const asked = Object.fromEntries((["spawn", "most", "merge", "push", "sends"] as const).flatMap((key) => (args[key] === undefined ? [] : [[key, key === "most" || key === "sends" ? (args[key] as number) < 0 ? null : Math.trunc(args[key] as number) : args[key]]])));
+
+            if (Object.keys(asked).length > 0) {
+                const guard = setGuard(person, where, asked);
+
+                said.push(`Guardrails on ${where}: ${guardWords(guard).join("; ") || "none"}.`);
+            }
+
+            if (args.kill === true) {
+                const plan = await killPlan(person, where, host.rootOf(Number(api.conversationId)));
+                const answer = await host.approvals.request(
+                    {
+                        id: `grid-kill-${String(api.conversationId)}-${api.callId}`,
+                        conversationId: api.conversationId,
+                        taskId: api.taskId,
+                        callId: api.callId,
+                        tool: "grid_settings",
+                        subject: `Kill switch for ${gridWords(where)}: ${plan.length === 0 ? "nothing runs there now; it is frozen" : plan.filter((item) => args.processes === true || item.kind !== "process").map((item) => item.text).join(" ")}`,
+                        reason: args.reason ?? "Asked to stop every run on the grid.",
+                        createdAt: Date.now(),
+                    },
+                    context,
+                );
+
+                if (!answer.allow) {
+                    said.push(`${answer.by} said no: nothing was stopped on ${where}.`);
+                } else {
+                    const done = await kill(person, where, args.processes === true, host.rootOf(Number(api.conversationId)));
+
+                    said.push(`Killed every run on ${where}: ${done.stopped} stopped, ${done.withdrawn} messages withdrawn${args.processes === true ? `, ${done.processes} processes stopped` : ""}; it is frozen until your person unfreezes it.`);
+                }
+            } else if (args.frozen !== undefined) {
+                const done = await freezeGrid(person, where, args.frozen);
+
+                said.push(args.frozen ? `Froze ${where}: no new run starts in its ${done.count} sessions; what runs ends. Messages and schedules wait.` : `Unfroze ${where}: ${done.released} held messages went.`);
+            }
+
+            if (said.length === 0) {
+                const guard = settingsOf(person)[where]?.guard ?? {};
+
+                said.push(`Guardrails on ${where}: ${guardWords(guard).join("; ") || "none"}.${settingsOf(person)[where]?.frozen === undefined ? "" : " It is frozen."}`);
+            }
+
+            return reply(said.join(" "));
+        },
+    });
+
+    return defineExtension({ name: "grid", tools: [view, place, arrange, line, undo, hideTool, sectorTool, cellTool, settingsTool], hooks: [guards] });
 }

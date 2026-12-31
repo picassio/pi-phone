@@ -317,7 +317,8 @@ test("a call inside a codemode script, whose approval id has a slash, is answere
                     "content-type": "application/json",
                     "x-pocket": "1",
                 },
-                body: JSON.stringify({ allow: true }),
+                // The card's step as a tab has it (PP-729).
+                body: JSON.stringify({ allow: true, step: app.approvals.waiting(request.id)?.step }),
             },
         );
 

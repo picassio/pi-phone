@@ -33,7 +33,8 @@ Mỗi dòng dẫn tới mục tương ứng trong [docs/features.md](docs/featur
 - Phiên, subagent và lệnh gọi công cụ được ghi lại ngay khi chạy. Tắt hoặc cập nhật ứng dụng giữa chừng, công việc
   vẫn tiếp tục từ chỗ dừng. [Phiên bền vững](docs/features.md#durable-sessions-and-notifications)
 - Thông báo và bong bóng nổi cho thấy từng phiên đang làm gì, từ bất kỳ ứng dụng nào; thẻ đang chờ duyệt được ghim ở
-  đầu phiên. [Thông báo](docs/features.md#durable-sessions-and-notifications)
+  đầu phiên. Thẻ đã được trả lời ở tab khác, được hỏi lại, hết giờ hay bị dừng thì không nhận câu trả lời thứ hai: tab
+  nói rõ vì sao ("Tuan đã trả lời rồi", "Tuan đã dừng phiên"). [Thông báo](docs/features.md#durable-sessions-and-notifications)
 - Danh sách phiên có chế độ Ưu tiên, Gần đây, nhóm thư mục, và tự xếp gọn các phiên nhàn rỗi.
   [Danh sách phiên](docs/features.md#the-session-list)
 - `/review` giao cho một subagent chỉ đọc review thay đổi hoặc một pull request GitHub; `/better` viết lại prompt dựa
@@ -69,6 +70,9 @@ Mỗi dòng dẫn tới mục tương ứng trong [docs/features.md](docs/featur
 - Pi đọc, mở và nhắn tin cho các phiên khác (phiên nó mở, hoặc phiên chạy task nó giao, tự trả lời lại cho nó), và tìm
   trong mọi phiên cũ qua chỉ mục từ.
   [Các phiên khác](docs/features.md#plan-mode-schedules-and-other-sessions)
+- Việc chạy nền giữ một bản ghi kèm phần cuối output (cài tool lên máy, Stop, lượt học site, làm video, theo dõi CI):
+  việc nào bị một lần khởi động lại cắt ngang thì Pi được báo một lần, kèm chỗ nó dừng (`machine_tools status`,
+  `site_learn` hoặc `video_generate` kế tiếp).
 - Lưới (đi kèm pi-phone, tắt cho tới khi bạn bật): các phiên bạn đặt lên thành thẻ lớn trên một mặt phẳng vô hạn, như của
   Kurowire: mỗi thẻ có cuộc trò chuyện đang diễn ra và ô nhắn tin ngay trong thẻ, đầu thẻ có mặt Kuro, vai trò, model và
   trạng thái; các subagent của một phiên gom thành một ô (cell) nhiều dòng; mỗi bảng một lưới và một lưới cho phần còn lại;
@@ -84,7 +88,13 @@ Mỗi dòng dẫn tới mục tương ứng trong [docs/features.md](docs/featur
   Thêm › Hiện thẻ ẩn để thấy chúng mờ đi). Phiên chính nổi bật (to hơn, có viền và nhãn "Chính"; là phiên chính của
   bảng, phiên có nhiều thẻ nối về nhất, hoặc thẻ bạn chọn Đặt làm thẻ chính), phiên đã xong mờ đi (Thêm › Làm mờ thẻ
   đã xong), nhìn từ xa mỗi thẻ ghi mã ngắn (PP-712, #993), và Thêm › Ẩn các phiên đã xong hoặc Chọn nhiều thẻ để ẩn hay
-  gỡ nhiều thẻ cùng lúc, có Hoàn tác. [Lưới](docs/features.md#the-grid)
+  gỡ nhiều thẻ cùng lúc, có Hoàn tác. Sector: một khung thẻ mà các phiên trong đó làm việc trong một git worktree
+  của dự án (nhánh sector/<tên>) hoặc ngay thư mục dự án; phiên mới tạo trong đó làm việc ở đó, đóng sector thì nhánh
+  vẫn giữ. Cell: các phiên cùng một mục tiêu thành một thẻ, mỗi phiên một hàng, có người dẫn và Nhắn mọi người; trong
+  cell không ai tạo phiên. Thêm › Rào chắn…: có được tạo phiên hay subagent, tối đa bao nhiêu phiên, có được merge,
+  bao nhiêu tin mỗi giờ (bị từ chối khi vượt), có được push (chỉ là lời dặn), kèm bảng cái nào bắt buộc. "N đang chạy"
+  mở Đóng băng (không lượt chạy mới nào bắt đầu; tin và lịch chờ; có Hoàn tác) và Công tắc dừng, kể tên từng thứ nó
+  dừng. [Lưới](docs/features.md#the-grid)
 - Bảng dự án (một tiện ích), mỗi dự án có một phiên chính, các tác vụ chạy trong git worktree riêng.
   [Dự án](docs/features.md#projects)
 

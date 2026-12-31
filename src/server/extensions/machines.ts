@@ -535,7 +535,14 @@ export default function createMachines(host: PocketHost) {
                                     updates.push(`${tool.id} ${tool.installed} → ${tool.version} on ${machine.alias}`);
                                 }
 
-                                return [`${machine.alias} (${remote?.platform ?? "?"} ${remote?.arch ?? "?"}):`, ...statuses.map((tool) => `- ${tool.id} (${tool.name}): ${stateOf(tool)}`)].join("\n");
+                                // An install or removal there that a restart cut off (PP-731), told once.
+                                const cut = machineTools.interrupted(machine.id).map((job) => {
+                                    const tail = job.output.text.trim().split("\n").slice(-6).join("\n");
+
+                                    return `- Interrupted: ${job.label} stopped when pi-phone restarted${job.status === undefined ? "" : ` (${job.status})`}; status above is what is there now.${tail === "" ? "" : ` Its output ended:\n${tail}`}`;
+                                });
+
+                                return [`${machine.alias} (${remote?.platform ?? "?"} ${remote?.arch ?? "?"}):`, ...statuses.map((tool) => `- ${tool.id} (${tool.name}): ${stateOf(tool)}`), ...cut].join("\n");
                             } catch (error) {
                                 return `${machine.alias}: could not read its tools: ${error instanceof Error ? error.message : String(error)}`;
                             }
