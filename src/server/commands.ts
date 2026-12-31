@@ -1658,8 +1658,14 @@ export class Commands {
 
         app.requireSee(user, id);
         app.requireSteer(user);
-        // Until the run has ended, a message sent waits for it, and goes in after the Stop (PP-646).
-        const ended = this.stops.begin(id);
+        // Until the run has ended, a message sent waits for it, and goes in after the Stop (PP-646). Its cards end as
+        // stopped by this person, which a late answer is told (PP-729).
+        const stopping = this.stops.begin(id);
+        const cards = app.approvals.stopping(id, user.name);
+        const ended = () => {
+            cards();
+            stopping();
+        };
         let held: number;
         let busy: boolean;
 
@@ -1695,8 +1701,14 @@ export class Commands {
      */
     async stopFor(id: ConversationId, why: string): Promise<void> {
         const app = this.#app;
-        // The Stop is known from here until its run ended (PP-646): what comes meanwhile goes in after it.
-        const ended = this.stops.begin(id);
+        // The Stop is known from here until its run ended (PP-646): what comes meanwhile goes in after it. Its cards end as
+        // stopped, by the owner who changed the access (PP-729).
+        const stopping = this.stops.begin(id);
+        const cards = app.approvals.stopping(id, app.config.users.find((each) => each.role === "owner")?.name ?? "the owner");
+        const ended = () => {
+            cards();
+            stopping();
+        };
         let held: number;
 
         try {

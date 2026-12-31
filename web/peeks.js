@@ -519,7 +519,7 @@ export function PeekApproval({ approval, me, rule, whole }) {
 
     const answer = (allow) => {
         setBusy(true);
-        attempt(() => actions.approve(approval.id, allow)).finally(() => setBusy(false));
+        attempt(() => actions.approve(approval, allow)).finally(() => setBusy(false));
     };
 
     const ownCall = approval.allowedBy === undefined ? rule === "others" && me?.role !== "owner" && approval.requestedBy === me?.id : !mayAllow(approval, me);

@@ -1887,7 +1887,7 @@ function InterviewCard({ approval }) {
     const open = () => openSheet({ type: "interview", conversationId: approval.conversationId, callId: form.callId });
     const skip = () => {
         setBusy(true);
-        attempt(() => actions.approve(approval.id, false)).finally(() => setBusy(false));
+        attempt(() => actions.approve(approval, false)).finally(() => setBusy(false));
     };
 
     return html`<div class="approval interview-card" data-part="approval" data-approval=${approval.id}>
@@ -1921,7 +1921,7 @@ function SecretRequestCard({ approval }) {
         setBusy(true);
         attempt(work).finally(() => setBusy(false));
     };
-    const save = () => run(() => actions.answerSecretRequest(approval.id, value));
+    const save = () => run(() => actions.answerSecretRequest(approval, value));
 
     return html`<div class="approval" data-part="approval">
         <div class="approval-head">
@@ -1952,7 +1952,7 @@ function SecretRequestCard({ approval }) {
         ${
             canSteer() &&
             html`<div class="approval-actions">
-                <button class="button deny" disabled=${busy} onClick=${() => run(() => actions.approve(approval.id, false))}>
+                <button class="button deny" disabled=${busy} onClick=${() => run(() => actions.approve(approval, false))}>
                     ${t("Decline")}
                 </button>
                 ${
@@ -1986,7 +1986,7 @@ function BrowserAskCard({ approval }) {
         attempt(work).finally(() => setBusy(false));
     };
     const filled = form.fields.every((field) => (values[field.name] ?? "") !== "");
-    const send = (body) => run(() => actions.answerBrowserAsk(approval.id, body));
+    const send = (body) => run(() => actions.answerBrowserAsk(approval, body));
     const title =
         form.kind === "sign-in"
             ? t("Sign in to {site}", { site: form.site })
@@ -2038,7 +2038,7 @@ function BrowserAskCard({ approval }) {
         ${
             canSteer() &&
             html`<div class="approval-actions">
-                <button class="button deny" disabled=${busy} onClick=${() => run(() => actions.approve(approval.id, false))}>${form.kind === "do" ? t("Can't") : t("Not now")}</button>
+                <button class="button deny" disabled=${busy} onClick=${() => run(() => actions.approve(approval, false))}>${form.kind === "do" ? t("Can't") : t("Not now")}</button>
                 ${owner && form.saved && html`<button class="button" disabled=${busy} onClick=${() => send({ useSaved: true })}>${t("Use the kept sign-in")}</button>`}
                 ${
                     owner &&
@@ -2058,7 +2058,7 @@ function BrowserAskCard({ approval }) {
                                       setPiBrowser(await browserApi("browser/take-over", { on: false }));
                                   }
 
-                                  await actions.answerBrowserAsk(approval.id, { done: true });
+                                  await actions.answerBrowserAsk(approval, { done: true });
                               })}>${t("Done")}</button>`
                         : html`<button class="button primary" disabled=${busy || !filled} onClick=${() => send({ values, remember })}>${form.kind === "code" ? t("Enter code") : t("Sign in")}</button>`)
                 }
@@ -2075,7 +2075,7 @@ function BoardModeCard({ approval }) {
     const [busy, setBusy] = useState(false);
     const answer = (allow) => {
         setBusy(true);
-        attempt(() => actions.approve(approval.id, allow)).finally(() => setBusy(false));
+        attempt(() => actions.approve(approval, allow)).finally(() => setBusy(false));
     };
 
     return html`<div class="approval" data-part="approval">
@@ -2113,7 +2113,7 @@ function MachineAddCard({ approval }) {
     const [wanted, setWanted] = useState(() => new Set(offered.filter((tool) => !tool.optIn).map((tool) => tool.id)));
     const answer = (allow) => {
         setBusy(true);
-        attempt(() => actions.approve(approval.id, allow, allow ? { tools: [...wanted] } : {})).finally(() => setBusy(false));
+        attempt(() => actions.approve(approval, allow, allow ? { tools: [...wanted] } : {})).finally(() => setBusy(false));
     };
 
     return html`<div class="approval machine-add-card" data-part="approval">
@@ -2200,7 +2200,7 @@ function MachineRekeyCard({ approval }) {
     const [busy, setBusy] = useState(false);
     const answer = (allow) => {
         setBusy(true);
-        attempt(() => actions.approve(approval.id, allow)).finally(() => setBusy(false));
+        attempt(() => actions.approve(approval, allow)).finally(() => setBusy(false));
     };
 
     return html`<div class="approval machine-add-card machine-rekey-card" data-part="approval">
@@ -2246,7 +2246,7 @@ function MachineToolsCard({ approval }) {
     const [busy, setBusy] = useState(false);
     const answer = (allow) => {
         setBusy(true);
-        attempt(() => actions.approve(approval.id, allow)).finally(() => setBusy(false));
+        attempt(() => actions.approve(approval, allow)).finally(() => setBusy(false));
     };
     const machine = html`<span class="mono">${form.machineName}</span>`;
     const ask =
@@ -2312,7 +2312,7 @@ function PhoneControlCard({ approval }) {
     const [busy, setBusy] = useState(false);
     const answer = (allow) => {
         setBusy(true);
-        attempt(() => actions.approve(approval.id, allow)).finally(() => setBusy(false));
+        attempt(() => actions.approve(approval, allow)).finally(() => setBusy(false));
     };
 
     return html`<div class="approval phone-control-card" data-part="approval">
@@ -2361,7 +2361,7 @@ function ComputerControlCard({ approval }) {
     const [busy, setBusy] = useState(false);
     const answer = (allow) => {
         setBusy(true);
-        attempt(() => actions.approve(approval.id, allow)).finally(() => setBusy(false));
+        attempt(() => actions.approve(approval, allow)).finally(() => setBusy(false));
     };
 
     return html`<div class="approval phone-control-card" data-part="approval">
@@ -2441,7 +2441,7 @@ function ComputerSignInCard({ approval }) {
         attempt(work).finally(() => setBusy(false));
     };
     const filled = form.fields.every((field) => (values[field.name] ?? "") !== "");
-    const send = (body) => run(() => actions.answerComputerSignIn(approval.id, body));
+    const send = (body) => run(() => actions.answerComputerSignIn(approval, body));
     const codeOnly = form.fields.every((field) => field.name === "code");
 
     return html`<div class="approval computer-sign-in-card" data-part="approval">
@@ -2486,7 +2486,7 @@ function ComputerSignInCard({ approval }) {
         ${
             canSteer() &&
             html`<div class="approval-actions">
-                <button class="button deny" disabled=${busy} onClick=${() => run(() => actions.approve(approval.id, false))}>${t("Not now")}</button>
+                <button class="button deny" disabled=${busy} onClick=${() => run(() => actions.approve(approval, false))}>${t("Not now")}</button>
                 ${owner && form.saved && !form.fields.some((field) => field.name === "code") && html`<button class="button" disabled=${busy} onClick=${() => send({ useSaved: true })}>${t("Use the kept sign-in")}</button>`}
                 ${owner && html`<button class="button primary" disabled=${busy || !filled} onClick=${() => send({ values, remember })}>${codeOnly ? t("Enter code") : t("Sign in")}</button>`}
             </div>`
@@ -2524,14 +2524,14 @@ function CrdConnectCard({ approval }) {
                       busy=${busy}
                       actionsClass="approval-actions"
                       cancelLabel=${t("Not now")}
-                      onCancel=${() => run(() => actions.approve(approval.id, false))}
-                      onSubmit=${(values) => run(() => actions.answerCrdConnect(approval.id, values))}
+                      onCancel=${() => run(() => actions.approve(approval, false))}
+                      onSubmit=${(values) => run(() => actions.answerCrdConnect(approval, values))}
                   />`
                 : html`<div class="muted small">${t("Connecting Chrome Remote Desktop is the owner's: waiting for them.")}</div>
                       ${
                           canSteer() &&
                           html`<div class="approval-actions">
-                              <button class="button deny" disabled=${busy} onClick=${() => run(() => actions.approve(approval.id, false))}>${t("Not now")}</button>
+                              <button class="button deny" disabled=${busy} onClick=${() => run(() => actions.approve(approval, false))}>${t("Not now")}</button>
                           </div>`
                       }`
         }
@@ -2621,7 +2621,7 @@ function AskCard({ approval }) {
             }
         }).finally(() => setBusy(false));
     };
-    const send = () => run(() => actions.answerAsk(approval.id, values));
+    const send = () => run(() => actions.answerAsk(approval, values));
     // The words an extension gives are its own; the two the app chooses when it gives none are the app's.
     const submit = form.submit === "Send" ? t("Send") : form.submit === "Done" ? t("Done") : form.submit;
 
@@ -2669,7 +2669,7 @@ function AskCard({ approval }) {
         ${
             canSteer() &&
             html`<div class="approval-actions">
-                <button type="button" class="button deny" disabled=${busy} onClick=${() => run(() => actions.approve(approval.id, false))}>
+                <button type="button" class="button deny" disabled=${busy} onClick=${() => run(() => actions.approve(approval, false))}>
                     ${t("Decline")}
                 </button>
                 ${mine && html`<button type="submit" class="button primary" disabled=${busy || !ready}>${submit}</button>`}
@@ -2688,7 +2688,7 @@ function ExtensionInstallCard({ approval }) {
     const [busy, setBusy] = useState(false);
     const answer = (allow) => {
         setBusy(true);
-        attempt(() => actions.approve(approval.id, allow)).finally(() => setBusy(false));
+        attempt(() => actions.approve(approval, allow)).finally(() => setBusy(false));
     };
 
     return html`<div class="approval extension-install-card" data-part="approval">
@@ -2742,7 +2742,7 @@ function RiskyCard({ approval }) {
     const owner = me?.role === "owner";
     const answer = (allow) => {
         setBusy(true);
-        attempt(() => actions.approve(approval.id, allow)).finally(() => setBusy(false));
+        attempt(() => actions.approve(approval, allow)).finally(() => setBusy(false));
     };
     const why =
         form.found === "address"
@@ -2786,7 +2786,7 @@ function RunModelCard({ approval }) {
     const owner = me?.role === "owner";
     const answer = (allow) => {
         setBusy(true);
-        attempt(() => actions.approve(approval.id, allow)).finally(() => setBusy(false));
+        attempt(() => actions.approve(approval, allow)).finally(() => setBusy(false));
     };
     const name = (model) => (model === "session" ? t("the session's own model") : model);
 
@@ -2829,7 +2829,7 @@ function RelayProfileCard({ approval }) {
     const owner = me?.role === "owner";
     const answer = (allow) => {
         setBusy(true);
-        attempt(() => actions.approve(approval.id, allow, allow ? { profile: chosen } : {})).finally(() => setBusy(false));
+        attempt(() => actions.approve(approval, allow, allow ? { profile: chosen } : {})).finally(() => setBusy(false));
     };
 
     return html`<div class="approval relay-profile-card" data-part="approval" data-relay-profile>
@@ -2969,17 +2969,23 @@ function ApprovalCard({ approval }) {
 
     const answer = (allow) => {
         setBusy(true);
-        attempt(() => actions.approve(approval.id, allow)).finally(() => setBusy(false));
+        attempt(() => actions.approve(approval, allow)).finally(() => setBusy(false));
     };
 
+    // A card for several people (PP-729): the people it asks answer it, each once, and the votes so far show here.
+    const audience = approval.audience;
+    const asked = audience === undefined || audience.people.includes(me?.id);
+    const voted = approval.votes?.find((vote) => vote.userId === me?.id);
     // With approvals that need someone else, a guest cannot allow a call their own message led to (the server checks too).
     const ownCall =
+        audience === undefined &&
         approval.allowedBy === undefined &&
         server?.approvalRule === "others" &&
         me?.role !== "owner" &&
         approval.requestedBy === me?.id;
     // A call one person must allow (Pi resumes a schedule they paused, PP-574): theirs or the owner's; others may deny it.
     const notMine = !mayAllow(approval, me);
+    const answers = asked && voted === undefined;
 
     return html`<div class="approval" data-part="approval">
         <div class="approval-head">
@@ -3003,24 +3009,52 @@ function ApprovalCard({ approval }) {
                       html`<div class="muted small" data-part="approval-only">
                           ${tx("Only {name} or the owner can allow this. You can deny it.", { name: users?.find?.((each) => each.id === approval.allowedBy)?.name ?? t("someone no longer here") })}
                       </div>`
-                  }
-                <div class="approval-actions">
-                    <button class="button deny" disabled=${busy} onClick=${() => answer(false)}>
-                        ${t("Deny")}
-                    </button>
-                    ${
-                        !ownCall &&
-                        !notMine &&
-                        html`<button
-                            class="button primary"
-                            disabled=${busy}
-                            onClick=${() => answer(true)}
-                        >
-                            ${approval.tool === "secret_save" ? t("Run and save") : t("Allow")}
-                        </button>`
-                    }
-                </div>`
+                  }${audience !== undefined && html`<${Audience} approval=${approval} asked=${asked} voted=${voted} />`}
+                ${
+                    answers &&
+                    html`<div class="approval-actions">
+                        <button class="button deny" disabled=${busy} onClick=${() => answer(false)}>
+                            ${t("Deny")}
+                        </button>
+                        ${
+                            !ownCall &&
+                            !notMine &&
+                            html`<button
+                                class="button primary"
+                                disabled=${busy}
+                                onClick=${() => answer(true)}
+                            >
+                                ${approval.tool === "secret_save" ? t("Run and save") : t("Allow")}
+                            </button>`
+                        }
+                    </div>`
+                }`
         }
+    </div>`;
+}
+
+/**
+ * Who a card for several people asks and how their answers decide it (PP-729), with the answers so far; for one who
+ * is not asked, or answered already, what it waits for.
+ */
+function Audience({ approval, asked, voted }) {
+    const { users } = store.state;
+    const audience = approval.audience;
+    const votes = approval.votes ?? [];
+    const name = (id) => votes.find((vote) => vote.userId === id)?.by ?? users?.find?.((each) => each.id === id)?.name ?? t("someone no longer here");
+    const names = audience.people.map(name).join(", ");
+    const rule =
+        audience.policy === "first"
+            ? t("the first answer decides")
+            : audience.policy === "all"
+              ? t("everyone must say yes")
+              : t("{n} yes decide", { n: audience.quorum ?? Math.floor(audience.people.length / 2) + 1 });
+
+    return html`<div class="muted small" data-part="approval-audience">
+        <div>${t("Asks {names}: {rule}.", { names, rule })}</div>
+        ${votes.length > 0 && html`<div data-part="approval-votes">${votes.map((vote) => (vote.allow ? t("{name}: yes", { name: vote.by }) : t("{name}: no", { name: vote.by }))).join(" · ")}</div>`}
+        ${!asked && html`<div>${t("This card asks other people.")}</div>`}
+        ${voted !== undefined && html`<div>${t("You answered: it waits for the others.")}</div>`}
     </div>`;
 }
 

@@ -29,7 +29,8 @@ Each line links to its part of [docs/features.md](docs/features.md), which has t
 - Sessions, subagents and tool calls are stored as they happen. Kill or update the app mid-run and the work goes on
   where it stopped. [Durable sessions](docs/features.md#durable-sessions-and-notifications)
 - A notification and a floating bubble show what each session does from any app; cards waiting for you are pinned at
-  the top of their session. [Notifications](docs/features.md#durable-sessions-and-notifications)
+  the top of their session. A card answered in another tab, asked again, timed out or stopped takes no second answer:
+  the tab says why ("Tuan answered it already", "Tuan stopped the session"). [Notifications](docs/features.md#durable-sessions-and-notifications)
 - The session list has Priority, Recent and folder groups, and settles idle sessions.
   [Session list](docs/features.md#the-session-list)
 - `/review` has a read-only subagent review changes or a GitHub pull request; `/better` rewrites a prompt against

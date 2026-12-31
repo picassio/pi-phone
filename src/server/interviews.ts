@@ -67,12 +67,41 @@ export type Interview = {
     /** Who finished it, and when. */
     by?: string;
     at?: number;
-    /** Why Pi withdrew it. */
+    /** Why it ended without the person's answer: why Pi withdrew it, or that its session was stopped (PP-729). */
     reason?: string;
     createdAt: number;
     /** What the person asked about options, and the model's answers (`interview-helpers.ts`), by "<question id>\n<option>". */
     asked?: Record<string, { q: string; a: string; at: number }[]>;
 };
+
+/** Mark a waiting interview as ended by a Stop of its session, by `by` (PP-729): no answer reaches its call any more. */
+export function markStopped(item: Interview, by: string | undefined, at: number): void {
+    item.status = "cancelled";
+    item.at = at;
+    item.reason = `${by ?? "someone"} stopped the session before it was answered.`;
+
+    if (by !== undefined) {
+        item.by = by;
+    }
+}
+
+/** Why an answer to an interview that ended is refused (PP-729), in the words its sheet shows. */
+export function interviewEndedText(item: Interview): string {
+    const why =
+        item.status === "completed"
+            ? `${item.by ?? "someone"} sent it already.`
+            : item.status === "withdrawn"
+              ? `Pi withdrew it: ${item.reason ?? ""}`
+              : item.status === "timeout"
+                ? "it timed out before it was answered."
+                : item.reason !== undefined
+                  ? item.reason
+                  : item.by !== undefined
+                    ? `${item.by} closed it.`
+                    : "its call ended before it was answered.";
+
+    return `This interview is no longer waiting: ${why}`;
+}
 
 /** Every interview in a conversation, by its tool call's id. */
 export const InterviewsDoc = defineDoc<{ items: Record<string, Interview> }>({

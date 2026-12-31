@@ -29,7 +29,8 @@ pi-phone 把 [Pi](https://github.com/earendil-works/pi) 编程智能体装进一
 ### 会话
 - 会话、子代理和工具调用在发生时就写入存储。运行中关掉或更新应用，工作会从停下的地方继续。
   [持久会话](docs/features.md#durable-sessions-and-notifications)
-- 通知和悬浮气泡在任何应用里都能看到每个会话在做什么；等你处理的卡片固定在会话顶部。
+- 通知和悬浮气泡在任何应用里都能看到每个会话在做什么；等你处理的卡片固定在会话顶部。已在别的标签页回答、重新发起、
+  超时或被停止的卡片不再接受第二次回答，标签页会说明原因。
   [通知](docs/features.md#durable-sessions-and-notifications)
 - 会话列表有“优先级”“最近”视图和分组，空闲的会话会自动收起。[会话列表](docs/features.md#the-session-list)
 - `/review` 让一个只读子代理审查改动或 GitHub 拉取请求；`/better` 对照项目里的真实代码改写提示词。

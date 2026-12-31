@@ -995,5 +995,11 @@
     "The subagent {1} has no history yet.": "Subagent {1} chưa có lịch sử.",
     "Only sessions and subagents can be forked": "Chỉ phiên và subagent mới rẽ nhánh được",
     "Nothing with that id is left running in this session: it may have ended.": "Phiên này không còn gì đang chạy với id đó: có thể nó đã kết thúc.",
-    "It runs on {1}: say yes to stop it there (confirm).": "Nó chạy trên {1}: hãy đồng ý để dừng nó ở đó (confirm)."
+    "It runs on {1}: say yes to stop it there (confirm).": "Nó chạy trên {1}: hãy đồng ý để dừng nó ở đó (confirm).",
+    "This card was asked again since you saw it: answer it as it shows now.": "Thẻ này đã được hỏi lại từ lúc bạn xem: hãy trả lời thẻ như nó đang hiện.",
+    "That card is no longer waiting.": "Thẻ đó không còn chờ nữa.",
+    "{1} is answering this card now.": "{1} đang trả lời thẻ này.",
+    "This card asks other people: you are not one of them.": "Thẻ này hỏi những người khác: bạn không nằm trong số đó.",
+    "You answered this card already ({1}).": "Bạn đã trả lời thẻ này rồi ({1}).",
+    "An answer names the card's step (step): reload the page to see the card as it is now.": "Câu trả lời phải nêu bước của thẻ (step): hãy tải lại trang để thấy thẻ như hiện tại."
 }

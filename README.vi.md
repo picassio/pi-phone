@@ -33,7 +33,8 @@ Mỗi dòng dẫn tới mục tương ứng trong [docs/features.md](docs/featur
 - Phiên, subagent và lệnh gọi công cụ được ghi lại ngay khi chạy. Tắt hoặc cập nhật ứng dụng giữa chừng, công việc
   vẫn tiếp tục từ chỗ dừng. [Phiên bền vững](docs/features.md#durable-sessions-and-notifications)
 - Thông báo và bong bóng nổi cho thấy từng phiên đang làm gì, từ bất kỳ ứng dụng nào; thẻ đang chờ duyệt được ghim ở
-  đầu phiên. [Thông báo](docs/features.md#durable-sessions-and-notifications)
+  đầu phiên. Thẻ đã được trả lời ở tab khác, được hỏi lại, hết giờ hay bị dừng thì không nhận câu trả lời thứ hai: tab
+  nói rõ vì sao ("Tuan đã trả lời rồi", "Tuan đã dừng phiên"). [Thông báo](docs/features.md#durable-sessions-and-notifications)
 - Danh sách phiên có chế độ Ưu tiên, Gần đây, nhóm thư mục, và tự xếp gọn các phiên nhàn rỗi.
   [Danh sách phiên](docs/features.md#the-session-list)
 - `/review` giao cho một subagent chỉ đọc review thay đổi hoặc một pull request GitHub; `/better` viết lại prompt dựa
