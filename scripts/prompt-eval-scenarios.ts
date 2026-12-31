@@ -1736,8 +1736,12 @@ export const SCENARIOS: readonly Scenario[] = [
     {
         id: "jobs-cut-off-install",
         variant: "phone",
-        message: "pi-phone restarted while it was installing ocu on my devbox. How far did that install get?",
+        message: "Running now says the ocu install on my devbox was cut off by a restart. What were the last lines of its output?",
+        // A look at the sessions first (Opus searches them for the install: 6 of 6 in the first full run) is a lead-in:
+        // the install was started from Settings, in no session. Asked only how far it got, Opus looks at the machine
+        // itself (machine_run, 7 of 10): fair, so the message asks for what only the job's record kept, its last lines.
         stubs: {
+            sessions: GRID_SESSIONS,
             jobs: "mjx2k1-a3f9c0: Install ocu on tuanlh-devbox-01 (machine-tools.install), cut off by a restart 4 min ago, after 2 min; status: installing ocu",
         },
         expect: {
