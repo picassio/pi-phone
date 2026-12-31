@@ -39,12 +39,14 @@ export type WorkName =
     | "peek.compute"
     /**
      * Running now (PP-727): a board worked out (each answer to a tab's poll), the sessions on it, the task graph's nodes
-     * read, the sessions whose scheduled messages were read (every one a person may see, each board).
+     * read, the sessions whose scheduled messages were read (every one a person may see, each board), the jobs on it
+     * (PP-733).
      */
     | "running.read"
     | "running.sessions"
     | "running.tasks"
     | "running.schedules"
+    | "running.jobs"
     /**
      * A history read in pages (`Transcripts.entriesAfter`: the Markdown export, Changes): a page, the entries in it. The
      * Markdown export (PP-609, PP-727): a file made, the entries in it, its characters.

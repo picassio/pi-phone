@@ -4445,5 +4445,19 @@
     "{n} process left running, on {ports}: Running now": "{n} tiến trình còn chạy, ở {ports}: Đang chạy",
     "{n} processes left running, on {ports}: Running now": "{n} tiến trình còn chạy, ở {ports}: Đang chạy",
     "{n} process left running: Running now": "{n} tiến trình còn chạy: Đang chạy",
-    "{n} processes left running: Running now": "{n} tiến trình còn chạy: Đang chạy"
+    "{n} processes left running: Running now": "{n} tiến trình còn chạy: Đang chạy",
+    "Background jobs": "Việc chạy nền",
+    "Site tool": "Công cụ trang web",
+    "When a restart cut it off": "Lúc lần khởi động lại cắt ngang nó",
+    "Cut off by a restart": "Bị khởi động lại cắt ngang",
+    "after {n} minute": "sau {n} phút",
+    "after {n} minutes": "sau {n} phút",
+    "For {title}": "Cho {title}",
+    "Show its last lines only": "Chỉ hiện các dòng cuối",
+    "Show all its output": "Hiện toàn bộ đầu ra",
+    "{n} line before": "{n} dòng trước đó",
+    "{n} lines before": "{n} dòng trước đó",
+    "{n} job": "{n} việc",
+    "{n} jobs": "{n} việc",
+    "{n} cut off": "{n} bị cắt ngang"
 }

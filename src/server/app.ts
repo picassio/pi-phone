@@ -315,8 +315,8 @@ import { Goals } from "./goals.ts";
 import { listHash } from "./list-hash.ts";
 import { Shell } from "./shell.ts";
 import { BackgroundProcesses } from "./background.ts";
-import { Jobs } from "./jobs.ts";
-import { processesHost } from "./running.ts";
+import { type JobView, Jobs, jobView } from "./jobs.ts";
+import { jobsHost, processesHost } from "./running.ts";
 import {
     loadSessionSkills,
     machineToolSkills,
@@ -1136,17 +1136,20 @@ export class PocketApp {
             void this.#refreshClients().catch((error: unknown) => this.log(`machines not sent to the tabs: ${describe(error)}`));
         });
         this.places = new Places(this.machines, () => this.#toolPath());
-        // Background work's records (PP-731): each paced commit goes to the owner's tabs once, made JSON once.
+        // Background work's records (PP-731): each paced commit goes to the owner's tabs once, made JSON once, as Running
+        // now shows it (PP-733: `jobView`, no arguments nor result).
         this.jobs = new Jobs({
             dataDir: options.dataDir,
             changed: (record) => {
+                let view: JobView | undefined;
                 let json: string | undefined;
 
                 for (const client of this.#clients) {
                     if (client.user.role === "owner") {
-                        json ??= encodeEvent("job", record);
+                        view ??= jobView(record);
+                        json ??= encodeEvent("job", view);
                         countWork("send:job");
-                        client.send("job", record, json);
+                        client.send("job", view, json);
                     }
                 }
             },
@@ -2024,6 +2027,8 @@ export class PocketApp {
             approvals: this.approvals,
             // What sessions' commands left running (PP-704), for background_processes.
             processes: processesHost(this),
+            // Background jobs (PP-733), for jobs.
+            runningJobs: jobsHost(this),
             // Git worktrees at a place (PP-723: the Grid's sectors), the owner's alone.
             worktrees: {
                 make: async (source, place, request) => {

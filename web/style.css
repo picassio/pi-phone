@@ -11622,6 +11622,97 @@ textarea.notes {
     white-space: pre-wrap;
 }
 
+/*
+ * Background jobs (PP-733): a row each, its kind and how long it has run (or when a restart cut it off), its status, and
+ * its last lines, all of them when tapped.
+ */
+.rb-jobs {
+    margin-top: 16px;
+}
+
+.rb-job + .rb-job {
+    border-top: 1px solid var(--hair);
+}
+
+.rb-job .running-task {
+    border-top: 0;
+}
+
+/* What a job does is read whole (a video's prompt, a machine's tools): it wraps, beside its kind and time. */
+.rb-job .running-task > .rb-job-label {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.rb-counts [data-part="running-job-count"],
+.rb-counts [data-part="running-cut-count"] {
+    white-space: nowrap;
+}
+
+.rb-job.cut .running-task > .icon {
+    flex-shrink: 0;
+    color: var(--warn);
+}
+
+.rb-job-kind {
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 4px;
+    color: var(--muted);
+    white-space: nowrap;
+}
+
+.rb-job-more {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    padding: 0 16px 8px 40px;
+    overflow-wrap: anywhere;
+}
+
+.rb-job-more:empty {
+    display: none;
+}
+
+.rb-job-cut {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+}
+
+.rb-job-cut .state-tag {
+    margin-left: 0;
+    color: var(--warn);
+}
+
+.rb-job-tail {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    width: 100%;
+    max-height: 240px;
+    padding: 8px;
+    overflow: auto;
+    border-radius: var(--r-mark);
+    background: var(--card);
+    color: var(--text);
+    line-height: 20px;
+    text-align: left;
+}
+
+/* How many lines are folded is words, not output. */
+.rb-job-tail > .muted {
+    font-family: var(--sans);
+}
+
+.rb-job-lines {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
 .rb-section-head {
     display: flex;
     align-items: center;

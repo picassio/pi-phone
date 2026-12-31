@@ -414,8 +414,9 @@ export default function createSessions(host: PocketHost) {
     });
 
     // ─── What sessions' commands left running (PP-704), as Running now's Stop does ───
-    const ago = (since: number): string => {
-        const minutes = Math.max(0, Math.round((Date.now() - since) / 60_000));
+    const ago = (since: number): string => lasted(Date.now() - since);
+    const lasted = (ms: number): string => {
+        const minutes = Math.max(0, Math.round(ms / 60_000));
 
         return minutes < 60 ? `${minutes} min` : minutes < 2880 ? `${Math.floor(minutes / 60)} h ${minutes % 60} min` : `${Math.floor(minutes / 1440)} days`;
     };
@@ -477,6 +478,57 @@ export default function createSessions(host: PocketHost) {
             const result = await host.processes.stop(found.key);
 
             return reply(result.stopped ? `Stopped ${found.command}.` : `${result.left} of its processes are still there after SIGTERM and SIGKILL.`);
+        },
+    });
+
+    // ─── Background jobs (PP-733), as Running now shows the running and cut-off ones ───
+    type Entry = ReturnType<typeof host.runningJobs.get>;
+    const PHASE_WORDS: Record<Entry["phase"], string> = { running: "running", done: "done", failed: "failed", interrupted: "cut off by a restart" };
+    const jobLine = (each: Entry): string =>
+        [
+            `${each.id}: ${each.label} (${each.kind}), ${PHASE_WORDS[each.phase]}`,
+            each.phase === "running" ? ` for ${ago(each.startedAt)}` : ` ${ago(each.endedAt ?? each.at)} ago, after ${lasted((each.endedAt ?? each.at) - each.startedAt)}`,
+            each.status === undefined ? "" : `; status: ${each.status}`,
+            each.error === undefined || each.phase === "interrupted" ? "" : `; error: ${each.error}`,
+            each.session === undefined ? "" : `; for session #${each.session} ${host.text.quoted(each.title ?? "")}`,
+        ].join("");
+    const jobs = defineTool({
+        name: "jobs",
+        description:
+            "pi-phone's background jobs (machine-tool installs and removals, Stop of what was left running, site learning, video making, CI watches): what, since, running, done, failed or cut off by a restart, status, the end of its output; Running now shows the running and cut-off ones. " +
+            "Without id: the newest. id: one job, with the last lines of its output.",
+        parameters: obj(
+            {
+                id: opt(str({ description: "One job, by its id from the list" })),
+                phase: opt(union([literal("running"), literal("done"), literal("failed"), literal("interrupted")])),
+                lines: opt(num({ description: "With id: how many of its last lines (default 40, at most 200)" })),
+            },
+            { open: true },
+        ),
+        replay: "safe",
+        execute: async (args, api) => {
+            if (args.id === undefined) {
+                const found = host.runningJobs.list(api.conversationId, args.phase === undefined ? {} : { phase: args.phase });
+
+                return reply(
+                    found.length === 0
+                        ? `No ${args.phase === undefined ? "" : `${PHASE_WORDS[args.phase]} `}jobs.`
+                        : [...found.slice(0, 20).map(jobLine), ...(found.length > 20 ? [`and ${found.length - 20} older.`] : [])].join("\n"),
+                );
+            }
+
+            const job = host.runningJobs.get(api.conversationId, args.id);
+            const lines = job.tail.split("\n").filter((line, index, all) => index < all.length - 1 || line !== "");
+            const shown = lines.slice(-Math.min(200, Math.max(1, Math.floor(args.lines ?? 40))));
+            const before = job.droppedLines + lines.length - shown.length;
+
+            return reply(
+                [
+                    jobLine(job),
+                    ...(job.phase === "interrupted" && job.error !== undefined ? [job.error] : []),
+                    shown.length === 0 ? "No output." : `${before > 0 ? `Its last ${shown.length} lines (${before} before them not shown):` : "Its output:"}\n${shown.join("\n")}`,
+                ].join("\n"),
+            );
         },
     });
 
@@ -642,7 +694,7 @@ export default function createSessions(host: PocketHost) {
 
     return defineExtension({
         name: "pocket-sessions",
-        tools: [list, artifacts, read, search, entries, sketch, facts, start, send, unsend, wait, stop, settle, archive, remove, fork, newContext, compact, approvals, processes, groupsList, groupCreate, groupRename, groupPin, groupFold, groupOrder, groupMove, groupDelete],
+        tools: [list, artifacts, read, search, entries, sketch, facts, start, send, unsend, wait, stop, settle, archive, remove, fork, newContext, compact, approvals, processes, jobs, groupsList, groupCreate, groupRename, groupPin, groupFold, groupOrder, groupMove, groupDelete],
         sections: [section("sessions", () => GUIDE)],
     });
 }

@@ -63,6 +63,8 @@ export const DEFERRED_TOOLS: readonly string[] = [
     "session_group_delete",
     // What sessions' commands left running (PP-704): Running now shows them, with Stop.
     "background_processes",
+    // pi-phone's background jobs (PP-733): Running now shows the running and cut-off ones.
+    "jobs",
     // The Grid, a drop-in that comes with pi-phone (PP-701): only while it is on; Pi arranging it (PP-705), hiding cards (PP-718),
     // its sectors, cells, guardrails, Freeze and Kill (PP-723).
     "grid_view",

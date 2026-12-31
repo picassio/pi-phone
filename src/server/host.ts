@@ -34,7 +34,7 @@ import type { CoreSecrets } from "./core-secrets.ts";
 import type { PolicyStore } from "./policy.ts";
 import type { Machines } from "./machines.ts";
 import type { MachineTools, ToolOffer } from "./machine-tools.ts";
-import type { Jobs } from "./jobs.ts";
+import type { JobPhase, Jobs, JobView } from "./jobs.ts";
 import type { SshKeys } from "./ssh-keys.ts";
 import type { PhoneApp, PhoneControl } from "./phone-control.ts";
 import type { ComputerApp, ComputerControl } from "./computer-control.ts";
@@ -838,6 +838,17 @@ export type LeftProcessView = {
     tail?: string;
 };
 
+/** A background job as Pi's `jobs` tool shows it (PP-733): its view, with the session it works for and its title. */
+export type JobEntry = JobView & { session?: number; title?: string };
+
+/** Background jobs for Pi's `jobs` (PP-733), as the person Pi works for may see them: the owner every one, others their sessions'. */
+export interface JobsHost {
+    /** The newest first, of `phase` when given. */
+    list(source: SessionSource, filter: { phase?: JobPhase }): JobEntry[];
+    /** One job; an error when there is none the person may see. */
+    get(source: SessionSource, id: string): JobEntry;
+}
+
 /** What sessions' commands left running, for Pi's `background_processes` (PP-704), as the person Pi works for may see it. */
 export interface ProcessesHost {
     /** Looked at now: what this session left running, or (`all`) every session the person may see; and the places that could not be looked at. */
@@ -858,6 +869,8 @@ export interface PocketHost {
     readonly approvals: Approvals;
     /** What sessions' commands left running (PP-704). */
     readonly processes: ProcessesHost;
+    /** Background jobs as the person Pi works for may see them (PP-733), for `jobs`. */
+    readonly runningJobs: JobsHost;
     /**
      * Git worktrees at a place (PP-723, `place-worktrees.ts`; the Grid's sectors): `make` one of the repository at `place`
      * on `branch`, in `.worktrees/<name>` (found again when made before), and `close` one (its folder goes, its branch

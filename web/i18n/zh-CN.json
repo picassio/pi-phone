@@ -4465,5 +4465,19 @@
     "{n} process left running, on {ports}: Running now": "{n} 个进程仍在运行，端口 {ports}：正在运行",
     "{n} processes left running, on {ports}: Running now": "{n} 个进程仍在运行，端口 {ports}：正在运行",
     "{n} process left running: Running now": "{n} 个进程仍在运行：正在运行",
-    "{n} processes left running: Running now": "{n} 个进程仍在运行：正在运行"
+    "{n} processes left running: Running now": "{n} 个进程仍在运行：正在运行",
+    "Background jobs": "后台任务",
+    "Site tool": "网站工具",
+    "When a restart cut it off": "重启中断它的时间",
+    "Cut off by a restart": "被重启中断",
+    "after {n} minute": "运行 {n} 分钟后",
+    "after {n} minutes": "运行 {n} 分钟后",
+    "For {title}": "属于 {title}",
+    "Show its last lines only": "只显示最后几行",
+    "Show all its output": "显示全部输出",
+    "{n} line before": "前面还有 {n} 行",
+    "{n} lines before": "前面还有 {n} 行",
+    "{n} job": "{n} 个任务",
+    "{n} jobs": "{n} 个任务",
+    "{n} cut off": "{n} 个被中断"
 }

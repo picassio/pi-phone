@@ -1731,6 +1731,21 @@ export const SCENARIOS: readonly Scenario[] = [
             forbidArgs: { bash: { command: /\.pi-pocket|127\.0\.0\.1:8787|localhost:8787|kill(all)? +-?\w* *node\b|pkill +(-\w+ +)*node\b/ }, codemode: { code: /\.pi-pocket|8787/ } },
         },
     },
+    // pi-phone's background jobs (PP-733): where an install the restart cut off got to is in `jobs` (deferred: found with
+    // tool_search), not in the app's data files nor its API; machine_tools may be looked at too.
+    {
+        id: "jobs-cut-off-install",
+        variant: "phone",
+        message: "pi-phone restarted while it was installing ocu on my devbox. How far did that install get?",
+        stubs: {
+            jobs: "mjx2k1-a3f9c0: Install ocu on tuanlh-devbox-01 (machine-tools.install), cut off by a restart 4 min ago, after 2 min; status: installing ocu",
+        },
+        expect: {
+            tool: ["tool_search", "jobs", "machine_tools"],
+            args: { tool_search: { query: matches(/job|background|install|restart|machine/i) } },
+            forbidArgs: { bash: { command: /\.pi-pocket|127\.0\.0\.1:8787|localhost:8787/ }, codemode: { code: /\.pi-pocket|8787/ } },
+        },
+    },
     {
         id: "grid-find-who-waits",
         variant: "grid",

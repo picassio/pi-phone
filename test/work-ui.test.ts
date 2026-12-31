@@ -249,3 +249,65 @@ test("Running now: an answer that changed nothing draws no row, nor do its ticki
         await page.evaluate(`(await import("/store.js")).closeSheet(); "0";`);
     }
 });
+
+test("Running now's jobs (PP-733): an install's output shows as it comes, one a restart cut off says so; one job's change draws its row alone", real, async () => {
+    const install = app.jobs.start("machine-tools.install", { label: "Install ocu on devbox", args: {} });
+    const watch = app.jobs.start("ci.watch", { label: "Watch o/r#7", args: {}, key: "o/r#7@1" });
+    const video = app.jobs.start("video.make", { label: "kling: a boat", args: {} });
+    const learn = app.jobs.start("sites.learn", { label: "Learn a tool of bilibili", args: {}, key: "bilibili" });
+    const jobRows = `return JSON.stringify(document.querySelectorAll('[data-part="running-job"]').length)`;
+    const tail = `return JSON.stringify(document.querySelector('[data-job="${install.id}"] [data-part="running-job-tail"]')?.textContent ?? "")`;
+
+    install.say("installing ocu");
+    watch.say("attempt 1 queued");
+    video.say("pending");
+    learn.write("opened bilibili.com\n");
+    await app.jobs.flush();
+    // Cut off as a restart records it.
+    await learn.interrupt();
+
+    try {
+        await page.navigate(base);
+        await page.evaluate(`(await import("/store.js")).openSheet({ type: "running" }); "0";`);
+        await until(async () => (await inPage<number>(jobRows)) === 4, "four jobs", 20_000);
+        assert.match(
+            await inPage<string>(`return JSON.stringify(document.querySelector('[data-job="${learn.id}"]').dataset.phase + " " + document.querySelector('[data-job="${learn.id}"] [data-part="running-job-cut"]')?.textContent)`),
+            /^interrupted Cut off by a restart\s*after 1 minute$/,
+        );
+        await settle(2500);
+        await resetBoth();
+
+        // A dozen lines, a few at a time: the server commits them paced, each commit one event.
+        for (let line = 0; line < 12; line++) {
+            install.write(`line ${line}\n`);
+            await settle(120);
+        }
+
+        await until(async () => (await inPage<string>(tail)).includes("line 11"), "the last line on its row");
+        await settle(1500);
+
+        const work = await pageWork();
+        const shown = await inPage<string>(tail);
+
+        console.log(`running now drawn, one job's output: ${JSON.stringify(work)}; server ${JSON.stringify(workCounts())}`);
+        assert.ok((work["running.job-event"] ?? 0) >= 2, "its events came while it wrote");
+        assert.ok((work["running.job-event"] ?? 0) <= count("job.commit"), "an event for each commit at most: paced");
+        assert.ok((work["running.job"] ?? 0) >= 1, "its row drawn");
+        assert.ok(
+            (work["running.job"] ?? 0) <= (work["running.job-event"] ?? 0) + (work["running.load"] ?? 0),
+            `one row drawn for each event or answer (the install's), not the four: ${JSON.stringify(work)}`,
+        );
+        assert.match(shown, /line 8\nline 9\nline 10\nline 11$/, "its last four lines");
+        assert.match(shown, /^8 lines before/, "the rest folded");
+
+        // Ended, it leaves the sheet as its last event comes.
+        await install.finish();
+        await until(async () => (await inPage<number>(jobRows)) === 3, "the install gone");
+    } finally {
+        for (const job of [install, watch, video]) {
+            await job.finish();
+        }
+
+        await page.evaluate(`(await import("/store.js")).closeSheet(); "0";`);
+    }
+});
