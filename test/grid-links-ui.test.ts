@@ -2,7 +2,7 @@
 // a bundle side by side, a line goes around a card in its way, no line goes through a card, the corners are rounded, and
 // a ring marks only the end of who leads. Counted in the page (`window.piGridWork()`, PP-715): a pan works out no route,
 // a drag frame neither (the dragged card's lines go straight), and letting go works out its lines and those near it only.
-import { type App, cleanUp, cleanUpAll, lastText, newSession, openApp, owner, root, scriptedModel, until, work } from "./helpers.ts";
+import { type App, cleanUp, cleanUpAll, GRID_FILLED, lastText, newSession, openApp, owner, root, scriptedModel, until, work } from "./helpers.ts";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
@@ -101,6 +101,7 @@ async function openGrid(): Promise<void> {
     await see(`return JSON.stringify(document.querySelectorAll("[data-card]").length === 7 && document.querySelectorAll("[data-line]").length === 4)`, "the grid with its cards and lines", 20_000);
     await page.evaluate(`document.querySelector('.grid-tools [aria-label="Show every card"]').click(); return "true";`);
     await pause(900);
+    await see(GRID_FILLED, "the cards in sight filled");
 }
 
 /** Every card's box and every line's points (its corners' too), in grid units, as drawn. */

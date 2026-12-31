@@ -11,6 +11,7 @@
 // `Named`: its face and the sign of its pill), and that a card says whether it leads (`cards/shell.tsx` `data-operator`).
 import { HUB_SCALE } from "./geometry.js";
 import { kuroOf } from "./kuro.js";
+import { sight } from "./sight.js";
 import { countWork } from "./work.js";
 
 /** Glyphs the app's icons do not have, drawn as they are: 24 by 24, in the current colour. */
@@ -58,6 +59,18 @@ const refLength = (ref) => (ref.length > 8 ? "l" : ref.length > 6 ? "m" : undefi
 
 export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
     const { html, Icon, Markdown, Spinner, useLayoutEffect, useRef, useState } = pocket;
+
+    /**
+     * What card `id` has on it (PP-739, `sight.js`; Kurowire's `useLookOf`, `cards/shell.tsx`): near all of it, from afar
+     * its face, state and name, as a mark or out of sight nothing but its colour. Told to this card alone.
+     */
+    const useSight = (id) => {
+        const [, redraw] = useState(0);
+
+        useLayoutEffect(() => sight.listen(id, () => redraw((n) => n + 1)), [id]);
+
+        return sight.of(id);
+    };
     const Kuro = kuroOf(html);
     const t = say;
     const tn = sayN;
@@ -329,7 +342,6 @@ export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
      * glance. `onMore` opens its menu, `onFold` folds its subagents' cell, `onCollapse` collapses or opens it.
      */
     function AgentCard(props) {
-        countWork("card");
         const {
             id,
             session,
@@ -396,10 +408,19 @@ export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
             <div class="grid-card-last">${collapsed ? (step ?? job) : last}</div>
             <${Foot} id=${id} schedule=${schedule} asks=${asks} onAnswer=${onAnswer} />`;
 
+        // Near all of it; from afar its face, state and name; furthest out or out of sight its colour (PP-739).
+        const seen = useSight(id);
+        const plain = seen === "mark" || seen === "bare";
+
+        // A card with something on it is a draw; one with nothing, its colour alone, a cheap one (PP-739).
+        countWork(plain ? "card.plain" : "card");
+
         // The grid's main card (PP-719) is drawn larger, its box as much larger (the page's sizes): `w`, `h` are its own.
         return html`<div
             class=${`grid-card agent role-${role} ${collapsed ? "collapsed" : "open"} ${lifted ? "lifted" : ""} ${selected ? "selected" : ""} ${faded ? "faded" : ""} ${hub ? "hub" : ""} ${finished ? "finished" : ""} ${picked ? "picked" : ""}`}
             data-card=${id}
+            data-sight=${seen}
+            title=${seen === "mark" ? `${title}: ${label}` : undefined}
             data-mood=${mood}
             data-operator=${leads && !finished ? "" : undefined}
             style=${`transform:translate(${x}px,${y}px)${hub ? ` scale(${HUB_SCALE})` : ""};width:${w}px;height:${h}px`}
@@ -414,7 +435,9 @@ export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
             }}
         >
             ${
-                collapsed
+                seen !== "near"
+                    ? null
+                    : collapsed
                     ? html`<div class="grid-card-near">
                           ${compact}
                           <div class="grid-card-head-acts">
@@ -474,15 +497,18 @@ export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
                       </div>
                       <div class="grid-card-glance" aria-hidden="true">${compact}<${LinkedCount} linked=${onLinked === undefined ? 0 : linked} /></div>`
             }
-            <div class="grid-card-far" aria-hidden="true" data-len=${refLength(short)}>
-                <span class="grid-far-sign"><${Kuro} mood=${mood} /><span class="grid-far-mark" data-look=${(LOOKS[mood] ?? LOOKS.awake)[0]}></span></span>
-                <strong class="grid-far-ref" data-part="grid-far-ref">${short}</strong>
-                ${words !== "" && html`<span class="grid-far-words">${words}</span>`}
-                <${LinkedCount} linked=${onLinked === undefined ? 0 : linked} />
-            </div>
+            ${
+                !plain &&
+                html`<div class="grid-card-far" aria-hidden="true" data-len=${refLength(short)}>
+                    <span class="grid-far-sign"><${Kuro} mood=${mood} /><span class="grid-far-mark" data-look=${(LOOKS[mood] ?? LOOKS.awake)[0]}></span></span>
+                    <strong class="grid-far-ref" data-part="grid-far-ref">${short}</strong>
+                    ${words !== "" && html`<span class="grid-far-words">${words}</span>`}
+                    <${LinkedCount} linked=${onLinked === undefined ? 0 : linked} />
+                </div>`
+            }
             ${hub && html`<span class="grid-hub-badge" data-part="grid-hub" aria-hidden="true">${t("Main")}</span>`}
             ${picked && html`<span class="grid-picked-mark" data-part="grid-picked" aria-hidden="true"><${Icon} name="check" size=${16} /></span>`}
-            ${steers && !lifted && html`<${Ports} title=${title} />`}
+            ${steers && !lifted && seen === "near" && html`<${Ports} title=${title} />`}
         </div>`;
     }
 
@@ -492,20 +518,23 @@ export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
      * press opens its menu), and what can be done: a new subagent, a message to the lead, fold them behind it.
      */
     function CellCard({ id, lead, leadTitle, x, y, w, h, mood, label, pill, rows, more, goal, selected, lifted, faded, finished, steers, talking, onRow, onMore, onNewAgent, onMessage, onFold }) {
-        countWork("card");
         const said = pocket.useTalk(talking ? lead : null);
         const asked = said?.items.findLast((item) => item.kind === "user")?.text ?? goal;
         const count = rows.length + more;
+        const seen = useSight(id);
+
+        countWork(seen === "near" || seen === "name" ? "card" : "card.plain");
 
         return html`<div
             class=${`grid-card grid-cell ${lifted ? "lifted" : ""} ${selected ? "selected" : ""} ${faded ? "faded" : ""} ${finished ? "finished" : ""}`}
             data-card=${id}
+            data-sight=${seen}
             data-mood=${mood}
             style=${`transform:translate(${x}px,${y}px);width:${w}px;height:${h}px`}
             role="group"
             aria-label=${tn(count, "{title}'s {n} subagent, {state}", "{title}'s {n} subagents, {state}", { title: leadTitle, state: label })}
         >
-            <div class="grid-card-near">
+            ${seen === "near" && html`<div class="grid-card-near">
                 <header class="grid-card-head large" data-grip="">
                     <span class="grid-cell-mark"><${Glyph} name="cell" size=${20} /></span>
                     <div class="grid-card-who">
@@ -550,11 +579,14 @@ export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
                 </div>
                 <div class="grid-card-state"><${Pill} mood=${mood} word=${pill} title=${label} /></div>
                 <div class="grid-cell-faces">${rows.map((row) => html`<${Kuro} key=${row.card} mood=${row.mood} />`)}</div>
-            </div>
-            <div class="grid-card-far" aria-hidden="true">
-                <span class="grid-cell-mark"><${Glyph} name="cell" size=${28} /></span>
-                <strong>${tn(count, "{n} subagent", "{n} subagents")}</strong>
-            </div>
+            </div>`}
+            ${
+                (seen === "near" || seen === "name") &&
+                html`<div class="grid-card-far" aria-hidden="true">
+                    <span class="grid-cell-mark"><${Glyph} name="cell" size=${28} /></span>
+                    <strong>${tn(count, "{n} subagent", "{n} subagents")}</strong>
+                </div>`
+            }
         </div>`;
     }
 
@@ -563,18 +595,21 @@ export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
      * (Kuro, title, model, what it does, its state and time; a press opens its menu; the lead marked), and Tell everyone.
      */
     function GroupCard({ id, goal, leadTitle, x, y, w, h, mood, label, pill, rows, more, selected, lifted, finished, steers, onRow, onMore, onTell }) {
-        countWork("card");
         const count = rows.length + more;
+        const seen = useSight(id);
+
+        countWork(seen === "near" || seen === "name" ? "card" : "card.plain");
 
         return html`<div
             class=${`grid-card grid-cell grid-group ${lifted ? "lifted" : ""} ${selected ? "selected" : ""} ${finished ? "finished" : ""}`}
             data-card=${id}
+            data-sight=${seen}
             data-mood=${mood}
             style=${`transform:translate(${x}px,${y}px);width:${w}px;height:${h}px`}
             role="group"
             aria-label=${tn(count, "Cell of {n} session, {state}", "Cell of {n} sessions, {state}", { state: label })}
         >
-            <div class="grid-card-near">
+            ${seen === "near" && html`<div class="grid-card-near">
                 <header class="grid-card-head large" data-grip="">
                     <span class="grid-cell-mark"><${Glyph} name="cell" size=${20} /></span>
                     <div class="grid-card-who">
@@ -617,11 +652,14 @@ export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
                 </div>
                 <div class="grid-card-state"><${Pill} mood=${mood} word=${pill} title=${label} /></div>
                 <div class="grid-cell-faces">${rows.map((row) => html`<${Kuro} key=${row.card} mood=${row.mood} />`)}</div>
-            </div>
-            <div class="grid-card-far" aria-hidden="true">
-                <span class="grid-cell-mark"><${Glyph} name="cell" size=${28} /></span>
-                <strong>${tn(count, "Cell of {n}", "Cell of {n}")}</strong>
-            </div>
+            </div>`}
+            ${
+                (seen === "near" || seen === "name") &&
+                html`<div class="grid-card-far" aria-hidden="true">
+                    <span class="grid-cell-mark"><${Glyph} name="cell" size=${28} /></span>
+                    <strong>${tn(count, "Cell of {n}", "Cell of {n}")}</strong>
+                </div>`
+            }
         </div>`;
     }
 

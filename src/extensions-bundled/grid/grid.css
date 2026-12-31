@@ -680,7 +680,8 @@
     display: none;
 }
 
-.grid-stage[data-far] .grid-card-far {
+/* From afar as the view rests, a card holds its far words alone (PP-739, `sight.js`), whatever the zoom is under way. */
+:is(.grid-stage[data-far] .grid-card-far, .grid-card[data-sight="name"] > .grid-card-far) {
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -792,6 +793,27 @@
 
 .grid-stage[data-far] .grid-card:not(.selected)[data-mood="glad"] {
     box-shadow: 0 0 0 calc(2px * var(--grid-resting, 1)) var(--grid-done);
+}
+
+/*
+ * With nothing on it a card is its colour alone (PP-739; Kurowire's `.card[data-bare]`, `.card[data-far="mark"]`,
+ * `cards/cards.module.css`): who needs the person and who failed is all of that, so it is seen among hundreds; one at work
+ * or waiting, and a new answer, only faint. Out of sight (`bare`) the same, as it comes into sight before it is filled.
+ */
+.grid-card:is([data-sight="mark"], [data-sight="bare"]):is([data-mood="works"], [data-mood="waits"]) {
+    background: color-mix(in srgb, var(--grid-run) 20%, var(--card));
+}
+
+.grid-card:is([data-sight="mark"], [data-sight="bare"])[data-mood="glad"] {
+    background: color-mix(in srgb, var(--grid-done) 22%, var(--card));
+}
+
+.grid-card:is([data-sight="mark"], [data-sight="bare"])[data-mood="calls"] {
+    background: var(--warn);
+}
+
+.grid-card:is([data-sight="mark"], [data-sight="bare"])[data-mood="hurt"] {
+    background: var(--grid-fail);
 }
 
 /* An empty grid: Kuro waits by a box for what you want done (Kurowire's welcome). */

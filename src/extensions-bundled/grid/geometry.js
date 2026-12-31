@@ -3,7 +3,8 @@
 // at the view's top left and a zoom, and a zoom keeps the point under the fingers where it is. `tidied` and `spotNear`
 // are ported from Kurowire ef20b2c `geometry.ts` `tidied` and `board/spots.ts` `crewSpot` (PP-737).
 
-export const ZOOM_MIN = 0.15;
+/** As far out as Kurowire 0.18 goes (`geometry.ts` `ZOOM_MIN`, PP-739): there a card is its colour alone (`sight.js`). */
+export const ZOOM_MIN = 0.1;
 export const ZOOM_MAX = 2;
 /** Below this zoom a card shows its glance from far away: Kuro and its title, in letters still large enough to read. */
 export const FAR = 0.5;
@@ -60,6 +61,68 @@ export const pannedBy = (camera, dx, dy) => ({ x: camera.x - dx / camera.zoom, y
 export const viewOf = (camera, size) => ({ x: camera.x, y: camera.y, w: size.width / camera.zoom, h: size.height / camera.zoom });
 
 export const overlapping = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+
+/** How large a square of the grid's index is (`indexOf`), in grid units: about a card, so a part looks at little more than its cards. */
+const SQUARE = 500;
+
+/**
+ * The cards' boxes by where they stand (PP-739): squares of `SQUARE` grid units, each with the boxes over it, so what is in
+ * a part of the grid is found by looking at the boxes there, not at every card (a frame of a pan looks at those in sight,
+ * however many cards the grid has).
+ */
+export function indexOf(boxes) {
+    const squares = new Map();
+
+    for (const box of boxes) {
+        for (let sx = Math.floor(box.x / SQUARE); sx <= Math.floor((box.x + box.w) / SQUARE); sx++) {
+            for (let sy = Math.floor(box.y / SQUARE); sy <= Math.floor((box.y + box.h) / SQUARE); sy++) {
+                const key = `${sx},${sy}`;
+                const list = squares.get(key);
+
+                list === undefined ? squares.set(key, [box]) : list.push(box);
+            }
+        }
+    }
+
+    return squares;
+}
+
+/** The boxes of `index` over `rect`, each once, in no order; `seen` counts each box looked at. */
+export function boxesIn(index, rect, seen = () => {}) {
+    const looked = new Set();
+    const out = [];
+    const look = (list) => {
+        for (const box of list) {
+            if (!looked.has(box.id)) {
+                looked.add(box.id);
+                seen();
+
+                if (overlapping(box, rect)) {
+                    out.push(box);
+                }
+            }
+        }
+    };
+    const [left, right] = [Math.floor(rect.x / SQUARE), Math.floor((rect.x + rect.w) / SQUARE)];
+    const [top, bottom] = [Math.floor(rect.y / SQUARE), Math.floor((rect.y + rect.h) / SQUARE)];
+
+    // A view with more squares than the grid has: the grid's squares, not the view's.
+    if ((right - left + 1) * (bottom - top + 1) > index.size) {
+        for (const list of index.values()) {
+            look(list);
+        }
+
+        return out;
+    }
+
+    for (let sx = left; sx <= right; sx++) {
+        for (let sy = top; sy <= bottom; sy++) {
+            look(index.get(`${sx},${sy}`) ?? []);
+        }
+    }
+
+    return out;
+}
 
 export function boundsOf(boxes) {
     if (boxes.length === 0) {

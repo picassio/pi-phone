@@ -1,7 +1,7 @@
 // Sessions as drop-ins read them (PP-706): `host.sessions.list` with each one's state and what joins it to others,
 // `host.sessions.on` (changed, removed, sent) told only of what its person may see, `host.sessions.relations` and
 // `.lastLines`; and `host.data`, a drop-in's own data for each person.
-import { type App, cleanUp, context, lastText, openApp, owner, scriptedModel, until, work } from "./helpers.ts";
+import { type App, cleanUp, context, lastText, openApp, owner, root, scriptedModel, until, work } from "./helpers.ts";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -12,6 +12,7 @@ import type { ConversationId } from "@earendil-works/pi-durable";
 import type { SessionEntry } from "../src/server/session-feed.ts";
 import { SessionsDoc, SubagentsDoc } from "../src/server/docs.ts";
 import { Projects } from "../src/server/projects.ts";
+import { resetWork, workCounts } from "../src/server/work.ts";
 
 const route: FauxResponseStep = (request) => {
     const all = JSON.stringify(request);
@@ -215,6 +216,37 @@ test("lastLines: the end of each session's last answer, read once and kept", asy
 
     assert.match(lines[String(one)] ?? "", /The last words of/);
     assert.equal(lines["999999"], undefined, "no such session");
+});
+
+test("lastLines are kept across a restart: the list has them, and no session's context is read for one again (PP-739)", async () => {
+    const dataDir = join(root, "feed-restart");
+    const first = await openApp(scriptedModel(route), dataDir);
+    let id = 0 as unknown as ConversationId;
+
+    try {
+        ({ id } = await first.commands.createSession(owner(first), { cwd: work }));
+        await first.commands.configure(id, owner(first), { model: { provider: "faux", modelId: "faux-1" }, thinkingLevel: "off" });
+        const { submissionId } = await first.commands.submit(id, owner(first), { text: "before the restart", requestId: crypto.randomUUID() });
+
+        await (await first.harness.submission(submissionId, context))!.wait(context);
+        await first.harness.waitForIdle(context);
+        await until(() => first.sessionControl.list({ person: owner(first).id }, { scope: [Number(id)] })[0]?.lastLine !== undefined, "its last line in the list");
+    } finally {
+        await first.close();
+    }
+
+    const again = await openApp(scriptedModel(route), dataDir);
+
+    try {
+        resetWork();
+        const entry = again.sessionControl.list({ person: owner(again).id }, { scope: [Number(id)] })[0];
+
+        assert.match(entry?.lastLine ?? "", /The last words of/, "in the list at once");
+        assert.match((await again.sessionControl.lastLines({ person: owner(again).id }, [Number(id)]))[String(id)] ?? "", /The last words of/);
+        assert.equal(workCounts()["lines.read"] ?? 0, 0, "nothing read for it");
+    } finally {
+        await again.close();
+    }
 });
 
 test("host.data: a drop-in's own data for each person, as JSON, in its data folder, with limits", () => {

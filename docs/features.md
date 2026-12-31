@@ -569,7 +569,7 @@ what Pi changes with `setting_change`, after you approve a card.
   cards** shows them faded where they stand (on this device). Taking a card off the grid ends its hiding. Pi's
   `grid_hide` hides and shows cards too, with Undo, and `grid_view` says which are hidden.
 - **The main card** (PP-719): one card of a grid stands out, half as large again, in an accent ring with a **Main**
-  badge that still reads at 15 %: the one you made main (a card's ⋯ › **Make main**; **Not the main card** lets the
+  badge that still reads at 16 %: the one you made main (a card's ⋯ › **Make main**; **Not the main card** lets the
   grid choose again), else the board's main session, else the card most others hang from (forks, sessions it
   started, tasks it ran; two at least). A tidy puts it in the middle, what hangs from it in columns either side. Its
   conversation shows from farther out than the other cards'. Pi's `grid_view` names it.
@@ -577,8 +577,16 @@ what Pi changes with `setting_change`, after you approve a card.
   face, and so are its lines unless work goes along one; at work, needing you, with a new answer or failed, a card
   keeps its strength, and the main card always does. More › **Dim finished cards** turns it off per grid.
 - **Far out**, a card says its short ref large (the ticket in its title, PP-712 or RV-1, else its number, #993) with
-  the first words of the rest of its title under it, two lines at most; its face and ref still read at 15 %, in an
+  the first words of the rest of its title under it, two lines at most; its face and ref still read at 16 %, in an
   outline of its state's colour.
+- **Hundreds of cards** (PP-739, ported from Kurowire 0.18's code): what a card holds goes by how large it is on the
+  screen, decided as the view rests (or moves slowly) and filled from the middle outwards: near, all of it; far out,
+  its face, state and name; furthest out (10 %, the least zoom) and out of sight, nothing but its colour, those
+  needing you amber and failed red, at work faintly cyan and a new answer faintly green, so among hundreds you see
+  where to go. A pan or a pinch only moves the plane: it looks at the cards in sight, never at all of them. Near, the
+  3 cards nearest the middle (on a phone 1) show their conversation, each anew once a second; the others what they
+  did last. Looking from afar reads no session: a card's last line is read only near, once, and kept across a
+  restart. Measured with 300 cards (`test/grid-300-ui.test.ts`).
 - **Colours of a state** (PP-738, ported from Kurowire 0.18's code and its Neon theme): a card's edge, light and the
   sights on two corners say how it does (at work and waiting cyan, needing you amber, failed red, a new answer green,
   at rest quiet); its head has Kuro, its name, a role tag (Main, Lead, Task, Subagent, Agent) and its model or whom it

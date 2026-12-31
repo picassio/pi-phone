@@ -3,7 +3,7 @@
 // held finger drags a card (kept on the server), a tap opens it; a mouse drags at once and its wheel pans and zooms;
 // far out the cards show their glance; faces off screen stop, and reduced motion stops them all; a message passing
 // glows; nothing spills at a phone's, a laptop's or a large screen's width; and 60 cards pan smoothly (measured).
-import { type App, assertFrameTimes, cleanUp, cleanUpAll, context, lastText, newSession, openApp, owner, root, scriptedModel, until, work } from "./helpers.ts";
+import { type App, assertFrameTimes, cleanUp, cleanUpAll, context, GRID_FILLED, lastText, newSession, openApp, owner, root, scriptedModel, until, work } from "./helpers.ts";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
@@ -110,6 +110,7 @@ async function showGrid(): Promise<void> {
 async function openGrid(): Promise<void> {
     await showGrid();
     await see(`return JSON.stringify(document.querySelector('[data-card="s${lead}"]') !== null && document.querySelector('[data-card^="c"]') !== null)`, "the grid with its cards", 20_000);
+    await see(GRID_FILLED, "the cards in sight filled");
 }
 
 before(async () => {
@@ -151,6 +152,7 @@ after(() =>
 const showAll = async () => {
     await page.evaluate(`document.querySelector('.grid-tools [aria-label="Show every card"]').click(); return "true";`);
     await pause(700);
+    await see(GRID_FILLED, "the cards in sight filled");
 };
 const click = async (selector: string) => {
     const found = await page.evaluate(`const each = document.querySelector(${JSON.stringify(selector)}); each?.click(); return JSON.stringify(each !== null);`);
@@ -192,18 +194,15 @@ test("large cards as Kurowire's: a head with its part, model and state, the conv
     await openGrid();
     await showAll();
 
-    // The same cards on a phone (PP-712): open, as large as Kurowire's; zoomed out, each is the compact card.
-    const card = await inPage<{ open: boolean; w: number; h: number; mood: string; faces: number; title: string; pill: string; model: string; label: string; mid: boolean }>(`
+    // The same cards on a phone (PP-712): open, as large as Kurowire's; zoomed out, each is the compact card, or far out
+    // its glance (what it holds is read near, below: PP-739).
+    const card = await inPage<{ open: boolean; w: number; h: number; mood: string; label: string; mid: boolean }>(`
         const card = document.querySelector('[data-card="s${lead}"]');
         return JSON.stringify({
             open: card.classList.contains("open"),
             w: card.offsetWidth,
             h: card.offsetHeight,
             mood: card.dataset.mood,
-            faces: card.querySelectorAll(".grid-card-head.large .grid-kuro svg").length,
-            title: card.querySelector(".grid-card-head.large .grid-card-title").textContent,
-            pill: card.querySelector(".grid-card-head.large .grid-pill").textContent,
-            model: card.querySelector(".grid-card-head.large .grid-card-model").textContent,
             label: card.getAttribute("aria-label"),
             mid: document.querySelector(".grid-stage").hasAttribute("data-mid") || document.querySelector(".grid-stage").hasAttribute("data-far"),
         });
@@ -211,15 +210,14 @@ test("large cards as Kurowire's: a head with its part, model and state, the conv
 
     assert.deepEqual([card.open, card.w, card.h], [true, 400, 500]);
     assert.equal(card.mood, "awake");
-    assert.equal(card.faces, 2, "its body and its eyes");
     assert.match(card.label, /, Ready$/);
-    assert.equal(card.pill, "Ready");
-    assert.equal(card.model, "Faux 1", "its model, short");
     assert.equal(card.mid, true, "every card in view: too small to read, so the compact card");
     // The small map draws every card, and the zoom says its percentage.
     assert.equal(await inPage<number>(`return JSON.stringify(document.querySelectorAll(".grid-map-card").length)`), await inPage<number>(`return JSON.stringify(document.querySelectorAll("[data-card]").length)`));
     assert.match(await inPage<string>(`return JSON.stringify(document.querySelector(".grid-zoom-words").textContent)`), /^\d+%$/);
-    // The scout is a row of the lead's cell, done; a line joins the cell to the lead.
+    // The scout is a row of the lead's cell, done (read near: a tap brings it there); a line joins the cell to the lead.
+    await page.tap(await middleOf(`c${lead}`));
+    await see(`return JSON.stringify(document.querySelector('[data-card="c${lead}"] .grid-card-near') !== null)`, "the cell near");
     const cell = await inPage<{ mood: string; rows: string[]; where: string }>(`
         const cell = document.querySelector('[data-card="c${lead}"]');
         return JSON.stringify({ mood: cell.dataset.mood, rows: [...cell.querySelectorAll(".grid-card-near .grid-cell-row strong")].map((each) => each.textContent), where: cell.querySelector(".grid-card-near .grid-card-where").textContent });
@@ -229,12 +227,26 @@ test("large cards as Kurowire's: a head with its part, model and state, the conv
     assert.match(cell.where, /^1 agent · led by \S/);
     await see(`return JSON.stringify(document.querySelector('[data-line="started:s${helper}:s${lead}"]') !== null)`, "the started line");
     await see(`return JSON.stringify(document.querySelector('[data-line="subagent:c${lead}:s${lead}"]') !== null)`, "the cell's line");
-    // The last line of an idle session in sight, read once, on its compact card.
-    await see(`return JSON.stringify(document.querySelector('[data-card="s${lead}"] .grid-card-glance .grid-card-last').textContent.includes("the last line of this session"))`, "its last line");
-
     // A tap on a card too small to read flies to it: near, its conversation shows, from its start, with times.
+    await showAll();
     await page.tap(await middleOf(`s${lead}`));
     await see(`return JSON.stringify(document.querySelector('[data-card="s${lead}"] [data-part="grid-talk"] .grid-talk-start')?.textContent === "Start of conversation")`, "its conversation", 10_000);
+    // Its head: its face, name, part, model and pill.
+    const head = await inPage<{ faces: number; title: string; pill: string; model: string }>(`
+        const card = document.querySelector('[data-card="s${lead}"]');
+        return JSON.stringify({
+            faces: card.querySelectorAll(".grid-card-head.large .grid-kuro svg").length,
+            title: card.querySelector(".grid-card-head.large .grid-card-title").textContent,
+            pill: card.querySelector(".grid-card-head.large .grid-pill").textContent,
+            model: card.querySelector(".grid-card-head.large .grid-card-model").textContent,
+        });
+    `);
+
+    assert.equal(head.faces, 2, "its body and its eyes");
+    assert.equal(head.pill, "Ready");
+    assert.equal(head.model, "Faux 1", "its model, short");
+    // The last line of an idle session near, read once, on its compact card (far out none is read: PP-739).
+    await see(`return JSON.stringify(document.querySelector('[data-card="s${lead}"] .grid-card-glance .grid-card-last').textContent.includes("the last line of this session"))`, "its last line");
     assert.ok((await camera()).zoom >= 0.8, "near enough to read");
     assert.equal(await inPage<boolean>(`return JSON.stringify(document.querySelector('[data-card="s${lead}"]').classList.contains("selected"))`), true, "and it is selected");
     assert.match(await inPage<string>(`return JSON.stringify(document.querySelector('[data-card="s${lead}"] [data-part="grid-msg-user"]').textContent)`), /spawn scout\s*\d{2}:\d{2}/);
@@ -460,6 +472,7 @@ test("a finger pans, two pinch about their middle, a held finger drags a card an
     await showAll();
     await page.tap(await middleOf(`s${lead}`));
     await pause(700);
+    await see(GRID_FILLED, "the cards in sight filled");
     assert.ok((await camera()).zoom >= 0.8, "near");
     assert.ok(await inPage<boolean>(`return JSON.stringify(document.querySelector('[data-part="grid-page"]') !== null)`), "one tap opens nothing");
     const head = await gripOf(`s${lead}`);
@@ -509,14 +522,19 @@ test("a mouse drags a card at once and pans from the background; its wheel pans,
 test("far out the cards show their glance; faces off screen stop; reduced motion stops them all; a message passing glows", real, async () => {
     await page.setViewport(VIEWPORTS.mobile);
     await openGrid();
+    // Every card in sight, then a step out: far out, but not so far that a card is its colour alone (PP-739, at 10 %,
+    // the least zoom, an open card is under 46 px wide on the screen).
+    await showAll();
 
-    for (let step = 0; step < 8; step++) {
+    for (let step = 0; step < 8 && (await camera()).zoom >= 0.4; step++) {
         await page.evaluate(`document.querySelector('.grid-tools [aria-label="Zoom out"]').click(); return "true";`);
+        await pause(50);
     }
 
-    await see(`return JSON.stringify(document.querySelector(".grid-stage").hasAttribute("data-far"))`, "far out");
+    // Far out, as the view rests, a card holds its glance alone (PP-739: its near parts are not drawn at all).
+    await see(`return JSON.stringify(document.querySelector(".grid-stage").hasAttribute("data-far") && document.querySelector('[data-card="s${lead}"]')?.dataset.sight === "name")`, "far out");
     assert.equal(await inPage<string>(`return JSON.stringify(getComputedStyle(document.querySelector('[data-card="s${lead}"] .grid-card-far')).display)`), "flex");
-    assert.equal(await inPage<string>(`return JSON.stringify(getComputedStyle(document.querySelector('[data-card="s${lead}"] .grid-card-near')).display)`), "none");
+    assert.equal(await inPage<boolean>(`return JSON.stringify(document.querySelector('[data-card="s${lead}"] .grid-card-near') === null)`), true);
 
     // What moves goes on the app's clock: a face that calls hops by its variable, only in view, and not with reduced
     // motion; no CSS animation loops.
@@ -694,7 +712,15 @@ const mainCardAndBulkHide = async () => {
             return "true";
         `);
 
+    /** A card brought near with a tap, as a person does to read it: far out it holds no menu (PP-739). */
+    const near = async (card: string) => {
+        await tap(card);
+        await see(`return JSON.stringify(document.querySelector('[data-card="${card}"]')?.dataset.sight === "near")`, `${card} near`);
+        await pause(300);
+    };
+
     // Made main from its menu: larger, in an accent ring, with its badge; kept for the person.
+    await near(`s${lead}`);
     await click(`[data-card="s${lead}"] [data-part="grid-card-more"]`);
     await click('[data-part="grid-main"]');
     await see(`return JSON.stringify(document.querySelector('[data-card="s${lead}"]')?.classList.contains("hub") === true && document.querySelector('[data-card="s${lead}"] [data-part="grid-hub"]') !== null)`, "the main card");
@@ -714,13 +740,18 @@ const mainCardAndBulkHide = async () => {
 
     assert.ok(Math.abs(ratio - 1.5) < 0.02, `half as large again at 100 %: ${ratio}`);
 
-    // Far out (15 %): its badge still reads, and every card says its short ref, the main card's larger.
-    for (let step = 0; step < 14; step++) {
+    // Far out (16 %, ten steps from 100 %; at 10 %, the least, a card is its colour alone, PP-739): its badge still reads,
+    // and every card says its short ref, the main card's larger.
+    for (let step = 0; step < 10; step++) {
         await page.input([{ type: "key", key: "-" }]);
     }
 
-    // Every press drawn (a slow machine paints the last ones a frame or two later): at the least zoom, far out.
-    await see(`return JSON.stringify(document.querySelector(".grid-zoom-words").textContent === "15%" && document.querySelector(".grid-stage").hasAttribute("data-far"))`, "far out at 15 %");
+    // Every press drawn (a slow machine paints the last ones a frame or two later), far out, and as it rests each card
+    // there says its name.
+    await see(
+        `return JSON.stringify(document.querySelector(".grid-zoom-words").textContent === "16%" && document.querySelector(".grid-stage").hasAttribute("data-far") && ['s${lead}', 's${helper}'].every((id) => document.querySelector('[data-card="' + id + '"]')?.dataset.sight === "name"))`,
+        "far out at 16 %",
+    );
 
     const far = await inPage<{ badge: number; hubRef: number; ref: number; text: string; zoom: string }>(`
         const height = (selector) => document.querySelector(selector).getBoundingClientRect().height;
@@ -733,21 +764,31 @@ const mainCardAndBulkHide = async () => {
         });
     `);
 
-    assert.equal(far.zoom, "15%");
+    assert.equal(far.zoom, "16%");
     assert.equal(far.text, `#${helper}`, "a title with no ticket's ref: its number");
-    assert.ok(far.badge >= 12, `the badge reads at 15 %: ${JSON.stringify(far)}`);
+    assert.ok(far.badge >= 12, `the badge reads at 16 %: ${JSON.stringify(far)}`);
     assert.ok(far.ref >= 10 && far.hubRef > far.ref * 1.4, `refs read, the main card's larger: ${JSON.stringify(far)}`);
     await showAll();
 
     // Settled, a card steps back, its line with it; the main card never does. A switch of the grid's turns it off.
     await app.commands.updateSession(helper as unknown as ConversationId, owner(app), { settled: true });
     await see(`return JSON.stringify(document.querySelector('[data-card="s${helper}"]')?.classList.contains("finished") === true)`, "stepped back");
-    // By colour, not a filter or an opacity (Build APK #660): its title muted beside the main card's.
-    const look = await inPage<{ filter: string; opacity: string; title: string; hub: string }>(`
-        const card = document.querySelector('[data-card="s${helper}"]');
-        const color = (id) => getComputedStyle(document.querySelector('[data-card="' + id + '"] .grid-card-title')).color;
-        return JSON.stringify({ filter: getComputedStyle(card).filter, opacity: getComputedStyle(card).opacity, title: color("s${helper}"), hub: color("s${lead}") });
-    `);
+    // By colour, not a filter or an opacity (Build APK #660): its title muted beside the main card's, each read near
+    // (far out a card holds no title, PP-739).
+    const colorOf = async (id: string) => {
+        await showAll();
+        await near(id);
+        return inPage<string>(`return JSON.stringify(getComputedStyle(document.querySelector('[data-card="${id}"] .grid-card-title')).color)`);
+    };
+    const look = {
+        ...(await inPage<{ filter: string; opacity: string }>(`
+            const card = document.querySelector('[data-card="s${helper}"]');
+            return JSON.stringify({ filter: getComputedStyle(card).filter, opacity: getComputedStyle(card).opacity });
+        `)),
+        title: await colorOf(`s${helper}`),
+        hub: await colorOf(`s${lead}`),
+    };
+    await showAll();
 
     assert.deepEqual({ filter: look.filter, opacity: look.opacity }, { filter: "none", opacity: "1" });
     assert.notEqual(look.title, look.hub, `its title muted: ${JSON.stringify(look)}`);
@@ -830,6 +871,8 @@ const mainCardAndBulkHide = async () => {
     await until(() => hidden().length === 0, "shown on the server");
 
     // As the tests after it know the grid: no main card made, nothing settled.
+    await showAll();
+    await near(`s${lead}`);
     await click(`[data-card="s${lead}"] [data-part="grid-card-more"]`);
     await click('[data-part="grid-main-off"]');
     await until(() => settings().loose?.main === undefined, "the grid chooses again");
@@ -1066,7 +1109,8 @@ test("60 cards, counted: a pan works out no box, face or card; one session's cha
     const beforeChange = await work();
 
     await app.commands.updateSession(renamed as unknown as ConversationId, owner(app), { title: "Card 5, renamed" });
-    await see(`return JSON.stringify(document.querySelector('[data-card="s${renamed}"]')?.textContent.includes("Card 5, renamed") === true)`, "the new title");
+    // Its card says it (out of sight it holds nothing but its name, PP-739).
+    await see(`return JSON.stringify(document.querySelector('[data-card="s${renamed}"]')?.getAttribute("aria-label").includes("Card 5, renamed") === true)`, "the new title");
     await pause(300);
     const change = since(beforeChange, await work());
 
@@ -1076,7 +1120,8 @@ test("60 cards, counted: a pan works out no box, face or card; one session's cha
     const ticked = Object.keys(textsAfter).filter((card) => card !== `s${renamed}` && textsAfter[card] !== textsBefore[card]).length;
 
     assert.equal(change.face, 1, `one face worked out: ${JSON.stringify(change)}`);
-    assert.ok((change.card ?? 0) >= 1 && (change.card ?? 0) <= 1 + ticked, `only that card drawn (and ${ticked} whose time turned over): ${JSON.stringify(change)}`);
+    // Out of sight it is drawn with nothing on it (`card.plain`, PP-739), as are cards there whose time turned over.
+    assert.ok((change.card ?? 0) + (change["card.plain"] ?? 0) >= 1 && (change.card ?? 0) <= 1 + ticked, `only that card drawn (and ${ticked} whose time turned over): ${JSON.stringify(change)}`);
     assert.ok((change.page ?? 0) <= 3, `the page drawn once or twice for it: ${JSON.stringify(change)}`);
 
     // Near a card with its conversation: a new message draws its own items, not those it had.
@@ -1162,8 +1207,12 @@ test("60 cards, counted: a pan works out no box, face or card; one session's cha
     assert.ok(hop.entries >= 1 && hop.answers >= 1, `the pan brings cards with their conversations in sight: ${JSON.stringify(hop)}`);
     assert.equal(near.box ?? 0, 0, `a pan near works out no card's box: ${JSON.stringify(near)}`);
     assert.equal(near.face ?? 0, 0, `nor a face: ${JSON.stringify(near)}`);
-    // A card is drawn as its conversation comes and goes.
-    assert.ok((near.card ?? 0) <= 3 * (hop.entries + hop.before), `a card drawn as it comes in sight and leaves, not each frame: ${JSON.stringify(near)} for ${JSON.stringify(hop)}`);
+    // A card is drawn as its conversation comes and goes, and as what it holds changes, coming in sight or leaving it
+    // (`sight.fill`, PP-739).
+    assert.ok(
+        (near.card ?? 0) <= 3 * (hop.entries + hop.before) + (near["sight.fill"] ?? 0),
+        `a card drawn as it comes in sight and leaves, not each frame: ${JSON.stringify(near)} for ${JSON.stringify(hop)}`,
+    );
     // Its conversation: on coming, from what the tab kept and as the server's whole one comes (`web/talks.js`), so at
     // most twice, its items and answers too.
     assert.ok((near.talk ?? 0) <= 3 * hop.entries, `a conversation drawn as its card comes in sight, not each frame: ${JSON.stringify(near)} for ${hop.entries}`);
@@ -1172,7 +1221,7 @@ test("60 cards, counted: a pan works out no box, face or card; one session's cha
 });
 
 test(
-    "the main card stands out at 100 % and 15 %; finished cards step back; far out, short refs; finished ones hide at once and several are picked, with Undo (PP-719)",
+    "the main card stands out at 100 % and 16 %; finished cards step back; far out, short refs; finished ones hide at once and several are picked, with Undo (PP-719)",
     real,
     mainCardAndBulkHide,
 );

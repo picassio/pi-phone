@@ -92,7 +92,9 @@ Each line links to its part of [docs/features.md](docs/features.md), which has t
   top, with Show; More › Show hidden cards shows them faded). The main session stands out (larger, a ring and a
   "Main" badge; its board's main session, the one most hang from, or a card's Make main), finished ones step back
   (More › Dim finished cards), far out each card says its short ref (PP-712, #993), and More › Hide finished sessions
-  or Pick several hides or takes off many at once, with Undo. Sectors: a frame of cards whose sessions work in one git
+  or Pick several hides or takes off many at once, with Undo. Hundreds of cards stay smooth, as Kurowire 0.18's: far
+  out a card is its face, state and name, furthest out its colour (needing you and failed bright); near, the 3 nearest
+  the middle (a phone 1) show their conversation; looking from afar reads no session. Sectors: a frame of cards whose sessions work in one git
   worktree of the project (branch sector/<name>) or in the project's own folder; new sessions started in one work there,
   a card moved in follows from its next step, and closing it keeps its branch. Cells: sessions given one goal as one
   card, a row each, led by one, with Tell everyone; nobody in a cell starts sessions. More › Guardrails…: whether the

@@ -138,6 +138,19 @@ export async function until(
 }
 
 /**
+ * A page script (for a test's `see`): whether the Grid's view rests and every card in sight holds what it shows. The
+ * Grid fills its cards as the view rests, from the middle outwards, and a card out of sight holds nothing (PP-739,
+ * `grid/sight.js`, `window.piGridSight()`).
+ */
+export const GRID_FILLED = `
+    const stage = document.querySelector(".grid-stage")?.getBoundingClientRect();
+    return JSON.stringify(stage !== undefined && window.piGridSight?.().settled === true && [...document.querySelectorAll(".grid-world > [data-card]")].every((card) => {
+        const box = card.getBoundingClientRect();
+        return box.right <= stage.left || box.left >= stage.right || box.bottom <= stage.top || box.top >= stage.bottom || card.dataset.sight !== "bare";
+    }));
+`;
+
+/**
  * Whether frame times gate the build here (PP-721): not on GitHub's runners (`GITHUB_ACTIONS=true`: 2 vCPUs, frames come
  * in whole vsyncs, 16.7/33/50/67 ms, and a test went red without a regression), nor with `PI_FRAME_GATE=0`. There they
  * are only reported; the work counters (`window.piGridWork()`), which do not depend on the machine, gate the build.

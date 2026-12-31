@@ -3,7 +3,7 @@
 // "Answered" green on the way back, each with a dot of light; a tap on the words opens the line's history, where it is
 // cut (Undo draws it again); a stop asks first, naming what ends, with Cancel the default; the Activity lists the tasks;
 // Pi's questions are answered from the card; a card shows its next schedule; and nothing spills at 390, 1280, 1920 px.
-import { type App, cleanUp, cleanUpAll, context, lastText, newSession, openApp, owner, root, scriptedModel, until } from "./helpers.ts";
+import { type App, cleanUp, cleanUpAll, context, GRID_FILLED, lastText, newSession, openApp, owner, root, scriptedModel, until } from "./helpers.ts";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
@@ -70,6 +70,26 @@ const touch = (type: string, points: { x: number; y: number }[]) =>
 const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
 const click = (selector: string) => page.evaluate(`document.querySelector(${JSON.stringify(selector)}).click(); return "true";`);
 const exists = (selector: string) => `return JSON.stringify(document.querySelector(${JSON.stringify(selector)}) !== null)`;
+/** Every card in sight, at rest, each holding what it shows. */
+async function showEvery(): Promise<void> {
+    await click('.grid-tools [aria-label="Show every card"]');
+    await pause(700);
+    await see(GRID_FILLED, "the cards in sight filled");
+}
+
+/** A tap brings card `id` near, as a person does to use it: far out or out of sight it holds no buttons (PP-739). */
+async function near(id: string): Promise<void> {
+    await page.evaluate(`
+        const card = document.querySelector('[data-card="${id}"]');
+        const box = card.getBoundingClientRect();
+        const at = { clientX: box.left + box.width / 2, clientY: box.top + Math.min(box.height / 2, 24), pointerId: 74, pointerType: "touch", bubbles: true, cancelable: true };
+        card.dispatchEvent(new PointerEvent("pointerdown", at));
+        card.dispatchEvent(new PointerEvent("pointerup", at));
+        return "true";
+    `);
+    await see(`return JSON.stringify(document.querySelector('[data-card="${id}"]')?.dataset.sight === "near")`, `${id} near`);
+    await see(GRID_FILLED, "the cards in sight filled");
+}
 const spots = () => (app.dataFor("grid").get(owner(app).id, "spots") ?? {}) as Record<string, Record<string, { x: number; y: number }>>;
 /** A point of the stage with no card, line words or control under it. */
 const emptySpot = () =>
@@ -135,6 +155,7 @@ async function openGrid(): Promise<void> {
     await page.evaluate(`localStorage.setItem("pi-phone.grid.place", "loose"); localStorage.setItem("pi-phone.grid.collapsed", "false"); return "true";`);
     await page.navigate(`${base}/?page=grid:main`);
     await see(exists(`[data-card="s${worker}"]`), "the grid with its cards", 20_000);
+    await see(GRID_FILLED, "the cards in sight filled");
     // Buzzes are counted, as the phone would feel them.
     await page.evaluate(`window.__buzz = []; navigator.vibrate = (ms) => (window.__buzz.push(ms), true); return "true";`);
 }
@@ -196,9 +217,12 @@ test("a finger held on the empty grid makes a session there, in its box; a mouse
 
 test("Connect to… draws a line with a buzz; a message goes along it blue and its answer comes back green; the line's sheet cuts it, and Undo draws it again", real, async () => {
     await openGrid();
+    await near(`s${lead}`);
     await click(`[data-card="s${lead}"] [data-part="grid-card-more"]`);
     await click('[data-part="grid-connect-open"]');
     await see(exists('[data-part="grid-connect"]'), "the bar while a line is drawn");
+    // Every card in sight again, the line still being drawn: the other end is pressed there.
+    await showEvery();
 
     // A point of the worker's card that nothing covers.
     const target = await inPage<{ x: number; y: number }>(`
@@ -266,6 +290,7 @@ test("a stop asks first, naming what ends, with Cancel the default; Pi's questio
     void app.commands.submit(worker, owner(app), { text: "keep working", requestId: "keep" });
     await until(() => app.isBusy(worker), "at work");
     await openGrid();
+    await near(`s${worker}`);
     await click(`[data-card="s${worker}"] [data-part="grid-card-more"]`);
     await see(exists('[data-part="grid-stop"]'), "Stop in its menu");
     await click('[data-part="grid-stop"]');
@@ -284,6 +309,7 @@ test("a stop asks first, naming what ends, with Cancel the default; Pi's questio
     await until(() => ((app.dataFor("grid").get(owner(app).id, "activity") ?? []) as { kind: string }[]).some((entry) => entry.kind === "stop"), "the stop, in the Activity");
 
     await see(`return JSON.stringify(document.querySelector('[data-card="s${worker}"] [data-part="grid-schedule"]')?.textContent.startsWith("Next in") === true)`, "its next schedule");
+    await near(`s${asker}`);
     await click(`[data-card="s${asker}"] [data-part="grid-answer"]`);
     await see(exists(".sheet.interview"), "Pi's questions in the app's form");
 });
@@ -293,6 +319,7 @@ test("a line drawn from a card's dot to another card joins their sessions (PP-71
     await openGrid();
     await click('.grid-tools [aria-label="Show every card"]');
     await pause(700);
+    await see(GRID_FILLED, "the cards in sight filled");
     assert.equal(app.sessionControl.lineTo(asker, Number(worker)), undefined, "not joined yet");
 
     // Near enough to read the cards (zoomed in with Ctrl and the wheel between the two), with both in view.
@@ -305,6 +332,9 @@ test("a line drawn from a card's dot to another card joins their sessions (PP-71
         await page.cdp("Input.dispatchMouseEvent", { type: "mouseWheel", x: between.x, y: between.y, deltaX: 0, deltaY: -20, modifiers: 2 });
         await pause(200);
     }
+
+    // As the view rests, the cards in sight are filled (PP-739).
+    await see(`return JSON.stringify(document.querySelector('[data-card="s${worker}"] [data-grip]') !== null)`, "the worker's card near");
 
     // A press selects the card: its dots show and take a press (a mouse's pointing does too, where the screen hovers).
     const card = await inPage<{ x: number; y: number }>(`const box = document.querySelector('[data-card="s${worker}"] [data-grip]').getBoundingClientRect(); return JSON.stringify({ x: box.left + 24, y: box.top + box.height / 2 });`);
@@ -362,9 +392,11 @@ test("the toast of a line between two long titles keeps to one line, each title 
         await openGrid();
         await click('.grid-tools [aria-label="Show every card"]');
         await pause(700);
+        await near(`s${short}`);
         await click(`[data-card="s${short}"] [data-part="grid-card-more"]`);
         await click('[data-part="grid-connect-open"]');
         await see(exists('[data-part="grid-connect"]'), "the bar while a line is drawn");
+        await showEvery();
 
         const target = await inPage<{ x: number; y: number } | null>(`
             const card = document.querySelector('[data-card="s${long}"]');

@@ -16,9 +16,13 @@
 // Ported from Kurowire ef20b2c (MIT, (c) 2026 Aleksandr Pasevin; third_party/kurowire, PP-738): a line as drawn
 // (`links/line.tsx` `Line`), the work's name on it and what was just said (`links.tsx` `FlowLabels`, `links/pulses.tsx`),
 // which way work flows (`links/wires.ts`), whom a card waits on (`kurowire.ts` `doing`), and its pill's word (`pillOf`).
+// PP-739, from Kurowire ef20b2c's 300 agents (0.18.0): what is on each card by how large it is on the screen and whether
+// it is in sight, decided as the view rests (`stores/sight.ts`, `sight.js`), the cards in a part of the grid found by
+// where they stand (`geometry.js` `indexOf`), and the most conversations at once (`stores/awake.ts` `MOST`).
 import {
     allWithin,
     boundsOf,
+    boxesIn,
     CARD,
     cellSize,
     CELL_ROWS,
@@ -28,6 +32,7 @@ import {
     flightAt,
     HUB_SCALE,
     hubSize,
+    indexOf,
     midpointOf,
     NEAR,
     NEAR_PHONE,
@@ -42,8 +47,10 @@ import {
     toGrid,
     toView,
     viewOf,
+    ZOOM_MIN,
     zoomedTo,
 } from "./geometry.js";
+import { levelAt, sight, SLOW, SOON } from "./sight.js";
 import { hubAfter, rootsOf, sectorOfCards, spotsBy, tidiedBy } from "./arrange.js";
 import { Router, routed } from "./routing.js";
 import { createGestures } from "./gestures.js";
@@ -100,8 +107,12 @@ const cameraKey = (place) => `pi-phone.grid.camera.${place}`;
  * Kurowire keeps them (PP-712; PP-701 kept one switch for all, collapsed on a phone at first, under another key).
  */
 const COLLAPSED_KEY = "pi-phone.grid.collapsed.2";
-/** The most cards that show their conversation at once: those nearest the view's middle (the server's `MAX_TALKS`). */
-const MAX_TALKS = 12;
+/**
+ * The most cards that show their conversation at once, those nearest the view's middle: 3, on a phone 1 (PP-739,
+ * Kurowire's `MOST`, `stores/awake.ts`); every other card near shows what it did last, its state anew each beat. The
+ * server allows `MAX_TALKS`.
+ */
+const talksAtOnce = () => (phone.matches ? 1 : 3);
 /** How far past the view, as a part of it, a card counts as in sight for its conversation: it is there as it comes. */
 const TALK_MARGIN = 0.25;
 /** The sessions whose subagents are folded behind them, on this device. */
@@ -112,6 +123,8 @@ const SHOW_HIDDEN_KEY = "pi-phone.grid.show-hidden";
 const WHEEL = { by: 0.01, most: 60 };
 /** How far past the view a card still counts as in sight (its last line is read), in view pixels. */
 const MARGIN = 80;
+/** How often it is looked who comes into sight while the view goes slowly (PP-739, Kurowire's `LOOK_MS`). */
+const LOOK_MS = 120;
 /** How long a message takes to travel its line, and a flight to a card. */
 const GLOW_MS = 1100;
 const FLIGHT_MS = 450;
@@ -674,6 +687,13 @@ function GridPage({ close, place: wanted, focus }) {
 
         return box;
     };
+    /**
+     * The cards' and cells' boxes by where they stand (PP-739, `indexOf`), made once a model as it is first asked for: a frame
+     * of a pan looks at the cards in sight, not at all of them. The card carried is not in it (the page keeps it whole).
+     */
+    const indexCache = useMemo(() => ({ index: null }), [model]);
+    const placed = () =>
+        (indexCache.index ??= indexOf([...model.cards, ...model.cells, ...model.groups].flatMap((card) => (boxOf(card.id) === undefined ? [] : [boxOf(card.id)]))));
 
     // Cells, new on the grid, are kept where they first stood (beside their session).
     useEffect(() => {
@@ -727,6 +747,16 @@ function GridPage({ close, place: wanted, focus }) {
     const painted = useRef({ unit: 0, unzoom: "", label: "", thick: "", resting: "" });
     /** The camera moves (a pan, a pinch, a flight): what is sized as it rests waits (`thicken`). */
     const moving = useRef(false);
+    /** It moves slowly, and not in or out (PP-739, Kurowire's `isSlow`): what comes in sight is filled under way. */
+    const slow = useRef(false);
+    /** The camera as the last frame drew it, and when. */
+    const lastPaint = useRef(null);
+    /** When it was looked last what each card has on it. */
+    const lookedAt = useRef(0);
+
+    // A new page: nothing on its cards until it has looked where they are (PP-739, `sight.js`).
+    useState(() => sight.reset({ moving: () => moving.current, slow: () => slow.current }));
+    useEffect(() => () => sight.stop(), []);
     /** Each card's element as last made, with what it showed (`cardNode`). */
     const cards = useRef(new Map());
     /** Each line's element as last made, with what it showed (`lineNode`, PP-738). */
@@ -791,7 +821,7 @@ function GridPage({ close, place: wanted, focus }) {
         }
     }, [model, place]);
 
-    geometry.current = { ...geometry.current, model, spotOf, boxOf, byId, place, all, steers, entries, collapsed, isCollapsed, routes, connecting, tool, talking, selected, picked, sectorsAll };
+    geometry.current = { ...geometry.current, model, spotOf, boxOf, placed, drag, byId, place, all, steers, entries, collapsed, isCollapsed, routes, connecting, tool, talking, selected, picked, sectorsAll };
 
     // ─── Changes to the grid, each with its Undo ───
     /** Send changes to the server, showing them here at once; a failure says so, and the server's places come back. */
@@ -1566,8 +1596,21 @@ function GridPage({ close, place: wanted, focus }) {
             zoomWords.current.textContent = `${Math.round(cam.zoom * 100)}%`;
         }
 
+        // How fast it goes on the screen: slowly, what comes in sight is filled under way (PP-739).
+        const at = performance.now();
+        const last = lastPaint.current;
+
+        slow.current = last !== null && last.zoom === cam.zoom && (Math.hypot(cam.x - last.x, cam.y - last.y) * cam.zoom) / Math.max(1, at - last.at) < SLOW;
+        lastPaint.current = { x: cam.x, y: cam.y, zoom: cam.zoom, at };
+
         paintMap();
         cull();
+
+        // At rest, or slowly and at most every `LOOK_MS` (Kurowire's `useSight`, `grid/stage.ts`).
+        if (!moving.current || (slow.current && at - lookedAt.current >= LOOK_MS)) {
+            lookedAt.current = at;
+            lookAround();
+        }
 
         if (keepWriting.current) {
             keepWriting.current = false;
@@ -1643,6 +1686,8 @@ function GridPage({ close, place: wanted, focus }) {
             moving.current = false;
             world.current?.style.removeProperty("will-change");
             thicken();
+            // At rest: what is on each card is decided anew (PP-739).
+            lookAround();
         }, 250);
 
         if (save) {
@@ -1852,6 +1897,36 @@ function GridPage({ close, place: wanted, focus }) {
         rect.setAttribute("height", String(Math.max(0, bottom - y)));
     }
 
+    /**
+     * What each card has on it (PP-739, Kurowire's `SightStore.look`): those in sight and a little around it get theirs by how
+     * large they are on the screen (`levelAt`), every other nothing; `sight.js` fills them from the middle outwards. As the
+     * view rests, or while it goes slowly: never at each frame of a pan or a pinch.
+     */
+    function lookAround() {
+        const cam = camera.current;
+
+        if (cam === null || size.current.width === 0) {
+            return;
+        }
+
+        countWork("sight");
+        const view = viewOf(cam, size.current);
+        const around = SOON / cam.zoom;
+        const wide = { x: view.x - around, y: view.y - around, w: view.w + 2 * around, h: view.h + 2 * around };
+        const middle = { x: view.x + view.w / 2, y: view.y + view.h / 2 };
+        const want = new Map();
+
+        for (const box of boxesIn(geometry.current.placed(), wide, () => countWork("sight.cards"))) {
+            want.set(box.id, {
+                look: levelAt(box, cam.zoom),
+                away: Math.hypot(box.x + box.w / 2 - middle.x, box.y + box.h / 2 - middle.y),
+                inView: overlapping(box, view),
+            });
+        }
+
+        sight.look(want);
+    }
+
     /** The last lines of idle sessions in sight are asked for, a few at a time. */
     function cull() {
         const cam = camera.current;
@@ -1862,55 +1937,48 @@ function GridPage({ close, place: wanted, focus }) {
 
         countWork("cull");
         const view = viewOf(cam, size.current);
-        const margin = MARGIN / cam.zoom;
-        const wide = { x: view.x - margin, y: view.y - margin, w: view.w + margin * 2, h: view.h + margin * 2 };
-        const want = [];
-        const { model: now, boxOf: box } = geometry.current;
+        const { model: now } = geometry.current;
+        const seen = () => countWork("cull.cards");
+        const writing = document.activeElement?.closest?.(".grid-card-composer")?.closest("[data-card]")?.dataset.card;
 
-        countWork("cull.cards", now.cards.length);
-
-        for (const card of now.cards) {
-            const at = box(card.id);
-
-            if (
-                at !== undefined &&
-                (card.entry.state === "idle" || card.entry.state === "settled") &&
-                card.entry.lastLine === undefined &&
-                !asked.has(card.entry.id) &&
-                overlapping(at, wide)
-            ) {
-                want.push(card.entry.id);
-            }
-        }
-
-        askLines(want, setLastLines);
-
-        // The cards that show their conversation (PP-712): open ones in sight (a quarter of the view around it too), near
-        // enough to read, the nearest the view's middle first, at most `MAX_TALKS`; and the one written in, wherever it is.
-        const talk = [];
+        // The one written in and the one carried keep all on them wherever one looks (PP-739, Kurowire's `kept`).
+        sight.keep([writing, geometry.current.drag?.card].filter((id) => id !== undefined));
 
         // The main card is drawn larger (PP-719): it reads from a zoom as much farther out.
         const hubNear = now.hub !== null && cam.zoom < nearZoom() && cam.zoom >= nearZoom() / HUB_SCALE && cam.zoom >= FAR;
+        const talks = cam.zoom >= nearZoom() || hubNear;
+        // The last lines of idle sessions in sight (`wide`), near enough to read them; the conversations of those in
+        // sight and a quarter of the view around it (`around`). Far out a card says neither, so none is asked (PP-739:
+        // looking from afar reads no session). The cards there are found by where they stand, never among all.
+        const margin = MARGIN / cam.zoom;
+        const wide = { x: view.x - margin, y: view.y - margin, w: view.w + margin * 2, h: view.h + margin * 2 };
+        const around = { x: view.x - view.w * TALK_MARGIN, y: view.y - view.h * TALK_MARGIN, w: view.w * (1 + 2 * TALK_MARGIN), h: view.h * (1 + 2 * TALK_MARGIN) };
+        const middle = { x: view.x + view.w / 2, y: view.y + view.h / 2 };
+        const want = [];
+        const near = [];
 
-        if (cam.zoom >= nearZoom() || hubNear) {
-            const around = { x: view.x - view.w * TALK_MARGIN, y: view.y - view.h * TALK_MARGIN, w: view.w * (1 + 2 * TALK_MARGIN), h: view.h * (1 + 2 * TALK_MARGIN) };
-            const middle = { x: view.x + view.w / 2, y: view.y + view.h / 2 };
-            const near = [];
+        if (cam.zoom >= FAR) {
+            const reach = talks ? boundsOf([wide, around]) : wide;
 
-            countWork("cull.cards", now.cards.length + now.cells.length);
+            for (const at of boxesIn(geometry.current.placed(), reach, seen)) {
+                const id = at.id;
+                const card = id.startsWith("s") ? geometry.current.byId.get(id) : undefined;
 
-            for (const card of [...now.cards, ...now.cells]) {
-                const at = box(card.id);
+                if (card?.entry !== undefined && (card.entry.state === "idle" || card.entry.state === "settled") && card.entry.lastLine === undefined && !asked.has(card.entry.id) && overlapping(at, wide)) {
+                    want.push(card.entry.id);
+                }
 
-                if (at !== undefined && (!hubNear || card.id === now.hub) && (card.id.startsWith("c") || !geometry.current.isCollapsed(card.id)) && overlapping(at, around)) {
-                    near.push({ id: card.id, far: Math.hypot(at.x + at.w / 2 - middle.x, at.y + at.h / 2 - middle.y) });
+                // The cards that show their conversation (PP-712): open ones, the nearest the view's middle first, at
+                // most `talksAtOnce`; and the one written in, wherever it is.
+                if (talks && (id.startsWith("s") || id.startsWith("c")) && (!hubNear || id === now.hub) && (id.startsWith("c") || !geometry.current.isCollapsed(id)) && overlapping(at, around)) {
+                    near.push({ id, far: Math.hypot(at.x + at.w / 2 - middle.x, at.y + at.h / 2 - middle.y) });
                 }
             }
 
-            talk.push(...near.sort((a, b) => a.far - b.far).slice(0, MAX_TALKS).map((each) => each.id));
+            askLines(want, setLastLines);
         }
 
-        const writing = document.activeElement?.closest?.(".grid-card-composer")?.closest("[data-card]")?.dataset.card;
+        const talk = near.sort((a, b) => a.far - b.far).slice(0, talksAtOnce()).map((each) => each.id);
 
         if (writing !== undefined && !talk.includes(writing)) {
             talk.push(writing);
@@ -1931,7 +1999,7 @@ function GridPage({ close, place: wanted, focus }) {
 
         const saved = kept(cameraKey(place), null);
         const valid = saved !== null && [saved.x, saved.y, saved.zoom].every(Number.isFinite);
-        const view = valid ? { x: saved.x, y: saved.y, zoom: Math.min(2, Math.max(0.15, saved.zoom)) } : null;
+        const view = valid ? { x: saved.x, y: saved.y, zoom: Math.min(2, Math.max(ZOOM_MIN, saved.zoom)) } : null;
 
         // Coming to a grid shows all of its cards, whoever came or moved since: the view kept from last time stays only
         // while every card is in it (Kurowire's rule).
