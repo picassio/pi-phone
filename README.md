@@ -69,6 +69,9 @@ Each line links to its part of [docs/features.md](docs/features.md), which has t
   [Other sessions](docs/features.md#plan-mode-schedules-and-other-sessions)
 - What Pi leaves running (dev servers, test runs, tunnels, on the phone and Linux machines) shows in Running now, the
   session's top bar and its Grid card, with ports, output and Stop. [Left running](docs/features.md#plan-mode-schedules-and-other-sessions)
+- Background work keeps a record with the end of its output (machine-tool installs, Stop, site learning runs, videos,
+  CI watches): one a restart cut off is told to Pi once, where it got to (`machine_tools status`, the next `site_learn`
+  or `video_generate`).
 - The Grid (comes with pi-phone, off until you turn it on): the sessions you put on it as large cards on an endless
   plane, as Kurowire's: each with its live conversation and a message box in the card, a head with Kuro's face, its part,
   model and state; a session's subagents as one cell of rows; one grid per board and one for the rest; lines join related

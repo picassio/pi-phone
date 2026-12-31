@@ -63,6 +63,8 @@ pi-phone 把 [Pi](https://github.com/earendil-works/pi) 编程智能体装进一
   [计划模式与定时](docs/features.md#plan-mode-schedules-and-other-sessions)
 - Pi 能读取、启动其他会话并给它们发消息（它启动的会话、或它交了任务的任务会话会自动把回答发回给它），还能通过词索引搜索所有旧会话。
   [其他会话](docs/features.md#plan-mode-schedules-and-other-sessions)
+- 后台工作（在机器上安装工具、Stop、站点学习、生成视频、CI 监视）会留下记录和输出的末尾：被重启打断的会告诉 Pi 一次，
+  说明停在哪里（`machine_tools status`、下一次 `site_learn` 或 `video_generate`）。
 - 网格（pi-phone 自带，打开前保持关闭）：你放上去的会话以大卡片摆在无限平面上，如 Kurowire：每张卡片里有实时对话和输入框，
   卡头有 Kuro 脸、角色、模型和状态；一个会话的子代理合成一个分组卡片（cell），每个一行；每个看板一个网格，其余共用一个；
   连线连接相关会话（从卡片边上的圆点拖出即可画线）并承载它们之间的消息；底部工具栏（选择、平移、+ 代理、笔记、连线、整理）；

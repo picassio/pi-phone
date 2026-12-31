@@ -14,6 +14,10 @@
  * or a newer one, and only when a second look `timing.confirmMs` later still says so. Right after `gh run rerun`,
  * GitHub can still answer the previous attempt's completed status for a few seconds; without the second look, a watch
  * started then reported the old attempt's failure while the new one ran.
+ *
+ * Each watch is a job too (`ci.watch`, `jobs.ts`, PP-731): a line per status the run goes through, the report it sent, its
+ * end. A restart cuts that job off (recorded interrupted, its lines kept); the durable task goes on and starts the
+ * watch's job again by the same key, which says so in its first line.
  */
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -30,10 +34,13 @@ import {
 import { type CiWatch, CiWatchesDoc } from "../docs.ts";
 import type { PocketHost } from "../host.ts";
 import { sendFollowUp } from "../deliver.ts";
+import type { Job } from "../jobs.ts";
 
 const run = promisify(execFile);
 
 const TASK = "phone.ci-watch";
+/** A watch's job kind (PP-731). */
+export const CI_JOB = "ci.watch";
 /**
  * How often a run is looked at, how long a completed status waits for its second look, and how long start waits for a
  * new commit's runs; tests shorten them.
@@ -203,6 +210,37 @@ async function report(input: WatchInput, ghRun: GhRun, host: PocketHost): Promis
 type Runtime = TaskRuntime<WatchInput, WatchState, null, object>;
 
 function createWatchTask(host: PocketHost) {
+    /** A watch's job is found by its run and its task: a watch of the same run started again is another. */
+    const jobKey = (runtime: Runtime, input: WatchInput) => `${input.repo}#${String(input.runId)}@${String(runtime.taskId)}`;
+    /** The watch's job: the running one, or a new one (its first look, or the first after a restart cut the last off). */
+    const jobOf = (runtime: Runtime, input: WatchInput): Job => {
+        const key = jobKey(runtime, input);
+        const running = host.jobs.running(CI_JOB, key);
+
+        if (running !== undefined) {
+            return running;
+        }
+
+        const cut = host.jobs.list({ kind: CI_JOB, key, phase: "interrupted" })[0];
+        const job = host.jobs.start(CI_JOB, {
+            label: `Watch ${input.label}`,
+            args: { repo: input.repo, runId: input.runId, attempt: input.attempt, url: input.url },
+            conversation: Number(runtime.conversationId),
+            key,
+        });
+
+        if (cut !== undefined) {
+            job.write(`[pi-phone] went on after a restart (job ${cut.id} was cut off)\n`);
+        }
+
+        return job;
+    };
+    /** The watch's job ends, if one runs: stopped, aborted, or not told. */
+    const endJob = async (runtime: Runtime, input: WatchInput, why: string, failed: boolean) => {
+        const job = host.jobs.running(CI_JOB, jobKey(runtime, input));
+
+        await (failed ? job?.fail(why) : job?.finish(undefined, why));
+    };
     const mine = async (runtime: Runtime, input: WatchInput, context: Context) =>
         (await runtime.snapshot(CiWatchesDoc, runtime.conversationId, context))?.items[
             key(input.repo, input.runId)
@@ -240,9 +278,12 @@ function createWatchTask(host: PocketHost) {
                 const state = task.state.checkpoint as Extract<WatchState, { phase: "look" }>;
 
                 if (!(await mine(runtime, input, context))) {
+                    await endJob(runtime, input, "stopped", false);
+
                     return runtime.commit(() => finished, context);
                 }
 
+                const job = jobOf(runtime, input);
                 let next: WatchState;
 
                 try {
@@ -260,6 +301,14 @@ function createWatchTask(host: PocketHost) {
                     // A gh that gives no attempt (an older one, a stub) counts as the first: the durable state takes no undefined.
                     const attempt = typeof ghRun.attempt === "number" ? ghRun.attempt : 1;
                     const done = ghRun.status === "completed" && attempt >= (input.attempt ?? 0);
+                    const jobs = (ghRun.jobs ?? []).map((each) => `${each.name} ${each.status === "completed" ? mark(each.conclusion) : each.status}`).join(", ");
+                    const status = `attempt ${String(attempt)} ${ghRun.status}${ghRun.conclusion ? ` ${ghRun.conclusion}` : ""}${jobs === "" ? "" : `: ${jobs}`}`;
+
+                    // A line each time what the run says changes.
+                    if (job.status !== status) {
+                        job.say(status);
+                        job.write(`${status}\n`);
+                    }
 
                     if (done && state.seen === attempt) {
                         next = { phase: "report", text: await report(input, ghRun, host) };
@@ -275,6 +324,8 @@ function createWatchTask(host: PocketHost) {
                     }
                 } catch (error) {
                     const failures = state.failures + 1;
+
+                    job.write(`look ${String(failures)} failed: ${(error as Error).message}\n`);
 
                     next =
                         failures >= MAX_FAILURES
@@ -295,8 +346,12 @@ function createWatchTask(host: PocketHost) {
 
                 // Stopped between the look and now: nothing to tell.
                 if (!(await mine(runtime, input, context))) {
+                    await endJob(runtime, input, "stopped", false);
+
                     return forget(runtime, input, context);
                 }
+
+                const job = jobOf(runtime, input);
 
                 if (attempt >= MAX_SENDS) {
                     host.notice(
@@ -304,8 +359,13 @@ function createWatchTask(host: PocketHost) {
                         `The CI watch could not tell Pi how ${input.label} ended: ${MAX_SENDS} sends were withdrawn. ${input.url}`,
                         runtime.conversationId,
                     );
+                    await job.fail(`not told: ${String(MAX_SENDS)} sends were withdrawn`);
 
                     return forget(runtime, input, context);
+                }
+
+                if (attempt === 0) {
+                    job.write(`${state.text}\n`);
                 }
 
                 const sent = await sendFollowUp(runtime, state.text, requestOf(Number(runtime.taskId), attempt), context);
@@ -321,11 +381,14 @@ function createWatchTask(host: PocketHost) {
                     );
                 }
 
+                await job.finish({ report: state.text.split("\n")[0] ?? "" }, "reported");
                 await forget(runtime, input, context);
             },
         },
-        abort: (task, runtime, context) =>
-            runtime.commit(async (tx) => {
+        abort: async (task, runtime, context) => {
+            await endJob(runtime, task.input, "aborted", true);
+
+            return await runtime.commit(async (tx) => {
                 const doc = await tx.doc(CiWatchesDoc, runtime.conversationId);
                 const id = key(task.input.repo, task.input.runId);
 
@@ -334,7 +397,8 @@ function createWatchTask(host: PocketHost) {
                 }
 
                 return { status: "terminal", outcome: { status: "aborted" } } as const;
-            }, context),
+            }, context);
+        },
     });
 }
 

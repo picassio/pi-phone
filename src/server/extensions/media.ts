@@ -54,6 +54,8 @@ const AUDIO = "audio";
 const TRANSCRIPTS = "transcripts";
 /** Where the videos Pi makes go. */
 const VIDEOS = "videos";
+/** The job kind of a video's making (`jobs.ts`, PP-731). */
+export const VIDEO_JOB = "video.make";
 /** A video larger than this is shrunk to a 720p mp4 before a model watches it. */
 const MAX_ASK_MB = 20;
 /** The most a video sent to a model may be, after shrinking (base64 in one request). */
@@ -535,6 +537,31 @@ export default function createMedia(host: PocketHost) {
                 }
             }
 
+            // A video made here before that a restart cut off (PP-731): told once, after this call's own words, with its
+            // progress (its provider's job, which may have finished there and keep the video a while).
+            const conversation = Number(api.conversationId);
+            const cut = host.jobs.list({ kind: VIDEO_JOB, conversation, phase: "interrupted" }).filter((each) => each.told === undefined);
+
+            for (const each of cut) {
+                host.jobs.told(each.id);
+            }
+
+            const earlier = cut.map(
+                (each) =>
+                    `An earlier video_generate here was cut off when pi-phone restarted (${each.label}${each.status === undefined ? "" : `, last ${each.status}`}): it may have finished at its provider.${each.output.text.trim() === "" ? "" : ` Its progress: ${each.output.text.trim().split("\n").slice(-4).join("; ")}.`}`,
+            );
+            // The making as a job (`video.make`): its provider's states as they come, the end kept.
+            const job = host.jobs.start(VIDEO_JOB, {
+                label: `${model.id}: ${args.prompt.slice(0, 80)}`,
+                args: { model: model.id, prompt: args.prompt, duration: args.duration, aspect: args.aspect, resolution: args.resolution, audio: args.audio, first_frame: args.first_frame, last_frame: args.last_frame, references: args.references },
+                conversation,
+            });
+            const told = <T extends { output: { type: "text"; text: string }[] }>(result: T): T => (earlier.length === 0 ? result : ({ ...result, output: [...result.output, { type: "text" as const, text: earlier.join("\n") }] } as T));
+            const failed = async (text: string) => {
+                await job.fail(text);
+
+                return told(reply(text, true));
+            };
             let made;
 
             try {
@@ -551,28 +578,34 @@ export default function createMedia(host: PocketHost) {
                         ...(args.references === undefined ? {} : { references: args.references.map((_, index) => images[`reference ${index}`]!) }),
                     },
                     context.abortSignal,
+                    (status) => {
+                        job.say(status);
+                        job.write(`${status}\n`);
+                    },
                 );
             } catch (error) {
-                return reply(error instanceof Error ? error.message : String(error), true);
+                return await failed(error instanceof Error ? error.message : String(error));
             }
+
+            job.write(`made: ${made.job}, ${megabytes(made.data.length)}\n`);
 
             const folder = await env.absolutePath(VIDEOS, context);
 
             if (!folder.ok) {
-                return reply(`Cannot save in ${VIDEOS}: ${folder.error.message}`, true);
+                return await failed(`Cannot save in ${VIDEOS}: ${folder.error.message}`);
             }
 
             const created = await env.createDir(folder.value, { recursive: true }, context);
 
             if (!created.ok) {
-                return reply(`Could not make ${folder.value}: ${created.error.message}`, true);
+                return await failed(`Could not make ${folder.value}: ${created.error.message}`);
             }
 
             const path = `${folder.value}/${stamp(new Date())}-${slugOf(args.prompt)}.mp4`;
             const written = await env.writeFile(path, made.data, context);
 
             if (!written.ok) {
-                return reply(`Could not save ${path}: ${written.error.message} (${model.muse === true ? "Muse's chat" : model.xai === true ? "xAI's job" : "OpenRouter's job"} ${made.job} keeps it a while).`, true);
+                return await failed(`Could not save ${path}: ${written.error.message} (${model.muse === true ? "Muse's chat" : model.xai === true ? "xAI's job" : "OpenRouter's job"} ${made.job} keeps it a while).`);
             }
 
             // Its size and length, read by the media engine where the session works.
@@ -593,7 +626,10 @@ export default function createMedia(host: PocketHost) {
             const usage: Usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: xai ? 0 : (made.cost ?? 0) } };
             const said = made.said === undefined || made.said === "" ? "" : `\nMuse said: ${made.said.slice(0, 500)}`;
 
-            return {
+            job.write(`saved: ${path}\n`);
+            await job.finish({ path, job: made.job, bytes: made.data.length, cost: made.cost }, "saved");
+
+            return told({
                 output: [{ type: "text" as const, text: `Made a video with ${model.id}, ${cost}:\n- ${path} (${info === undefined ? megabytes(made.data.length) : describe(info)})\nIt shows in the chat.${made.quota === undefined ? "" : `\n${made.quota}.`}${said}` }],
                 details: plain({
                     model: model.id,
@@ -603,7 +639,7 @@ export default function createMedia(host: PocketHost) {
                     ...(made.quota === undefined ? {} : { quota: made.quota }),
                 }),
                 ...(xai ? {} : { usage }),
-            };
+            });
         },
     });
 

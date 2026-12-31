@@ -34,6 +34,7 @@ import type { CoreSecrets } from "./core-secrets.ts";
 import type { PolicyStore } from "./policy.ts";
 import type { Machines } from "./machines.ts";
 import type { MachineTools, ToolOffer } from "./machine-tools.ts";
+import type { Jobs } from "./jobs.ts";
 import type { SshKeys } from "./ssh-keys.ts";
 import type { PhoneApp, PhoneControl } from "./phone-control.ts";
 import type { ComputerApp, ComputerControl } from "./computer-control.ts";
@@ -1235,6 +1236,8 @@ export interface PocketHost {
     readonly sshKeys: SshKeys;
     /** The tools pi-phone installs on machines (`machine-tools.ts`): `machine_add` installs those its card kept ticked. */
     readonly machineTools: MachineTools;
+    /** Background work in one job shape (`jobs.ts`, PP-731): its records, output tails and interruptions. */
+    readonly jobs: Jobs;
     /** Pi controls phones (`phone-control.ts`, PP-141): control sessions, the Never list, the phone's service. */
     readonly phone: PhoneControl;
     /** Pi controls computers (`computer-control.ts`, PP-178): sessions on machines through ocu, the Never list, the panel. */

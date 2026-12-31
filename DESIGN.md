@@ -1782,6 +1782,25 @@ so Pi changes them through the settings tools; "the last session" is the one the
   a session with only that is on the board, with no prompt), the session list (`processes: { count, ports }`, the top
   bar's chip) and `host.sessions.list` (the Grid's card chip). Tests: `test/background.test.ts` (parsers, trees, ports,
   and a real server left running, found with its port and output, stopped), `test/running-board.test.ts`.
+- **Jobs** (PP-731, `jobs.ts`, after Chord's jobs, its design §15): one shape for background work that outlives the call
+  that starts it. Intent: `Jobs.start` writes the record (`running`, kind, label, arguments as JSON, conversation, key)
+  to `<data>/jobs/<id>.json` before the work begins. Run: output into a tail (`OutputBuffer` of `chord/output`, the last
+  200 lines, 8 KB at most, dropped bytes and lines counted), a status in a few words; each change marks Chord's
+  `Progress` (the first commit at once, then one each 250 ms at most and by size at 100 KiB/s, changes in between
+  folded), and each commit writes the record and sends `job` to the owner's tabs once (made JSON once). Finish:
+  `finish`/`fail` (or `run`, which does either and throws on), once; ended records beyond 20 a kind go. A record found
+  `running` at start was cut off (a crash): recorded `interrupted` at its last write, its output kept; a clean stop
+  (`Jobs.close` in `PocketApp.close`, the sites' `stop({ restarting })`) records what runs the same way. Chosen as a
+  file per job (not one file, not the database): a running job's commit writes only its own few KB. Work Pi Durable
+  carries on across a restart (a CI watch) starts a job of its own again by its key, whose first line names the
+  cut-off one. On it: machine-tool installs and removals (`machine-tools.install`/`.remove`: the scripts' output; one cut
+  off is told once by `machine_tools status` for its machine), Stop of what was left running (`background.stop`: the
+  tree's output, each signal), site learning runs (`sites.learn`, key the site: a line per move; one cut off is told once
+  by the next `site_learn` read of that site, with its moves), video making (`video.make`: the provider's job and
+  states; one cut off is told once after the session's next `video_generate`), CI watches (`ci.watch`, key run and task:
+  a line per status, the report). Counted (`work.ts`): `job.start`, `job.mark`, `job.commit`, `job.end`, `send:job`;
+  tests assert counts, not times. No page shows `job` yet. Tests: `test/jobs.test.ts`,
+  `test/machine-tools-jobs.test.ts`, and the moved jobs' own (`background`, `sites`, `videos`, `ci-watch`).
 - **Diagrams** (`web/rich.js`, pele 1.6.0 pinned): a ```mermaid block in any Markdown (replies, wiki pages, later
   interview questions) is a rich block of kind `mermaid` (`richKind` in `ui.js`), shown as **Diagram** with its code a
   tab away. pele is one 0.7 MB module, served as `/vendor/pele.mjs` and imported the first time a diagram shows.
