@@ -1706,6 +1706,24 @@ so Pi changes them through the settings tools; "the last session" is the one the
       ref, as task runs keep theirs), and its sessions go back to the root. The page draws each sector as a frame
       around its sessions' cards (`model.js` `sectorFrames`, worked out with the model: a pan does no work for it), its
       label at a fixed size on screen (`--grid-label`) above the frame.
+    - **Tidy and placement** (PP-737, Kurowire `ef20b2c` `geometry.ts` `tidied`, `board/arranging.ts` `tidiedUp`,
+      `board/spots.ts` `crewSpot`): `arrange.js` `tidiedBy` is the one tidy of the page and of `grid_arrange`. It goes by
+      `TIDY_LINES` (route, fork, started, task, run, subagent; not `send`, which a message of the last 30 minutes draws,
+      nor `note`), with boards' leads as roots (`rootsOf`, Kurowire's `ROOT`) and the main card's `hubbed` group first;
+      gaps 140 by 60, loose rows at least 1600 wide. Before, a tidy laid out the whole grid at once by every line, and
+      a line across two sectors pulled one's cards into the other's columns: the frames grew over each other (the
+      repro, two sectors of three and one line across, is `test/grid-arrange.test.ts`). Now each sector
+      (`sectorOfCards`: its sessions' cards, their cells of sessions and their subagents' cells, hidden ones too) is
+      tidied on its own with the lines within it, like Kurowire, whose sectors are grids of their own; the blocks stand
+      side by side by where they stood, their frames' pad and head counted, what is in no sector last, in rows as wide
+      as the grid was (or its widest block: a phone's view, at 15 % at least, still holds a grid kept narrow); from where the
+      frames stand, so a second tidy moves nothing. A card placed by another (`geometry.js` `spotNear`, used by
+      `placeCards`, `spotsBy`, `joinOps`) takes Kurowire's `aroundLead`: right of it then left, rows 0, 1, -1 centred on
+      it, a row as tall as the new card and 50; then, where Kurowire fills rows 2 and -2, a second column (pi-phone's
+      cards are 500 tall, Kurowire's crew 340); then rows to 2 and -2 farther out; 20 clear of every card; past 40
+      rings, `freeSpot`. Never above or below the card, so its line is short and goes round nothing. A card that becomes
+      the main card by those that join it (`joinOps`: two hang from it now) is larger (PP-719) and reaches over the first
+      one beside it; that one is put by it again first (`moved`, with its Undo), so the crew still stands three a side.
     - A **cell** (`g<n>` card: goal of 400 characters at most, lead, members) draws its sessions as rows
       (`GroupCard`); their own cards are not drawn and their lines go to it (`linesOf` `alias`). Tell everyone is
       `host.sessions.send` to each, its request id `<key>:<session>`, so a retry sends nothing twice.

@@ -39,13 +39,12 @@ import {
     SMALL,
     snapped,
     spotNear,
-    tidied,
     toGrid,
     toView,
     viewOf,
     zoomedTo,
 } from "./geometry.js";
-import { hubAfter, spotsBy } from "./arrange.js";
+import { hubAfter, rootsOf, sectorOfCards, spotsBy, tidiedBy } from "./arrange.js";
 import { Router, routed } from "./routing.js";
 import { createGestures } from "./gestures.js";
 import {
@@ -606,6 +605,8 @@ function GridPage({ close, place: wanted, focus }) {
         // PP-723: each sector's frame around its sessions' cards (or their cell's), worked out once with the model.
         const showing = new Set(cards.map((card) => card.entry.id));
         const sectors = sectorFrames(sectorsAll, place, spots, sizeOf, (session) => grouped.get(session) ?? (showing.has(session) ? sessionCard(session) : undefined));
+        // Which sector each card is in, hidden ones too, for a tidy one sector at a time (PP-737).
+        const sectorOf = sectorOfCards(sectorsAll, place, (session) => grouped.get(session) ?? sessionCard(session));
         // Each session's linked sessions not on this grid: its card's "+N linked" (PP-718).
         const offGrid = linkedOff(list, all, place, sends, at);
 
@@ -635,6 +636,8 @@ function GridPage({ close, place: wanted, focus }) {
             groups,
             grouped,
             sectors,
+            sectorOf,
+            roots: rootsOf(allCards),
         };
     }, [list, all, place, folded, sends, routes.lines, notes, collapses, hiddenAll, showHidden, gridSettings, sectorsAll, groupsAll]);
 
@@ -850,8 +853,8 @@ function GridPage({ close, place: wanted, focus }) {
     const tidy = () => {
         const { model: now, place: here, all: spots } = geometry.current;
         // Hidden cards too, so none stands over one once it shows again.
-        // The main card in the middle of what hangs from it (PP-719).
-        const at = tidied(boxes(true), now.lines.map((line) => ({ a: line.from, b: line.to })), undefined, now.hub);
+        // The main card in the middle of what hangs from it (PP-719); each sector on its own, by the lines that stay (PP-737).
+        const at = tidiedBy(boxes(true), now.lines, { hub: now.hub, roots: now.roots, sectorOf: now.sectorOf });
         const put = [...at].map(([id, spot]) => ({ id, ...spot }));
         const was = put.map(({ id }) => ({ id, ...(spots[here]?.[id] ?? now.spots.get(id)) }));
 
