@@ -87,7 +87,7 @@ export function LibraryCard({ approval }) {
     const owner = me?.role === "owner";
     const answer = (allow) => {
         setBusy(true);
-        attempt(() => actions.approve(approval.id, allow)).finally(() => setBusy(false));
+        attempt(() => actions.approve(approval, allow)).finally(() => setBusy(false));
     };
     const approve = { save: t("Save"), pin: form.pin?.pinned === false ? t("Unpin") : t("Pin"), undo: t("Undo"), delete: t("Delete") }[form.action];
     const edit = form.action === "save" && form.from !== undefined;

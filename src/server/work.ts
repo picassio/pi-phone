@@ -1,12 +1,12 @@
 /**
- * Work counters (PP-715, after Chord's cost guards, its design §30): how often the server does a piece of work that grows
- * with what people have open. A list read for a beat of the session feed, an event made JSON, an event sent to a tab, a
- * card's conversation worked out, diffed, sent whole or as what changed, held back for a tab that does not keep up.
- * Always on (a number added in a map), never shown to people: tests assert counts per hop, which do not depend on the
- * machine as frame times do.
+ * Work counters (PP-715, after Chord's cost guards, its design §30; PP-727 for every feed and hot path): how often the
+ * server does a piece of work that grows with what people have open. The counting is `web/work.js`, the same module the
+ * web app counts its renders with; this names what the server counts. Always on (a number added in a map), never shown
+ * to people: tests assert counts per hop, which do not depend on the machine as frame times do.
  */
+import { countWork as count, resetWork as reset, workCounts as counts } from "../../web/work.js";
 
-/** What is counted. `encode:<event>` and `send:<event>` per kind of event a tab gets (`ext`, `talk`, `peek`). */
+/** What is counted. `encode:<event>` and `send:<event>` per kind of event a tab gets (`ext`, `talk`, `peek`, `sessions`). */
 export type WorkName =
     | "feed.beat"
     | "feed.list"
@@ -26,24 +26,59 @@ export type WorkName =
     | "job.mark"
     | "job.commit"
     | "job.end"
+    /** The session list (PP-727): a beat of it, a list worked out (one person's, or everyone's), the rows in it, a tab that had it already. */
+    | "list.beat"
+    | "list.read"
+    | "list.rows"
+    | "list.same"
+    /** A peek tile's summary worked out (PP-727): once a beat for all the tabs that show it. */
+    | "peek.compute"
+    /**
+     * Running now (PP-727): a board worked out (each answer to a tab's poll), the sessions on it, the task graph's nodes
+     * read, the sessions whose scheduled messages were read (every one a person may see, each board).
+     */
+    | "running.read"
+    | "running.sessions"
+    | "running.tasks"
+    | "running.schedules"
+    /**
+     * A history read in pages (`Transcripts.entriesAfter`: the Markdown export, Changes): a page, the entries in it. The
+     * Markdown export (PP-609, PP-727): a file made, the entries in it, its characters.
+     */
+    | "history.page"
+    | "history.entries"
+    | "export.build"
+    | "export.entries"
+    | "export.chars"
+    /** A whole answer compressed on the loop (`http/compress.ts` `compressed`), and the bytes it took in. */
+    | "compress.sync"
+    | "compress.bytes"
+    /**
+     * The search index (PP-588, PP-727): a batch read of the storage, the entries in it, a write of their rows, the rows,
+     * a read of every conversation's target (O(all)), a search.
+     */
+    | "index.read"
+    | "index.entries"
+    | "index.write"
+    | "index.rows"
+    | "index.targets"
+    | "index.search"
     | `encode:${string}`
     | `send:${string}`;
 
-const counts = new Map<WorkName, number>();
-
 /** Count `n` of a piece of work. */
 export function countWork(name: WorkName, n = 1): void {
-    counts.set(name, (counts.get(name) ?? 0) + n);
+    count(name, n);
 }
 
 /** The counts since the last `resetWork`, by name: work never done is left out. */
 export function workCounts(): Partial<Record<WorkName, number>> {
-    return Object.fromEntries(counts);
+    return counts() as Partial<Record<WorkName, number>>;
 }
 
 /** Start counting again from nothing. */
 export function resetWork(): void {
-    counts.clear();
+    reset();
 }
 
 /** `data` as JSON for an event of kind `event` to tabs, counted: made once and sent to each tab that gets it. */

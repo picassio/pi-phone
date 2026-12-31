@@ -24,8 +24,11 @@ export interface PendingApproval {
 
 export interface ResolvedApproval extends Omit<PendingApproval, "state"> {
     readonly state: "resolved";
-    /** `cancelled`: its run ended without an answer; `superseded`: the same card was asked again. */
-    readonly outcome: "allowed" | "denied" | "cancelled" | "superseded";
+    /**
+     * `cancelled`: its run ended without an answer; `stopped`: so, as someone stopped its session (PP-729); `superseded`:
+     * the same card was asked again.
+     */
+    readonly outcome: "allowed" | "denied" | "cancelled" | "stopped" | "superseded";
 }
 
 export interface ApprovalEvents {

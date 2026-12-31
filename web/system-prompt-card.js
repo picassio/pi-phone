@@ -30,7 +30,7 @@ export function SystemPromptCard({ approval }) {
     const owner = me?.role === "owner";
     const answer = (allow) => {
         setBusy(true);
-        attempt(() => actions.approve(approval.id, allow)).finally(() => setBusy(false));
+        attempt(() => actions.approve(approval, allow)).finally(() => setBusy(false));
     };
     const library = form.session === undefined;
     const session = form.title ? t("Session {id}: {title}", { id: form.session, title: form.title }) : t("Session {id}", { id: form.session });

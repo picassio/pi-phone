@@ -56,7 +56,7 @@ function SiteQrCard({ approval }) {
     const [busy, setBusy] = useState(false);
     const cancel = () => {
         setBusy(true);
-        attempt(() => actions.approve(approval.id, false)).finally(() => setBusy(false));
+        attempt(() => actions.approve(approval, false)).finally(() => setBusy(false));
     };
 
     return html`<div class="approval library-card site-qr" data-part="approval" data-site=${form.action}>
@@ -86,7 +86,7 @@ export function SiteCard({ approval }) {
     const owner = me?.role === "owner";
     const answer = (allow) => {
         setBusy(true);
-        attempt(() => actions.approve(approval.id, allow)).finally(() => setBusy(false));
+        attempt(() => actions.approve(approval, allow)).finally(() => setBusy(false));
     };
     const approve = { pack: form.diff === undefined ? t("Add") : t("Change"), "pack-undo": t("Go back"), "pack-remove": t("Remove"), tool: t("Save"), on: t("Turn on"), undo: t("Go back"), remove: t("Remove") }[form.action];
     const edit = form.diff !== undefined;

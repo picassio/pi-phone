@@ -29,7 +29,8 @@ Each line links to its part of [docs/features.md](docs/features.md), which has t
 - Sessions, subagents and tool calls are stored as they happen. Kill or update the app mid-run and the work goes on
   where it stopped. [Durable sessions](docs/features.md#durable-sessions-and-notifications)
 - A notification and a floating bubble show what each session does from any app; cards waiting for you are pinned at
-  the top of their session. [Notifications](docs/features.md#durable-sessions-and-notifications)
+  the top of their session. A card answered in another tab, asked again, timed out or stopped takes no second answer:
+  the tab says why ("Tuan answered it already", "Tuan stopped the session"). [Notifications](docs/features.md#durable-sessions-and-notifications)
 - The session list has Priority, Recent and folder groups, and settles idle sessions.
   [Session list](docs/features.md#the-session-list)
 - `/review` has a read-only subagent review changes or a GitHub pull request; `/better` rewrites a prompt against
@@ -86,7 +87,15 @@ Each line links to its part of [docs/features.md](docs/features.md), which has t
   top, with Show; More › Show hidden cards shows them faded). The main session stands out (larger, a ring and a
   "Main" badge; its board's main session, the one most hang from, or a card's Make main), finished ones step back
   (More › Dim finished cards), far out each card says its short ref (PP-712, #993), and More › Hide finished sessions
-  or Pick several hides or takes off many at once, with Undo. [The Grid](docs/features.md#the-grid)
+  or Pick several hides or takes off many at once, with Undo. Sectors: a frame of cards whose sessions work in one git
+  worktree of the project (branch sector/<name>) or in the project's own folder; new sessions started in one work there,
+  a card moved in follows from its next step, and closing it keeps its branch. Cells: sessions given one goal as one
+  card, a row each, led by one, with Tell everyone; nobody in a cell starts sessions. More › Guardrails…: whether the
+  grid's sessions start sessions or subagents, the most sessions, merging, sends an hour (refused past them), pushing
+  (said in their prompt only), with a table of which is which. "N running" opens Freeze (no new run starts; what they
+  send each other and their schedules wait; Undo) and the kill switch, which names each run it stops, each task that
+  loses its answer, each message withdrawn, and (a switch) what their commands left running. Pi does all of it too.
+  [The Grid](docs/features.md#the-grid)
 - Project boards (an extension), with a main session per project and task sessions in git worktrees.
   [Projects](docs/features.md#projects)
 

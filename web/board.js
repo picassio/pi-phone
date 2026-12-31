@@ -320,7 +320,8 @@ export function BoardView() {
         setViewing({ session: row.conversationId, title: row.title });
         navigate(row.conversationId, { route: false });
     };
-    const answer = (id, allow) => attempt(() => api(`approvals/${encodeURIComponent(id)}`, { allow }));
+    // Approve and Deny name the card's step the row shows (PP-729): a card asked again since is not answered by them.
+    const answer = (approval, allow) => attempt(() => api(`approvals/${encodeURIComponent(approval.id)}`, { allow, step: approval.step }));
     // A decision Pi asks (PP-284) is answered here, in its form: the board's window grows for it, and takes the keyboard.
     const sheet = store.state.sheet;
     const asking = sheet?.type === "interview";
@@ -469,8 +470,8 @@ export function BoardView() {
             ${
                 row.approval?.simple &&
                 html`<div class="pgb-ask">
-                    <button type="button" class="pgb-btn" onClick=${() => answer(row.approval.id, false)}>${t("Deny")}</button>
-                    <button type="button" class="pgb-btn primary" data-part="board-approve" onClick=${() => answer(row.approval.id, true)}>${t("Approve")}</button>
+                    <button type="button" class="pgb-btn" onClick=${() => answer(row.approval, false)}>${t("Deny")}</button>
+                    <button type="button" class="pgb-btn primary" data-part="board-approve" onClick=${() => answer(row.approval, true)}>${t("Approve")}</button>
                 </div>`
             }
             ${
