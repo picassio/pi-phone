@@ -27,6 +27,7 @@ export type Line = { id: string; kind: "route" | "subagent" | "fork" | "task" | 
 export declare const LOOSE: string;
 export declare const PLACE: RegExp;
 export declare const MOODS: readonly string[];
+export declare const ANSWERED_MS: number;
 export declare function placeOf(entry: Entry): string;
 export declare function membersOf(spots?: Record<string, Spot>): Set<number>;
 export declare function gridOf(all: Spots, sessionId: number): string | undefined;

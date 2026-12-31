@@ -468,7 +468,7 @@ what Pi changes with `setting_change`, after you approve a card.
   phone), every card is the compact card in letters as large as at 100 %: its state, model, time and last line; a tap
   brings it near. **Collapsed** (its own button, the button by the zoom or C for all, kept on each device) a card is the
   compact card at any zoom: the job, not the words, the step a subagent is at, and that step's time in amber once it has
-  gone on past a minute. Far out, each card shows Kuro and its title, large. A board's main session is teal. A green
+  gone on past a minute. Far out, each card shows Kuro and its title, large. A board's main session is tinted magenta. A green
   chip counts what the session's commands left running, with its first port, and opens Running now. Writing in a card
   on a phone keeps it in view above the keyboard.
 - **Cells**: a session's subagents are one card beside it, "N agents · led by …", with what its session was last
@@ -566,7 +566,15 @@ what Pi changes with `setting_change`, after you approve a card.
   face, and so are its lines unless work goes along one; at work, needing you, with a new answer or failed, a card
   keeps its strength, and the main card always does. More › **Dim finished cards** turns it off per grid.
 - **Far out**, a card says its short ref large (the ticket in its title, PP-712 or RV-1, else its number, #993) with
-  the first words of the rest of its title under it, two lines at most.
+  the first words of the rest of its title under it, two lines at most; its face and ref still read at 15 %, in an
+  outline of its state's colour.
+- **Colours of a state** (PP-738, as Kurowire 0.18): a card's border and corners are lit by its state (at work cyan,
+  waiting on another blue, asking amber, failed red, a new answer green, at rest muted), with a pill at the end of its
+  head's second row (Ready, Running, Waiting, Done) beside its board part (Lead in magenta) and its model, or whom it
+  waits on ("Waiting on PP-737"). The main card and a board's lead have a tinted body. A line carrying work (a
+  subagent, fork, task or started session at work, a message on its way) is cyan, heavier and glowing, with the
+  task's title on it; once answered it calms down and says "Answered: …" in green for a few seconds. "N running" and
+  the small map use the same colours, and a light theme has its own.
 - **Many at once**: More › **Hide finished sessions** hides every finished card but the main one, saying how many,
   with Undo (Pi: `grid_hide` with `finished`). More › **Pick several…** (or a card's ⋯ › Pick several, or Shift
   and a mouse) picks cards with a tap, or a drag from the empty grid boxes them; the bar says how many and offers

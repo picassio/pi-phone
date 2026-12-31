@@ -78,7 +78,9 @@ Mỗi dòng dẫn tới mục tương ứng trong [docs/features.md](docs/featur
   Kurowire: mỗi thẻ có cuộc trò chuyện đang diễn ra và ô nhắn tin ngay trong thẻ, đầu thẻ có mặt Kuro, vai trò, model và
   trạng thái; các subagent của một phiên gom thành một ô (cell) nhiều dòng; mỗi bảng một lưới và một lưới cho phần còn lại;
   đường nối các phiên liên quan (kéo từ chấm trên cạnh thẻ để vẽ) và tin nhắn chạy dọc theo, vẽ như Kurowire: đi vòng quanh
-  thẻ, các đường cùng cạnh chạy song song, góc bo tròn, dày hơn khi thu nhỏ, một vòng tròn ở đầu người dẫn; thanh công cụ (chọn, kéo, +
+  thẻ, các đường cùng cạnh chạy song song, góc bo tròn, dày hơn khi thu nhỏ, một vòng tròn ở đầu người dẫn; màu như Kurowire:
+  viền và nhãn trạng thái của thẻ sáng theo trạng thái (đang chạy xanh cyan, đang chờ xanh dương, xong xanh lá, lỗi đỏ), thẻ
+  chính có nền pha màu, đường đang mang việc sáng lên kèm tên việc trên đường, rồi "Đã trả lời: …" màu xanh lá; thanh công cụ (chọn, kéo, +
   Agent, ghi chú, nối, xếp gọn); kéo, chụm để thu phóng, giữ thẻ để dời, chạm để đưa thẻ lại gần (thu nhỏ thì là thẻ gọn). Giữ ngón trên chỗ trống để mở phiên mới hay tạo
   ghi chú (một trang trong Tài liệu); "Nối với…" vẽ đường để tin của một phiên đi theo và câu trả lời quay về đúng một lần
   (xanh dương khi đi, xanh lá khi đã trả lời; cắt đường, rút tin); Dừng, Lưu trữ và Gỡ khỏi lưới đều nói trước cái gì

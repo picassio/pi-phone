@@ -7,9 +7,20 @@
  * and its title, in letters scaled against the zoom (`--grid-unzoom`). Colours and corners are the theme's.
  */
 .grid-page {
-    /* A message on its way along a drawn line is blue; its answer coming back, green (PP-702, Kurowire's colours). */
-    --grid-out: var(--hl-fn);
-    --grid-answer: var(--ok);
+    /*
+     * The grid's state colours (PP-738, Kurowire 0.18's): at work cyan, waiting on another agent blue, done green, failed
+     * red, and the lead's (the main card, a board's lead) magenta, its body tinted. Each is one of the theme's colours,
+     * so a light theme has its own; the grid's sheet uses only these for a state.
+     */
+    --grid-run: var(--hl-op);
+    --grid-wait: var(--hl-fn);
+    --grid-done: var(--ok);
+    --grid-fail: var(--err);
+    --grid-lead: var(--hl-kw);
+    --grid-lead-tint: color-mix(in srgb, var(--hl-kw) 12%, var(--card-2));
+    /* A message or a task on its way along a line is cyan; its answer coming back, green (PP-702, Kurowire's colours). */
+    --grid-out: var(--grid-run);
+    --grid-answer: var(--grid-done);
     display: flex;
     flex-direction: column;
     min-height: 0;
@@ -109,11 +120,12 @@
     stroke-linejoin: round;
 }
 
-/* With work on it (either end at work, waiting on the other, or calling for you): in the accent, heavier, its dashes
-   flowing slowly on the ticker (--grid-flow, web/grid/motion.js, in steps of the dash's 14 units, scaled with the line).
-   The calm default: nothing glows, only what has work moves. */
+/* Carrying work (PP-738: the one at its far end at work, waiting or calling for you; a message on its way): lit in cyan,
+   heavier, its dashes flowing slowly on the ticker (--grid-flow, web/grid/motion.js, in steps of the dash's 14 units,
+   scaled with the line), over a wide faint stroke for its glow (cheaper than a blur, Kurowire's `.glow`). The calm
+   default: an idle line is thin and muted, and only what has work moves. */
 .grid-line.live {
-    stroke: var(--accent);
+    stroke: var(--grid-run);
     stroke-width: calc(3px * var(--grid-thick));
     stroke-dasharray: calc(8px * var(--grid-thick)) calc(6px * var(--grid-thick));
     stroke-dashoffset: calc(var(--grid-flow, 0) * var(--grid-thick) * -1px);
@@ -125,8 +137,16 @@
     stroke-dasharray: calc(2px * var(--grid-thick)) calc(7px * var(--grid-thick));
 }
 
+.grid-line-glow {
+    fill: none;
+    stroke: color-mix(in srgb, var(--grid-run) 24%, transparent);
+    stroke-width: calc(11px * var(--grid-thick));
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
 .grid-line.passing {
-    stroke: var(--accent);
+    stroke: var(--grid-run);
     stroke-width: calc(3.5px * var(--grid-thick));
 }
 
@@ -145,6 +165,8 @@
 
 .grid-card {
     --grid-mood: var(--hair-2);
+    /* Its corners' brackets (Kurowire's sights): its state's colour at full strength, muted at rest. */
+    --grid-mark: var(--hair-2);
     position: absolute;
     left: 0;
     top: 0;
@@ -169,17 +191,55 @@
     box-shadow: 0 0 0 2px var(--focus-ring);
 }
 
+/* Lit by its state (PP-738): its border and the brackets on two of its corners. */
+.grid-card[data-mood="works"] {
+    --grid-mark: var(--grid-run);
+    --grid-mood: color-mix(in srgb, var(--grid-run) 72%, transparent);
+}
+
+.grid-card[data-mood="waits"] {
+    --grid-mark: var(--grid-wait);
+    --grid-mood: color-mix(in srgb, var(--grid-wait) 72%, transparent);
+}
+
 .grid-card[data-mood="calls"] {
-    --grid-mood: var(--warn-line);
+    --grid-mark: var(--warn);
+    --grid-mood: color-mix(in srgb, var(--warn) 72%, transparent);
 }
 
 .grid-card[data-mood="hurt"] {
-    --grid-mood: var(--err-line);
+    --grid-mark: var(--grid-fail);
+    --grid-mood: color-mix(in srgb, var(--grid-fail) 72%, transparent);
 }
 
-.grid-card[data-mood="works"],
-.grid-card[data-mood="waits"] {
-    --grid-mood: var(--accent-line);
+.grid-card[data-mood="glad"] {
+    --grid-mark: var(--grid-done);
+    --grid-mood: color-mix(in srgb, var(--grid-done) 56%, transparent);
+}
+
+.grid-card::before,
+.grid-card::after {
+    content: "";
+    position: absolute;
+    width: 20px;
+    height: 20px;
+    box-sizing: border-box;
+    border: 0 solid var(--grid-mark);
+    pointer-events: none;
+}
+
+.grid-card::before {
+    top: -1px;
+    left: -1px;
+    border-width: 2px 0 0 2px;
+    border-top-left-radius: var(--r-card);
+}
+
+.grid-card::after {
+    right: -1px;
+    bottom: -1px;
+    border-width: 0 2px 2px 0;
+    border-bottom-right-radius: var(--r-card);
 }
 
 .grid-card.agent {
@@ -209,6 +269,7 @@
     height: 20px;
 }
 
+/* Its state's pill, as Kurowire's: a mark and a word (○ Ready, ⋯ Waiting, a ring open on one side Running, ✓ Done). */
 .grid-pill {
     --pill: var(--muted);
     flex: none;
@@ -228,26 +289,68 @@
 
 .grid-pill::before {
     content: "";
-    width: 6px;
-    height: 6px;
+    flex: none;
+    box-sizing: border-box;
+    width: 8px;
+    height: 8px;
     border-radius: 50%;
     background: currentColor;
 }
 
-.grid-pill:is([data-mood="works"], [data-mood="waits"]) {
-    --pill: var(--accent);
+/* Ready: an empty ring. */
+.grid-pill[data-mood="awake"]::before {
+    border: 1.5px solid currentColor;
+    background: none;
+}
+
+/* Running: a ring open on one side, still (nothing loops). */
+.grid-pill[data-mood="works"]::before {
+    width: 10px;
+    height: 10px;
+    border: 2px solid currentColor;
+    border-top-color: transparent;
+    background: none;
+    transform: rotate(45deg);
+}
+
+/* Waiting: three dots. */
+.grid-pill[data-mood="waits"]::before {
+    width: 12px;
+    height: 4px;
+    border-radius: 0;
+    background: radial-gradient(circle, currentColor 1.5px, transparent 2px) 0 50% / 4px 4px repeat-x;
+}
+
+/* Done (an answer, or settled): a tick. */
+.grid-pill:is([data-mood="glad"], [data-mood="asleep"])::before {
+    width: 5px;
+    height: 9px;
+    margin: 0 2px 2px;
+    border: solid currentColor;
+    border-width: 0 2px 2px 0;
+    border-radius: 0;
+    background: none;
+    transform: rotate(45deg);
+}
+
+.grid-pill[data-mood="works"] {
+    --pill: var(--grid-run);
+}
+
+.grid-pill[data-mood="waits"] {
+    --pill: var(--grid-wait);
 }
 
 .grid-pill[data-mood="calls"] {
     --pill: var(--warn);
 }
 
-.grid-pill[data-mood="glad"] {
-    --pill: var(--ok);
+.grid-pill:is([data-mood="glad"], [data-mood="asleep"]) {
+    --pill: var(--grid-done);
 }
 
 .grid-pill[data-mood="hurt"] {
-    --pill: var(--err);
+    --pill: var(--grid-fail);
 }
 
 .grid-card-model {
@@ -359,10 +462,15 @@
     white-space: nowrap;
 }
 
-/* A board's main session leads: teal, as Kurowire's operators (red read as an error, 0.8.0). */
-.grid-card.role-lead {
-    --grid-mood: color-mix(in srgb, #2bb3a3 55%, transparent);
-    background: color-mix(in srgb, #2bb3a3 9%, var(--card));
+/* Who leads (a board's main session, the grid's main card): its body tinted magenta, as Kurowire's operators (PP-738);
+   its border still says its state. */
+.grid-card:is(.role-lead, .hub) {
+    background: var(--grid-lead-tint);
+}
+
+.grid-card:is(.role-lead, .hub):is([data-mood="awake"], [data-mood="asleep"]) {
+    --grid-mood: color-mix(in srgb, var(--grid-lead) 55%, transparent);
+    --grid-mark: var(--grid-lead);
 }
 
 .grid-card.role-subagent {
@@ -423,7 +531,7 @@
 }
 
 .grid-fold-mark.works {
-    background: var(--accent);
+    background: var(--grid-run);
 }
 
 .grid-fold-mark.calls {
@@ -431,7 +539,7 @@
 }
 
 .grid-fold-mark.hurt {
-    background: var(--err);
+    background: var(--grid-fail);
 }
 
 .grid-guide {
@@ -506,8 +614,23 @@
     line-clamp: 2;
 }
 
+/* Its face reads at 12 px on screen at 15 % (PP-738). */
 .grid-card-far .grid-kuro {
-    inline-size: 1.8em;
+    inline-size: 2.4em;
+}
+
+/*
+ * Far out its state still reads (PP-738): a border about 2 px on screen at every far zoom (an outline, which lays out
+ * nothing), in its state's colour, and a lit card's body tinted with it, as Kurowire's far cards are tiles of colour.
+ */
+.grid-stage[data-far] .grid-card {
+    outline: calc(min(var(--grid-unzoom), 8) * 2px) solid var(--grid-mood);
+    outline-offset: calc(min(var(--grid-unzoom), 8) * -2px);
+}
+
+.grid-stage[data-far] .grid-card:is([data-mood="works"], [data-mood="waits"], [data-mood="calls"], [data-mood="hurt"], [data-mood="glad"]) {
+    outline-color: var(--grid-mark);
+    background: color-mix(in srgb, var(--grid-mark) 16%, var(--card-2));
 }
 
 /* An empty grid: Kuro waits by a box for what you want done (Kurowire's welcome). */
@@ -578,8 +701,21 @@
     color: var(--warn);
 }
 
+/* "● N running", in cyan (PP-738). */
 .grid-chip.works {
-    color: var(--accent);
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    border-color: color-mix(in srgb, var(--grid-run) 40%, transparent);
+    color: var(--grid-run);
+}
+
+.grid-chip.works::before {
+    content: "";
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: currentColor;
 }
 
 .grid-chip-icon {
@@ -651,8 +787,12 @@
     background: var(--muted);
 }
 
-.grid-find-dot:is(.mood-works, .mood-waits) {
-    background: var(--accent);
+.grid-find-dot.mood-works {
+    background: var(--grid-run);
+}
+
+.grid-find-dot.mood-waits {
+    background: var(--grid-wait);
 }
 
 .grid-find-dot.mood-calls {
@@ -660,11 +800,11 @@
 }
 
 .grid-find-dot.mood-hurt {
-    background: var(--err);
+    background: var(--grid-fail);
 }
 
 .grid-find-dot.mood-glad {
-    background: var(--ok);
+    background: var(--grid-done);
 }
 
 .grid-panel {
@@ -861,16 +1001,25 @@
     fill: color-mix(in srgb, var(--body) 30%, transparent);
 }
 
-.grid-map-card:is([data-mood="works"], [data-mood="waits"]) {
-    fill: var(--accent);
+/* Lit in its card's state colour (PP-738). */
+.grid-map-card[data-mood="works"] {
+    fill: var(--grid-run);
+}
+
+.grid-map-card[data-mood="waits"] {
+    fill: var(--grid-wait);
 }
 
 .grid-map-card[data-mood="calls"] {
     fill: var(--warn);
 }
 
+.grid-map-card[data-mood="glad"] {
+    fill: var(--grid-done);
+}
+
 .grid-map-card[data-mood="hurt"] {
-    fill: var(--err);
+    fill: var(--grid-fail);
 }
 
 .grid-map-view {
@@ -1003,7 +1152,7 @@
 
 /* A line a person drew carries messages: solid, a little heavier; with a message at work its dashes flow, in blue. */
 .grid-line.route {
-    stroke: color-mix(in srgb, var(--grid-out) 60%, transparent);
+    stroke: color-mix(in srgb, var(--body) 48%, transparent);
 }
 
 .grid-line.route.live {
@@ -1042,22 +1191,100 @@
     cursor: pointer;
 }
 
-.grid-line-pill {
+/* As Kurowire's task labels (PP-738): mono, a dark pill, a dot in the colour of what goes along. */
+.grid-line-pill,
+.grid-line-chip {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
-    max-width: 220px;
+    gap: 8px;
+    max-width: 240px;
     min-height: 24px;
     padding: 0 8px;
     overflow: hidden;
+    box-sizing: border-box;
     border: 1px solid var(--hair-2);
     border-radius: var(--r-tag);
-    background: var(--raised);
+    background: var(--bg);
+    font-family: var(--mono);
     font-size: 12px;
     line-height: 24px;
     color: var(--text);
     white-space: nowrap;
     text-overflow: ellipsis;
+}
+
+.grid-line-words {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/*
+ * A task on a line while it runs (PP-738): the title of the one at work at its far end, on the middle of the line, as
+ * large on screen at every zoom under 100 % (`--grid-label`); its answer green a while after, then the line calms down.
+ * Words only, nothing to press: the line's own words (a drawn line's) are its button.
+ */
+.grid-line-chip {
+    position: absolute;
+    left: 0;
+    top: 0;
+    z-index: 1;
+    border-color: color-mix(in srgb, var(--grid-run) 45%, transparent);
+    pointer-events: none;
+}
+
+.grid-line-pill::before,
+.grid-line-chip::before {
+    content: "";
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--grid-run);
+}
+
+.grid-line-chip[data-tone="waits"]::before {
+    background: var(--grid-wait);
+}
+
+.grid-line-chip[data-tone="calls"]::before {
+    background: var(--warn);
+}
+
+.grid-line-chip:is([data-tone="answered"], [data-tone="ended"])::before,
+.grid-line-label:is(.answered, .ended, .sent) .grid-line-pill::before,
+.grid-line-label.empty .grid-line-pill::before {
+    display: none;
+}
+
+/* Answered: green, solid as Kurowire's; on a light ground, tinted, so its words keep 4.5:1. */
+.grid-line-chip[data-tone="answered"],
+.grid-line-label.answered .grid-line-pill {
+    border-color: var(--grid-answer);
+    background: var(--grid-answer);
+    color: var(--accent-ink);
+}
+
+:root[data-mode="light"] :is(.grid-line-chip[data-tone="answered"], .grid-line-label.answered .grid-line-pill) {
+    background: color-mix(in srgb, var(--grid-answer) 14%, var(--bg));
+    color: color-mix(in oklab, var(--grid-answer) 35%, var(--text));
+}
+
+.grid-line-chip[data-tone="ended"] {
+    border-color: color-mix(in srgb, var(--grid-fail) 60%, transparent);
+    color: var(--grid-fail);
+}
+
+/* Far out, a task's chip is its dot: its words would cover the cards. */
+.grid-stage[data-far] .grid-line-chip {
+    gap: 0;
+    min-width: 16px;
+    min-height: 16px;
+    padding: 0 3px;
+}
+
+.grid-stage[data-far] .grid-line-chip .grid-line-words {
+    display: none;
 }
 
 .grid-line-label.empty .grid-line-pill {
@@ -1069,13 +1296,7 @@
 }
 
 .grid-line-label.out .grid-line-pill {
-    border-color: var(--grid-out);
-    color: var(--grid-out);
-}
-
-.grid-line-label.answered .grid-line-pill {
-    border-color: var(--grid-answer);
-    color: var(--grid-answer);
+    border-color: color-mix(in srgb, var(--grid-out) 45%, transparent);
 }
 
 .grid-line-label.ended .grid-line-pill {
@@ -1103,6 +1324,14 @@
 
 .grid-stage[data-small-labels] .grid-line-label:not(.empty) .grid-line-pill {
     background: currentColor;
+}
+
+.grid-stage[data-small-labels] .grid-line-label.out .grid-line-pill {
+    color: var(--grid-out);
+}
+
+.grid-stage[data-small-labels] .grid-line-pill::before {
+    display: none;
 }
 
 .grid-stage[data-small-labels] .grid-line-pill b {
@@ -1504,7 +1733,44 @@
     flex: 0 1 auto;
 }
 
-/* Its part on a board (Kurowire's role badges). */
+/*
+ * The head in two rows (PP-738, Kurowire's): its face, then its name and the maker's mark over its part, its model (or
+ * whom it waits on) and its state's pill at the row's end; its fold, collapse and menu at the right of both. Its name has
+ * the whole first row: 30 letters read whole.
+ */
+.grid-card-head.large .grid-card-who {
+    gap: 4px;
+}
+
+.grid-card-tags .grid-pill {
+    margin-left: auto;
+}
+
+.grid-card-model.waits {
+    color: var(--grid-wait);
+}
+
+/* Its part on a board (Kurowire's role badges): who leads in its magenta, the others quieter. */
+.grid-badge.grid-role {
+    background: color-mix(in srgb, var(--text) 12%, transparent);
+    color: var(--text);
+    font-weight: 500;
+}
+
+.grid-badge.grid-role[data-role="lead"] {
+    background: color-mix(in srgb, var(--grid-lead) 22%, transparent);
+    color: var(--grid-lead);
+}
+
+.grid-card-where .grid-role {
+    display: inline-block;
+    height: 16px;
+    margin-right: 8px;
+    padding: 0 6px;
+    line-height: 16px;
+    vertical-align: top;
+}
+
 .grid-badge {
     flex: none;
     height: 20px;
@@ -1886,7 +2152,7 @@
 }
 
 .grid-line-end.live {
-    stroke: var(--accent);
+    stroke: var(--grid-run);
 }
 
 .grid-line.drawing {
@@ -2037,9 +2303,14 @@
     border-radius: 50%;
 }
 
-.grid-cell-state:is([data-mood="works"], [data-mood="waits"]) .grid-cell-dot {
-    border-color: var(--accent);
-    background: var(--accent);
+.grid-cell-state[data-mood="works"] .grid-cell-dot {
+    border-color: var(--grid-run);
+    background: var(--grid-run);
+}
+
+.grid-cell-state[data-mood="waits"] .grid-cell-dot {
+    border-color: var(--grid-wait);
+    background: var(--grid-wait);
 }
 
 .grid-cell-state[data-mood="calls"] .grid-cell-dot {
@@ -2048,12 +2319,12 @@
 }
 
 .grid-cell-state[data-mood="hurt"] .grid-cell-dot {
-    border-color: var(--err);
-    background: var(--err);
+    border-color: var(--grid-fail);
+    background: var(--grid-fail);
 }
 
 .grid-cell-state[data-mood="glad"] .grid-cell-dot {
-    border-color: var(--ok);
+    border-color: var(--grid-done);
 }
 
 .grid-cell-more {
@@ -2259,6 +2530,7 @@
 }
 
 .grid-line.faded,
+.grid-line-glow.faded,
 .grid-line-end.faded {
     opacity: 0.35;
 }
@@ -2371,8 +2643,8 @@
 .grid-card.hub {
     z-index: 1;
     transform-origin: 0 0;
-    border: 2px solid var(--accent);
-    box-shadow: 0 0 0 4px var(--accent-soft);
+    border: 2px solid var(--grid-mood);
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--grid-lead) 18%, transparent);
 }
 
 .grid-card.hub.lifted {
@@ -2386,7 +2658,7 @@
     height: 24px;
     padding: 0 12px;
     border-radius: var(--r-tag);
-    background: var(--accent);
+    background: var(--grid-lead);
     color: var(--accent-ink);
     font-size: 12px;
     font-weight: 600;
@@ -2420,26 +2692,29 @@
  * By colour only, never `filter` or `opacity` on a card (PP-719's Build APK #660): each card with one is drawn on a
  * surface of its own every frame of a pan, which a machine without a GPU cannot keep up with across dozens of cards.
  * The card's own colours are set to muted ones, so all it holds (its words, its face, its marks) follows; what has a
- * colour of its own (a model's maker, a role's teal) is set here too. `test/grid-ui.test.ts` checks no card has one.
+ * colour of its own (a model's maker, a role's magenta) is set here too; its pill keeps its state's colour. `test/grid-ui.test.ts` checks no card has one.
  */
 .grid-card.finished {
     --text: var(--muted);
     --body: var(--muted);
     --grid-mood: var(--hair);
+    --grid-mark: var(--hair-2);
     background: var(--card);
 }
 
 .grid-card.finished.role-lead {
     --grid-mood: var(--hair);
+    --grid-mark: var(--hair-2);
     background: var(--card);
 }
 
-.grid-card.finished :is(.grid-maker, .grid-pill, .grid-badge, .grid-linked-count) {
+/* Its pill keeps its green tick, as Kurowire's quiet cards keep theirs: the one thing that says it is done. */
+.grid-card.finished :is(.grid-maker, .grid-badge, .grid-role, .grid-linked-count) {
     color: var(--muted);
 }
 
-.grid-card.finished .grid-pill {
-    --pill: var(--muted);
+.grid-card.finished .grid-role {
+    background: var(--hair);
 }
 
 .grid-card.finished .grid-kuro {
@@ -2468,7 +2743,8 @@
     display: block;
     max-width: 100%;
     overflow: hidden;
-    font-size: 2em;
+    /* Whole on a card's width (376 inside its padding) however long: #2238242 a little smaller than PP-738. */
+    font-size: min(2em, calc(376px / (var(--grid-ref-len, 6) * 0.64)));
     font-weight: 700;
     line-height: 1.1;
     white-space: nowrap;
@@ -2504,7 +2780,7 @@
 }
 
 .grid-card.collapsed > .grid-card-far .grid-far-ref {
-    font-size: 1.5em;
+    font-size: min(1.5em, calc((376px - 2.5em) / (var(--grid-ref-len, 6) * 0.64)));
 }
 
 .grid-card.collapsed > .grid-card-far .grid-far-words {

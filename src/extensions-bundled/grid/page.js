@@ -47,6 +47,7 @@ import { Router, routed } from "./routing.js";
 import { createGestures } from "./gestures.js";
 import {
     addOps,
+    ANSWERED_MS,
     applyOps,
     boardOf,
     agentCard,
@@ -189,17 +190,24 @@ const moodWords = (mood, agent) =>
         hurt: t("Failed"),
     })[mood];
 
-/** Kuro's mood in a word or two, as a card's head says it in its pill (Kurowire's Done, Ready, Working…). */
-const pillWords = (mood, agent) =>
+/** Kuro's mood in a word or two, as a card's head says it in its pill (Kurowire's Ready, Waiting, Running, Done). */
+const pillWords = (mood) =>
     ({
         awake: t("Ready"),
-        works: t("Working"),
+        works: t("Running"),
         waits: t("Waiting"),
         calls: t("Needs you"),
         glad: t("New answer"),
-        asleep: agent ? t("Done") : t("Asleep"),
+        asleep: t("Done"),
         hurt: t("Failed"),
     })[mood];
+
+/** The lines that join kin (PP-738): what runs at one end is a task of the other's, and its title goes on the line. */
+const KIN = new Set(["subagent", "fork", "task", "run", "started", "send"]);
+/** The moods of one at work on a task: its line is lit and says the task. */
+const AT_WORK = new Set(["works", "waits", "calls"]);
+/** The card at work on a line: a message's receiver; else the end that hangs off the other (a subagent, a fork, …). */
+const workerOf = (line) => (line.kind === "send" ? line.to : line.from);
 
 /** The subagent cards whose places were sent to keep, so each is sent once. */
 const keeping = new Set();
@@ -293,6 +301,20 @@ function faceOf(entry, { mood, line, parent }) {
                           : tn(entry.processes.count, "{n} process left running: Running now", "{n} processes left running: Running now"),
               }),
     };
+}
+
+/**
+ * One line (PP-738): carrying work, a wide faint glow under its lit stroke. Made again only as what it shows changes
+ * (`lineNode`): a session's change draws its card and its own lines, a pan none.
+ */
+function GridLine({ id, kind, d, live, faded, dim }) {
+    countWork("line");
+
+    return html`${live && html`<path class=${`grid-line-glow ${faded ? "faded" : ""}`} d=${d} />`}<path
+            data-line=${id}
+            class=${`grid-line ${kind} ${live ? "live" : ""} ${faded ? "faded" : ""} ${dim ? "dim" : ""}`}
+            d=${d}
+        />`;
 }
 
 function GridPage({ close, place: wanted, focus }) {
@@ -695,6 +717,14 @@ function GridPage({ close, place: wanted, focus }) {
     const painted = useRef({ unit: 0, unzoom: "", label: "", thick: "" });
     /** Each card's element as last made, with what it showed (`cardNode`). */
     const cards = useRef(new Map());
+    /** Each line's element as last made, with what it showed (`lineNode`, PP-738). */
+    const lineNodes = useRef(new Map());
+    /** The task on each line as last drawn while it ran (PP-738): its words, so its answer says them a while after. */
+    const ran = useRef(new Map());
+    /** The lines whose task was answered lately: their words, how it ended and until when it says so. */
+    const answered = useRef(new Map());
+    /** Draws the page again once an answer's words have been on their line long enough (`ANSWERED_MS`). */
+    const [, setCalmed] = useState(0);
     /** The next change of places glides (PP-705): one that came from elsewhere, a tidy, an Undo; not a drag let go here. */
     const glide = useRef(false);
     /** Where each card stood as last drawn, on which grid: where a glide starts. */
@@ -1529,7 +1559,8 @@ function GridPage({ close, place: wanted, focus }) {
             painted.current.label = label;
             element.style.setProperty("--grid-label", label);
             // Zoomed out, a line's words would cover the cards: a dot in its colour, its words in its name.
-            element.toggleAttribute("data-small-labels", cam.zoom < 0.8);
+            // Not before far out (PP-738): from there up, a task's or a message's words read on its line, as Kurowire's.
+            element.toggleAttribute("data-small-labels", cam.zoom < FAR);
         }
 
         if (painted.current.thick === "") {
@@ -1709,6 +1740,21 @@ function GridPage({ close, place: wanted, focus }) {
               : html`<${AgentCard} key=${props.id} ...${props} fold=${props.folds} badges=${props.badges} />`;
 
         cards.current.set(props.id, { props, node });
+
+        return node;
+    };
+
+    /** A line's element, made again only when what it shows changed (PP-738), as `cardNode`. */
+    const lineNode = (props) => {
+        const was = lineNodes.current.get(props.id);
+
+        if (was !== undefined && Object.keys(props).every((key) => Object.is(was.props[key], props[key]))) {
+            return was.node;
+        }
+
+        const node = html`<${GridLine} key=${props.id} ...${props} />`;
+
+        lineNodes.current.set(props.id, { props, node });
 
         return node;
     };
@@ -2539,20 +2585,115 @@ function GridPage({ close, place: wanted, focus }) {
 
     geometry.current.paths = paths;
 
+    /** The task a card at work does, as its line says it (PP-738): a session's title; a cell's, its subagent at work. */
+    const taskOf = (id) => {
+        if (id.startsWith("c")) {
+            const members = model.cells.find((cell) => cell.id === id)?.members ?? [];
+
+            return (members.find((entry) => AT_WORK.has(moodOf(entry))) ?? members[0])?.title ?? "";
+        }
+
+        return id.startsWith("g") ? (model.groups.find((group) => group.id === id)?.goal ?? "") : (byId.get(id)?.entry.title ?? "");
+    };
+    /** A card's name, short, as "Waiting on …" says it: a ticket's ref in its title (PP-719), else its title. */
+    const nameOf = (id) => {
+        if (id.startsWith("c")) {
+            return t("Subagents");
+        }
+
+        const entry = byId.get(id)?.entry;
+
+        return entry === undefined ? taskOf(id) : refOf(entry).ref.startsWith("#") ? entry.title : refOf(entry).ref;
+    };
+    const nowMs = Date.now();
     const lines = model.lines.flatMap((line) => {
         const route = paths.get(line.id);
-        // A drawn line has its newest message's words at its middle (PP-702): blue on its way, green answered.
+        // A drawn line has its newest message's words at its middle (PP-702): cyan on its way, green answered.
         const label = labelOf(line, routes.messages);
-        const live =
-            label?.tone === "out" || ["works", "waits", "calls"].includes(moods.get(line.from)) || ["works", "waits", "calls"].includes(moods.get(line.to));
-
+        // It carries work (PP-738): a message on its way along a drawn line; on a line of kin, the one at its far end at
+        // work (its subagent, fork, task or the session it started), not the one waiting for it at the other.
+        const worker = workerOf(line);
+        const runs = KIN.has(line.kind) && AT_WORK.has(moods.get(worker));
+        const live = line.kind === "route" ? label?.tone === "out" : runs;
         const faded = model.faded.has(line.from) || model.faded.has(line.to);
         // A line to a finished card steps back with it, unless work goes along it (PP-719).
         const dim = !live && (stepsBack.has(line.from) || stepsBack.has(line.to));
+        // Its task's title while it runs; answered, "Answered: …" in green a while (`ANSWERED_MS`), then nothing.
+        let chip;
+
+        if (runs) {
+            const text = taskOf(worker);
+
+            ran.current.set(line.id, text);
+            answered.current.delete(line.id);
+            chip = { tone: moods.get(worker), text };
+        } else {
+            if (ran.current.has(line.id)) {
+                answered.current.set(line.id, { text: ran.current.get(line.id), tone: moods.get(worker) === "hurt" ? "ended" : "answered", until: nowMs + ANSWERED_MS });
+                ran.current.delete(line.id);
+            }
+
+            const was = answered.current.get(line.id);
+
+            if (was !== undefined && was.until > nowMs) {
+                chip = { tone: was.tone, text: was.tone === "answered" ? t("Answered: {text}", { text: was.text }) : t("Failed: {text}", { text: was.text }) };
+            } else {
+                answered.current.delete(line.id);
+            }
+        }
 
         return route === undefined
             ? []
-            : [{ ...line, d: route.path, ring: ringOf(route.points, leadOf(line, model.hub)), live, faded, dim, label, mid: line.kind === "route" || line.kind === "note" ? midpointOf(route.points) : undefined }];
+            : [
+                  {
+                      ...line,
+                      d: route.path,
+                      ring: ringOf(route.points, leadOf(line, model.hub)),
+                      live,
+                      faded,
+                      dim,
+                      label,
+                      chip: faded || chip?.text === "" ? undefined : chip,
+                      mid: line.kind === "route" || line.kind === "note" || chip !== undefined ? midpointOf(route.points) : undefined,
+                  },
+              ];
+    });
+    // A line gone (a card taken off) forgets its task.
+    for (const id of ran.current.keys()) {
+        if (!model.lines.some((line) => line.id === id)) {
+            ran.current.delete(id);
+        }
+    }
+
+    // Whom a waiting card waits on (PP-738, "Waiting on Iris"): the one at work at the far end of its lines.
+    const waitsOnOf = new Map();
+
+    for (const line of lines) {
+        const worker = workerOf(line);
+        const waiter = worker === line.from ? line.to : line.from;
+
+        if (KIN.has(line.kind) && moods.get(waiter) === "waits" && AT_WORK.has(moods.get(worker))) {
+            waitsOnOf.set(waiter, [...(waitsOnOf.get(waiter) ?? []), nameOf(worker)]);
+        }
+    }
+
+    const waitsOn = (id) => {
+        const names = waitsOnOf.get(id);
+
+        return names === undefined ? undefined : names.length === 1 ? names[0] : `${names[0]} +${names.length - 1}`;
+    };
+
+    // An answer's words leave their line when their time is up: one draw then (its cards are not drawn again).
+    useEffect(() => {
+        const next = Math.min(...[...answered.current.values()].map((each) => each.until));
+
+        if (!Number.isFinite(next)) {
+            return undefined;
+        }
+
+        const timer = setTimeout(() => setCalmed((n) => n + 1), Math.max(0, next - Date.now()) + 50);
+
+        return () => clearTimeout(timer);
     });
     const bounds = boundsOf(allBoxes);
     // The small map draws every card, with a card's room around them.
@@ -2617,7 +2758,7 @@ function GridPage({ close, place: wanted, focus }) {
             <div class="grid-world" ref=${world}>
                 ${model.sectors.map((frame) => html`<${SectorFrame} key=${frame.id} frame=${frame} onMenu=${onSectorMenu} />`)}
                 <svg class="grid-lines" ref=${linesLayer} aria-hidden="true">
-                    ${lines.map((line) => html`<path key=${line.id} data-line=${line.id} class=${`grid-line ${line.kind} ${line.live ? "live" : ""} ${line.faded ? "faded" : ""} ${line.dim ? "dim" : ""}`} d=${line.d} />`)}
+                    ${lines.map((line) => lineNode({ id: line.id, kind: line.kind, d: line.d, live: line.live, faded: line.faded, dim: line.dim }))}
                     ${lines.map(
                         (line) =>
                             line.ring !== undefined &&
@@ -2659,6 +2800,7 @@ function GridPage({ close, place: wanted, focus }) {
                         picked: picked?.has(card.id) === true,
                         short: card.short,
                         words: card.words,
+                        waitsOn: card.mood === "waits" ? waitsOn(card.id) : undefined,
                         mood: card.mood,
                         label: card.label,
                         pill: card.pill,
@@ -2775,7 +2917,7 @@ function GridPage({ close, place: wanted, focus }) {
                     />`;
                 })}
                 ${lines
-                    .filter((line) => line.mid !== undefined)
+                    .filter((line) => line.kind === "route" || line.kind === "note")
                     .map(
                         (line) =>
                             html`<${LineLabel}
@@ -2787,6 +2929,21 @@ function GridPage({ close, place: wanted, focus }) {
                                         ? setDialog({ kind: "line", line: line.line })
                                         : steers && void unlinkNote(line.from.startsWith("n") ? line.from : line.to, line.session)}
                             />`,
+                    )}
+                ${lines
+                    .filter((line) => line.chip !== undefined)
+                    .map(
+                        (line) =>
+                            html`<span
+                                key=${`chip-${line.id}`}
+                                class="grid-line-chip"
+                                data-part="grid-line-chip"
+                                data-chip=${line.id}
+                                data-tone=${line.chip.tone}
+                                title=${line.chip.text}
+                                style=${`transform:translate(${line.mid.x}px,${line.mid.y}px) translate(-50%,-50%) scale(var(--grid-label, 1))`}
+                                ><span class="grid-line-words">${line.chip.text}</span></span
+                            >`,
                     )}
                 <div class="grid-glows" ref=${glows}></div>
             </div>

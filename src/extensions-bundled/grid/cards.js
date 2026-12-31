@@ -265,12 +265,20 @@ export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
     /** The same number, far out or in a card's glance: words would not read there, and nothing there is pressed. */
     const LinkedCount = ({ linked }) => linked > 0 && html`<span class="grid-linked-count" aria-hidden="true">+${linked}</span>`;
 
-    /** Who it is, as the compact card says it: the face, the title and the maker's mark, its part and model. */
-    const Who = ({ mood, title, maker, tags }) => html`<div class="grid-card-head compact">
+    /**
+     * Its part as a small pill in the colour of its role (PP-738, Kurowire's role tags): a board's key and Lead (magenta,
+     * as the lead's tinted body), Task, Subagent. None for a session with no part.
+     */
+    const Role = ({ role, badges }) =>
+        badges.length > 0 &&
+        html`<span class="grid-badge grid-role" data-role=${role} data-part="grid-role">${badges.join(" · ")}</span>`;
+
+    /** Who it is, as the compact card says it: the face, the title and the maker's mark; its part and model under them. */
+    const Who = ({ mood, title, maker, tags, role, badges }) => html`<div class="grid-card-head compact">
         <${Kuro} mood=${mood} />
         <div class="grid-card-who">
             <span class="grid-card-name"><strong class="grid-card-title">${title}</strong><${MakerMark} maker=${maker} /></span>
-            <span class="grid-card-where">${tags}</span>
+            <span class="grid-card-where"><${Role} role=${role} badges=${badges} />${tags}</span>
         </div>
     </div>`;
 
@@ -321,6 +329,7 @@ export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
             picked,
             short,
             words,
+            waitsOn,
             open,
             onMore,
             onFold,
@@ -332,11 +341,12 @@ export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
             onFocus,
             drafts,
         } = props;
-        const tags = [...badges, model].filter(Boolean).join(" · ");
+        // Under its name: its model, or whom it waits on while it waits (PP-738, Kurowire's "Waiting on Iris").
+        const doing = waitsOn === undefined ? model : t("Waiting on {title}", { title: waitsOn });
         const chip = html`<${LinkedChip} id=${id} title=${title} linked=${linked} onLinked=${onLinked} />`;
         // Collapsed, its "+N" is in its state's line; open, in its head's tags (never in the glance, where nothing is pressed).
         const state = html`<${StateRow} mood=${mood} label=${label} pill=${pill} model=${model} time=${time} stuck=${stuck} left=${left} leftLabel=${leftLabel} showModel=${!collapsed} extra=${collapsed ? chip : null} />`;
-        const compact = html`<${Who} mood=${mood} title=${title} maker=${maker} tags=${collapsed ? tags : where} />
+        const compact = html`<${Who} mood=${mood} title=${title} maker=${maker} role=${role} badges=${badges} tags=${collapsed ? doing : where} />
             ${state}
             <div class="grid-card-last">${collapsed ? (step ?? job) : last}</div>
             <${Foot} id=${id} schedule=${schedule} asks=${asks} onAnswer=${onAnswer} />`;
@@ -370,14 +380,14 @@ export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
                           <header class="grid-card-head large" data-grip="">
                               <${Kuro} mood=${mood} />
                               <div class="grid-card-who">
-                                  <span class="grid-card-name"><strong class="grid-card-title">${title}</strong><${MakerMark} maker=${maker} /></span>
+                                  <span class="grid-card-name"><strong class="grid-card-title" title=${title}>${title}</strong><${MakerMark} maker=${maker} /></span>
                                   <span class="grid-card-tags">
-                                      ${badges.length > 0 && html`<span class="grid-badge">${badges.join(" · ")}</span>`}
-                                      <span class="grid-card-model">${model}</span>
+                                      <${Role} role=${role} badges=${badges} />
+                                      <span class=${`grid-card-model ${waitsOn === undefined ? "" : "waits"}`} title=${model}>${doing}</span>
                                       ${chip}
+                                      <span class="grid-pill" data-mood=${mood} title=${label}>${pill}</span>
                                   </span>
                               </div>
-                              <span class="grid-pill" data-mood=${mood} title=${label}>${pill}</span>
                               ${
                                   fold !== undefined &&
                                   html`<button
@@ -414,7 +424,7 @@ export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
                       </div>
                       <div class="grid-card-glance" aria-hidden="true">${compact}<${LinkedCount} linked=${onLinked === undefined ? 0 : linked} /></div>`
             }
-            <div class="grid-card-far" aria-hidden="true">
+            <div class="grid-card-far" aria-hidden="true" style=${`--grid-ref-len:${Math.max(4, short.length)}`}>
                 <${Kuro} mood=${mood} />
                 <strong class="grid-far-ref" data-part="grid-far-ref">${short}</strong>
                 ${words !== "" && html`<span class="grid-far-words">${words}</span>`}
