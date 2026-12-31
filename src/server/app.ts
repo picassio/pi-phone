@@ -167,11 +167,13 @@ import {
 import { WebPush } from "./web-push.ts";
 import { Forwards } from "./forwards.ts";
 import { SessionControl } from "./session-control.ts";
-import { SessionFeed } from "./session-feed.ts";
+import { SessionFeed, type SessionSource } from "./session-feed.ts";
 import { type DropInData, ExtensionData } from "./extension-data.ts";
 import { SessionSearch } from "./session-search.ts";
 import { SessionRemoval } from "./session-remove.ts";
 import { SessionRoutes } from "./session-routes.ts";
+import { SessionFreeze } from "./session-freeze.ts";
+import { closePlaceWorktree, placeWorktree } from "./place-worktrees.ts";
 import { maintainAtStart, StorageCleanup } from "./storage-cleanup.ts";
 import { APP_DATABASE, moveAppTables } from "./app-database.ts";
 import { ExtensionSessions } from "./extension-sessions.ts";
@@ -957,6 +959,8 @@ export class PocketApp {
     readonly sessionRemoval = new SessionRemoval(this);
     /** Lines between sessions that carry messages, with answers back along them (PP-702, `session-routes.ts`). */
     readonly sessionRoutes: SessionRoutes;
+    /** Sessions frozen, and what waits for them (PP-723, `session-freeze.ts`). */
+    readonly freeze: SessionFreeze;
     readonly storageCleanup = new StorageCleanup(this);
     /** Ordinary sessions extensions start (`extension-sessions.ts`, PP-380: `host.sessions.start`). */
     readonly extensionSessions = new ExtensionSessions(this);
@@ -1048,6 +1052,7 @@ export class PocketApp {
         this.dataDir = options.dataDir;
         this.#extensionData = new ExtensionData(options.dataDir);
         this.sessionRoutes = new SessionRoutes(this, options.dataDir);
+        this.freeze = new SessionFreeze(this, options.dataDir);
         this.defaultCwd = options.defaultCwd;
         this.supervised = options.supervised;
         this.gateway = options.gateway === true;
@@ -1957,6 +1962,19 @@ export class PocketApp {
             approvals: this.approvals,
             // What sessions' commands left running (PP-704), for background_processes.
             processes: processesHost(this),
+            // Git worktrees at a place (PP-723: the Grid's sectors), the owner's alone.
+            worktrees: {
+                make: async (source, place, request) => {
+                    this.#worktreeOwner(source);
+
+                    return await placeWorktree((cwd, command, timeout) => this.runIn(cwd, command, timeout), await this.workspace.checkPlace(place), request);
+                },
+                close: async (source, folder) => {
+                    this.#worktreeOwner(source);
+
+                    return await closePlaceWorktree((cwd, command, timeout) => this.runIn(cwd, command, timeout), folder);
+                },
+            },
             // Each drop-in's own data, kept for each person (PP-706): the loader gives a drop-in its own as `host.data`.
             dataFor: (module) => this.dataFor(module),
             pendingApprovals: pendingApprovalsFor({
@@ -8428,6 +8446,17 @@ export class PocketApp {
 
         if (user === undefined) {
             throw new HttpError(404, "That person is not here any more.");
+        }
+
+        return user;
+    }
+
+    /** The owner, when `source` (a session, or a person) means the owner, for a worktree (PP-723); otherwise a 403. */
+    #worktreeOwner(source: SessionSource): User {
+        const user = this.sessionFeed.person(source);
+
+        if (user.role !== "owner") {
+            throw new HttpError(403, "Only the owner makes and closes worktrees.");
         }
 
         return user;

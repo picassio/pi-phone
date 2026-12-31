@@ -84,7 +84,13 @@ Mỗi dòng dẫn tới mục tương ứng trong [docs/features.md](docs/featur
   Thêm › Hiện thẻ ẩn để thấy chúng mờ đi). Phiên chính nổi bật (to hơn, có viền và nhãn "Chính"; là phiên chính của
   bảng, phiên có nhiều thẻ nối về nhất, hoặc thẻ bạn chọn Đặt làm thẻ chính), phiên đã xong mờ đi (Thêm › Làm mờ thẻ
   đã xong), nhìn từ xa mỗi thẻ ghi mã ngắn (PP-712, #993), và Thêm › Ẩn các phiên đã xong hoặc Chọn nhiều thẻ để ẩn hay
-  gỡ nhiều thẻ cùng lúc, có Hoàn tác. [Lưới](docs/features.md#the-grid)
+  gỡ nhiều thẻ cùng lúc, có Hoàn tác. Sector: một khung thẻ mà các phiên trong đó làm việc trong một git worktree
+  của dự án (nhánh sector/<tên>) hoặc ngay thư mục dự án; phiên mới tạo trong đó làm việc ở đó, đóng sector thì nhánh
+  vẫn giữ. Cell: các phiên cùng một mục tiêu thành một thẻ, mỗi phiên một hàng, có người dẫn và Nhắn mọi người; trong
+  cell không ai tạo phiên. Thêm › Rào chắn…: có được tạo phiên hay subagent, tối đa bao nhiêu phiên, có được merge,
+  bao nhiêu tin mỗi giờ (bị từ chối khi vượt), có được push (chỉ là lời dặn), kèm bảng cái nào bắt buộc. "N đang chạy"
+  mở Đóng băng (không lượt chạy mới nào bắt đầu; tin và lịch chờ; có Hoàn tác) và Công tắc dừng, kể tên từng thứ nó
+  dừng. [Lưới](docs/features.md#the-grid)
 - Bảng dự án (một tiện ích), mỗi dự án có một phiên chính, các tác vụ chạy trong git worktree riêng.
   [Dự án](docs/features.md#projects)
 

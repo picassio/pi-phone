@@ -303,6 +303,7 @@
     "No browser at {1}.": "{1} 处没有浏览器。",
     "Conversation {1} does not exist": "对话 {1} 不存在",
     "Only the owner keeps secrets.": "只有所有者能保存密钥。",
+    "Only the owner makes and closes worktrees.": "只有所有者能创建和关闭 worktree。",
     "Only the owner answers Pi's browser: it may be signed in as them.": "只有所有者能处理 Pi 的浏览器请求：它可能以所有者身份登录。",
     "No sign-in for {1} is kept in Secrets.": "密钥中没有保存 {1} 的登录信息。",
     "Fill in {1}.": "请填写 {1}。",

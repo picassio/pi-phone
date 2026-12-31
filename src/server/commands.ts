@@ -951,6 +951,14 @@ export class Commands {
         app.requireSee(user, id);
         await app.requireDriver(id, user);
 
+        // A message sent for a person (a report, a line's word) to a frozen session waits until it is unfrozen (PP-723,
+        // `session-freeze.ts`); the person's own words go.
+        if (via !== undefined && (request.attachments ?? []).length === 0 && request.mode !== "interrupt" && app.freeze.isFrozen(id)) {
+            const held = app.freeze.hold({ kind: "submit", to: Number(id), by: user.id, text: request.text, key: request.requestId, mode: request.mode ?? "followUp", via });
+
+            return { submissionId: held as unknown as SubmissionId, requestId: request.requestId };
+        }
+
         const conversation = await app.conversation(id);
         // A known secret's value pasted into a message stays out of the conversation: its name takes its place. So does a
         // value an extension hides here (`host.hide`): its label does.
@@ -1814,6 +1822,27 @@ export class Commands {
      * places them all, in their order, each still its author's. Sending is sending to Pi: it takes the wheel and the
      * spend limit, as a message does.
      */
+    /** The words of the messages that wait in a session's queue, oldest first (PP-723: a Kill names what it withdraws). */
+    async queuedTexts(id: ConversationId): Promise<string[]> {
+        const items = (await this.#app.harness.snapshot(InboxDoc, id, context))?.items ?? [];
+
+        return items.flatMap((item) => {
+            if (item.mode === "write") {
+                return [];
+            }
+
+            const content = item.content as unknown;
+
+            return [
+                typeof content === "string"
+                    ? content
+                    : Array.isArray(content)
+                      ? content.flatMap((part: { type?: unknown; text?: unknown }) => (part?.type === "text" && typeof part.text === "string" ? [part.text] : [])).join(" ")
+                      : "",
+            ];
+        });
+    }
+
     async sendHeld(id: ConversationId, user: User): Promise<void> {
         const app = this.#app;
 

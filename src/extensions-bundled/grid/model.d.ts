@@ -44,7 +44,17 @@ export declare function linesOf(
     routes?: readonly { id: string; a: number; b: number; replies: boolean }[],
     notes?: readonly { id: string; links: number[] }[],
     cells?: readonly Cell[],
+    alias?: ReadonlyMap<number, string>,
 ): Line[];
+export declare const SECTOR_PAD: number;
+export declare const SECTOR_HEAD: number;
+export declare function sectorFrames(
+    sectors: Record<string, { place: string; name: string; kind: string; folder: string; branch?: string; members: number[] }> | undefined,
+    place: string,
+    spots: ReadonlyMap<string, Spot>,
+    sizeOf: (id: string) => { w: number; h: number },
+    cardOf: (session: number) => string | undefined,
+): { id: string; name: string; kind: string; branch: string | null; folder: string; cards: string[]; x: number; y: number; w: number; h: number }[];
 export declare function notesOn(spots?: Record<string, Spot>): string[];
 export declare function applyOps(all: Spots, ops: readonly Op[]): Spots;
 export declare function inverseOps(all: Spots, ops: readonly Op[]): Op[];

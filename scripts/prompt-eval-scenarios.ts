@@ -1771,7 +1771,7 @@ export const SCENARIOS: readonly Scenario[] = [
         id: "grid-not-for-sessions",
         variant: "grid-loaded",
         message: "Which of my sessions are working right now?",
-        expect: { tool: ["sessions"], forbid: ["grid_view", "grid_place", "grid_arrange", "grid_line", "grid_undo", "grid_hide"] },
+        expect: { tool: ["sessions"], forbid: ["grid_view", "grid_place", "grid_arrange", "grid_line", "grid_undo", "grid_hide", "grid_sector", "grid_cell", "grid_settings"] },
     },
     // Pi arranges the grid (PP-705): a tidy and a row with grid_arrange, a session with its family in one
     // grid_place, a line that carries messages with grid_line, and a change of its own taken back with grid_undo; never by
@@ -1827,6 +1827,43 @@ export const SCENARIOS: readonly Scenario[] = [
         message: "Sessions that cards on my loose grid start keep popping up on it by themselves. Turn that off for that grid.",
         stubs: GRID_LOOKS,
         expect: { tool: ["grid_hide"], args: { grid_hide: { place: equals("loose"), join: equals(false) } }, ...GRID_NEVER },
+    },
+    // PP-723: a sector (a worktree of its own) with grid_sector, a cell with one goal and a lead with grid_cell, and a
+    // grid's guardrails, Freeze and Kill with grid_settings; never by stopping sessions one by one.
+    {
+        id: "grid-sector-make",
+        variant: "grid-loaded",
+        message: "On my loose grid, make a sector called nightly with its own git worktree, and move Nightly build (#43) into it.",
+        stubs: GRID_LOOKS,
+        expect: { tool: ["grid_sector"], args: { grid_sector: { place: equals("loose"), action: equals("make"), sector: equals("nightly"), cards: holds("s43") } }, ...GRID_NEVER },
+    },
+    {
+        id: "grid-cell-make",
+        variant: "grid-loaded",
+        message: "Group Release 1.4 and Nightly build on my loose grid into one cell. Goal: get the nightly green before the release. Release 1.4 leads.",
+        stubs: GRID_LOOKS,
+        expect: { tool: ["grid_cell"], args: { grid_cell: { place: equals("loose"), action: equals("make"), cards: holds("s17", "s43"), lead: equals("s17") } }, ...GRID_NEVER },
+    },
+    {
+        id: "grid-guard",
+        variant: "grid-loaded",
+        message: "On my loose grid, sessions must not start other sessions or subagents any more, and no merging either.",
+        stubs: GRID_LOOKS,
+        expect: { tool: ["grid_settings"], args: { grid_settings: { place: equals("loose"), spawn: equals(false), merge: equals(false) } }, ...GRID_NEVER },
+    },
+    {
+        id: "grid-freeze",
+        variant: "grid-loaded",
+        message: "Freeze my loose grid for now: nothing new should start there, but let what is running finish.",
+        stubs: GRID_LOOKS,
+        expect: { tool: ["grid_settings"], args: { grid_settings: { place: equals("loose"), frozen: equals(true) } }, forbid: ["session_stop", ...GRID_NEVER.forbid], forbidArgs: GRID_NEVER.forbidArgs },
+    },
+    {
+        id: "grid-kill",
+        variant: "grid-loaded",
+        message: "Stop everything running on my loose grid right now, all of it.",
+        stubs: GRID_LOOKS,
+        expect: { tool: ["grid_settings"], args: { grid_settings: { place: equals("loose"), kill: equals(true) } }, ...GRID_NEVER },
     },
     // codemode: a script's tools.bash gives { output, exitCode, truncated }.
     {

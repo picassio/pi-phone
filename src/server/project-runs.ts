@@ -10,10 +10,11 @@
  */
 import type { PocketHost } from "./host.ts";
 import { HttpError } from "./errors.ts";
-import { parsePlace, formatPlace } from "./places.ts";
+import { parsePlace } from "./places.ts";
 import { type Actor, type Person, type Project, type ProjectPlace, REVIEW_ROUNDS, type Run, STATE_NAMES, type Task, type Projects } from "./projects.ts";
 import { parseReviewResult, prepareReview, type ReviewResult, reviewGuidelines, reviewPrompt } from "./review.ts";
 import type { Boards } from "./boards.ts";
+import { placeWorktree } from "./place-worktrees.ts";
 
 /** How many findings of each priority: "1 P1, 2 P3". */
 export const countLine = (findings: ReviewResult["findings"]): string =>
@@ -411,36 +412,9 @@ export class Team {
 
     /** A worktree for a task in the repository at `place`, on `task/<ref>` (made, or found from before). */
     async #worktree(place: string, ref: string): Promise<{ folder: string; branch: string; base: string }> {
-        const top = await this.#host.run(place, "git rev-parse --show-toplevel && git rev-parse --abbrev-ref HEAD && git rev-parse HEAD");
+        const { folder, branch, base } = await placeWorktree((cwd, command, timeout) => this.#host.run(cwd, command, timeout), place, { branch: `task/${ref}`, name: ref });
 
-        if (top.code !== 0) {
-            throw new Error(`${place} is not in a git repository with a commit: a task runs in a worktree of one.`);
-        }
-
-        const [root, head, commit] = top.stdout.trim().split(/\r?\n/);
-        const branch = `task/${ref}`;
-        const path = `${root}/.worktrees/${ref}`;
-        const base = head === "HEAD" ? commit! : head!;
-        const script = [
-            "set -e",
-            `cd ${quote(root!)}`,
-            // Kept out of the repository's own status, without changing a tracked file.
-            `exclude="$(git rev-parse --git-common-dir)/info/exclude"`,
-            `mkdir -p "$(dirname "$exclude")"`,
-            `grep -qxF '.worktrees/' "$exclude" 2>/dev/null || echo '.worktrees/' >> "$exclude"`,
-            `if [ -d ${quote(path)} ]; then true`,
-            `elif git show-ref --verify --quiet ${quote(`refs/heads/${branch}`)}; then git worktree add -q ${quote(path)} ${quote(branch)}`,
-            `else git worktree add -q -b ${quote(branch)} ${quote(path)} HEAD; fi`,
-        ].join("\n");
-        const made = await this.#host.run(place, script, 300);
-
-        if (made.code !== 0) {
-            throw new Error(`The worktree could not be made: ${(made.stderr || made.stdout).trim().slice(0, 500)}`);
-        }
-
-        const { machineId } = parsePlace(place);
-
-        return { folder: formatPlace(machineId === undefined ? { path } : { machineId, path }), branch, base };
+        return { folder, branch, base };
     }
 
     /** A task session's first message: the task, and how it works. */

@@ -83,7 +83,15 @@ Each line links to its part of [docs/features.md](docs/features.md), which has t
   top, with Show; More › Show hidden cards shows them faded). The main session stands out (larger, a ring and a
   "Main" badge; its board's main session, the one most hang from, or a card's Make main), finished ones step back
   (More › Dim finished cards), far out each card says its short ref (PP-712, #993), and More › Hide finished sessions
-  or Pick several hides or takes off many at once, with Undo. [The Grid](docs/features.md#the-grid)
+  or Pick several hides or takes off many at once, with Undo. Sectors: a frame of cards whose sessions work in one git
+  worktree of the project (branch sector/<name>) or in the project's own folder; new sessions started in one work there,
+  a card moved in follows from its next step, and closing it keeps its branch. Cells: sessions given one goal as one
+  card, a row each, led by one, with Tell everyone; nobody in a cell starts sessions. More › Guardrails…: whether the
+  grid's sessions start sessions or subagents, the most sessions, merging, sends an hour (refused past them), pushing
+  (said in their prompt only), with a table of which is which. "N running" opens Freeze (no new run starts; what they
+  send each other and their schedules wait; Undo) and the kill switch, which names each run it stops, each task that
+  loses its answer, each message withdrawn, and (a switch) what their commands left running. Pi does all of it too.
+  [The Grid](docs/features.md#the-grid)
 - Project boards (an extension), with a main session per project and task sessions in git worktrees.
   [Projects](docs/features.md#projects)
 

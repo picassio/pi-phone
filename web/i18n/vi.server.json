@@ -30,6 +30,7 @@
     "No browser at {1}.": "Không có trình duyệt ở {1}.",
     "Conversation {1} does not exist": "Cuộc trò chuyện {1} không tồn tại",
     "Only the owner keeps secrets.": "Chỉ chủ sở hữu giữ bí mật.",
+    "Only the owner makes and closes worktrees.": "Chỉ chủ sở hữu tạo và đóng worktree.",
     "Only the owner answers Pi's browser: it may be signed in as them.": "Chỉ chủ sở hữu trả lời cho trình duyệt của Pi: nó có thể đang đăng nhập là họ.",
     "No sign-in for {1} is kept in Secrets.": "Không có đăng nhập nào cho {1} trong Bí mật.",
     "Fill in {1}.": "Điền {1}.",
