@@ -5213,6 +5213,25 @@ so Pi changes them through the settings tools; "the last session" is the one the
   `src/server/list-hash.ts`), and `#sendSessions` sends `null` for it when it is the same (`sessionsHeld`). Who is in
   each session (`people`) is in the list only while two people or more are connected: alone, opening a session no
   longer changes it.
+  **Work counters in every feed** (PP-727, after Chord's cost guards, its design §30; PP-715 began them for the Grid):
+  one module, `web/work.js` (`countWork`, `workCounts`, `resetWork`; `window.piWork()` in a page), which the server
+  imports through `src/server/work.ts` (it names what the server counts). Always on, never shown. Server: the session
+  list (`list.beat`, `list.read`, `list.rows`, `encode:sessions`, `send:sessions`, `list.same`), peeks (`peek.compute`,
+  `encode:peek` once a beat for every tab that shows the tile, `send:peek`), Running now (`running.read` each answer,
+  `running.sessions`, `running.tasks`, `running.schedules`: every visible session's schedules read each board), a
+  history read in pages (`history.page`, `history.entries`), the Markdown export (`export.build`, `export.entries`,
+  `export.chars`) and a whole answer compressed on the loop (`compress.sync`, `compress.bytes`), the search index
+  (`index.read`, `index.entries`, `index.write`, `index.rows`, `index.targets` for each read of every conversation,
+  `index.search`). Page: the list (`list.apply`, `list.draw` for each list shown, `list.row`), peeks (`peek.apply`,
+  `peek.tile`), Running now (`running.load`, `running.draw`, `running.row`). Tests assert the counts of a typical change
+  (`test/work.test.ts`, `test/work-ui.test.ts`): one session renamed draws its row once in each list and is made JSON
+  once a beat for three tabs; one session's message draws its tile, not the other tiles; an answer of Running now that
+  changed nothing draws no row, and a session that starts draws its own. Running now keeps what did not change of each
+  answer (`keptBoard`, `keptEach` from `store.js`), its rows are `memo` components, and its times tick in components of
+  their own (`Elapsed`, the timeline), so neither an answer every 2 s nor the second draws the sheet. Counts gate the
+  build, on CI too; times are only reported (PP-721). Seen, left for PP-728: each beat works out every row of the list,
+  the list draws once a second while a session works (only the working rows with it), and each board of Running now
+  reads every session's schedules.
 - **Self-hosting**: the agent works on a clone of this repo in `home/projects`, pushes, CI publishes a release, and
   the app updates from it (section 5).
 - **Projects** (extension `extensions/projects.ts`, off by default; the store is `projects.ts`): project boards whose

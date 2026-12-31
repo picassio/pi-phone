@@ -24,6 +24,7 @@ import { performance } from "node:perf_hooks";
 import { DatabaseSync, type SQLInputValue, type StatementSync } from "node:sqlite";
 import type { EntryRecord } from "@earendil-works/pi-durable";
 import { FILE_BLOCK, FROM_PREFIX, SHELL_ENTRY, type ShellData, VOICE_ENTRY, type VoiceData, WIKI_BLOCK } from "./entry-format.ts";
+import { countWork } from "./work.ts";
 
 /** The index's folder in the data folder, and its file there. */
 export const SEARCH_FOLDER = "search";
@@ -512,6 +513,7 @@ export class SessionIndex {
 
     /** The best rows for a query, best first (FTS5's bm25). Only fixed SQL; every value Pi gives is a parameter. */
     search(query: IndexQuery): IndexHit[] {
+        countWork("index.search");
         const where = ["words MATCH ?"];
         const values: SQLInputValue[] = [query.fts];
 
@@ -696,7 +698,7 @@ export class SessionIndexer {
     #reload(): void {
         this.#marks = this.index.marks();
         this.#pending = this.index.pending();
-        this.#targets = new Map(this.#source.conversations().map((target) => [target.id, target]));
+        this.#targets = new Map(this.#targetsNow().map((target) => [target.id, target]));
         this.#passed = false;
 
         for (const id of this.#queue.keys()) {
@@ -708,6 +710,13 @@ export class SessionIndexer {
                 this.#queue.set(target.id, target.order);
             }
         }
+    }
+
+    /** Every conversation to index, read again: as many as there are sessions and subagents, so counted (PP-727). */
+    #targetsNow(): IndexTarget[] {
+        countWork("index.targets");
+
+        return this.#source.conversations();
     }
 
     /** Keep in the index file that a conversation with a mark has entries to read: a restart reads them. */
@@ -828,7 +837,7 @@ export class SessionIndexer {
             return false;
         }
 
-        const target = this.#targets.get(id) ?? this.#source.conversations().find((each) => each.id === id);
+        const target = this.#targets.get(id) ?? this.#targetsNow().find((each) => each.id === id);
 
         if (target === undefined) {
             this.#queue.delete(id);
@@ -845,6 +854,9 @@ export class SessionIndexer {
         const batch = Math.max(1, Math.min(indexPace.batch, this.#batch || indexPace.batch));
         const { items, last, more } = await this.#source.entries(id, after, batch);
         const readMs = performance.now() - readStart;
+
+        countWork("index.read");
+        countWork("index.entries", items.length);
 
         this.#batch = readMs > indexPace.readMs ? Math.max(1, Math.floor(batch / 2)) : readMs < indexPace.readMs / 4 ? Math.min(indexPace.batch, batch * 2) : batch;
         const authors = items.some((entry) => entry.kind === "pi.user") ? await this.#source.authors(id) : {};
@@ -870,10 +882,13 @@ export class SessionIndexer {
         const wrote = (last !== undefined && this.#marks.get(id) !== last) || !this.#marks.has(id);
 
         if (last !== undefined && this.#marks.get(id) !== last) {
+            countWork("index.write");
+            countWork("index.rows", rows.length);
             this.index.write(id, target.folder, rows, last, settled);
             this.#marks.set(id, last);
         } else if (!this.#marks.has(id)) {
             // Nothing in it yet: marked where its own entries start, so it counts as read.
+            countWork("index.write");
             this.index.write(id, target.folder, [], after, settled);
             this.#marks.set(id, after);
         } else if (settled && this.#pending.has(id)) {
@@ -933,7 +948,7 @@ export class SessionIndexer {
 
     /** Rows of conversations no longer known (removed for good), taken out: once each pass. */
     #sweep(): void {
-        const known = new Set(this.#source.conversations().map((target) => target.id));
+        const known = new Set(this.#targetsNow().map((target) => target.id));
         const gone = [...this.#marks.keys()].filter((id) => !known.has(id));
 
         if (gone.length > 0) {

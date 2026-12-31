@@ -26,6 +26,7 @@ import {
 } from "./store.js";
 import { prefs, setPrefs } from "./theme.js";
 import { formatWhen, html, Icon, Linked, railState, shortPath, usePresence } from "./ui.js";
+import { countWork } from "./work.js";
 
 /** Wide enough for the column beside the conversation: where People and the Browser panel dock too. */
 export const PEEK_WIDE = matchMedia("(min-width: 1100px)");
@@ -683,6 +684,8 @@ class PeekTile extends Component {
     }
 
     render({ session, peek, agents, status, label, number, compact, steer, home, me, rule }) {
+        // A tile drawn (PP-727): one session's peek draws its tile, not every tile.
+        countWork("peek.tile");
         const title = session.title ?? "New session";
         const open = () => navigate(session.id);
         // A call answered elsewhere can stay on a tile scrolled away: the session list says whether one still waits.
