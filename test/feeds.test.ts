@@ -12,6 +12,7 @@ import { fauxAssistantMessage, fauxText } from "@earendil-works/pi-ai/providers/
 import type { ConversationId } from "@earendil-works/pi-durable";
 import { createHandler } from "../src/server/http.ts";
 import { FEED_PROTOCOL } from "../src/server/feeds.ts";
+import { UPKEEP } from "../src/server/step-check.ts";
 import { resetWork, type WorkName, workCounts } from "../src/server/work.ts";
 import { applyFeed, FeedGap, snapshotOf, updateOf } from "../web/feed.js";
 
@@ -266,8 +267,8 @@ test("Running now: worked out only while a tab has it open, sent only as it chan
     const by = { id: owner(app).id, name: owner(app).name };
 
     // Two scheduled messages already: a third is what changed, smaller than the whole.
-    await app.schedules.add(id, { when: "in 3h", text: "look at the logs", by });
-    await app.schedules.add(id, { when: "in 4h", text: "write the notes", by });
+    await app.schedules.add(id, { when: "in 3h", text: "look at the logs", by }, UPKEEP);
+    await app.schedules.add(id, { when: "in 4h", text: "write the notes", by }, UPKEEP);
     await settle(500);
     resetWork();
     await settle(2500);
@@ -290,7 +291,7 @@ test("Running now: worked out only while a tab has it open, sent only as it chan
         assert.equal(count("send:running"), 2, `nothing more while nothing changed: ${counted()}`);
 
         // A scheduled message: one delta to each tab, with only that row.
-        await app.schedules.add(id, { when: "in 2h", text: "check the build", by });
+        await app.schedules.add(id, { when: "in 2h", text: "check the build", by }, UPKEEP);
         await until(() => one.of("running").length === 2 && two.of("running").length === 2, "the change");
         const change = one.of("running")[1]!;
 

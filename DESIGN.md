@@ -1398,7 +1398,7 @@ so Pi changes them through the settings tools; "the last session" is the one the
   change is found and withdrawn. A card's answer, one vote of several included (PP-729), is checked right before
   `approvals.settle`; Freeze (`SessionFreeze.set`, the Grid's Kill and Freeze) before its store changes; the pages a tab
   holds (PP-732, `setReferences`) against each module's page access as the person is now; a drop-in's own writes after a
-  wait call `host.stepCheck` (the Grid's sectors). `test/step-check.test.ts` takes each kind of right away between check
+  wait call `host.stepCheck` (the Grid's sectors; Pi's grid_sector, grid_cell, grid_settings and grid_arrange). `test/step-check.test.ts` takes each kind of right away between check
   and write. **A
   fork's uploads:** someone
   invited to one session loads its folder and its own uploads, and of the uploads folders it was forked from only the

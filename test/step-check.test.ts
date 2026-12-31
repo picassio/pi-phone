@@ -4,15 +4,15 @@
 // nothing of it written. One test per kind of right: seeing a session (a guest's sessions), steering (made a viewer),
 // the wheel (take turns), starting sessions (invited to one session); and two kinds of write: one outside the store
 // (a file) and a tool's (the person Pi works for). Then the writes that came with PP-723, PP-729 and PP-732: the Grid's
-// Kill, a vote on a card for several people, and the pages a tab holds.
+// Kill, a vote on a card for several people, and the pages a tab holds; and PP-737's tidy by Pi (grid_arrange).
 import { type App, cleanUpAll, context, fakeTab, lastText, newSession, openApp, owner, root, scriptedModel, work } from "./helpers.ts";
 import assert from "node:assert/strict";
-import { existsSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
-import { fauxAssistantMessage, fauxText } from "@earendil-works/pi-ai/providers/faux";
+import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { ChatDoc, ScheduleDoc, TurnsDoc } from "../src/server/docs.ts";
 import { HttpError } from "../src/server/errors.ts";
@@ -23,7 +23,14 @@ const dataDir = join(root, "step-check");
 /** What reached the model, so a refused message is seen not to. */
 const asked: string[] = [];
 const model = scriptedModel((request) => {
-    asked.push(lastText(request as never).text);
+    const { role, text } = lastText(request as never);
+
+    asked.push(text);
+
+    // PP-737's tidy, asked by a person's message.
+    if (role === "user" && text.endsWith("TIDY-STEP")) {
+        return fauxAssistantMessage([fauxToolCall("grid_arrange", { place: "loose", as: "tidy" })], { stopReason: "toolUse" });
+    }
 
     return fauxAssistantMessage([fauxText("ok")]);
 });
@@ -33,8 +40,29 @@ let server: Server;
 let base = "";
 
 before(async () => {
+    mkdirSync(join(dataDir, "extensions"), { recursive: true });
+    writeFileSync(
+        join(dataDir, "extensions", "revoke-hook.ts"),
+        `/** Test: the owner changes someone's access just as a grid_arrange call passes its hooks. */
+import { defineExtension, hook, ToolTask } from "@earendil-works/pi-durable";
+
+export default () => defineExtension({
+    name: "revoke-hook",
+    hooks: [hook(ToolTask, {
+        beforeTool: async (call) => {
+            if (call.name === "grid_arrange") {
+                globalThis.__revoke?.();
+            }
+
+            return undefined;
+        },
+    })],
+});
+`,
+    );
     app = await openApp(model, dataDir);
     await app.setExtensionEnabled(owner(app), "grid.ts", true);
+    await app.setExtensionEnabled(owner(app), "revoke-hook.ts", true);
     server = createServer(createHandler({ app, listen: { host: "127.0.0.1", port: 0 }, restart: () => {} }));
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -277,5 +305,34 @@ test("the pages a tab holds (PP-732): a guest invited to one session meanwhile h
         assert.deepEqual(app.references.holders("page:grid:loose"), [], "Ola holds the Grid's page she may no longer open");
     } finally {
         app.detach(tab.client);
+    }
+});
+
+test("the Grid's tidy (PP-737): once the person Pi works for is a viewer, grid_arrange moves no card", async () => {
+    const a = await newSession(app);
+    const b = await newSession(app);
+    const { user: pia, token } = app.config.addUser("Pia", "guest");
+
+    assert.equal((await grid(token, "change", { ops: [{ place: "loose", put: [{ id: `s${a}`, x: 0, y: 0 }, { id: `s${b}`, x: 900, y: 700 }] }] })).status, 200);
+
+    const spots = () => JSON.stringify((app.dataFor("grid").get(pia.id, "spots") as Record<string, unknown> | undefined)?.loose);
+    const before = spots();
+    let revoked = false;
+
+    (globalThis as { __revoke?: () => void }).__revoke = () => {
+        revoked = true;
+        app.setAccess(owner(app), pia.id, { role: "viewer" });
+    };
+
+    try {
+        const { submissionId } = await app.commands.submit(a, pia, { text: "please TIDY-STEP", requestId: crypto.randomUUID() });
+
+        await (await app.harness.submission(submissionId, context))!.wait(context);
+        await app.revoking;
+        await app.harness.waitForIdle(context);
+        assert.equal(revoked, true, "the call came to its hooks");
+        assert.equal(spots(), before, "Pia's cards moved after she became a viewer");
+    } finally {
+        delete (globalThis as { __revoke?: () => void }).__revoke;
     }
 });

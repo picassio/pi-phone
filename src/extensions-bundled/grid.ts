@@ -2078,6 +2078,8 @@ export default function createGrid(host: Host, web: Web) {
                 return reply(`Every card already stands so on ${where}: nothing moved.`);
             }
 
+            // The step check (PP-730), with nothing awaited before the cards move: the person Pi works for still steers.
+            host.stepCheck(session, "steer");
             const { item } = arrangeFor(person, session, [{ place: where, put: moved }], {
                 kind: args.as === "tidy" ? "tidy" : "line-up",
                 count: moved.length,
