@@ -765,7 +765,18 @@ public final class MainActivity extends Activity {
             values.put(MediaStore.Downloads.DISPLAY_NAME, name);
             values.put(MediaStore.Downloads.MIME_TYPE, type.split(";")[0].trim());
             values.put(MediaStore.Downloads.IS_PENDING, 1);
-            Uri saved = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+            Uri saved;
+            String savedAs = name;
+            try {
+                saved = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+            } catch (IllegalStateException full) {
+                // Android numbers a name taken already "name (1)" to "name (31)", then gives up ("Failed to build unique
+                // file"): a name saved often ("read image 1.png") gets the time added instead.
+                savedAs = timedName(name);
+                values.put(MediaStore.Downloads.DISPLAY_NAME, savedAs);
+                saved = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+            }
+            final String shownName = savedAs;
             if (saved == null) throw new IOException(getString(R.string.downloads_no_file));
             try (InputStream in = connection.getInputStream(); OutputStream out = resolver.openOutputStream(saved)) {
                 byte[] buffer = new byte[64 * 1024];
@@ -775,11 +786,18 @@ public final class MainActivity extends Activity {
             values.clear();
             values.put(MediaStore.Downloads.IS_PENDING, 0);
             resolver.update(saved, values, null, null);
-            savedNotification(name, saved, type.split(";")[0].trim());
-            runOnUiThread(() -> Toast.makeText(this, getString(R.string.saved_name_to_downloads, name), Toast.LENGTH_SHORT).show());
+            savedNotification(shownName, saved, type.split(";")[0].trim());
+            runOnUiThread(() -> Toast.makeText(this, getString(R.string.saved_name_to_downloads, shownName), Toast.LENGTH_SHORT).show());
         } catch (Exception e) {
             runOnUiThread(() -> alert(getString(R.string.could_not_save, name), e.getMessage() == null ? e.toString() : e.getMessage()));
         }
+    }
+
+    /** "read image 1.png" → "read image 1 2026-12-31 113056.png": a name of its own when Android ran out of numbers. */
+    static String timedName(String name) {
+        String time = new java.text.SimpleDateFormat("yyyy-MM-dd HHmmss", java.util.Locale.ROOT).format(new java.util.Date());
+        int dot = name.lastIndexOf('.');
+        return dot > 0 ? name.substring(0, dot) + " " + time + name.substring(dot) : name + " " + time;
     }
 
     private void savedNotification(String name, Uri saved, String type) {
