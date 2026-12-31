@@ -571,7 +571,8 @@ what Pi changes with `setting_change`, after you approve a card.
 - **Colours of a state** (PP-738, as Kurowire 0.18): a card's border and corners are lit by its state (at work cyan,
   waiting on another blue, asking amber, failed red, a new answer green, at rest muted), with a pill at the end of its
   head's second row (Ready, Running, Waiting, Done) beside its board part (Lead in magenta) and its model, or whom it
-  waits on ("Waiting on PP-737"). The main card and a board's lead have a tinted body. A line carrying work (a
+  waits on ("Waiting on PP-737", "Waiting on 4 agents"). The main card (its part **Main**) and a board's lead have a
+  magenta-tinted body and magenta corners. A line carrying work (a
   subagent, fork, task or started session at work, a message on its way) is cyan, heavier and glowing, with the
   task's title on it; once answered it calms down and says "Answered: …" in green for a few seconds. "N running" and
   the small map use the same colours, and a light theme has its own.

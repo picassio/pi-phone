@@ -2665,7 +2665,8 @@ function GridPage({ close, place: wanted, focus }) {
         }
     }
 
-    // Whom a waiting card waits on (PP-738, "Waiting on Iris"): the one at work at the far end of its lines.
+    // Whom a waiting card waits on (PP-738, Kurowire's "Waiting on Iris", "Waiting on 4 agents"): those at work at the far
+    // end of its lines, a cell's each of its subagents at work.
     const waitsOnOf = new Map();
 
     for (const line of lines) {
@@ -2673,14 +2674,21 @@ function GridPage({ close, place: wanted, focus }) {
         const waiter = worker === line.from ? line.to : line.from;
 
         if (KIN.has(line.kind) && moods.get(waiter) === "waits" && AT_WORK.has(moods.get(worker))) {
-            waitsOnOf.set(waiter, [...(waitsOnOf.get(waiter) ?? []), nameOf(worker)]);
+            const many = worker.startsWith("c") ? (model.cells.find((cell) => cell.id === worker)?.members.filter((entry) => AT_WORK.has(moodOf(entry))).length ?? 1) : 1;
+            const was = waitsOnOf.get(waiter) ?? { name: nameOf(worker), count: 0 };
+
+            waitsOnOf.set(waiter, { name: was.name, count: was.count + Math.max(1, many) });
         }
     }
 
     const waitsOn = (id) => {
-        const names = waitsOnOf.get(id);
+        const on = waitsOnOf.get(id);
 
-        return names === undefined ? undefined : names.length === 1 ? names[0] : `${names[0]} +${names.length - 1}`;
+        return on === undefined
+            ? undefined
+            : on.count === 1
+              ? t("Waiting on {title}", { title: on.name })
+              : tn(on.count, "Waiting on {n} agent", "Waiting on {n} agents");
     };
 
     // An answer's words leave their line when their time is up: one draw then (its cards are not drawn again).

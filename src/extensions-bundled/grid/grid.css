@@ -17,10 +17,10 @@
     --grid-done: var(--ok);
     --grid-fail: var(--err);
     --grid-lead: var(--hl-kw);
-    --grid-lead-tint: color-mix(in srgb, var(--hl-kw) 12%, var(--card-2));
+    --grid-lead-tint: color-mix(in srgb, var(--hl-kw) 18%, var(--card-2));
     /* As words: a little toward the theme's text, so they keep 4.5:1 on the card and its tints in dark and light. */
     --grid-run-ink: color-mix(in oklab, var(--grid-run) 68%, var(--text));
-    --grid-wait-ink: color-mix(in oklab, var(--grid-wait) 50%, var(--text));
+    --grid-wait-ink: color-mix(in oklab, var(--grid-wait) 36%, var(--text));
     /* A message or a task on its way along a line is cyan; its answer coming back, green (PP-702, Kurowire's colours). */
     --grid-out: var(--grid-run);
     --grid-answer: var(--grid-done);
@@ -230,8 +230,13 @@
     width: 20px;
     height: 20px;
     box-sizing: border-box;
-    border: 0 solid var(--grid-mark);
+    border: 0 solid var(--grid-corner, var(--grid-mark));
     pointer-events: none;
+}
+
+/* Who leads keeps its own colour in its corners, whatever its state says on its border (Kurowire's operator card). */
+.grid-card.lit:is(.hub, .role-lead) {
+    --grid-corner: var(--grid-lead);
 }
 
 .grid-card.lit::before {
@@ -1750,9 +1755,6 @@
     margin-left: auto;
 }
 
-.grid-card-model.waits {
-    color: var(--grid-wait-ink);
-}
 
 /* Its part on a board (Kurowire's role badges): who leads in its magenta, the others quieter. */
 .grid-badge.grid-role {

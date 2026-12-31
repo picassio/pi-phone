@@ -178,9 +178,11 @@ async function pictures(name: string): Promise<void> {
 type Look = {
     lines: Record<string, { live: boolean; glow: boolean; stroke: string; width: number }>;
     chips: Record<string, { text: string; tone: string; contrast: number; mono: boolean }>;
-    cards: Record<string, { mood: string; pill: string; pillMood: string; border: string; mark: string; doing: string; background: string }>;
+    cards: Record<string, { mood: string; pill: string; pillMood: string; pillContrast: number; border: string; mark: string; doing: string; background: string }>;
     run: string;
     runInk: string;
+    lead: string;
+    role: Record<string, string>;
     wait: string;
     done: string;
 };
@@ -190,7 +192,9 @@ const look = () =>
         // Any colour the page works out (rgb, oklab, color(srgb …)) as the pixel it paints, over the stage's ground.
         const canvas = Object.assign(document.createElement("canvas"), { width: 1, height: 1 }).getContext("2d", { willReadFrequently: true });
         const ground = getComputedStyle(document.querySelector(".grid-stage")).backgroundColor;
-        const rgb = (color) => { canvas.fillStyle = ground; canvas.fillRect(0, 0, 1, 1); canvas.fillStyle = color; canvas.fillRect(0, 0, 1, 1); return [...canvas.getImageData(0, 0, 1, 1).data].slice(0, 3); };
+        const rgb = (color, ...under) => { for (const each of [ground, ...under, color]) { canvas.fillStyle = each; canvas.fillRect(0, 0, 1, 1); } return [...canvas.getImageData(0, 0, 1, 1).data].slice(0, 3); };
+        // A pill's words on its tint over its card.
+        const onCard = (pill, card) => { const [a, b] = [lum(rgb(getComputedStyle(pill).color, getComputedStyle(card).backgroundColor)), lum(rgb(getComputedStyle(pill).backgroundColor, getComputedStyle(card).backgroundColor))].sort((p, q) => q - p); return Math.round(((a + 0.05) / (b + 0.05)) * 100) / 100; };
         const lum = ([r, g, b]) => { const f = (c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
         const contrast = (a, b) => { const [x, y] = [lum(rgb(a)), lum(rgb(b))].sort((p, q) => q - p); return Math.round(((x + 0.05) / (y + 0.05)) * 100) / 100; };
         const pageStyle = getComputedStyle(document.querySelector(".grid-page"));
@@ -213,6 +217,7 @@ const look = () =>
                     mood: card.dataset.mood,
                     pill: pill?.textContent ?? "",
                     pillMood: pill?.dataset.mood ?? "",
+                    pillContrast: pill === null ? 0 : onCard(pill, card),
                     border: style.borderTopColor,
                     mark: getComputedStyle(card, "::after").borderBottomColor,
                     doing: card.querySelector(".grid-card-head.large .grid-card-model")?.textContent ?? "",
@@ -221,6 +226,8 @@ const look = () =>
             })),
             run: token("--grid-run"),
             runInk: token("--grid-run-ink"),
+            lead: token("--grid-lead"),
+            role: Object.fromEntries([...document.querySelectorAll("[data-card]")].map((card) => [card.dataset.card, (({ textContent, dataset }) => textContent + "|" + dataset.role)(card.querySelector('.grid-card-head.large [data-part="grid-role"]') ?? { textContent: "", dataset: {} })])),
             wait: token("--grid-wait"),
             done: token("--grid-done"),
         });
@@ -353,8 +360,16 @@ test("a task between two cards: its line lit with its title, both cards lit; ans
     const [kaito, nova] = [working.cards[card("kaito")]!, working.cards[card("nova")]!];
 
     assert.deepEqual([kaito.pill, kaito.pillMood, kaito.mark], ["Running", "works", working.run], "the one at work: cyan, Running");
-    assert.deepEqual([nova.pill, nova.pillMood, nova.mark], ["Waiting", "waits", working.wait], "the one waiting on it: blue, Waiting");
-    assert.match(nova.doing, /^Waiting on (Magic-link endpoint|Sign-in screen for the web app) \+1$/, "whom it waits on, under its name");
+    assert.deepEqual([nova.pill, nova.pillMood], ["Waiting", "waits"], "the one waiting on it: Waiting");
+    assert.equal(nova.border.replace(/\s/g, "") === kaito.border.replace(/\s/g, ""), false, "its border blue, not the cyan of one at work");
+    // Who leads, as Kurowire's operator: its part in its colour, its corners in it whatever its state.
+    assert.equal(working.role[card("nova")], "Main|lead", "its part, Main");
+    assert.equal(nova.mark, working.lead, "its corners in the lead's colour");
+    assert.equal(nova.doing, "Waiting on 2 agents", "how many it waits on, under its name");
+
+    for (const name of ["nova", "kaito", "mika", "iris"] as const) {
+        assert.ok(working.cards[card(name)]!.pillContrast >= 4.5, `${name}'s pill reads: ${JSON.stringify(working.cards[card(name)])}`);
+    }
     assert.match(await inPage<string>(`return JSON.stringify(document.querySelector('[data-part="grid-running"]')?.textContent.trim() ?? "")`), /^3 running$/);
     assert.equal(await inPage<string>(`return JSON.stringify(getComputedStyle(document.querySelector('[data-part="grid-running"]')).color)`), working.runInk, "N running in cyan");
     assert.equal(

@@ -1542,12 +1542,14 @@ so Pi changes them through the settings tools; "the last session" is the one the
     words (toward `--text`: the pure colours measured 4.2 to 4.3:1 on a card). A card's border (72 %) says its state: at
     work cyan, waiting on another agent blue, asking amber, failed red, an answer not seen green, at rest muted; a lit
     card (`.lit`, set by `cards.js`: one of those, or who leads) also has brackets on its top left and bottom right
-    corners (`--grid-mark`, full). The main card and a board's lead have a tinted body. A card at rest draws nothing
+    corners (`--grid-mark`, full). The main card and a board's lead have a tinted body (18 % magenta) and keep magenta
+    corners whatever their state (`--grid-corner`; the owner's picture of Kurowire's operator card, 2026-12-31). A card at rest draws nothing
     more than before, in simple selectors: grid-ui's 60-card pan and pinch measured p95 50 to 67 ms against 33 ms
     while every card had pseudo-elements and an outline as wide as the zoom asked (each pinch step painted every card
     again); with `.lit` only, 50/67/50 against 50/33/50 on the same devbox, its style work the same (1.09 s against
     1.08 s). The head is two rows: face, name and the maker's mark; then the board part as a role pill (lead magenta, the
-    others quiet), the model or "Waiting on …" (the one at work at the far end of its lines), and the state's pill with
+    others quiet), the main card's "Main" when it has no board part, the model or "Waiting on …" (the one at work at the
+    far end of its lines; "Waiting on N agents" for more, a cell counting each of its subagents at work), and the state's pill with
     its mark (a ring Ready, a still open ring Running, three dots Waiting, a tick Done or New answer); fold, collapse and
     ⋯ at the right of both, so a name of 30 letters reads whole at 60 %. A line is lit only while it carries work: on
     a kin line, the one at its far end (the subagent, fork, task or started session; a message's receiver) at work,

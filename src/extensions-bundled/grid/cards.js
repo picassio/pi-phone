@@ -347,11 +347,14 @@ export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
             drafts,
         } = props;
         // Under its name: its model, or whom it waits on while it waits (PP-738, Kurowire's "Waiting on Iris").
-        const doing = waitsOn === undefined ? model : t("Waiting on {title}", { title: waitsOn });
+        const doing = waitsOn ?? model;
+        // Its part: a board's, else the grid's main card's (Kurowire's "Operator"), in the lead's colour.
+        const parts = hub && badges.length === 0 ? [t("Main")] : badges;
+        const part = hub ? "lead" : role;
         const chip = html`<${LinkedChip} id=${id} title=${title} linked=${linked} onLinked=${onLinked} />`;
         // Collapsed, its "+N" is in its state's line; open, in its head's tags (never in the glance, where nothing is pressed).
         const state = html`<${StateRow} mood=${mood} label=${label} pill=${pill} model=${model} time=${time} stuck=${stuck} left=${left} leftLabel=${leftLabel} showModel=${!collapsed} extra=${collapsed ? chip : null} />`;
-        const compact = html`<${Who} mood=${mood} title=${title} maker=${maker} role=${role} badges=${badges} tags=${collapsed ? doing : where} />
+        const compact = html`<${Who} mood=${mood} title=${title} maker=${maker} role=${part} badges=${parts} tags=${collapsed ? doing : where} />
             ${state}
             <div class="grid-card-last">${collapsed ? (step ?? job) : last}</div>
             <${Foot} id=${id} schedule=${schedule} asks=${asks} onAnswer=${onAnswer} />`;
@@ -389,8 +392,8 @@ export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
                               <div class="grid-card-who">
                                   <span class="grid-card-name"><strong class="grid-card-title" title=${title}>${title}</strong><${MakerMark} maker=${maker} /></span>
                                   <span class="grid-card-tags">
-                                      <${Role} role=${role} badges=${badges} />
-                                      <span class=${`grid-card-model ${waitsOn === undefined ? "" : "waits"}`} title=${model}>${doing}</span>
+                                      <${Role} role=${part} badges=${parts} />
+                                      <span class="grid-card-model" title=${model}>${doing}</span>
                                       ${chip}
                                       <span class="grid-pill" data-mood=${mood} title=${label}>${pill}</span>
                                   </span>
