@@ -2268,6 +2268,9 @@ export default function createGrid(host: Host, web: Web) {
             const person = personOf(api.conversationId);
             const where = gridArg(args.place);
 
+            // The step check (PP-730): the person Pi works for still steers here, as the call starts what it writes.
+            host.stepCheck(Number(api.conversationId), "steer");
+
             if (args.action === "make") {
                 return reply((await makeSector(person, where, { name: args.sector, kind: args.kind, folder: args.folder, cards: args.cards })).said);
             }
@@ -2306,6 +2309,9 @@ export default function createGrid(host: Host, web: Web) {
         execute: async (args, api) => {
             const person = personOf(api.conversationId);
             const where = gridArg(args.place);
+
+            // The step check (PP-730), with nothing awaited before a cell's change.
+            host.stepCheck(Number(api.conversationId), "steer");
 
             if (args.action === "make") {
                 return reply(makeCell(person, where, { goal: args.goal, cards: args.cards, lead: args.lead }).said);
@@ -2362,6 +2368,10 @@ export default function createGrid(host: Host, web: Web) {
             const person = personOf(api.conversationId);
             const where = gridArg(args.place);
             const said: string[] = [];
+
+            // The step check (PP-730), with nothing awaited before the guardrails change; Freeze and Kill check in
+            // `SessionFreeze.set`, after the card.
+            host.stepCheck(Number(api.conversationId), "steer");
             const asked = Object.fromEntries((["spawn", "most", "merge", "push", "sends"] as const).flatMap((key) => (args[key] === undefined ? [] : [[key, key === "most" || key === "sends" ? (args[key] as number) < 0 ? null : Math.trunc(args[key] as number) : args[key]]])));
 
             if (Object.keys(asked).length > 0) {
