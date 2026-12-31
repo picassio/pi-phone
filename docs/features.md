@@ -1070,7 +1070,9 @@ You watch it live in the Browser panel (beside the conversation on wide screens,
   Drop-ins can also list the sessions and subagents you may see with their state and what joins them, hear them
   change, keep their own data for each person (`host.sessions.list`, `.on`, `.relations`, `.lastLines`,
   `host.data`), draw a page edge to edge, put a button on each session in Running now, and move things on the app's
-  own clock (never a looping animation; still with reduced motion).
+  own clock (never a looping animation; still with reduced motion). A drop-in's work for a person can run only while
+  one of their tabs shows its page (`web.follow`), stopping as the last closes it or its link drops; the page reads
+  again when its link comes back (`pocket.onConnect`).
 - **Drop-ins that come with pi-phone.** Listed in Settings › Extensions as "comes with pi-phone": written as drop-ins,
   off until you turn them on, updated with the app, and never removed.
 - **Extension builder.** Ask Pi for a new page, panel, tracker or tool in pi-phone itself and it makes a drop-in for
@@ -1346,6 +1348,10 @@ You watch it live in the Browser panel (beside the conversation on wide screens,
   (People › Sign in as me), and invited people steer or watch sessions, all of them or one. Who may allow a risky
   call: anyone who can steer the session (the default), or only someone other than the person who asked
   (`approvals.rule`).
+- **Who else is here.** A session's people button shows who else has it open now, and when you have it open on more
+  than one of your own devices (your phone and your laptop) it shows a small device with how many; People says "here ·
+  you, on 2 devices". A device that closes the session counts as gone at once on the server, and shows gone about 3
+  seconds later, so a reload or a phone changing networks does not blink in and out.
 - **Profile pictures.** Tap your avatar (the rail, or Menu › your name) › **Add photo**: the picture is cropped to a
   square and shrunk on your device, then shows instead of your initials on your messages, in People, the chat and the
   rail, for everyone who can see you; **Remove photo** brings the initials back. Each person has their own (on the team

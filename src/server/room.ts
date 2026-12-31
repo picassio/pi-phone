@@ -78,6 +78,7 @@ import {
 
 import { describeRepeat } from "./when.ts";
 import { countWork, encodeEvent } from "./work.ts";
+import { type HerePerson, sessionRef } from "./references.ts";
 
 const context = BACKGROUND_CONTEXT;
 
@@ -229,6 +230,8 @@ export interface Client {
     board?: boolean;
     /** The number of the last board request taken, so one that arrives late does not undo a newer one. */
     boardSeq?: number;
+    /** The number of the last list of pages it shows taken (`PocketApp.setReferences`, PP-732). */
+    referencesSeq?: number;
     /** This tab shows the Browser panel: it gets that browser's frames (`phone` or `machine:<id>`) while it does (`setBrowserWatch`). */
     browserWatch?: { place: string; session: number; stop(): void; resize(size: { width: number; height: number } | undefined): void };
     /** This tab shows a session's Computer panel: it gets that session's pictures (`computer-frame`) while it does (PP-178). */
@@ -255,14 +258,8 @@ export interface Client {
 
 export type TypingPlace = "chat" | "pi";
 
-export type Person = {
-    id: string;
-    name: string;
-    role: string;
-    tabs: number;
-    typing?: TypingPlace;
-    away?: boolean;
-};
+/** Someone in a session (`references.ts` `HerePerson`): their tabs and devices there, away, and where they type. */
+export type Person = HerePerson & { typing?: TypingPlace };
 
 /** The subagents with a report on its way: waiting in the outbox, or in the batch sent and still queued. */
 export function reportingOf(
@@ -1473,51 +1470,29 @@ export class Room {
         return false;
     }
 
-    /** The people here, one row per person however many tabs they have open, and where each is typing. */
+    /**
+     * The people here: the holders of this session's reference (PP-732), one row per person however many tabs and
+     * devices they have open, and where each is typing.
+     */
     presence(): { conversationId: ConversationId; people: Person[] } {
-        const people = new Map<string, Person>();
-        const visible = new Set<string>();
+        const people: Person[] = this.#app.references.people(sessionRef(this.id));
 
-        for (const client of this.clients) {
-            if (client.visible !== false) {
-                visible.add(client.user.id);
-            }
+        for (const person of people) {
+            const typing = this.#typing.get(person.id);
 
-            const person = people.get(client.user.id);
-
-            if (person !== undefined) {
-                person.tabs++;
-            } else {
-                people.set(client.user.id, {
-                    id: client.user.id,
-                    name: client.user.name,
-                    role: client.user.role,
-                    tabs: 1,
-                });
+            if (typing !== undefined) {
+                person.typing = typing.where;
             }
         }
 
-        for (const person of people.values()) {
-            if (!visible.has(person.id)) {
-                person.away = true;
-            }
-        }
-
-        for (const [userId, state] of this.#typing) {
-            const person = people.get(userId);
-
-            if (person !== undefined) {
-                person.typing = state.where;
-            }
-        }
-
-        return { conversationId: this.id, people: [...people.values()] };
+        return { conversationId: this.id, people };
     }
 
+    /** Who is here, to the tabs here: the session's holders, so a tab whose link dropped hears nothing more. */
     pushPresence(): void {
         const presence = this.presence();
 
-        for (const client of this.clients) {
+        for (const client of this.#app.references.holders(sessionRef(this.id))) {
             client.send("presence", presence);
         }
     }

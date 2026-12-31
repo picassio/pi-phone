@@ -7,6 +7,7 @@ import { sessionForest } from "./session-tree.js";
 import { liveMessage } from "./live.js";
 import { fitClock, moment } from "./clock.js";
 import { listHash } from "./list-hash.js";
+import { createHere } from "./here.js";
 import { countWork } from "./work.js";
 import { chooseLanguage, t, tServer } from "./i18n.js";
 import { DICTATION_LANGUAGE_KEY, followVoiceLanguage } from "./android-speech.js";
@@ -1100,6 +1101,9 @@ export function onExtensionEvent(listener) {
     return () => extensionListeners.delete(listener);
 }
 
+/** Who is in the session the tab shows, as it shows (`here.js`): never people of a session it left. */
+const here = createHere((people, id) => id === store.state.conversationId && store.set({ presence: people }));
+
 /** What the server sends, by event name. Both transports deliver the same events. */
 const usageMap = (list) => Object.fromEntries(list.map((each) => [each.provider, each]));
 
@@ -1225,8 +1229,8 @@ const handlers = {
     // This person's PiP: its conversation, whether it works, and when it last answered (`pip.js`); null for none.
     // PiP's conversation, while this tab's PiP panel is open.
     chat: applyChat,
-    presence: (data) =>
-        data.conversationId === store.state.conversationId && store.set({ presence: data.people }),
+    // Who is in the session, smoothed (PP-732, `here.js`): a link that dropped and came back within a few seconds shows nothing.
+    presence: (data) => data.conversationId === store.state.conversationId && here.update(data.conversationId, data.people),
     notes: (data) =>
         data.conversationId === store.state.conversationId &&
         store.set({ notes: { text: data.text, rev: data.rev, by: data.by, at: data.at } }),

@@ -1495,12 +1495,13 @@ so Pi changes them through the settings tools; "the last session" is the one the
     is written. Add (search, Tick all) and Remove are done at once with an Undo on a toast (`addOps`, `removeOps` give
     the inverse); so are a move and a tidy. The server checks every change (`checkOps`) and that each card is a session
     or subagent the person may see; viewers read (`access: view`), steerers change (`access: steer`).
-  - **Data**: `GET view` (`host.sessions.list` with `{ person }`, the spots, `relations().sends`), `POST watch` and
-    `POST unwatch` (one `host.sessions.on` of each kind per person while a tab of theirs shows the Grid, sent on with
+  - **Data**: `GET view` (`host.sessions.list` with `{ person }`, the spots, `relations().sends`), `web.follow` (one
+    `host.sessions.on` of each kind per person while a tab of theirs shows the Grid's page, sent on with
     `web.send(…, { to })`; PP-711: each listener read every session at each beat of the list, about 1.7 times the
-    list's own work, and stayed for good once the page had opened. A page watches with its own `tab` key as it opens
-    and every 30 s, unwatches as it closes, and a tab silent for 90 s is let go, `grid/watches.js`; `fresh` tells a
-    page let go to read its view again), `POST change`, `GET
+    list's own work, and stayed for good once the page had opened. PP-732 replaced the page's own lease (a `tab` key,
+    a word every 30 s, let go after 90 s, `grid/watches.js`) with presence from references: the app holds
+    `page:grid:main` for the tab while the page shows, and its link dropping lets go at once; `pocket.onConnect` tells
+    a page whose link came back to read its view again), `POST change`, `GET
     lines` (`lastLines`, for idle cards in sight). One drop-in event goes to each tab of its person made JSON once
     (`Client.send`'s `json`, PP-715), not once a tab.
   - **Work counters** (PP-715, after Chord's cost guards, its design §30): the server counts what grows with what is
@@ -1721,6 +1722,22 @@ so Pi changes them through the settings tools; "the last session" is the one the
     sender; one taken back with `session_unsend` (marked `unsending` first) tells nobody. A line with answers keeps its
     own way (one answer, no reply besides); along a line without, the message is noted there and the reply comes too.
     The prompt's line on sessions says it, with no default on the parameter (the prompt budget).
+- **Presence from references** (PP-732, epic PP-716, after Chord's design §19; `src/server/references.ts`,
+  `web/here.js`, `web/references.js`): each tab's link (its event stream, a `Client`) holds references to what it
+  shows: `session:<id>` (held as it joins the room, released as it leaves), `page:<module>:<id>` (the page over the
+  conversation, which the tab says with `POST /api/references`, the whole list each time, numbered), `board:subagents`
+  (`setBoard`). Who is on something is the set of its holders, one row per person (`peopleOf`: tabs, devices by the
+  signed-in device or else address and browser, away when every tab is hidden); a session's `presence` is its
+  holders with who types. A dropped link is a departure at once (`detach` drops all it held): no consumer-side
+  linger, no leases. Each open, close and drop changes a reference's holders once (`presence.change`, counted), and the
+  same said again changes nothing. Smoothing is the app's: `web/here.js` shows a departure, or fewer tabs or devices,
+  only once it lasted 3 s (a reload, a session switch and a network change come back sooner), and an arrival and every
+  other change at once. The people button says a session is open on several of the person's own devices (a tablet
+  and the count; the People panel's "here · you, on 2 devices"). `References.follow(prefix, listen)` runs a person's
+  work from their first reference under the prefix to their last: drop-ins get it as `web.follow` (their own
+  `page:<module>:` pages, for people their browser part lets in, started as the version installs), which took the
+  place of the Grid's lease (`grid/watches.js`, PP-711); `pocket.onConnect` tells a page to read again once its link
+  came back. Feeds follow the same references next (PP-728).
 - **Drop-ins that come with pi-phone, and the API the Grid needs** (PP-706, epic PP-700; the owner's form WiFFGQYb: the
   Grid is a drop-in shipped in the APK, off by default, and the app adds only general drop-in API for it). All of it is
   addition: `POCKET_API` stays 2.

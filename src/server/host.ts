@@ -1411,6 +1411,14 @@ export interface ExtensionWeb {
     /** An error for a route to throw: whoever asked gets `status` (400 to 599) and `message` as they are. */
     error(status: number, message: string): Error;
     /**
+     * Work for a person only while one of their tabs shows one of the module's pages (PP-732, presence from references):
+     * `listen(person)` runs as the first such tab opens the page (people already on it: at once) and answers the
+     * functions that stop the work, which run as the last one closes it or its link to the server drops; no pings or
+     * leases. Only for people its browser part's access lets in. It goes with this version of the module. A page that
+     * comes back after its link dropped misses what was sent meanwhile: `pocket.onConnect` tells it to read again.
+     */
+    follow(listen: (person: string) => readonly (() => void)[]): void;
+    /**
      * Run `dispose` when this version of the module goes: replaced by an edit, turned off, or the server stopping. It
      * may return a promise: a stopping server waits for it, up to 3 s.
      */

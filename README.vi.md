@@ -139,8 +139,8 @@ Mỗi dòng dẫn tới mục tương ứng trong [docs/features.md](docs/featur
   trên thẻ. [Ứng dụng điện thoại](docs/features.md#this-phones-apps), [ứng dụng desktop](docs/features.md#your-machines-apps)
 
 ### Người dùng và ứng dụng
-- Laptop và người được mời truy cập qua Tailscale, quản lý thiết bị đăng nhập, gọi thoại với Pi, trợ lý ở phím cạnh, và
-  nhập giọng nói. [Người dùng, thiết bị, giọng nói](docs/features.md#people-devices-and-voice)
+- Laptop và người được mời truy cập qua Tailscale, ai khác đang mở phiên (cả thiết bị khác của bạn),
+  quản lý thiết bị đăng nhập, gọi thoại với Pi, trợ lý ở phím cạnh, và nhập giọng nói. [Người dùng, thiết bị, giọng nói](docs/features.md#people-devices-and-voice)
 - Terminal, Thay đổi kèm hoàn tác, sao lưu, dọn dung lượng, giao diện tiếng Anh, 简体中文 và tiếng Việt, cập nhật từ
   bản phát hành trên GitHub. [Ứng dụng](docs/features.md#the-app)
 - Bản server và bản cho nhóm chạy trong Docker. [Bản server và bản nhóm](docs/features.md#server-and-team-edition)

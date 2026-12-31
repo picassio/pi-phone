@@ -225,6 +225,8 @@ export class WebPart {
     readonly routes: Route[] = [];
     client: Client | undefined;
     readonly commands: RegisteredCommand[] = [];
+    /** Its work for the people on its pages (`web.follow`), started as it installs. */
+    readonly follows: ((person: string) => readonly (() => void)[])[] = [];
     /** The tools the module installed with this version: its browser module may describe only their calls. */
     tools: readonly string[] = [];
     readonly disposers: (() => void)[] = [];
@@ -265,6 +267,11 @@ interface Options {
     warn?: (message: string) => void;
     /** The modules' commands changed: tabs must hear the new list. */
     commandsChanged?: () => void;
+    /**
+     * Run `listen(person)` while a tab of the person shows one of the module's pages (`page:<module>:…` references,
+     * `references.ts`), for people its browser part's access lets in (`web.follow`). Answers what stops following.
+     */
+    follow?: (part: WebPart, listen: (person: string) => readonly (() => void)[]) => () => void;
 }
 
 export class ExtensionWebs {
@@ -355,6 +362,28 @@ export class ExtensionWebs {
             command: (name, command) => {
                 sealed("command");
                 part.commands.push(this.#checkCommand(part, name, command));
+            },
+            follow: (listen) => {
+                if (typeof listen !== "function") {
+                    throw new Error("web.follow: give it a function of a person that answers the functions that stop its work");
+                }
+
+                sealed("follow");
+
+                if (this.#options.follow === undefined) {
+                    throw new Error("web.follow: this server keeps no references of what tabs show");
+                }
+
+                // It starts once the module installed (`commit`): a version still loading, or one that failed, does no work.
+                part.follows.push((person) => {
+                    const stops: unknown = listen(person);
+
+                    if (!Array.isArray(stops) || !stops.every((stop) => typeof stop === "function")) {
+                        throw new Error("web.follow: its function answers a list of functions that stop the person's work");
+                    }
+
+                    return stops as (() => void)[];
+                });
             },
             onDispose: (dispose) => {
                 if (typeof dispose !== "function") {
@@ -575,6 +604,11 @@ export class ExtensionWebs {
 
         if (previous !== undefined) {
             void this.#dispose(previous);
+        }
+
+        // Its work for the people on its pages (`web.follow`), now that it is the version in use.
+        for (const listen of part.follows) {
+            part.disposers.push(this.#options.follow!(part, listen));
         }
 
         if (clientKey(previous) !== clientKey(part)) {
