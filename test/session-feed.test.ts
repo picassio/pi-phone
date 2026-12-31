@@ -3,7 +3,7 @@
 // `.lastLines`; and `host.data`, a drop-in's own data for each person.
 import { type App, cleanUp, context, lastText, openApp, owner, root, scriptedModel, until, work } from "./helpers.ts";
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import type { FauxResponseStep } from "@earendil-works/pi-ai";
@@ -246,6 +246,23 @@ test("lastLines are kept across a restart: the list has them, and no session's c
         assert.equal(workCounts()["lines.read"] ?? 0, 0, "nothing read for it");
     } finally {
         await again.close();
+    }
+});
+
+test("a last-lines file that does not read is as none: the app opens, the list works, a line is read again (PP-739)", async () => {
+    const dataDir = join(root, "feed-broken-lines");
+
+    mkdirSync(dataDir, { recursive: true });
+    writeFileSync(join(dataDir, "last-lines.json"), '{"12": "cut sho');
+    const broken = await openApp(scriptedModel(route), dataDir);
+
+    try {
+        const { id } = await broken.commands.createSession(owner(broken), { cwd: work });
+
+        assert.doesNotThrow(() => broken.sessionControl.list({ person: owner(broken).id }, { scope: [Number(id)] }));
+        await assert.doesNotReject(broken.sessionControl.lastLines({ person: owner(broken).id }, [Number(id)]), "no throw");
+    } finally {
+        await broken.close();
     }
 });
 

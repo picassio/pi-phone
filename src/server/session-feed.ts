@@ -223,7 +223,14 @@ export class SessionFeed {
     #kept(): Map<number, { text: string; endedAt: number | undefined }> {
         if (this.#lines === undefined) {
             const file = join(this.#app.dataDir, LINES_FILE);
-            const saved = existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as Record<string, string>) : {};
+            let saved: Record<string, string> = {};
+
+            // A file that does not read (cut short, written by hand) is as none: the lines are read again as they are asked.
+            try {
+                saved = existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as Record<string, string>) : {};
+            } catch {
+                saved = {};
+            }
 
             this.#lines = new Map(Object.entries(saved).map(([id, text]) => [Number(id), { text, endedAt: undefined }]));
         }
