@@ -387,6 +387,7 @@ test("on a Windows machine: a command's process left running is found with its p
     } as unknown as ExecutionEnv;
     const background = new BackgroundProcesses({
         dataDir,
+        jobs: new Jobs({ dataDir }),
         rootOf: (conversation) => conversation,
         machineOf: (cwd) => (cwd.startsWith("machine:win1:") ? machine.id : undefined),
         envOf: () => env,
