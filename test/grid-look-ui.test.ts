@@ -193,7 +193,7 @@ async function pictures(name: string): Promise<void> {
 
 /** What each line, chip and card shows: lit or not, its words, its state, its colours as drawn. */
 type Look = {
-    lines: Record<string, { live: boolean; glow: boolean; stroke: string; width: number }>;
+    lines: Record<string, { live: boolean; glow: boolean; flow: boolean; stroke: string; width: number }>;
     chips: Record<string, { text: string; tone: string; contrast: number; mono: boolean }>;
     cards: Record<string, { mood: string; pill: string; pillMood: string; pillContrast: number; doingWhole: boolean; border: string; mark: string; doing: string; background: string }>;
     run: string;
@@ -203,23 +203,42 @@ type Look = {
     wait: string;
     done: string;
 };
+/** The page's colours as it paints them, and the contrast of words on them: for the scripts below. */
+const COLOURS = `
+    const paint = (value) => { const probe = document.createElement("i"); probe.style.color = value; document.body.append(probe); const color = getComputedStyle(probe).color; probe.remove(); return color; };
+    // Any colour the page works out (rgb, oklab, color(srgb …)) as the pixel it paints, over the stage's ground.
+    const canvas = Object.assign(document.createElement("canvas"), { width: 1, height: 1 }).getContext("2d", { willReadFrequently: true });
+    const ground = getComputedStyle(document.querySelector(".grid-stage")).backgroundColor;
+    const rgb = (color, ...under) => { for (const each of [ground, ...under, color]) { canvas.fillStyle = each; canvas.fillRect(0, 0, 1, 1); } return [...canvas.getImageData(0, 0, 1, 1).data].slice(0, 3); };
+    const lum = ([r, g, b]) => { const f = (c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
+    const contrast = (a, b) => { const [x, y] = [lum(rgb(a)), lum(rgb(b))].sort((p, q) => q - p); return Math.round(((x + 0.05) / (y + 0.05)) * 100) / 100; };
+    // A pill's words on its tint over its card.
+    const onCard = (pill, card) => { const [a, b] = [lum(rgb(getComputedStyle(pill).color, getComputedStyle(card).backgroundColor)), lum(rgb(getComputedStyle(pill).backgroundColor, getComputedStyle(card).backgroundColor))].sort((p, q) => q - p); return Math.round(((a + 0.05) / (b + 0.05)) * 100) / 100; };
+    const pageStyle = getComputedStyle(document.querySelector(".grid-page"));
+    const token = (name) => paint(pageStyle.getPropertyValue(name).trim());
+`;
+
+/** The contrast of the words of a line's chip of `tone` (an answer's shows 2.6 s only): one made in the page, measured, taken away. */
+const chipContrast = (tone: string) =>
+    inPage<number>(`
+        ${COLOURS}
+        const chip = Object.assign(document.createElement("span"), { className: "grid-line-chip", textContent: "Answered: a probe" });
+        chip.dataset.tone = ${JSON.stringify(tone)};
+        document.querySelector(".grid-world").append(chip);
+        const style = getComputedStyle(chip);
+        const said = contrast(style.color, style.backgroundColor);
+        chip.remove();
+        return JSON.stringify(said);
+    `);
+
 const look = () =>
     inPage<Look>(`
-        const paint = (value) => { const probe = document.createElement("i"); probe.style.color = value; document.body.append(probe); const color = getComputedStyle(probe).color; probe.remove(); return color; };
-        // Any colour the page works out (rgb, oklab, color(srgb …)) as the pixel it paints, over the stage's ground.
-        const canvas = Object.assign(document.createElement("canvas"), { width: 1, height: 1 }).getContext("2d", { willReadFrequently: true });
-        const ground = getComputedStyle(document.querySelector(".grid-stage")).backgroundColor;
-        const rgb = (color, ...under) => { for (const each of [ground, ...under, color]) { canvas.fillStyle = each; canvas.fillRect(0, 0, 1, 1); } return [...canvas.getImageData(0, 0, 1, 1).data].slice(0, 3); };
-        // A pill's words on its tint over its card.
-        const onCard = (pill, card) => { const [a, b] = [lum(rgb(getComputedStyle(pill).color, getComputedStyle(card).backgroundColor)), lum(rgb(getComputedStyle(pill).backgroundColor, getComputedStyle(card).backgroundColor))].sort((p, q) => q - p); return Math.round(((a + 0.05) / (b + 0.05)) * 100) / 100; };
-        const lum = ([r, g, b]) => { const f = (c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
-        const contrast = (a, b) => { const [x, y] = [lum(rgb(a)), lum(rgb(b))].sort((p, q) => q - p); return Math.round(((x + 0.05) / (y + 0.05)) * 100) / 100; };
-        const pageStyle = getComputedStyle(document.querySelector(".grid-page"));
-        const token = (name) => paint(pageStyle.getPropertyValue(name).trim());
+        ${COLOURS}
         return JSON.stringify({
             lines: Object.fromEntries([...document.querySelectorAll("[data-line]")].map((path) => [path.dataset.line, {
                 live: path.classList.contains("live"),
-                glow: path.previousElementSibling?.classList.contains("grid-line-glow") === true,
+                glow: path.previousElementSibling?.classList.contains("grid-line-glow") === true && path.previousElementSibling.classList.contains("live"),
+                flow: path.nextElementSibling?.classList.contains("grid-line-flow") === true,
                 stroke: getComputedStyle(path).stroke,
                 width: parseFloat(getComputedStyle(path).strokeWidth),
             }])),
@@ -236,7 +255,7 @@ const look = () =>
                     pillMood: pill?.dataset.mood ?? "",
                     pillContrast: pill === null ? 0 : onCard(pill, card),
                     border: style.borderTopColor,
-                    mark: getComputedStyle(card, "::after").borderBottomColor,
+                    mark: paint(getComputedStyle(card, "::before").getPropertyValue("--grid-sight").trim()),
                     doing: card.querySelector(".grid-card-head.large .grid-card-model")?.textContent ?? "",
                     doingWhole: ((el) => el === null || el.scrollWidth <= el.clientWidth + 1)(card.querySelector(".grid-card-head.large .grid-card-model")),
                     background: style.backgroundColor,
@@ -264,7 +283,8 @@ test("at rest: thin muted lines, no words on them, each pill Ready, the main car
 
     for (const [id, line] of Object.entries(rest.lines)) {
         assert.equal(line.live, false, `${id} at rest`);
-        assert.equal(line.glow, false, `${id} without a glow`);
+        assert.equal(line.glow, false, `${id}'s light faint`);
+        assert.equal(line.flow, false, `${id} without a flow`);
         assert.notEqual(line.stroke, rest.run, `${id} muted, not cyan`);
     }
 
@@ -278,20 +298,21 @@ test("at rest: thin muted lines, no words on them, each pill Ready, the main car
 
     assert.notEqual(rest.cards[card("nova")]!.background, rest.cards[card("kaito")]!.background, "the main card's body tinted");
 
-    // At 60 %, near: its head in two rows, the name (and the maker's mark) over its part, its model and its pill, the
-    // buttons beside; every name of 30 letters or fewer reads whole.
-    // (On a large screen: a view kept from last time stays only while every card is in it.)
+    // At 60 %, near: its head as Kurowire's (`glance/face.tsx`): its face, its name (and the maker's mark) over its part and
+    // its model, its pill beside them, its buttons at the right; every name of 30 letters or fewer reads whole, the pill's
+    // word going first. (On a large screen: a view kept from last time stays only while every card is in it.)
     await page.setViewport(WIDTHS[2]!);
     await openGrid({ x: -40, y: -40, zoom: 0.6 });
     await pause(600);
-    const head = await inPage<{ name: number; tags: number; pillInTags: boolean; buttons: number; camera: string; stage: string }>(`
+    const head = await inPage<{ name: number; tags: number; pillBeside: boolean; role: string; buttons: number }>(`
         const head = document.querySelector('[data-card="${card("kaito")}"] .grid-card-head.large');
         const top = (selector) => head.querySelector(selector).getBoundingClientRect().top;
-        return JSON.stringify({ name: top(".grid-card-name"), tags: top(".grid-card-tags"), pillInTags: head.querySelector(".grid-card-tags .grid-pill") !== null, buttons: head.querySelectorAll(":scope > .grid-head-button").length, camera: document.querySelector(".grid-world").style.transform, stage: document.querySelector(".grid-stage").getAttributeNames().join() });
+        return JSON.stringify({ name: top(".grid-card-name"), tags: top(".grid-card-tags"), pillBeside: head.querySelector(".grid-face > .grid-pill") !== null, role: head.querySelector('[data-part="grid-role"]').textContent, buttons: head.querySelectorAll(":scope > .grid-head-button").length });
     `);
 
     assert.ok(head.tags > head.name + 4, `two rows: ${JSON.stringify(head)}`);
-    assert.equal(head.pillInTags, true, "its pill on the second row, at its end");
+    assert.equal(head.pillBeside, true, "its pill beside its face");
+    assert.equal(head.role, "Agent", "its part, always there (Kurowire's `roleOf`)");
     assert.equal(head.buttons, 2, "collapse and its menu at the right");
 
     const names = await inPage<{ title: string; whole: boolean; near: boolean }[]>(`
@@ -333,6 +354,7 @@ test("a task between two cards: its line lit with its title, both cards lit; ans
                 if (line !== undefined) window.__drawn.lines.add(line);
                 for (const node of change.type === "childList" ? [...change.addedNodes] : []) {
                     if (node.classList?.contains("grid-line-glow")) window.__drawn.lines.add(node.nextElementSibling?.dataset.line);
+                    if (node.classList?.contains("grid-line-flow")) window.__drawn.lines.add(node.previousElementSibling?.dataset.line);
                     if (node.dataset?.line !== undefined) window.__drawn.lines.add(node.dataset.line);
                 }
             }
@@ -369,7 +391,7 @@ test("a task between two cards: its line lit with its title, both cards lit; ans
     for (const [id, title] of [[forked(), "Review the endpoint"], [started("kaito"), "Magic-link endpoint"], [started("mika"), "Sign-in screen for the web app"]] as const) {
         assert.equal(working.lines[id]!.live, true, `${id} lit`);
         assert.equal(working.lines[id]!.glow, true, `${id} glows`);
-        assert.equal(working.lines[id]!.stroke, working.run, `${id} cyan`);
+        assert.equal(working.lines[id]!.flow, true, `${id} flows`);
         assert.ok(working.lines[id]!.width > restWidth, `${id} heavier than at rest: ${working.lines[id]!.width} over ${restWidth}`);
         assert.deepEqual([working.chips[id]!.text, working.chips[id]!.tone, working.chips[id]!.mono], [title, "works", true], `${id} says its task`);
         assert.ok(working.chips[id]!.contrast >= 4.5, `${id}'s words read: ${working.chips[id]!.contrast}`);
@@ -378,12 +400,12 @@ test("a task between two cards: its line lit with its title, both cards lit; ans
     const [kaito, nova] = [working.cards[card("kaito")]!, working.cards[card("nova")]!];
 
     assert.deepEqual([kaito.pill, kaito.pillMood, kaito.mark], ["Running", "works", working.run], "the one at work: cyan, Running");
-    assert.deepEqual([nova.pill, nova.pillMood], ["Waiting", "waits"], "the one waiting on it: Waiting");
-    assert.equal(nova.border.replace(/\s/g, "") === kaito.border.replace(/\s/g, ""), false, "its border blue, not the cyan of one at work");
-    // Who leads, as Kurowire's operator: its part in its colour, its corners in it whatever its state.
+    assert.deepEqual([nova.pill, nova.pillMood], ["Waiting", "waits"], "the one waiting on it: Waiting, in the accent as Kurowire's");
+    assert.equal(nova.border.replace(/\s/g, "") === kaito.border.replace(/\s/g, ""), false, "its edge its own, not the one at work's");
+    // Who leads, as Kurowire's operator: its part in its colour, its sights in it whatever its state.
     assert.equal(working.role[card("nova")], "Main|lead", "its part, Main");
-    assert.equal(nova.mark, working.lead, "its corners in the lead's colour");
-    assert.equal(nova.doing, "Waiting on 2 agents", "how many it waits on, under its name");
+    assert.equal(nova.mark, working.lead, "its sights in the lead's colour");
+    assert.equal(nova.doing, "Waiting on Magic-link endpoint and Sign-in screen for the web app", "whom it waits on, two by name (Kurowire's `doing`)");
 
     // Near (where a head shows), each pill's words read on its tint over its card.
     await page.setViewport(WIDTHS[2]!);
@@ -398,8 +420,7 @@ test("a task between two cards: its line lit with its title, both cards lit; ans
 
     console.log(`grid look, the pills' words near: ${JSON.stringify(pills)}`);
     assert.ok(Object.values(pills).every((each) => each >= 4.5), `each pill reads: ${JSON.stringify(pills)}`);
-    // With a mouse its head's buttons are small, as Kurowire's: "Waiting on 2 agents" reads whole beside Main and its pill.
-    assert.equal(near.cards[card("nova")]!.doingWhole, true, `whole: ${near.cards[card("nova")]!.doing}`);
+
     assert.match(await inPage<string>(`return JSON.stringify(document.querySelector('[data-part="grid-running"]')?.textContent.trim() ?? "")`), /^3 running$/);
     assert.equal(await inPage<string>(`return JSON.stringify(getComputedStyle(document.querySelector('[data-part="grid-running"]')).color)`), working.runInk, "N running in cyan");
     assert.equal(
@@ -424,7 +445,7 @@ test("a task between two cards: its line lit with its title, both cards lit; ans
         return JSON.stringify(Object.fromEntries([...document.querySelectorAll("[data-card]")].map((card) => [card.dataset.card, {
             ref: card.querySelector('[data-part="grid-far-ref"]').getBoundingClientRect().height,
             face: card.querySelector(".grid-card-far .grid-kuro").getBoundingClientRect().height,
-            outline: getComputedStyle(card).outlineColor,
+            outline: getComputedStyle(card).boxShadow,
         }])));
     `);
 
@@ -432,8 +453,9 @@ test("a task between two cards: its line lit with its title, both cards lit; ans
         assert.ok(each.ref >= 12 && each.face >= 12, `${id} reads far out: ${JSON.stringify(each)}`);
     }
 
-    assert.equal(far[card("kaito")]!.outline, working.run, "at work, cyan far out too");
-    assert.equal(far[card("nova")]!.outline, working.wait, "waiting, blue");
+    // Its edge as thick on the screen as up close, in the colour of how it does (Kurowire's `.card[data-far]`).
+    assert.ok(far[card("kaito")]!.outline.startsWith(working.run), `at work, the accent far out too: ${far[card("kaito")]!.outline}`);
+    assert.ok(far[card("nova")]!.outline.startsWith(working.run), `waiting, the accent: ${far[card("nova")]!.outline}`);
 
     // A pan there draws no card and no line (once what is in sight has settled, as the camera rests).
     await pause(1500);
@@ -463,46 +485,67 @@ test("a task between two cards: its line lit with its title, both cards lit; ans
     assert.equal(pan.line ?? 0, 0, `nor a line: ${JSON.stringify(pan)}`);
     await showAll();
 
-    // Kaito and Iris answer: their lines calm down and say so in green a while; Mika's still runs.
+    // Kaito and Iris answer, seen near on a large screen as the owner's picture: their lines calm down at once and say so
+    // in green for 2.6 s (Kurowire's `SHOWS`); Mika's still runs. What the lines say is kept as it comes.
+    await page.setViewport(WIDTHS[2]!);
+    await showAll();
+    await zoomIn(78);
+    await page.evaluate(`
+        window.__said = {};
+        const keep = () => { for (const chip of document.querySelectorAll('[data-part="grid-line-chip"]')) window.__said[chip.dataset.chip + "|" + chip.dataset.tone] = chip.textContent; };
+        new MutationObserver(keep).observe(document.querySelector(".grid-world"), { subtree: true, childList: true, attributes: true, attributeFilter: ["data-tone"] });
+        return "true";
+    `);
     letGo("iris");
     letGo("kaito");
+    await see(`return JSON.stringify(document.querySelector('[data-chip="${forked()}"]')?.dataset.tone === "answered")`, "Answered on its line", 20_000);
+
+    if (shots !== undefined) {
+        writeFileSync(join(shots, "grid-look-answered-1920-near.jpg"), Buffer.from((await page.screenshot()).data, "base64"));
+    }
+
     await idle("iris");
     await idle("kaito");
-    await see(`return JSON.stringify(document.querySelector('[data-chip="${forked()}"]')?.dataset.tone === "answered" && document.querySelector('[data-chip="${started("kaito")}"]')?.dataset.tone === "answered")`, "Answered on both lines", 10_000);
-
+    await see(`return JSON.stringify(window.__said[${JSON.stringify(`${started("kaito")}|answered`)}] !== undefined)`, "Answered on Kaito's line", 10_000);
     const done = await look();
+    const said = await inPage<Record<string, string>>(`return JSON.stringify(window.__said)`);
 
-    // A light theme has its own colours for each state: the words on the lines still read.
+    assert.deepEqual([said[`${forked()}|answered`], said[`${started("kaito")}|answered`]], ["Answered: Review the endpoint", "Answered: Magic-link endpoint"]);
+    assert.deepEqual([done.lines[forked()]!.live, done.lines[started("kaito")]!.live, done.lines[started("mika")]!.live], [false, false, true], "calm, but the one still at work");
+    assert.equal(done.chips[started("mika")]!.tone, "works");
+    // Answered, it is ready for the next (Done, green, while its answer is not seen).
+    assert.ok(["awake", "glad"].includes(done.cards[card("kaito")]!.mood), `done: ${JSON.stringify(done.cards[card("kaito")])}`);
+    assert.equal(done.cards[card("kaito")]!.mood === "glad" ? done.cards[card("kaito")]!.mark : done.done, done.done, "an answer not seen: green");
+
+    // 2.6 s later only the task still at work is on its line.
+    await see(`return JSON.stringify([...document.querySelectorAll('[data-part="grid-line-chip"]')].map((chip) => chip.dataset.chip).join() === ${JSON.stringify(started("mika"))})`, "the answers gone", ANSWERED_MS + 10_000);
+    await page.setViewport(VIEWPORTS.desktop);
+    await showAll();
+
+    // The words of an answer read, in this theme and in a light one, which has its own colours (a chip made to measure).
+    const answer = { dark: await chipContrast("answered") };
+
     await page.evaluate(`(await import("/theme.js")).preview("catppuccin-latte"); return "true";`);
     await see(`return JSON.stringify(document.documentElement.dataset.mode === "light")`, "a light theme");
     await pause(300);
     const light = await look();
+    const lightAnswer = await chipContrast("answered");
 
     if (shots !== undefined) {
-        writeFileSync(join(shots, "grid-look-answered-light-1280.jpg"), Buffer.from((await page.screenshot()).data, "base64"));
+        writeFileSync(join(shots, "grid-look-calm-light-1280.jpg"), Buffer.from((await page.screenshot()).data, "base64"));
     }
 
     await page.evaluate(`(await import("/theme.js")).preview(null); return "true";`);
     await see(`return JSON.stringify(document.documentElement.dataset.mode !== "light")`, "dark again");
-    console.log(`grid look, the lines' words in a light theme: ${JSON.stringify(light.chips)}`);
+    console.log(`grid look, the lines' words: an answer ${answer.dark} (light ${lightAnswer}); light ${JSON.stringify(light.chips)}`);
+    assert.ok(answer.dark >= 4.5 && lightAnswer >= 4.5, `an answer's words read: ${answer.dark}, ${lightAnswer}`);
 
     for (const [id, chip] of Object.entries(light.chips)) {
         assert.ok(chip.contrast >= 4.5, `${id}'s words read in a light theme: ${JSON.stringify(chip)}`);
     }
 
     assert.notEqual(light.run, done.run, "the light theme's own cyan");
-    await pictures("answered");
-
-    assert.deepEqual([done.chips[forked()]!.text, done.chips[started("kaito")]!.text], ["Answered: Review the endpoint", "Answered: Magic-link endpoint"]);
-    assert.ok(done.chips[forked()]!.contrast >= 4.5, `its words read: ${done.chips[forked()]!.contrast}`);
-    assert.deepEqual([done.lines[forked()]!.live, done.lines[started("kaito")]!.live, done.lines[started("mika")]!.live], [false, false, true], "calm, but the one still at work");
-    assert.equal(done.chips[started("mika")]!.tone, "works");
-    // Answered, it is ready for the next (green while its answer is not seen).
-    assert.ok(["awake", "glad"].includes(done.cards[card("kaito")]!.mood), `done: ${JSON.stringify(done.cards[card("kaito")])}`);
-    assert.equal(done.cards[card("kaito")]!.mood === "glad" ? done.cards[card("kaito")]!.mark : done.done, done.done, "an answer not seen: green");
-
-    // A while later only the task still at work is on its line.
-    await see(`return JSON.stringify([...document.querySelectorAll('[data-part="grid-line-chip"]')].map((chip) => chip.dataset.chip).join() === ${JSON.stringify(started("mika"))})`, "the answers gone", ANSWERED_MS + 10_000);
+    await pictures("calm");
     letGo("mika");
     await idle("mika");
 });

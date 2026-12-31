@@ -12,8 +12,11 @@
 // is kept per grid for each person (`host.data`, on the server); the view, the collapsed cards and the folded subagents on
 // this device. The camera moves the plane by one transform without a redraw; what moves on its own goes on the app's
 // clock (`motion.js`, `pocket.tick`). A drop-in (PP-706's API): everything of the app's comes through `pocket`.
+//
+// Ported from Kurowire ef20b2c (MIT, (c) 2026 Aleksandr Pasevin; third_party/kurowire, PP-738): a line as drawn
+// (`links/line.tsx` `Line`), the work's name on it and what was just said (`links.tsx` `FlowLabels`, `links/pulses.tsx`),
+// which way work flows (`links/wires.ts`), whom a card waits on (`kurowire.ts` `doing`), and its pill's word (`pillOf`).
 import {
-    alongOf,
     allWithin,
     boundsOf,
     CARD,
@@ -197,7 +200,8 @@ const pillWords = (mood) =>
         works: t("Running"),
         waits: t("Waiting"),
         calls: t("Needs you"),
-        glad: t("New answer"),
+        // An answer not seen yet is Done with a dot (Kurowire's `pillOf`: answered).
+        glad: t("Done"),
         asleep: t("Done"),
         hurt: t("Failed"),
     })[mood];
@@ -304,17 +308,19 @@ function faceOf(entry, { mood, line, parent }) {
 }
 
 /**
- * One line (PP-738): carrying work, a wide faint glow under its lit stroke. Made again only as what it shows changes
- * (`lineNode`): a session's change draws its card and its own lines, a pan none.
+ * One line, as Kurowire's `Line` (`links/line.tsx`, ef20b2c): its light under it (a wider, fainter line, cheaper than a
+ * blur), the line, and while work goes over it a dashed line flowing toward who does the work (`back`: from its end to its
+ * start). The flow steps on the app's clock (`motion.js` flows), not a looping CSS animation. Made again only as what it
+ * shows changes (`lineNode`, PP-738): a session's change draws its card and its own lines, a pan none.
  */
-function GridLine({ id, kind, d, live, faded, dim }) {
+function GridLine({ id, kind, d, live, back, faded, dim }) {
     countWork("line");
 
-    return html`${live && html`<path class=${`grid-line-glow ${faded ? "faded" : ""}`} d=${d} />`}<path
+    return html`<path class=${`grid-line-glow ${live ? "live" : ""} ${faded ? "faded" : ""} ${dim ? "dim" : ""}`} d=${d} /><path
             data-line=${id}
             class=${`grid-line ${kind} ${live ? "live" : ""} ${faded ? "faded" : ""} ${dim ? "dim" : ""}`}
             d=${d}
-        />`;
+        />${live && html`<path class=${`grid-line-flow ${faded ? "faded" : ""}`} data-back=${back ? "" : undefined} d=${d} />`}`;
 }
 
 function GridPage({ close, place: wanted, focus }) {
@@ -691,7 +697,8 @@ function GridPage({ close, place: wanted, focus }) {
 
     const stage = useRef(null);
     const world = useRef(null);
-    const glows = useRef(null);
+    /** The layer the pulses of messages run on (PP-738): a line's own, not drawn by Preact, so a draw keeps them. */
+    const pulses = useRef(null);
     /** The lines' layer: how thick they are drawn (`--grid-thick`) is set on it alone, as the camera rests. */
     const linesLayer = useRef(null);
     /** The lines' routes, kept until a card near one moves (PP-736, Kurowire's `Router`). */
@@ -714,7 +721,7 @@ function GridPage({ close, place: wanted, focus }) {
     /** The part of the grid the small map draws: every card, with room around. */
     const mapFrame = useRef(null);
     /** What the last paint set, so a frame that changes nothing of it sets nothing. */
-    const painted = useRef({ unit: 0, unzoom: "", label: "", thick: "" });
+    const painted = useRef({ unit: 0, unzoom: "", label: "", thick: "", resting: "" });
     /** Each card's element as last made, with what it showed (`cardNode`). */
     const cards = useRef(new Map());
     /** Each line's element as last made, with what it showed (`lineNode`, PP-738). */
@@ -1600,6 +1607,16 @@ function GridPage({ close, place: wanted, focus }) {
         if (painted.current.thick !== thick) {
             painted.current.thick = thick;
             linesLayer.current.style.setProperty("--grid-thick", thick);
+            pulses.current?.style.setProperty("--grid-thick", thick);
+        }
+
+        // How far out the view rests (Kurowire's `--kurowire-unzoom` as `camera.resting` sets it, PP-738): a card's ring far
+        // out and a selected card's are as thick on the screen from anywhere. Set as the camera rests, never while it moves.
+        const resting = Math.max(1, 1 / cam.zoom).toFixed(2);
+
+        if (painted.current.resting !== resting && stage.current !== null) {
+            painted.current.resting = resting;
+            stage.current.style.setProperty("--grid-resting", resting);
         }
     };
     const schedule = () => {
@@ -2418,11 +2435,12 @@ function GridPage({ close, place: wanted, focus }) {
 
     // ─── A message passing travels its line (heard with the view's other events, above) ───
     /**
-     * A dot of light travels the line from the sender to the receiver (`tone`: a message going out along a drawn line is
-     * blue, its answer coming back green); with reduced motion the line lights up instead.
+     * A pulse runs along the line from the sender to the receiver, as Kurowire's `Pulses` (`links/pulses.tsx`,
+     * `links.module.css` `.pulse`, ef20b2c): a short dash of the line's length, 1.1 s, once (`tone`: a message on its way in
+     * the accent, its answer coming back green); with reduced motion the line lights up instead.
      */
     function glow(found, now, at, send, tone = "") {
-        if (found === undefined || glows.current === null || document.hidden) {
+        if (found === undefined || pulses.current === null || document.hidden) {
             return;
         }
 
@@ -2434,7 +2452,6 @@ function GridPage({ close, place: wanted, focus }) {
             return;
         }
 
-        const points = alongOf(found.backward ? route.toReversed() : route);
         const path = world.current?.querySelector(`[data-line="${CSS.escape(found.id)}"]`);
 
         path?.classList.add("passing");
@@ -2444,22 +2461,23 @@ function GridPage({ close, place: wanted, focus }) {
             return;
         }
 
-        const dot = document.createElement("div");
+        const pulse = document.createElementNS("http://www.w3.org/2000/svg", "path");
 
-        dot.className = `grid-glow ${tone}`;
-        glows.current.append(dot);
-        // Along each run of the line at an even pace, fading in as it leaves and out as it arrives: once, not a loop.
-        dot.animate(
-            points.map((point, index) => ({
-                transform: `translate(${point.x}px, ${point.y}px)`,
-                opacity: index === 0 || index === points.length - 1 ? 0 : 1,
-                offset: point.offset,
-            })),
-            { duration: GLOW_MS, easing: "linear" },
-        ).finished.then(
-            () => dot.remove(),
-            () => dot.remove(),
-        );
+        pulse.setAttribute("class", `grid-pulse ${tone}`);
+        pulse.setAttribute("d", geometry.current.paths?.get(line.id)?.path ?? pathOf(route));
+        pulse.setAttribute("pathLength", "1");
+        pulses.current.append(pulse);
+        // Kurowire's `pulse` and `pulse-back` keyframes, on its ease: once, not a loop.
+        pulse
+            .animate(found.backward ? [{ strokeDashoffset: -1.02 }, { strokeDashoffset: 0.16 }] : [{ strokeDashoffset: 0.14 }, { strokeDashoffset: -1.02 }], {
+                duration: GLOW_MS,
+                easing: "cubic-bezier(0.2, 0.8, 0.2, 1)",
+                fill: "both",
+            })
+            .finished.then(
+                () => pulse.remove(),
+                () => pulse.remove(),
+            );
     }
 
     // ─── What shows ───
@@ -2615,6 +2633,9 @@ function GridPage({ close, place: wanted, focus }) {
         const worker = workerOf(line);
         const runs = KIN.has(line.kind) && AT_WORK.has(moods.get(worker));
         const live = line.kind === "route" ? label?.tone === "out" : runs;
+        // It flows from who gave the work to who does it (Kurowire's `wireOf` `back`): a route is drawn from its first end.
+        const doer = line.kind === "route" ? (label?.to === line.a ? line.from : line.to) : worker;
+        const back = doer === line.from;
         const faded = model.faded.has(line.from) || model.faded.has(line.to);
         // A line to a finished card steps back with it, unless work goes along it (PP-719).
         const dim = !live && (stepsBack.has(line.from) || stepsBack.has(line.to));
@@ -2626,7 +2647,8 @@ function GridPage({ close, place: wanted, focus }) {
 
             ran.current.set(line.id, text);
             answered.current.delete(line.id);
-            chip = { tone: moods.get(worker), text };
+            // "The card of who has the task says it already, unless it shows the conversation" (Kurowire's `FlowLabels`).
+            chip = worker.startsWith("s") && isCollapsed(worker) ? undefined : { tone: moods.get(worker), text };
         } else {
             if (ran.current.has(line.id)) {
                 answered.current.set(line.id, { text: ran.current.get(line.id), tone: moods.get(worker) === "hurt" ? "ended" : "answered", until: nowMs + ANSWERED_MS });
@@ -2650,6 +2672,7 @@ function GridPage({ close, place: wanted, focus }) {
                       d: route.path,
                       ring: ringOf(route.points, leadOf(line, model.hub)),
                       live,
+                      back,
                       faded,
                       dim,
                       label,
@@ -2665,8 +2688,9 @@ function GridPage({ close, place: wanted, focus }) {
         }
     }
 
-    // Whom a waiting card waits on (PP-738, Kurowire's "Waiting on Iris", "Waiting on 4 agents"): those at work at the far
-    // end of its lines, a cell's each of its subagents at work.
+    // Whom a waiting card waits on, as Kurowire's `doing` (`kurowire.ts`): those at work at the far end of its lines, a
+    // cell as one ("Subagents", Kurowire's "Team"); two by name ("Waiting on Cy and Dee"), more by how many ("Waiting on
+    // 3 agents").
     const waitsOnOf = new Map();
 
     for (const line of lines) {
@@ -2674,21 +2698,18 @@ function GridPage({ close, place: wanted, focus }) {
         const waiter = worker === line.from ? line.to : line.from;
 
         if (KIN.has(line.kind) && moods.get(waiter) === "waits" && AT_WORK.has(moods.get(worker))) {
-            const many = worker.startsWith("c") ? (model.cells.find((cell) => cell.id === worker)?.members.filter((entry) => AT_WORK.has(moodOf(entry))).length ?? 1) : 1;
-            const was = waitsOnOf.get(waiter) ?? { name: nameOf(worker), count: 0 };
-
-            waitsOnOf.set(waiter, { name: was.name, count: was.count + Math.max(1, many) });
+            waitsOnOf.set(waiter, [...(waitsOnOf.get(waiter) ?? []), nameOf(worker)]);
         }
     }
 
     const waitsOn = (id) => {
-        const on = waitsOnOf.get(id);
+        const names = waitsOnOf.get(id);
 
-        return on === undefined
+        return names === undefined
             ? undefined
-            : on.count === 1
-              ? t("Waiting on {title}", { title: on.name })
-              : tn(on.count, "Waiting on {n} agent", "Waiting on {n} agents");
+            : names.length > 2
+              ? tn(names.length, "Waiting on {n} agent", "Waiting on {n} agents")
+              : t("Waiting on {title}", { title: names.join(t(" and ")) });
     };
 
     // An answer's words leave their line when their time is up: one draw then (its cards are not drawn again).
@@ -2766,7 +2787,7 @@ function GridPage({ close, place: wanted, focus }) {
             <div class="grid-world" ref=${world}>
                 ${model.sectors.map((frame) => html`<${SectorFrame} key=${frame.id} frame=${frame} onMenu=${onSectorMenu} />`)}
                 <svg class="grid-lines" ref=${linesLayer} aria-hidden="true">
-                    ${lines.map((line) => lineNode({ id: line.id, kind: line.kind, d: line.d, live: line.live, faded: line.faded, dim: line.dim }))}
+                    ${lines.map((line) => lineNode({ id: line.id, kind: line.kind, d: line.d, live: line.live, back: line.back, faded: line.faded, dim: line.dim }))}
                     ${lines.map(
                         (line) =>
                             line.ring !== undefined &&
@@ -2949,11 +2970,11 @@ function GridPage({ close, place: wanted, focus }) {
                                 data-chip=${line.id}
                                 data-tone=${line.chip.tone}
                                 title=${line.chip.text}
-                                style=${`transform:translate(${line.mid.x}px,${line.mid.y}px) translate(-50%,-50%) scale(var(--grid-label, 1))`}
+                                style=${`transform:translate(${line.mid.x}px,${line.mid.y}px) translate(-50%,-50%)`}
                                 ><span class="grid-line-words">${line.chip.text}</span></span
                             >`,
                     )}
-                <div class="grid-glows" ref=${glows}></div>
+                <svg class="grid-lines grid-pulses" ref=${pulses} aria-hidden="true"></svg>
             </div>
             ${
                 view !== null &&

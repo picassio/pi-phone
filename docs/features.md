@@ -568,14 +568,16 @@ what Pi changes with `setting_change`, after you approve a card.
 - **Far out**, a card says its short ref large (the ticket in its title, PP-712 or RV-1, else its number, #993) with
   the first words of the rest of its title under it, two lines at most; its face and ref still read at 15 %, in an
   outline of its state's colour.
-- **Colours of a state** (PP-738, as Kurowire 0.18): a card's border and corners are lit by its state (at work cyan,
-  waiting on another blue, asking amber, failed red, a new answer green, at rest muted), with a pill at the end of its
-  head's second row (Ready, Running, Waiting, Done) beside its board part (Lead in magenta) and its model, or whom it
-  waits on ("Waiting on PP-737", "Waiting on 4 agents"). The main card (its part **Main**) and a board's lead have a
-  magenta-tinted body and magenta corners. A line carrying work (a
-  subagent, fork, task or started session at work, a message on its way) is cyan, heavier and glowing, with the
-  task's title on it; once answered it calms down and says "Answered: …" in green for a few seconds. "N running" and
-  the small map use the same colours, and a light theme has its own.
+- **Colours of a state** (PP-738, ported from Kurowire 0.18's code and its Neon theme): a card's edge, light and the
+  sights on two corners say how it does (at work and waiting cyan, needing you amber, failed red, a new answer green,
+  at rest quiet); its head has Kuro, its name, a role tag (Main, Lead, Task, Subagent, Agent) and its model or whom it
+  waits on ("Waiting on Cy and Dee", "Waiting on 3 agents"), and a pill beside them (Ready, Running with a turning
+  ring, Waiting, Needs you, Failed, Done with a dot while the answer is new) whose word steps aside before the name is
+  cut. The main card and a board's lead are on magenta paper with magenta sights. A line carrying work (a subagent,
+  fork, task or started session at work, a message on its way) lights up, glows and flows toward who does the work,
+  with the work's name on it; a message runs along it as a pulse; once answered it calms down and says "Answered: …" on
+  green for 2.6 s. Far out a card keeps a ring in its colour and its pill's sign by its face. "N running" and the small
+  map use the same colours, and a light theme has its own.
 - **Many at once**: More › **Hide finished sessions** hides every finished card but the main one, saying how many,
   with Undo (Pi: `grid_hide` with `finished`). More › **Pick several…** (or a card's ⋯ › Pick several, or Shift
   and a mouse) picks cards with a tap, or a drag from the empty grid boxes them; the bar says how many and offers

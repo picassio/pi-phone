@@ -8,6 +8,10 @@
 // default (0.8.0: "an uplink with work on it only moves, slowly, and nothing glows or breathes"): only what has work moves.
 // Kuro reads along a line while it works, blinks now and then while it waits for another agent, and hops while it calls
 // for you; a ready or sleeping face stands still, so a grid at rest keeps the clock quiet.
+//
+// Ported from Kurowire ef20b2c (PP-738): a line's flow and its light's breath (`links/links.module.css` `.flow`, `.glow`,
+// at its Neon theme's pace, `themes/neon.ts`), and a running pill's ring (`glance/glance.module.css` `.spinner`): their
+// keyframes as values at a time, on this clock.
 
 const round = (value) => String(Math.round(value * 1000) / 1000);
 const phase = (seconds, period) => (((seconds % period) + period) % period) / period;
@@ -40,14 +44,31 @@ export function blinks(seconds, index = 0) {
 /** It hops until somebody comes: up 14% at 12% of 2.4 s, up 8% at 36%, still from 48% on. */
 export const hops = (seconds) => ({ "--grid-hop": round(between([[0, 0], [0.12, -14], [0.24, 0], [0.36, -8], [0.48, 0], [1, 0]], phase(seconds, 2.4))) });
 
-/** A line with work on it: its dashes flow from the one at work toward the other, slowly (16 px a second). */
-export const LINE_SPEED = 16;
-export const flows = (seconds) => ({ "--grid-flow": round((seconds * LINE_SPEED) % 14) });
+/**
+ * A line with work on it (PP-738, Kurowire's `.flow`, `links/links.module.css`, at its Neon theme's pace `900ms steps(18)`,
+ * `themes/neon.ts`): its dashes (10 and 14, scaled with the line) go one period of 24 in 0.9 s, in 18 steps.
+ */
+export const FLOW_SECONDS = 0.9;
+export const FLOW_STEPS = 18;
+export const flows = (seconds) => ({ "--grid-flow": round((Math.floor(phase(seconds, FLOW_SECONDS) * FLOW_STEPS) / FLOW_STEPS) * 24) });
+
+/** Its light breathes (Kurowire's `glow` keyframes, `1.8s steps(9)`: 0.25 up to 1 and back, each way in 9 steps). */
+export const breathes = (seconds) => {
+    const at = phase(seconds, 1.8) * 2;
+    const step = (x) => Math.floor(x * 9) / 9;
+
+    return { "--grid-breath": round(at < 1 ? 0.25 + 0.75 * step(at) : 1 - 0.75 * step(at - 1)) };
+};
+
+/** The ring of a pill that runs turns once in 0.9 s (Kurowire's `.spinner`, `glance/glance.module.css`). */
+export const turns = (seconds) => ({ "--grid-turn": round(phase(seconds, 0.9)) });
 
 /** The kinds the Grid gives the ticker. */
 export const MOVERS = [
     { name: "grid-reads", selector: ".grid-kuro.mood-works > .grid-kuro-eyes", variables: ["--grid-eyes-x"], set: reads },
     { name: "grid-blinks", selector: ".grid-kuro.mood-waits > .grid-kuro-eyes", variables: ["--grid-eyes-y"], set: blinks },
     { name: "grid-hops", selector: ".grid-kuro.mood-calls", variables: ["--grid-hop"], set: hops },
-    { name: "grid-flows", selector: ".grid-line.live", variables: ["--grid-flow"], set: flows },
+    { name: "grid-flows", selector: ".grid-line-flow", variables: ["--grid-flow"], set: flows },
+    { name: "grid-breathes", selector: ".grid-line-glow.live", variables: ["--grid-breath"], set: breathes },
+    { name: "grid-turns", selector: ".grid-pill[data-look='running'] > .grid-spinner", variables: ["--grid-turn"], set: turns },
 ];
