@@ -412,6 +412,12 @@ what Pi changes with `setting_change`, after you approve a card.
   command or its output) count when they answer. On Windows, which has no SIGTERM, Stop asks with `taskkill` (a window
   closes; a console program such as a dev server does not) and ends what is still there a few seconds later; finding
   them needs Windows PowerShell 64-bit, as Windows has it.
+- **Background jobs.** pi-phone's own background work (machine-tool installs and removals, Stop of what was left
+  running, site learning runs, video making, CI watches) shows in Running now under Background jobs while it runs: what
+  it does, its kind, how long it has run, its status and its last lines, live as they come (a tap shows all it kept, up
+  to 200 lines). One a restart cut off stays there for a day, marked "Cut off by a restart" with when and its last
+  lines, unless the work carries on in a new job (a CI watch). Pi has `jobs` (found with `tool_search`): the newest
+  jobs, or one with its last lines.
 - **Other sessions.** Pi can list, read, start, message, wait for, and stop the app's other sessions, as the person it
   works for. When a session's run failed, what Pi reads there says why (the provider's error, such as a spent weekly
   limit). It can also get a stuck session going again, each time after you say yes on a card: fork it before the

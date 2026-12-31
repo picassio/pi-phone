@@ -1079,6 +1079,17 @@ export function onComputerFrame(listener) {
 }
 
 const talkListeners = new Set();
+const jobListeners = new Set();
+
+/**
+ * Hear background jobs as they change (PP-733, the owner's tabs: `jobView` of each paced commit): Running now draws the
+ * job's row alone. They skip the store, which would redraw the app four times a second while an install writes.
+ */
+export function onJob(listener) {
+    jobListeners.add(listener);
+
+    return () => jobListeners.delete(listener);
+}
 
 /**
  * Hear sessions' conversations as cards show them (`talks.js`, PP-712): they skip the store, which would redraw the app
@@ -1265,9 +1276,12 @@ const handlers = {
             const had = store.state.runningBoard;
             const sessions = keptEach(had?.sessions, next.parts.sessions);
             const schedules = keptEach(had?.schedules, next.parts.schedules);
+            // Background jobs (PP-733): each row kept while the same, so a job's change draws its row alone.
+            const jobs = keptEach(had?.jobs, next.parts.jobs ?? []);
 
             store.set({
-                runningBoard: had != null && sessions === had.sessions && schedules === had.schedules ? had : { sessions, schedules },
+                runningBoard:
+                    had != null && sessions === had.sessions && schedules === had.schedules && jobs === had.jobs ? had : { sessions, schedules, jobs },
             });
         }
     },
@@ -1306,6 +1320,12 @@ const handlers = {
     // A session's conversation as a card shows it (`talks.js`).
     talk: (data) => {
         for (const listener of talkListeners) {
+            listener(data);
+        }
+    },
+    // A background job's paced commit (`jobs.ts`, PP-733): Running now's row of it.
+    job: (data) => {
+        for (const listener of jobListeners) {
             listener(data);
         }
     },

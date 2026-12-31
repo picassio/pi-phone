@@ -1864,8 +1864,17 @@ so Pi changes them through the settings tools; "the last session" is the one the
   by the next `site_learn` read of that site, with its moves), video making (`video.make`: the provider's job and
   states; one cut off is told once after the session's next `video_generate`), CI watches (`ci.watch`, key run and task:
   a line per status, the report). Counted (`work.ts`): `job.start`, `job.mark`, `job.commit`, `job.end`, `send:job`;
-  tests assert counts, not times. No page shows `job` yet. Tests: `test/jobs.test.ts`,
-  `test/machine-tools-jobs.test.ts`, and the moved jobs' own (`background`, `sites`, `videos`, `ci-watch`).
+  tests assert counts, not times. Tests: `test/jobs.test.ts`, `test/machine-tools-jobs.test.ts`, and the moved jobs'
+  own (`background`, `sites`, `videos`, `ci-watch`).
+  Shown (PP-733): `job` carries `jobView` (kind, label, phase, times, status, the output's tail and the lines it dropped,
+  conversation, error; never the arguments or result), and goes only to the owner's tabs that follow Running now (PP-728).
+  Running now's feed has a `jobs` part: `shownJobs`, the running ones and those cut off within a day, unless a later job
+  of the same kind and key carries it on; the owner sees every one, anyone else those of sessions they may see. The
+  sheet (`web/sheets/running.js`) takes `job` events outside the store (`onJob`) into a map by id and shows, of each job,
+  the newer of the feed's row and the event's (by `at`), so between the feed's beats a job's change draws its row alone (memoized, `running.job`; `running.job-event` counts the events):
+  its kind, how long it has run or when it was cut off ("Cut off by a restart"), its status, its last 4 lines (all of
+  them when tapped). Pi's `jobs` (deferred) lists them, or one with its last lines. Tests: `test/jobs.test.ts`,
+  `test/running-board.test.ts`, `test/work-ui.test.ts` (in a Chromium: one job's output draws its row alone).
 - **Diagrams** (`web/rich.js`, pele 1.6.0 pinned): a ```mermaid block in any Markdown (replies, wiki pages, later
   interview questions) is a rich block of kind `mermaid` (`richKind` in `ui.js`), shown as **Diagram** with its code a
   tab away. pele is one 0.7 MB module, served as `/vendor/pele.mjs` and imported the first time a diagram shows.

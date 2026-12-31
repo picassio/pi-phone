@@ -316,8 +316,8 @@ import { listHash } from "./list-hash.ts";
 import { FEED_PREFIX, FEED_PROTOCOL, type FeedName, type FeedSnapshot, feedRef, forgetFeed, isFeed, sendFeed, snapshotOf } from "./feeds.ts";
 import { Shell } from "./shell.ts";
 import { BackgroundProcesses } from "./background.ts";
-import { Jobs } from "./jobs.ts";
-import { processesHost, runningBoard } from "./running.ts";
+import { type JobView, Jobs, jobView } from "./jobs.ts";
+import { jobsHost, processesHost, runningBoard } from "./running.ts";
 import {
     loadSessionSkills,
     machineToolSkills,
@@ -1172,17 +1172,21 @@ export class PocketApp {
             void this.#refreshClients().catch((error: unknown) => this.log(`machines not sent to the tabs: ${describe(error)}`));
         });
         this.places = new Places(this.machines, () => this.#toolPath());
-        // Background work's records (PP-731): each paced commit goes to the owner's tabs once, made JSON once.
+        // Background work's records (PP-731): each paced commit goes once, made JSON once, as Running now shows it (PP-733:
+        // `jobView`, no arguments nor result), to the owner's tabs that have Running now open (PP-728: they follow it); the
+        // feed's beat brings the others what they show of it.
         this.jobs = new Jobs({
             dataDir: options.dataDir,
             changed: (record) => {
+                let view: JobView | undefined;
                 let json: string | undefined;
 
                 for (const client of this.#clients) {
-                    if (client.user.role === "owner") {
-                        json ??= encodeEvent("job", record);
+                    if (client.user.role === "owner" && this.#follows(client, "running")) {
+                        view ??= jobView(record);
+                        json ??= encodeEvent("job", view);
                         countWork("send:job");
-                        client.send("job", record, json);
+                        client.send("job", view, json);
                     }
                 }
             },
@@ -2065,6 +2069,8 @@ export class PocketApp {
             approvals: this.approvals,
             // What sessions' commands left running (PP-704), for background_processes.
             processes: processesHost(this),
+            // Background jobs (PP-733), for jobs.
+            runningJobs: jobsHost(this),
             // Git worktrees at a place (PP-723: the Grid's sectors), the owner's alone.
             worktrees: {
                 make: async (source, place, request) => {
@@ -7608,7 +7614,7 @@ export class PocketApp {
             const tabs = following();
 
             if (tabs.length > 0) {
-                sendFeed("running", tabs, this.#snapshot(this.#runningSnaps, person, { sessions: board.sessions, schedules: board.schedules }));
+                sendFeed("running", tabs, this.#snapshot(this.#runningSnaps, person, { sessions: board.sessions, schedules: board.schedules, jobs: board.jobs }));
             }
         } catch (error) {
             this.#log(`Running now for ${user.name} failed: ${describe(error)}`);
