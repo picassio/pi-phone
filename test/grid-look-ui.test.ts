@@ -169,6 +169,21 @@ async function pictures(name: string): Promise<void> {
         if (viewport.width >= 1280) {
             await zoomIn(viewport.width >= 1920 ? 78 : 60);
             writeFileSync(join(shots, `grid-look-${name}-${viewport.width}-near.jpg`), Buffer.from((await page.screenshot()).data, "base64"));
+
+            // The main card itself, as the owner's picture of Kurowire's operator card: found, and flown to.
+            if (viewport.width >= 1920) {
+                await page.evaluate(`document.querySelector('[data-part="grid-find-open"]').click(); return "true";`);
+                await page.evaluate(`
+                    const input = document.querySelector('[data-part="grid-find"] input');
+                    input.value = "Nova";
+                    input.dispatchEvent(new Event("input", { bubbles: true }));
+                    return "true";
+                `);
+                await see(`return JSON.stringify(document.querySelector('[data-part="grid-find"] .grid-find-title')?.textContent === "Nova")`, "Nova found");
+                await page.evaluate(`document.querySelector('[data-part="grid-find"] .grid-find-row').click(); return "true";`);
+                await pause(1200);
+                writeFileSync(join(shots, `grid-look-${name}-${viewport.width}-main.jpg`), Buffer.from((await page.screenshot()).data, "base64"));
+            }
         }
     }
 
