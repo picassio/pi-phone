@@ -1,22 +1,34 @@
 // What this tab shows, told to the server (PP-732, presence from references): the page over the conversation, as
-// `page:<module>:<id>`. The server knows the session (the connection's own) and the subagents board (`peeks.js`
-// `setBoard`) already. It holds the page until this tab says another or its link drops; drop-ins that follow their pages
-// (`web.follow`, the Grid) run their work for the person meanwhile. Each connection starts holding nothing (a session
-// switch reconnects, as does a restart or a network change): the list goes again on each, and once it is held on a
-// connection after another, `pocket.onConnect` tells the pages to read again what they missed while the link was down.
-import { api, store } from "./store.js";
+// `page:<module>:<id>`, and a module's sheet open over it, as `sheet:<module>:<id>` (PP-728: what a module's events for
+// the tabs that show it reach, `web.send(…, { shown: true })`). The server knows the session (the connection's own) and
+// the subagents board (`peeks.js` `setBoard`) already. It holds the page until this tab says another or its link drops;
+// drop-ins that follow their pages (`web.follow`, the Grid) run their work for the person meanwhile. With them go the
+// feeds the tab follows (PP-728, `follows.js`): the session list while in sight, Running now while its sheet is open.
+// Each connection starts holding nothing but the feeds it named (`f`; a session switch reconnects, as does a restart or a
+// network change): the list goes again on each that differs, and once it is held on a connection after another,
+// `pocket.onConnect` tells the pages to read again what they missed while the link was down.
+import { followedFeeds } from "./follows.js";
+import { api, connectionFeeds, store } from "./store.js";
 
 /** As the server takes them (`REFERENCE` in `src/server/references.ts`). */
-const REFERENCE = /^page:[A-Za-z0-9_./:-]{1,155}$/;
+const REFERENCE = /^(?:page|sheet):[A-Za-z0-9_./:-]{1,155}$/;
 /** Waits before trying again after a failure, longer each time. */
 const RETRY_MS = [1000, 3000, 10000, 30000];
 
-/** The page references the tab holds now, from what it shows. */
+/** The page references the tab holds now, from what it shows: its page, and a module's sheet open over it. */
 export function pageReferences(state) {
     const page = state.board ? null : state.page;
-    const ref = page === null || page === undefined ? undefined : `page:${page.module}:${page.id}`;
+    const refs = [];
 
-    return ref !== undefined && REFERENCE.test(ref) ? [ref] : [];
+    if (page !== null && page !== undefined) {
+        refs.push(`page:${page.module}:${page.id}`);
+    }
+
+    if (state.sheet?.type === "ext") {
+        refs.push(`sheet:${state.sheet.module}:${state.sheet.sheetId}`);
+    }
+
+    return refs.filter((ref) => REFERENCE.test(ref));
 }
 
 /** The connection and list last sent, the connection last held on, and what waits to go. */
@@ -34,6 +46,8 @@ export function onConnect(listener) {
     return () => connectListeners.delete(listener);
 }
 
+const keyOf = (streamId, refs, feeds) => `${streamId}:${refs.join(",")}|${feeds.join(",")}`;
+
 function send() {
     clearTimeout(retry);
 
@@ -44,24 +58,25 @@ function send() {
     }
 
     const refs = pageReferences(store.state);
-    const key = `${streamId}:${refs.join(",")}`;
+    const feeds = followedFeeds(store.state);
+    const key = keyOf(streamId, refs, feeds);
 
     if (key === sentKey) {
         return;
     }
 
-    // A new connection holds nothing: none to hold needs nothing sent, but it is a connection all the same.
+    // A new connection holds nothing but the feeds it named: the same needs nothing sent, but it is a connection all the same.
     const fresh = !sentKey?.startsWith(`${streamId}:`);
 
     sentKey = key;
 
-    if (refs.length === 0 && fresh) {
+    if (fresh && key === keyOf(streamId, [], connectionFeeds())) {
         heldOn = streamId;
 
         return;
     }
 
-    api("references", { connection: streamId, seq: ++seq, refs }).then(
+    api("references", { connection: streamId, seq: ++seq, refs, feeds }).then(
         () => {
             failures = 0;
 
@@ -87,11 +102,16 @@ function send() {
 
 let last;
 
-store.subscribe((state) => {
-    const key = `${state.streamId}:${pageReferences(state).join(",")}`;
+const changed = () => {
+    const state = store.state;
+    const key = keyOf(state.streamId, pageReferences(state), followedFeeds(state));
 
     if (key !== last) {
         last = key;
         send();
     }
-});
+};
+
+store.subscribe(changed);
+// A tab out of sight follows no feed, and one back in sight follows them again (`follows.js`).
+document.addEventListener("visibilitychange", changed);

@@ -139,7 +139,7 @@ test("a search key marks matches with the browser's highlight, and leaves the ro
 });
 
 test("a session opened and left brings no session list again when it did not change", real, async () => {
-    const lists = await inPage<number[]>(`
+    const lists = await inPage<(number | string)[]>(`
         const sizes = [];
         const add = EventSource.prototype.addEventListener;
 
@@ -147,7 +147,7 @@ test("a session opened and left brings no session list again when it did not cha
             return add.call(
                 this,
                 name,
-                name === "sessions" ? (event) => (sizes.push(event.data.length), listener(event)) : listener,
+                name === "sessions" ? (event) => (sizes.push(JSON.parse(event.data).held === true ? "held" : event.data.length), listener(event)) : listener,
                 options,
             );
         };
@@ -164,5 +164,6 @@ test("a session opened and left brings no session list again when it did not cha
         return JSON.stringify(store.state.sessions === shown ? sizes : [-1]);
     `);
 
-    assert.deepEqual(lists, [4, 4], `the session list events: ${lists.join(", ")} characters`);
+    // Each new connection names the snapshot it holds (`sl`, PP-728): it gets only the number, not the list.
+    assert.deepEqual(lists, ["held", "held"], `the session list events: ${lists.join(", ")}`);
 });

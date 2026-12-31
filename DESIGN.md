@@ -1737,7 +1737,31 @@ so Pi changes them through the settings tools; "the last session" is the one the
   work from their first reference under the prefix to their last: drop-ins get it as `web.follow` (their own
   `page:<module>:` pages, for people their browser part lets in, started as the version installs), which took the
   place of the Grid's lease (`grid/watches.js`, PP-711); `pocket.onConnect` tells a page to read again once its link
-  came back. Feeds follow the same references next (PP-728).
+  came back. Feeds follow the same references (PP-728, next).
+- **Feeds only while followed, as folded deltas** (PP-728, epic PP-716, after Chord's design §11, "Followed members and
+  demand" and its watches that fold while the receiver is busy; the Grid proved both, PP-715; `src/server/feeds.ts`,
+  `web/feed.js`, `web/follows.js`). A tab follows a feed by holding `feed:<name>`: named as it connects (`f`) and with
+  each list of what it shows after (`POST /api/references`, `feeds`). The session list is followed while the tab is in
+  sight (everything in the app reads it), Running now while its sheet is open and in sight. A feed goes only to the
+  tabs that hold it, and its work runs only while one does: a beat of the session list with no follower, no board open
+  and no drop-in listening reads nothing (`list.idle`); Running now, which tabs polled every 2 s, is worked out every
+  2 s per person while one of their tabs follows it (`References.follow`) and sent only as it changes. What goes is
+  what changed since what each tab has (one module for both sides, `web/feed.js`): a feed is named parts of rows with
+  an `id`; the server makes a snapshot once a beat for those who see the same (each row made JSON once, the parts that
+  did not change kept) and for each snapshot tabs hold the update once (`sendFeed`: the rows that changed or came, the
+  order when a row came, went or moved; the whole when that is no larger), so a burst within a beat is one update and a
+  tab back in sight gets all it missed folded into one. Snapshots are numbered from the clock (`rev`), so a server
+  started again never reuses one; a delta from a number the tab does not have is a gap (`FeedGap`): it connects again
+  and reads the whole once. A new connection reads the whole once, or only the number when it names the one it holds
+  (`sl`, which was the list's hash, PP-491). The subagents board takes the same deltas (whole as it opens). Tabs below
+  protocol 6 follow the list always and get it whole. Notices: the same one again to a tab within 1.5 s is folded into
+  it (`notice.folded`); those about a session reach only its tabs, as before. Modules' events: `web.send(…, { shown:
+  true })` goes only to the tabs that show one of the module's pages or sheets (`sheet:<module>:<id>`, which the tab
+  holds beside its page; not a page, so `web.follow` does not start for it); the Projects board gathers its changes for
+  250 ms into one `changed` (`projectIds`) for those tabs. The session view was already followed (each session opened
+  is its own connection, and its updates carry only what changed). Counted (`whole:`, `delta:`, `held:`, `bytes:`,
+  `send:<event>`, `running.beat`, `board.changes`; `test/feeds.test.ts`): a tab that does not follow gets nothing; ten
+  renames go as at most two deltas; a tab back in sight gets one; a reconnect reads the whole once.
 - **Drop-ins that come with pi-phone, and the API the Grid needs** (PP-706, epic PP-700; the owner's form WiFFGQYb: the
   Grid is a drop-in shipped in the APK, off by default, and the app adds only general drop-in API for it). All of it is
   addition: `POCKET_API` stays 2.
@@ -5289,7 +5313,9 @@ so Pi changes them through the settings tools; "the last session" is the one the
   their own (`Elapsed`, the timeline), so neither an answer every 2 s nor the second draws the sheet. Counts gate the
   build, on CI too; times are only reported (PP-721). Seen, left for PP-728: each beat works out every row of the list,
   the list draws once a second while a session works (only the working rows with it), and each board of Running now
-  reads every session's schedules.
+  reads every session's schedules. PP-728 sends the list as what changed and only to tabs in sight, and Running now only
+  as it changes; a beat still works out every row (each made JSON once, to compare), and a board still reads every
+  session's schedules, once a beat per person now rather than once a poll per tab.
 - **Self-hosting**: the agent works on a clone of this repo in `home/projects`, pushes, CI publishes a release, and
   the app updates from it (section 5).
 - **Projects** (extension `extensions/projects.ts`, off by default; the store is `projects.ts`): project boards whose

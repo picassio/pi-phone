@@ -84,8 +84,10 @@ without a tool description saying it. A section about one of its tools looks for
 - `web.client(entry, { access? })`: the browser part, a `.js` beside the module or a folder with `index.js`.
 - `access`: `"owner"` (the default), `"steer"` (people who can drive a session) or `"view"`. Keep the default unless
   others must use it.
-- `web.send(event, data, { to? })`: an event to the browser part (`pocket.on(event, …)` there), to everyone it loads
-  for or one person (`to`: their id). It never throws.
+- `web.send(event, data, { to?, shown? })`: an event to the browser part (`pocket.on(event, …)` there), to everyone it
+  loads for or one person (`to`: their id). `shown: true`: only the tabs that show one of its pages or sheets now, for
+  what only they listen to (a board that reads itself again; a page that opens later reads as it opens). Gather a
+  burst of changes into one event (a short timer). It never throws.
 - `web.command(name, { description, args?, scope, handler })`: a `/name` command in the message box (`name` has a
   `-`, like `zone-now`); `scope: "conversation"` for whoever drives the session, `"global"` for the owner. The handler
   gets `(args, { user, conversationId, cwd, signal })` and returns `{ type: "toast", level, message }` or

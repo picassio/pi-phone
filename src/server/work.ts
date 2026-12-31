@@ -35,6 +35,14 @@ export type WorkName =
     | "list.read"
     | "list.rows"
     | "list.same"
+    /** A beat of the session list with no tab that follows it and no drop-in that listens (PP-728): nothing read. */
+    | "list.idle"
+    /** Running now as a feed (PP-728): a beat of a person's board while a tab of theirs follows it (every 2 s). */
+    | "running.beat"
+    /** Notices (PP-728): one the same as the one a tab just got, folded into it. */
+    | "notice.folded"
+    /** A project board's changes (PP-728): told once a beat, to the tabs that show it. */
+    | "board.changes"
     /** A peek tile's summary worked out (PP-727): once a beat for all the tabs that show it. */
     | "peek.compute"
     /**
@@ -68,7 +76,12 @@ export type WorkName =
     | "index.targets"
     | "index.search"
     | `encode:${string}`
-    | `send:${string}`;
+    | `send:${string}`
+    /** A feed's update to a tab (PP-728, `feeds.ts`): the whole, what changed, or nothing but the number it holds; its bytes. */
+    | `whole:${string}`
+    | `delta:${string}`
+    | `held:${string}`
+    | `bytes:${string}`;
 
 /** Count `n` of a piece of work. */
 export function countWork(name: WorkName, n = 1): void {
