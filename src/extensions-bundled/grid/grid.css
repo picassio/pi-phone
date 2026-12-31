@@ -168,8 +168,6 @@
 
 .grid-card {
     --grid-mood: var(--hair-2);
-    /* Its corners' brackets (Kurowire's sights): its state's colour at full strength, muted at rest. */
-    --grid-mark: var(--hair-2);
     position: absolute;
     left: 0;
     top: 0;
@@ -194,7 +192,12 @@
     box-shadow: 0 0 0 2px var(--focus-ring);
 }
 
-/* Lit by its state (PP-738): its border and the brackets on two of its corners. */
+/*
+ * Lit by its state (PP-738): its border, and on a lit card (`.lit`: at work, waiting, asking, failed, a new answer, or
+ * who leads; set by the page) the brackets on two of its corners in its state's colour at full strength (`--grid-mark`,
+ * Kurowire's sights). Simple selectors, and nothing more on a card at rest: a pinch far out works out every card's style
+ * at each step, and a grid of hundreds pans on a slow machine.
+ */
 .grid-card[data-mood="works"] {
     --grid-mark: var(--grid-run);
     --grid-mood: color-mix(in srgb, var(--grid-run) 72%, transparent);
@@ -220,8 +223,8 @@
     --grid-mood: color-mix(in srgb, var(--grid-done) 56%, transparent);
 }
 
-.grid-card::before,
-.grid-card::after {
+.grid-card.lit::before,
+.grid-card.lit::after {
     content: "";
     position: absolute;
     width: 20px;
@@ -231,14 +234,14 @@
     pointer-events: none;
 }
 
-.grid-card::before {
+.grid-card.lit::before {
     top: -1px;
     left: -1px;
     border-width: 2px 0 0 2px;
     border-top-left-radius: var(--r-card);
 }
 
-.grid-card::after {
+.grid-card.lit::after {
     right: -1px;
     bottom: -1px;
     border-width: 0 2px 2px 0;
@@ -623,16 +626,14 @@
 }
 
 /*
- * Far out its state still reads (PP-738): a border about 2 px on screen at every far zoom (an outline, which lays out
- * nothing), in its state's colour, and a lit card's body tinted with it, as Kurowire's far cards are tiles of colour.
+ * Far out a lit card's state still reads (PP-738): a border 8 grid units wide (an outline, which lays out nothing; 1.2 px
+ * on screen at 15 %) in its state's colour, and its body tinted with it, as Kurowire's far cards are tiles of colour. One
+ * width at every far zoom, not the zoom's (`--grid-unzoom`): a pinch would paint every card again at each step of it. A
+ * card at rest keeps its plain border.
  */
-.grid-stage[data-far] .grid-card {
-    outline: calc(min(var(--grid-unzoom), 8) * 2px) solid var(--grid-mood);
-    outline-offset: calc(min(var(--grid-unzoom), 8) * -2px);
-}
-
-.grid-stage[data-far] .grid-card:is([data-mood="works"], [data-mood="waits"], [data-mood="calls"], [data-mood="hurt"], [data-mood="glad"]) {
-    outline-color: var(--grid-mark);
+.grid-stage[data-far] .grid-card.lit {
+    outline: 8px solid var(--grid-mark);
+    outline-offset: -8px;
     background: color-mix(in srgb, var(--grid-mark) 16%, var(--card-2));
 }
 
@@ -2701,13 +2702,11 @@
     --text: var(--muted);
     --body: var(--muted);
     --grid-mood: var(--hair);
-    --grid-mark: var(--hair-2);
     background: var(--card);
 }
 
 .grid-card.finished.role-lead {
     --grid-mood: var(--hair);
-    --grid-mark: var(--hair-2);
     background: var(--card);
 }
 
@@ -2746,8 +2745,7 @@
     display: block;
     max-width: 100%;
     overflow: hidden;
-    /* Whole on a card's width (376 inside its padding) however long: #2238242 a little smaller than PP-738. */
-    font-size: min(2em, calc(376px / (var(--grid-ref-len, 6) * 0.64)));
+    font-size: 2em;
     font-weight: 700;
     line-height: 1.1;
     white-space: nowrap;
@@ -2783,7 +2781,24 @@
 }
 
 .grid-card.collapsed > .grid-card-far .grid-far-ref {
-    font-size: min(1.5em, calc((376px - 2.5em) / (var(--grid-ref-len, 6) * 0.64)));
+    font-size: 1.5em;
+}
+
+/* A longer ref (#2238242) a little smaller, whole on the card's width (PP-738): 7 or 8 letters, then 9 and more. */
+.grid-card-far[data-len="m"] .grid-far-ref {
+    font-size: 1.7em;
+}
+
+.grid-card-far[data-len="l"] .grid-far-ref {
+    font-size: 1.35em;
+}
+
+.grid-card.collapsed > .grid-card-far[data-len="m"] .grid-far-ref {
+    font-size: 1.25em;
+}
+
+.grid-card.collapsed > .grid-card-far[data-len="l"] .grid-far-ref {
+    font-size: 1em;
 }
 
 .grid-card.collapsed > .grid-card-far .grid-far-words {

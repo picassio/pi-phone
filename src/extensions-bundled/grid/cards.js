@@ -29,6 +29,11 @@ export const SIDES = ["left", "right", "top", "bottom"];
 
 const coarse = matchMedia("(pointer: coarse)");
 
+/** The moods that light a card (PP-738): its corners' brackets, and far out an outline and a tint in its state's colour. */
+const LIT = new Set(["works", "waits", "calls", "hurt", "glad"]);
+/** A far ref's length, as the sheet sizes it: a longer one a little smaller, so it stays whole. */
+const refLength = (ref) => (ref.length > 8 ? "l" : ref.length > 6 ? "m" : undefined);
+
 export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
     const { html, Icon, Markdown, Spinner, useLayoutEffect, useRef, useState } = pocket;
     const Kuro = kuroOf(html);
@@ -351,9 +356,11 @@ export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
             <div class="grid-card-last">${collapsed ? (step ?? job) : last}</div>
             <${Foot} id=${id} schedule=${schedule} asks=${asks} onAnswer=${onAnswer} />`;
 
+        const lit = !finished && (LIT.has(mood) || hub || role === "lead");
+
         // The grid's main card (PP-719) is drawn larger, its box as much larger (the page's sizes): `w`, `h` are its own.
         return html`<div
-            class=${`grid-card agent role-${role} ${collapsed ? "collapsed" : "open"} ${lifted ? "lifted" : ""} ${selected ? "selected" : ""} ${faded ? "faded" : ""} ${hub ? "hub" : ""} ${finished ? "finished" : ""} ${picked ? "picked" : ""}`}
+            class=${`grid-card agent role-${role} ${collapsed ? "collapsed" : "open"} ${lifted ? "lifted" : ""} ${selected ? "selected" : ""} ${faded ? "faded" : ""} ${hub ? "hub" : ""} ${finished ? "finished" : ""} ${picked ? "picked" : ""} ${lit ? "lit" : ""}`}
             data-card=${id}
             data-mood=${mood}
             style=${`transform:translate(${x}px,${y}px)${hub ? ` scale(${HUB_SCALE})` : ""};width:${w}px;height:${h}px`}
@@ -424,7 +431,7 @@ export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
                       </div>
                       <div class="grid-card-glance" aria-hidden="true">${compact}<${LinkedCount} linked=${onLinked === undefined ? 0 : linked} /></div>`
             }
-            <div class="grid-card-far" aria-hidden="true" style=${`--grid-ref-len:${Math.max(4, short.length)}`}>
+            <div class="grid-card-far" aria-hidden="true" data-len=${refLength(short)}>
                 <${Kuro} mood=${mood} />
                 <strong class="grid-far-ref" data-part="grid-far-ref">${short}</strong>
                 ${words !== "" && html`<span class="grid-far-words">${words}</span>`}
@@ -448,7 +455,7 @@ export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
         const count = rows.length + more;
 
         return html`<div
-            class=${`grid-card grid-cell ${lifted ? "lifted" : ""} ${selected ? "selected" : ""} ${faded ? "faded" : ""} ${finished ? "finished" : ""}`}
+            class=${`grid-card grid-cell ${lifted ? "lifted" : ""} ${selected ? "selected" : ""} ${faded ? "faded" : ""} ${finished ? "finished" : ""} ${!finished && LIT.has(mood) ? "lit" : ""}`}
             data-card=${id}
             data-mood=${mood}
             style=${`transform:translate(${x}px,${y}px);width:${w}px;height:${h}px`}
@@ -517,7 +524,7 @@ export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
         const count = rows.length + more;
 
         return html`<div
-            class=${`grid-card grid-cell grid-group ${lifted ? "lifted" : ""} ${selected ? "selected" : ""} ${finished ? "finished" : ""}`}
+            class=${`grid-card grid-cell grid-group ${lifted ? "lifted" : ""} ${selected ? "selected" : ""} ${finished ? "finished" : ""} ${!finished && LIT.has(mood) ? "lit" : ""}`}
             data-card=${id}
             data-mood=${mood}
             style=${`transform:translate(${x}px,${y}px);width:${w}px;height:${h}px`}

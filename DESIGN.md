@@ -1538,10 +1538,15 @@ so Pi changes them through the settings tools; "the last session" is the one the
   - **Colours and states** (PP-738, pack G3 of PP-735; the owner, 2026-12-31: "Kurowire is that colourful", with his
     pictures of Kurowire 0.18): the grid's own tokens on `.grid-page`, each one of the theme's colours so a light theme
     has its own: `--grid-run` (`--hl-op`, cyan), `--grid-wait` (`--hl-fn`, blue), `--grid-done` (`--ok`), `--grid-fail`
-    (`--err`), `--grid-lead` (`--hl-kw`, magenta) and `--grid-lead-tint`. A card's border (72 %) and the brackets on its
-    top left and bottom right corners (`--grid-mark`, full) say its state: at work cyan, waiting on another agent blue,
-    asking amber, failed red, an answer not seen green, at rest muted; the main card and a board's lead have a tinted
-    body. The head is two rows: face, name and the maker's mark; then the board part as a role pill (lead magenta, the
+    (`--err`), `--grid-lead` (`--hl-kw`, magenta) and `--grid-lead-tint`, with `--grid-run-ink` and `--grid-wait-ink` for
+    words (toward `--text`: the pure colours measured 4.2 to 4.3:1 on a card). A card's border (72 %) says its state: at
+    work cyan, waiting on another agent blue, asking amber, failed red, an answer not seen green, at rest muted; a lit
+    card (`.lit`, set by `cards.js`: one of those, or who leads) also has brackets on its top left and bottom right
+    corners (`--grid-mark`, full). The main card and a board's lead have a tinted body. A card at rest draws nothing
+    more than before, in simple selectors: grid-ui's 60-card pan and pinch measured p95 50 to 67 ms against 33 ms
+    while every card had pseudo-elements and an outline as wide as the zoom asked (each pinch step painted every card
+    again); with `.lit` only, 50/67/50 against 50/33/50 on the same devbox, its style work the same (1.09 s against
+    1.08 s). The head is two rows: face, name and the maker's mark; then the board part as a role pill (lead magenta, the
     others quiet), the model or "Waiting on …" (the one at work at the far end of its lines), and the state's pill with
     its mark (a ring Ready, a still open ring Running, three dots Waiting, a tick Done or New answer); fold, collapse and
     ⋯ at the right of both, so a name of 30 letters reads whole at 60 %. A line is lit only while it carries work: on
@@ -1550,9 +1555,9 @@ so Pi changes them through the settings tools; "the last session" is the one the
     flowing on the clock, over a wide faint stroke for its glow (no blur, no filter), with the task's title on the
     line's middle in a mono pill (`.grid-line-chip`, as large on screen under 100 %, a dot far out); once it is answered
     the line calms at once and says "Answered: …" in green for `ANSWERED_MS` (15 s), then nothing (one draw of the page
-    when the time is up; on a light ground the green is tinted so its words keep 4.5:1). Far out a card keeps an outline
-    about 2 px on screen in its state's colour and a lit card's body tinted with it; its face and short ref read at 12 px
-    at 15 %, a long ref smaller to fit (`--grid-ref-len`). The small map and "N running" use the same colours. Each
+    when the time is up; on a light ground the green is tinted so its words keep 4.5:1). Far out a lit card keeps an outline 8
+    grid units wide in its state's colour (one width at every far zoom) and its body tinted with it; every card's face
+    and short ref read at 12 px at 15 %, a ref of 7 or more letters smaller to fit (`data-len`). The small map and "N running" use the same colours. Each
     line's element is made again only as it changes (`lineNode`, counted `line`): a session's start draws its card and
     its own line, a pan none (`test/grid-look-ui.test.ts`, which also takes the pictures with `GRID_SHOTS`).
   - **Cards** (PP-712, the owner's "why does our grid not look like the original?", 2026-12-29; `grid/cards.js`): as
