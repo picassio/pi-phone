@@ -288,41 +288,45 @@
 
 /*
  * Its sights (Kurowire's `.card::before`, `--sight`): two corners as a sight on a screen has, 22 by 2 at its top left and
- * its bottom right, in the colour of how it does; quiet at rest. One box of gradients over the card, taking no press.
+ * its bottom right, in the colour of how it does; quiet at rest. One box of gradients over the card, taking no press. The
+ * colour is the box's own `color` (`currentColor`), not a variable of its own: a pinch far out styles every card anew at
+ * each step, and a variable set on each would be copied for each (measured: grid-ui's 60 cards, style work +50 %).
  */
-.grid-card::before {
-    --grid-sight: var(--grid-sight-rest);
+/* Only where they say something (Kurowire's are on every card, quiet at rest): at rest a card draws no more boxes than
+   before, a pinch far out styling every card anew at each step (measured: style work +50 % with them on all 60). */
+.grid-card:is([data-mood="works"], [data-mood="waits"], [data-mood="calls"], [data-mood="hurt"], [data-mood="glad"], [data-operator], .selected)::before {
     content: "";
     position: absolute;
     z-index: 1;
     inset: -1px;
     border-radius: inherit;
     background:
-        linear-gradient(var(--grid-sight), var(--grid-sight)) 0 0 / 22px 2px no-repeat,
-        linear-gradient(var(--grid-sight), var(--grid-sight)) 0 0 / 2px 22px no-repeat,
-        linear-gradient(var(--grid-sight), var(--grid-sight)) 100% 100% / 22px 2px no-repeat,
-        linear-gradient(var(--grid-sight), var(--grid-sight)) 100% 100% / 2px 22px no-repeat;
+        linear-gradient(currentColor, currentColor) 0 0 / 22px 2px no-repeat,
+        linear-gradient(currentColor, currentColor) 0 0 / 2px 22px no-repeat,
+        linear-gradient(currentColor, currentColor) 100% 100% / 22px 2px no-repeat,
+        linear-gradient(currentColor, currentColor) 100% 100% / 2px 22px no-repeat;
+    color: var(--grid-sight-rest);
     pointer-events: none;
 }
 
 .grid-card:is([data-mood="works"], [data-mood="waits"], .selected)::before {
-    --grid-sight: var(--grid-run);
+    color: var(--grid-run);
 }
 
 .grid-card[data-operator]::before {
-    --grid-sight: var(--grid-lead);
+    color: var(--grid-lead);
 }
 
 .grid-card[data-mood="calls"]::before {
-    --grid-sight: var(--warn);
+    color: var(--warn);
 }
 
 .grid-card[data-mood="hurt"]::before {
-    --grid-sight: var(--grid-fail);
+    color: var(--grid-fail);
 }
 
 .grid-card[data-mood="glad"]::before {
-    --grid-sight: var(--grid-done);
+    color: var(--grid-done);
 }
 
 /*
@@ -375,7 +379,6 @@
  * app's least (Kurowire's 0.93em of 13).
  */
 .grid-pill {
-    --tone: var(--muted);
     position: relative;
     flex: none;
     display: inline-flex;
@@ -383,8 +386,9 @@
     gap: 0.36em;
     padding: 0.2em 0.6em 0.2em 0.46em;
     border-radius: min(var(--r-tag), 0.46em);
-    background: color-mix(in srgb, var(--tone) 13%, transparent);
-    color: var(--tone);
+    /* Its tone is its own `color` (Kurowire's `--tone`), so no variable is set on each pill. */
+    background: color-mix(in srgb, currentColor 13%, transparent);
+    color: var(--muted);
     font-size: 12px;
     font-weight: 500;
     line-height: 1.4;
@@ -398,19 +402,19 @@
 }
 
 .grid-pill:is([data-look="running"], [data-look="waiting"]) {
-    --tone: var(--grid-run-ink);
+    color: var(--grid-run-ink);
 }
 
 .grid-pill[data-look="needs"] {
-    --tone: var(--warn);
+    color: var(--warn);
 }
 
 .grid-pill[data-look="failed"] {
-    --tone: var(--grid-fail);
+    color: var(--grid-fail);
 }
 
 .grid-pill[data-look="done"] {
-    --tone: var(--grid-done);
+    color: var(--grid-done);
 }
 
 /* An answer nobody has seen yet: a dot on its corner. */
@@ -424,7 +428,7 @@
     box-sizing: border-box;
     border: 0.14em solid var(--card-2);
     border-radius: 50%;
-    background: var(--tone);
+    background: currentColor;
 }
 
 /* In a row, or far out: its sign says it. */
@@ -444,9 +448,9 @@
     box-sizing: border-box;
     inline-size: round(1em, 1px);
     block-size: round(1em, 1px);
-    border: 0.15em solid color-mix(in srgb, var(--tone) 24%, transparent);
-    border-block-start-color: var(--tone);
-    border-inline-end-color: color-mix(in srgb, var(--tone) 70%, transparent);
+    border: 0.15em solid color-mix(in srgb, currentColor 24%, transparent);
+    border-block-start-color: currentColor;
+    border-inline-end-color: color-mix(in srgb, currentColor 70%, transparent);
     border-radius: 50%;
     transform: rotate(calc(var(--grid-turn, 0) * 1turn));
 }
@@ -718,14 +722,51 @@
     inline-size: 2.04em;
 }
 
-.grid-far-sign > .grid-pill {
-    padding: 0;
-    font-size: 1em;
-}
-
-.grid-far-sign > .grid-pill > :is(svg, .grid-spinner) {
+/*
+ * The sign of its pill (Kurowire's brief `PillView`), one box: the same signs, drawn by a mask in its colour; the ring of
+ * one that runs still, as Kurowire's far out (`[data-far="name"] .spinner`). One box, not a pill's three: far out each
+ * card is styled anew at each step of a pinch.
+ */
+.grid-far-mark {
+    flex: none;
     inline-size: 1.4em;
     block-size: 1.4em;
+    background: currentColor;
+    color: var(--muted);
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='3.5'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+.grid-far-mark[data-look="running"] {
+    inline-size: 1em;
+    block-size: 1em;
+    box-sizing: border-box;
+    border: 0.15em solid color-mix(in srgb, currentColor 24%, transparent);
+    border-block-start-color: currentColor;
+    border-inline-end-color: color-mix(in srgb, currentColor 70%, transparent);
+    border-radius: 50%;
+    background: none;
+    color: var(--grid-run);
+    mask: none;
+}
+
+.grid-far-mark[data-look="waiting"] {
+    color: var(--grid-run);
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='6' cy='12' r='2'/%3E%3Ccircle cx='12' cy='12' r='2'/%3E%3Ccircle cx='18' cy='12' r='2'/%3E%3C/svg%3E");
+}
+
+.grid-far-mark[data-look="needs"] {
+    color: var(--warn);
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='8.5'/%3E%3Cpath d='M12 7.5V12l3 2'/%3E%3C/svg%3E");
+}
+
+.grid-far-mark[data-look="failed"] {
+    color: var(--grid-fail);
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3.5 2.5 20h19Z'/%3E%3Cpath d='M12 9.5v4.5M12 17h.01'/%3E%3C/svg%3E");
+}
+
+.grid-far-mark[data-look="done"] {
+    color: var(--grid-done);
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7'/%3E%3C/svg%3E");
 }
 
 /*
@@ -1960,15 +2001,17 @@
     padding: 0 0.5em;
     border-radius: min(var(--r-tag), 0.38em);
     background: color-mix(in srgb, var(--muted) 16%, transparent);
-    color: var(--muted);
+    /* Kurowire's quiet letters measured 4.3:1 on the tag here: a little nearer the theme's text. */
+    color: color-mix(in oklab, var(--muted) 70%, var(--text));
     font-weight: 500;
     line-height: 1.5;
     text-overflow: ellipsis;
 }
 
+/* Kurowire's 80 % of the operator's colour measured 3.8:1 on its paper here: nearer the theme's text, 4.5 at least. */
 .grid-badge.grid-role[data-operator] {
     background: color-mix(in srgb, var(--grid-lead) 20%, transparent);
-    color: color-mix(in srgb, var(--grid-lead) 80%, var(--text));
+    color: color-mix(in srgb, var(--grid-lead) 45%, var(--text));
 }
 
 .grid-card-where .grid-role {

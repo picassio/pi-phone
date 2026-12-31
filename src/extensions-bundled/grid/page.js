@@ -722,6 +722,8 @@ function GridPage({ close, place: wanted, focus }) {
     const mapFrame = useRef(null);
     /** What the last paint set, so a frame that changes nothing of it sets nothing. */
     const painted = useRef({ unit: 0, unzoom: "", label: "", thick: "", resting: "" });
+    /** The camera moves (a pan, a pinch, a flight): what is sized as it rests waits (`thicken`). */
+    const moving = useRef(false);
     /** Each card's element as last made, with what it showed (`cardNode`). */
     const cards = useRef(new Map());
     /** Each line's element as last made, with what it showed (`lineNode`, PP-738). */
@@ -1547,30 +1549,13 @@ function GridPage({ close, place: wanted, focus }) {
         // The main card, drawn larger (PP-719), shows its conversation from a zoom as much farther out.
         element.toggleAttribute("data-hub-near", mid && cam.zoom >= nearZoom() / HUB_SCALE);
 
-        // Letters far out are as large as near ones at this zoom, in steps of 5% (a collapsed card's glance, a note's
-        // title): set only far out, and only as it changes, as every card's style is worked out again with it.
-        if (far) {
-            const unzoom = Math.exp(Math.round(Math.log(1 / cam.zoom) / Math.log(1.05)) * Math.log(1.05)).toFixed(3);
+        // Zoomed out, a line's words would cover the cards: a dot in its colour, its words in its name. Not before far out
+        // (PP-738): from there up, a task's or a message's words read on its line, as Kurowire's.
+        element.toggleAttribute("data-small-labels", far);
 
-            if (painted.current.unzoom !== unzoom) {
-                painted.current.unzoom = unzoom;
-                element.style.setProperty("--grid-unzoom", unzoom);
-            }
-        }
-
-        // A drawn line's words keep their size on screen when zoomed out (a 40 px tap target, readable), in steps of 5%:
-        // set only as it changes, as the labels' style is worked out again with it.
-        const label = cam.zoom >= 1 ? "1" : Math.exp(Math.round(Math.log(1 / cam.zoom) / Math.log(1.05)) * Math.log(1.05)).toFixed(3);
-
-        if (painted.current.label !== label) {
-            painted.current.label = label;
-            element.style.setProperty("--grid-label", label);
-            // Zoomed out, a line's words would cover the cards: a dot in its colour, its words in its name.
-            // Not before far out (PP-738): from there up, a task's or a message's words read on its line, as Kurowire's.
-            element.toggleAttribute("data-small-labels", cam.zoom < FAR);
-        }
-
-        if (painted.current.thick === "") {
+        // The letters far out and a line's words are sized as the camera rests (`thicken`), not at each step of a pinch:
+        // here when it is not moving (a resize that fits it again, the first paint).
+        if (painted.current.thick === "" || !moving.current) {
             thicken();
         }
 
@@ -1618,6 +1603,25 @@ function GridPage({ close, place: wanted, focus }) {
             painted.current.resting = resting;
             stage.current.style.setProperty("--grid-resting", resting);
         }
+
+        // Letters far out are as large as near ones at this zoom, in steps of 5% (a collapsed card's glance, a note's
+        // title), and a drawn line's words keep their size on screen when zoomed out (a 40 px tap target, readable). Both
+        // are set on the stage, so every card's style is worked out again with them: as the view rests (Kurowire's
+        // `camera.resting`, `parts/from-afar.tsx`: "laid out anew by it, so only once the view rests"), never at each
+        // step of a pinch, which scales them with the plane meanwhile (PP-738, measured: grid-ui's 60-card pinch).
+        const steps = Math.exp(Math.round(Math.log(1 / cam.zoom) / Math.log(1.05)) * Math.log(1.05)).toFixed(3);
+        const unzoom = cam.zoom < FAR ? steps : painted.current.unzoom || "1";
+        const label = cam.zoom >= 1 ? "1" : steps;
+
+        if (stage.current !== null && painted.current.unzoom !== unzoom) {
+            painted.current.unzoom = unzoom;
+            stage.current.style.setProperty("--grid-unzoom", unzoom);
+        }
+
+        if (stage.current !== null && painted.current.label !== label) {
+            painted.current.label = label;
+            stage.current.style.setProperty("--grid-label", label);
+        }
     };
     const schedule = () => {
         frame.current ||= requestAnimationFrame(paint);
@@ -1630,8 +1634,10 @@ function GridPage({ close, place: wanted, focus }) {
         // A layer of its own while it moves, so a pan or a pinch costs no painting; let go of a moment after, so the
         // letters are drawn again sharp at the zoom it stopped at.
         world.current?.style.setProperty("will-change", "transform");
+        moving.current = true;
         clearTimeout(settleTimer.current);
         settleTimer.current = setTimeout(() => {
+            moving.current = false;
             world.current?.style.removeProperty("will-change");
             thicken();
         }, 250);

@@ -475,7 +475,7 @@ export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
                       <div class="grid-card-glance" aria-hidden="true">${compact}<${LinkedCount} linked=${onLinked === undefined ? 0 : linked} /></div>`
             }
             <div class="grid-card-far" aria-hidden="true" data-len=${refLength(short)}>
-                <span class="grid-far-sign"><${Kuro} mood=${mood} /><${Pill} mood=${mood} word=${pill} title=${label} brief=${true} /></span>
+                <span class="grid-far-sign"><${Kuro} mood=${mood} /><span class="grid-far-mark" data-look=${(LOOKS[mood] ?? LOOKS.awake)[0]}></span></span>
                 <strong class="grid-far-ref" data-part="grid-far-ref">${short}</strong>
                 ${words !== "" && html`<span class="grid-far-words">${words}</span>`}
                 <${LinkedCount} linked=${onLinked === undefined ? 0 : linked} />

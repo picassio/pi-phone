@@ -1548,7 +1548,12 @@ so Pi changes them through the settings tools; "the last session" is the one the
     of gradients) in that colour, quiet at rest; who leads (`data-operator`: the main card, a board's lead) on paper
     tinted 14 % with its line, its writing field and its sights in its colour; selected and far rings as thick on the
     screen from anywhere by `--grid-resting`, set as the camera rests (Kurowire's `camera.resting`), never at a pinch's
-    step: a width that followed every step had grid-ui's 60-card pan and pinch at p95 50 to 67 ms against 33. The head
+    step: a width that followed every step had grid-ui's 60-card pan and pinch at p95 50 to 67 ms against 33. So are
+    `--grid-unzoom` (far letters) and `--grid-label` (a drawn line's words) now, both on the stage: each change of them
+    styles every card anew, and they changed at every 5 % of a pinch; meanwhile the plane's scale carries them (Kurowire's
+    `FromAfar`: "laid out anew by it, so only once the view rests"). Sights are drawn only where they say something (at
+    work, waiting, needing you, failed, an answer unseen, who leads, selected), in `currentColor`, and a far card's sign
+    is one masked box: on all 60 cards, and with a variable set on each, they cost grid-ui's pinch +50 % style work. The head
     (`.head`, `glance/face.tsx`): 52 high, Kuro, the name and maker's mark over a role tag (always one: Main, a board's
     key and part, Subagent, Agent) and the model or whom it waits on (`doing`: "Waiting on Cy and Dee", "Waiting on 3
     agents", a cell as one), the pill beside them; the mark, then the pill's word, go before the name is cut (a flex

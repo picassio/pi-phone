@@ -195,7 +195,7 @@ async function pictures(name: string): Promise<void> {
 type Look = {
     lines: Record<string, { live: boolean; glow: boolean; flow: boolean; stroke: string; width: number }>;
     chips: Record<string, { text: string; tone: string; contrast: number; mono: boolean }>;
-    cards: Record<string, { mood: string; pill: string; pillMood: string; pillContrast: number; doingWhole: boolean; border: string; mark: string; doing: string; background: string }>;
+    cards: Record<string, { mood: string; pill: string; pillMood: string; pillContrast: number; roleContrast: number; doingWhole: boolean; border: string; mark: string; doing: string; background: string }>;
     run: string;
     runInk: string;
     lead: string;
@@ -254,8 +254,9 @@ const look = () =>
                     pill: pill?.textContent ?? "",
                     pillMood: pill?.dataset.mood ?? "",
                     pillContrast: pill === null ? 0 : onCard(pill, card),
+                    roleContrast: ((role) => (role === null ? 0 : onCard(role, card)))(card.querySelector('.grid-card-head.large [data-part="grid-role"]')),
                     border: style.borderTopColor,
-                    mark: paint(getComputedStyle(card, "::before").getPropertyValue("--grid-sight").trim()),
+                    mark: getComputedStyle(card, "::before").color,
                     doing: card.querySelector(".grid-card-head.large .grid-card-model")?.textContent ?? "",
                     doingWhole: ((el) => el === null || el.scrollWidth <= el.clientWidth + 1)(card.querySelector(".grid-card-head.large .grid-card-model")),
                     background: style.backgroundColor,
@@ -416,10 +417,10 @@ test("a task between two cards: its line lit with its title, both cards lit; ans
     await page.setViewport(VIEWPORTS.desktop);
     await showAll();
 
-    const pills = Object.fromEntries((["nova", "kaito", "mika", "iris"] as const).map((name) => [name, near.cards[card(name)]!.pillContrast]));
+    const pills = Object.fromEntries((["nova", "kaito", "mika", "iris"] as const).map((name) => [name, [near.cards[card(name)]!.pillContrast, near.cards[card(name)]!.roleContrast]]));
 
-    console.log(`grid look, the pills' words near: ${JSON.stringify(pills)}`);
-    assert.ok(Object.values(pills).every((each) => each >= 4.5), `each pill reads: ${JSON.stringify(pills)}`);
+    console.log(`grid look, the pills' and role tags' words near: ${JSON.stringify(pills)}`);
+    assert.ok(Object.values(pills).every((each) => each.every((one) => one >= 4.5)), `each pill and role tag reads: ${JSON.stringify(pills)}`);
 
     assert.match(await inPage<string>(`return JSON.stringify(document.querySelector('[data-part="grid-running"]')?.textContent.trim() ?? "")`), /^3 running$/);
     assert.equal(await inPage<string>(`return JSON.stringify(getComputedStyle(document.querySelector('[data-part="grid-running"]')).color)`), working.runInk, "N running in cyan");
