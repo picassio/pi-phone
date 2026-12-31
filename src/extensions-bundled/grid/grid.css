@@ -85,7 +85,11 @@
     transform-origin: 0 0;
 }
 
+/* How thick the lines are drawn (PP-736, Kurowire's `--thick`): set by the page on this layer as the camera rests, larger
+   far out (up to 3.4 at 25 % and below), so a line still shows at 15 %. Strokes are in grid units: they scale with the
+   plane, and this keeps them from vanishing. */
 .grid-lines {
+    --grid-thick: 1;
     position: absolute;
     left: 0;
     top: 0;
@@ -95,49 +99,35 @@
     pointer-events: none;
 }
 
+/* Kin (a subagent's cell, a fork, a task session, a session started or run by another) share one quiet solid line, as
+   Kurowire's uplinks: what joins them is in the line's history, not in a dash. */
 .grid-line {
     fill: none;
-    stroke: color-mix(in srgb, var(--body) 34%, transparent);
-    stroke-width: 1.5px;
+    stroke: color-mix(in srgb, var(--body) 40%, transparent);
+    stroke-width: calc(2px * var(--grid-thick));
+    stroke-linecap: round;
     stroke-linejoin: round;
-    vector-effect: non-scaling-stroke;
 }
 
-/* With work on it (either end at work, waiting on the other, or calling for you): in the accent, its dashes flowing
-   slowly on the ticker (--grid-flow, web/grid/motion.js). The calm default: nothing glows, only what has work moves. */
+/* With work on it (either end at work, waiting on the other, or calling for you): in the accent, heavier, its dashes
+   flowing slowly on the ticker (--grid-flow, web/grid/motion.js, in steps of the dash's 14 units, scaled with the line).
+   The calm default: nothing glows, only what has work moves. */
 .grid-line.live {
     stroke: var(--accent);
-    stroke-width: 2px;
-    stroke-dasharray: 8 6;
-    stroke-dashoffset: calc(var(--grid-flow, 0) * -1px);
+    stroke-width: calc(3px * var(--grid-thick));
+    stroke-dasharray: calc(8px * var(--grid-thick)) calc(6px * var(--grid-thick));
+    stroke-dashoffset: calc(var(--grid-flow, 0) * var(--grid-thick) * -1px);
 }
 
-.grid-line.fork {
-    stroke-dasharray: 6 4;
-}
-
-.grid-line.task {
-    stroke: var(--accent-line);
-}
-
-/* A task session to the session that ran its task and hears its reports (PP-718): the task's colour, dash and dot. */
-.grid-line.run {
-    stroke: var(--accent-line);
-    stroke-dasharray: 10 4 2 4;
-}
-
-.grid-line.started {
-    stroke-dasharray: 2 4;
-}
-
+/* Only messages sent lately, with no line drawn for them, are dotted. */
 .grid-line.send {
-    stroke: color-mix(in srgb, var(--ok) 55%, transparent);
-    stroke-dasharray: 4 4;
+    stroke: color-mix(in srgb, var(--ok) 60%, transparent);
+    stroke-dasharray: calc(2px * var(--grid-thick)) calc(7px * var(--grid-thick));
 }
 
 .grid-line.passing {
     stroke: var(--accent);
-    stroke-width: 2.5px;
+    stroke-width: calc(3.5px * var(--grid-thick));
 }
 
 .grid-glow {
@@ -1014,7 +1004,6 @@
 /* A line a person drew carries messages: solid, a little heavier; with a message at work its dashes flow, in blue. */
 .grid-line.route {
     stroke: color-mix(in srgb, var(--grid-out) 60%, transparent);
-    stroke-width: 2px;
 }
 
 .grid-line.route.live {
@@ -1023,7 +1012,7 @@
 
 .grid-line.note {
     stroke: var(--warn-line);
-    stroke-dasharray: 2 4;
+    stroke-dasharray: calc(2px * var(--grid-thick)) calc(7px * var(--grid-thick));
 }
 
 .grid-glow.out {
@@ -1883,12 +1872,17 @@
     cursor: grab;
 }
 
-/* Where a line meets a card, a dot, as on Kurowire's uplinks; the line being drawn from a dot, dashed. */
+/* A ring where a line leaves the one who leads (PP-736, Kurowire's origin): the parent, the starter, the sender, the
+   main card; the other end has none, so a line reads which way it goes. Beside the card, not under it (`--grid-ring-x`,
+   `--grid-ring-y`: the way the line leaves it), larger far out as the line, but never so large that the rings of a
+   bundle (28 apart) touch. The line being drawn from a dot, dashed. */
 .grid-line-end {
+    --grid-ring: min(var(--grid-thick), 2.4);
     fill: var(--card);
-    stroke: color-mix(in srgb, var(--body) 50%, transparent);
-    stroke-width: 2px;
-    vector-effect: non-scaling-stroke;
+    stroke: color-mix(in srgb, var(--body) 55%, transparent);
+    stroke-width: calc(2px * var(--grid-ring));
+    r: calc(4.5px * var(--grid-ring));
+    transform: translate(calc(var(--grid-ring-x, 0) * 4.5px * var(--grid-ring)), calc(var(--grid-ring-y, 0) * 4.5px * var(--grid-ring)));
 }
 
 .grid-line-end.live {
@@ -1897,8 +1891,8 @@
 
 .grid-line.drawing {
     stroke: var(--accent);
-    stroke-width: 2px;
-    stroke-dasharray: 6 4;
+    stroke-width: calc(2px * var(--grid-thick));
+    stroke-dasharray: calc(6px * var(--grid-thick)) calc(4px * var(--grid-thick));
 }
 
 /* A session's subagents as one card (Kurowire's cells): a row for each, along a line. */

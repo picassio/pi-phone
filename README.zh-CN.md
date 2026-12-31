@@ -67,7 +67,8 @@ pi-phone 把 [Pi](https://github.com/earendil-works/pi) 编程智能体装进一
   说明停在哪里（`machine_tools status`、下一次 `site_learn` 或 `video_generate`）。
 - 网格（pi-phone 自带，打开前保持关闭）：你放上去的会话以大卡片摆在无限平面上，如 Kurowire：每张卡片里有实时对话和输入框，
   卡头有 Kuro 脸、角色、模型和状态；一个会话的子代理合成一个分组卡片（cell），每个一行；每个看板一个网格，其余共用一个；
-  连线连接相关会话（从卡片边上的圆点拖出即可画线）并承载它们之间的消息；底部工具栏（选择、平移、+ 代理、笔记、连线、整理）；
+  连线连接相关会话（从卡片边上的圆点拖出即可画线）并承载它们之间的消息，画法如 Kurowire：绕开卡片，同一边的连线并排，
+  拐角圆润，缩小时更粗，只在主导一端有一个圆环；底部工具栏（选择、平移、+ 代理、笔记、连线、整理）；
   拖动、双指缩放、长按卡片移动、点击把卡片拉近（缩小时是紧凑卡片）。在空白处长按可新建会话或
   笔记（文档中的一页）；"连接到…"画出一条连线，会话的消息沿它发送、回答只返回一次（蓝色发出，绿色已回答；可剪断、可撤回）；
   停止、归档和移出网格前会先说明会失去什么；卡片上有活动记录、计划和 Pi 的问题。可以让 Pi 整理网格：把会话连同相关会话放上去、
@@ -189,7 +190,7 @@ pi-phone 大部分是别人的成果，只是为手机把它们组合在了一�
 - **[sim-use](https://github.com/lycorp-jp/sim-use)**，作者 LY Corporation（Apache-2.0，Copyright 2026 LY Corporation）：手机控制的屏幕大纲（`src/server/phone-outline.ts`，来自它的 `AndroidOutlineRenderer` 和分类器）与无障碍服务（`PiAccessibility.java`、`PhoneControl.java`，来自它的设备桥的树、手势、输入和截屏处理），经移植并修改；见 `third_party/sim-use/`（其许可证和 NOTICE）。
 - **[jev-ultrafast](https://github.com/browser-use/jev-ultrafast)**，作者 Browser Use（MIT，Copyright (c) 2026 Browser Use）：Pi 的浏览器用它的 `snapshot.js` 读取页面（改编为 `src/server/browser/snapshot.js`），并采用它的操作前检查（元素与观察时一致、在视野内、未被遮挡）。另有部分思路来自 [jev-ra](https://github.com/brnyxx/jev-ra)（MIT）和 [browser-use](https://github.com/browser-use/browser-use)（MIT）；浏览器面板的设计参考了 [Kuvo Code](https://github.com/serhatandic/kuvo-code)（只借鉴思路，未使用代码）。
 - **[pi-roam-computer-use](https://github.com/badlogic/pi-roam-computer-use)**，作者 Mario Zechner（badlogic）（MIT，Copyright (c) 2026 Mario Zechner）：computer use 驱动程序的协议，以及按它的 `protocol.ts`、`driver-process.ts`、`drivers.ts` 写的驱动客户端（`src/server/computer/`）；见 `third_party/pi-roam-computer-use/`。
-- **[Kurowire](https://github.com/pasevin/kurowire)**，作者 Aleksandr Pasevin（MIT，Copyright (c) 2026 Aleksandr Pasevin）：网格的 Kuro 脸（路径、情绪和动作）、相机几何、手势、收起与远观卡片和悬浮控件，从 React 移植到 `src/extensions-bundled/grid/` 中的网格扩展；见 `third_party/kurowire/`。
+- **[Kurowire](https://github.com/pasevin/kurowire)**，作者 Aleksandr Pasevin（MIT，Copyright (c) 2026 Aleksandr Pasevin）：网格的 Kuro 脸（路径、情绪和动作）、相机几何、手势、收起与远观卡片和悬浮控件，以及连线和它们的寻路（v0.18），从 React 移植到 `src/extensions-bundled/grid/` 中的网格扩展；见 `third_party/kurowire/`。
 
 ### 贡献
 

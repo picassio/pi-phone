@@ -1,11 +1,13 @@
-// The Grid's pure parts (PP-701, a drop-in that comes with pi-phone): the camera, placement and lines' routes
-// (`grid/geometry.js`), what moves on the app's clock (`grid/motion.js`), and what fingers and a mouse do
+// The Grid's pure parts (PP-701, a drop-in that comes with pi-phone): the camera and placement (`grid/geometry.js`),
+// the lines' routes (`grid/routing.js`, PP-736), what moves on the app's clock (`grid/motion.js`), and what fingers and a mouse do
 // (`grid/gestures.js`). Its model (moods, cards, lines, changes) is `test/grid-model.test.ts`; who has its page open,
 // `test/references.test.ts` (PP-732: `web.follow` took the place of its lease).
 import assert from "node:assert/strict";
 import { test } from "node:test";
 // @ts-expect-error: a browser module, without types.
-import { allWithin, alongOf, CARD, cellSize, CELL_ROWS, SMALL, centredOn, clampZoom, edgeToward, elbowBetween, fitted, flightAt, lineBetween, onUnit, overlapping, pannedBy, pathOf, placeCards, snapped, spotNear, tidied, toGrid, toView, ZOOM_MAX, ZOOM_MIN, zoomedTo } from "../src/extensions-bundled/grid/geometry.js";
+import { allWithin, alongOf, CARD, cellSize, CELL_ROWS, SMALL, centredOn, clampZoom, edgeToward, fitted, flightAt, lineBetween, onUnit, overlapping, pannedBy, pathOf, placeCards, snapped, spotNear, tidied, toGrid, toView, ZOOM_MAX, ZOOM_MIN, zoomedTo } from "../src/extensions-bundled/grid/geometry.js";
+// @ts-expect-error: a browser module, without types.
+import { crosses, elbow, facing, MARGIN, portsOf, rounded, routed, Router } from "../src/extensions-bundled/grid/routing.js";
 // @ts-expect-error: a browser module, without types.
 import { blinks, flows, hops, LINE_SPEED, MOVERS, reads } from "../src/extensions-bundled/grid/motion.js";
 // @ts-expect-error: a browser module, without types.
@@ -67,49 +69,129 @@ test("lines run from edge to edge, and none between cards that overlap", () => {
     assert.equal(lineBetween(a, { x: 100, y: 50, w: 240, h: 120 }), undefined);
 });
 
-test("lines run at right angles out of the sides that face each other, and across at the middle of the gap", () => {
-    const a = { x: 0, y: 0, w: 240, h: 140 };
+/** A card of the grid (PP-712's open size) at `x`, `y`. */
+const cardAt = (id: string, x: number, y: number) => ({ id, x, y, w: 400, h: 500 });
+/** Whether two runs at right angles meet (touching at an end counts). */
+const meet = (a: Point, b: Point, c: Point, d: Point) =>
+    Math.max(a.x, b.x) >= Math.min(c.x, d.x) && Math.max(c.x, d.x) >= Math.min(a.x, b.x) && Math.max(a.y, b.y) >= Math.min(c.y, d.y) && Math.max(c.y, d.y) >= Math.min(a.y, b.y);
+const runsOf = (points: Point[]) => points.slice(1).map((to, index) => [points[index]!, to] as const);
+/**
+ * PP-736's test layout: a lead with three cards to its right (one line each out of its right side), and further down a
+ * line between two cards with a third standing between them, which it must go around.
+ */
+const bundle = () => [cardAt("lead", 0, 0), cardAt("up", 700, -600), cardAt("level", 700, 0), cardAt("down", 700, 600), cardAt("from", 0, 3000), cardAt("wall", 700, 3000), cardAt("to", 1400, 3000)];
+const bundleWires = [
+    { key: "up", a: "lead", b: "up" },
+    { key: "level", a: "lead", b: "level" },
+    { key: "down", a: "lead", b: "down" },
+    { key: "around", a: "from", b: "to" },
+];
 
-    assert.deepEqual(elbowBetween(a, { x: 300, y: 0, w: 240, h: 140 }), [
-        { x: 240, y: 70 },
-        { x: 300, y: 70 },
-    ]);
-    assert.deepEqual(elbowBetween(a, { x: 340, y: 200, w: 240, h: 140 }), [
+test("lines leave by the sides that face each other, at right angles, out a margin before they turn, their corners rounded (PP-736)", () => {
+    const [a, b] = [{ x: 0, y: 0, w: 240, h: 140 }, { x: 300, y: 0, w: 240, h: 140 }];
+
+    assert.deepEqual(facing(a, b), ["right", "left"]);
+    assert.deepEqual(facing(a, { x: -300, y: 0, w: 240, h: 140 }), ["left", "right"]);
+    assert.deepEqual(facing(a, { x: 40, y: 400, w: 240, h: 140 }), ["bottom", "top"], "one above the other: down and in from the top");
+    assert.deepEqual(elbow({ side: "right", at: { x: 240, y: 70 } }, { side: "left", at: { x: 340, y: 270 } }), [
         { x: 240, y: 70 },
         { x: 290, y: 70 },
         { x: 290, y: 270 },
         { x: 340, y: 270 },
     ]);
-    assert.deepEqual(elbowBetween(a, { x: -300, y: 0, w: 240, h: 140 })?.[0], { x: 0, y: 70 }, "to the left: out of the left side");
-    assert.deepEqual(elbowBetween(a, { x: 40, y: 400, w: 240, h: 140 }), [
-        { x: 120, y: 140 },
-        { x: 120, y: 270 },
-        { x: 160, y: 270 },
-        { x: 160, y: 400 },
-    ]);
-    assert.equal(elbowBetween(a, { x: 100, y: 100, w: 240, h: 140 }), undefined);
+    assert.deepEqual(elbow({ side: "right", at: { x: 240, y: 70 } }, { side: "left", at: { x: 300, y: 70 } }), [
+        { x: 240, y: 70 },
+        { x: 300, y: 70 },
+    ], "in line: one straight run");
+    // Each corner a quadratic curve of radius 10, less where a run is short (half of it).
+    assert.equal(rounded([{ x: 0, y: 0 }, { x: 30, y: 0 }, { x: 30, y: 10 }]), "M0 0 L25 0 Q30 0 30 5 L30 10");
+    assert.equal(rounded([{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }]), "M0 0 L90 0 Q100 0 100 10 L100 100");
     assert.equal(pathOf([{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 5 }]), "M0 0 L10 0 L10 5");
     assert.deepEqual(
         alongOf([{ x: 0, y: 0 }, { x: 30, y: 0 }, { x: 30, y: 10 }]).map((point: { offset: number }) => point.offset),
         [0, 0.75, 1],
     );
+    // No line between cards that overlap.
+    assert.equal(routed([cardAt("a", 0, 0), cardAt("b", 100, 100)], [{ key: "ab", a: "a", b: "b" }]).size, 0);
 });
 
-test("a line turns where it passes no other card: in the gap beside an end, or around through the gap between rows", () => {
-    const box = (x: number, y: number) => ({ x, y, w: 240, h: 140 });
-    // Release notes (lower right) to its starter (upper left), past four cards between and around them.
-    const route = elbowBetween(box(1300, 568), box(700, 368), [box(1000, 368), box(1000, 568), box(700, 568), box(1300, 368), box(1000, 188)]);
+test("three lines out of one side are a bundle: side by side, 28 apart around its middle, in the order of their other ends, never crossing; a line goes around a card in its way (PP-736)", () => {
+    const cards = bundle();
+    const routes = routed(cards, bundleWires);
+    const [up, level, down, around] = ["up", "level", "down", "around"].map((key) => routes.get(key)!.points as Point[]) as [Point[], Point[], Point[], Point[]];
 
-    assert.deepEqual(route, [
-        { x: 1300, y: 638 },
-        { x: 1280, y: 638 },
-        { x: 1280, y: 538 },
-        { x: 960, y: 538 },
-        { x: 960, y: 438 },
-        { x: 940, y: 438 },
-    ]);
-    // With nothing between, the plain turn at the middle of the gap.
-    assert.deepEqual(elbowBetween(box(0, 0), box(340, 200), []).length, 4);
+    assert.deepEqual([up, level, down].map((points) => points[0]), [
+        { x: 400, y: 222 },
+        { x: 400, y: 250 },
+        { x: 400, y: 278 },
+    ], "out of the lead's right side, the topmost to the card on top");
+
+    for (const points of [up, level, down]) {
+        assert.deepEqual(points[1], { x: points[1]!.x, y: points[0]!.y }, "each leaves level, side by side");
+        assert.ok(points[1]!.x >= 400 + MARGIN, "a margin out before it turns");
+    }
+
+    // None of the three meets another.
+    for (const [a, b] of [[up, level], [up, down], [level, down]] as const) {
+        assert.ok(runsOf(a).every(([p, q]) => runsOf(b).every(([r, s]) => !meet(p, q, r, s))), `${JSON.stringify(a)} meets ${JSON.stringify(b)}`);
+    }
+
+    // No line goes through a card, the one with a card in its way neither: it goes around it, its corners rounded.
+    assert.ok(crosses(elbow(...portsOf(new Map(cards.map((card) => [card.id, card])), bundleWires).get("around")!), cards), "the direct elbow would go through the card between");
+
+    for (const [key, route] of routes) {
+        assert.equal(crosses(route.points, cards), false, `${key} goes through a card: ${JSON.stringify(route.points)}`);
+        assert.ok(runsOf(route.points).every(([p, q]) => p.x === q.x || p.y === q.y), `${key} at right angles`);
+    }
+
+    assert.ok(around.length >= 4 && around.length <= 6, `around the card with few turns: ${JSON.stringify(around)}`);
+    assert.match(routes.get("around")!.path, /^M400 3250 L[^Q]+Q/, "its corners rounded");
+    assert.ok(routes.get("up")!.path.includes("Q"), "the bundle's corners too");
+});
+
+test("routes are kept: drawn again, none is worked out; a card moved works out its lines and those near it only; while it is dragged, its lines go straight and nothing is searched (PP-736)", () => {
+    const counts: Record<string, number> = {};
+    const router = new Router((name: string, n = 1) => {
+        counts[name] = (counts[name] ?? 0) + n;
+    });
+    const since = (fn: () => void) => {
+        const before = { ...counts };
+
+        fn();
+
+        return Object.fromEntries(Object.keys(counts).flatMap((name) => (counts[name] === (before[name] ?? 0) ? [] : [[name, counts[name]! - (before[name] ?? 0)]])));
+    };
+    const cards = bundle();
+    const first = router.routes(cards, bundleWires);
+
+    assert.deepEqual(counts, { route: 4, "route.search": 1, "route.kept": 0 }, "each worked out once, one searched around a card");
+    assert.deepEqual(since(() => router.routes(bundle(), bundleWires)), { "route.kept": 4 }, "drawn again with nothing moved: all kept");
+
+    // The card in the way moves down: only the line it stood in the way of is worked out again.
+    const moved = bundle().map((card) => (card.id === "wall" ? { ...card, y: 3700 } : card));
+    let after = new Map();
+
+    assert.deepEqual(since(() => (after = router.routes(moved, bundleWires))), { route: 1, "route.kept": 3 });
+    assert.notDeepEqual(after.get("around").points, first.get("around").points, "straight now");
+    assert.equal(after.get("up"), first.get("up"), "the bundle as it was");
+
+    // A card dragged: each frame its lines take the direct elbow, the others stay, and nothing is searched or worked out.
+    for (const y of [-700, -800, -900]) {
+        const frame = moved.map((card) => (card.id === "up" ? { ...card, y } : card));
+        let drawn = new Map();
+
+        assert.deepEqual(since(() => (drawn = router.routes(frame, bundleWires, new Set(["up"])))), { "route.straight": 1 }, `a drag frame at ${y}`);
+        assert.equal(drawn.get("down"), after.get("down"), "the others as they were");
+        assert.equal((drawn.get("up").points as Point[]).at(-1)!.y, y + 250, "its line follows it");
+    }
+
+    // Let go: its line is worked out, and those near where it stood and stands; far lines are kept.
+    const dropped = moved.map((card) => (card.id === "up" ? { ...card, y: -900 } : card));
+    const drop = since(() => router.routes(dropped, bundleWires));
+
+    assert.equal(drop["route.kept"], 1, `the far line kept: ${JSON.stringify(drop)}`);
+    assert.equal(drop.route, 3, `the lead's three, near it: ${JSON.stringify(drop)}`);
+    assert.equal(drop["route.search"] ?? 0, 0);
 });
 
 test("a kept view stays only while every card is in it", () => {

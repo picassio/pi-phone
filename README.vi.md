@@ -76,7 +76,8 @@ Mỗi dòng dẫn tới mục tương ứng trong [docs/features.md](docs/featur
 - Lưới (đi kèm pi-phone, tắt cho tới khi bạn bật): các phiên bạn đặt lên thành thẻ lớn trên một mặt phẳng vô hạn, như của
   Kurowire: mỗi thẻ có cuộc trò chuyện đang diễn ra và ô nhắn tin ngay trong thẻ, đầu thẻ có mặt Kuro, vai trò, model và
   trạng thái; các subagent của một phiên gom thành một ô (cell) nhiều dòng; mỗi bảng một lưới và một lưới cho phần còn lại;
-  đường nối các phiên liên quan (kéo từ chấm trên cạnh thẻ để vẽ) và tin nhắn chạy dọc theo; thanh công cụ (chọn, kéo, +
+  đường nối các phiên liên quan (kéo từ chấm trên cạnh thẻ để vẽ) và tin nhắn chạy dọc theo, vẽ như Kurowire: đi vòng quanh
+  thẻ, các đường cùng cạnh chạy song song, góc bo tròn, dày hơn khi thu nhỏ, một vòng tròn ở đầu người dẫn; thanh công cụ (chọn, kéo, +
   Agent, ghi chú, nối, xếp gọn); kéo, chụm để thu phóng, giữ thẻ để dời, chạm để đưa thẻ lại gần (thu nhỏ thì là thẻ gọn). Giữ ngón trên chỗ trống để mở phiên mới hay tạo
   ghi chú (một trang trong Tài liệu); "Nối với…" vẽ đường để tin của một phiên đi theo và câu trả lời quay về đúng một lần
   (xanh dương khi đi, xanh lá khi đã trả lời; cắt đường, rút tin); Dừng, Lưu trữ và Gỡ khỏi lưới đều nói trước cái gì
@@ -219,7 +220,7 @@ pi-phone phần lớn là công sức của người khác, được ghép lại
 - **[sim-use](https://github.com/lycorp-jp/sim-use)** của LY Corporation (Apache-2.0, Copyright 2026 LY Corporation): bản phác màn hình của điều khiển điện thoại (`src/server/phone-outline.ts`, từ `AndroidOutlineRenderer` và các bộ phân loại) và dịch vụ trợ năng (`PiAccessibility.java`, `PhoneControl.java`, từ các trình xử lý cây, cử chỉ, nhập liệu và chụp của device bridge), chuyển và chỉnh sửa; xem `third_party/sim-use/` (giấy phép và NOTICE).
 - **[jev-ultrafast](https://github.com/browser-use/jev-ultrafast)** của Browser Use (MIT, Copyright (c) 2026 Browser Use): trình duyệt của Pi đọc trang bằng `snapshot.js` (đã chỉnh trong `src/server/browser/snapshot.js`), và thao tác với các kiểm tra lúc hành động (phần tử đúng như đã quan sát, trong tầm nhìn, không bị che). Ý tưởng cũng từ [jev-ra](https://github.com/brnyxx/jev-ra) (MIT) và [browser-use](https://github.com/browser-use/browser-use) (MIT); thiết kế khung trình duyệt từ [Kuvo Code](https://github.com/serhatandic/kuvo-code) (chỉ ý tưởng, không dùng mã).
 - **[pi-roam-computer-use](https://github.com/badlogic/pi-roam-computer-use)** của Mario Zechner (badlogic) (MIT, Copyright (c) 2026 Mario Zechner): giao thức của các driver computer use, và driver client viết theo `protocol.ts`, `driver-process.ts`, `drivers.ts` của nó (`src/server/computer/`); xem `third_party/pi-roam-computer-use/`.
-- **[Kurowire](https://github.com/pasevin/kurowire)** của Aleksandr Pasevin (MIT, Copyright (c) 2026 Aleksandr Pasevin): mặt Kuro của Lưới (đường vẽ, các tâm trạng và chuyển động), hình học camera, cử chỉ, thẻ thu gọn và nhìn từ xa, các nút phủ, chuyển từ React sang drop-in Lưới trong `src/extensions-bundled/grid/`; xem `third_party/kurowire/`.
+- **[Kurowire](https://github.com/pasevin/kurowire)** của Aleksandr Pasevin (MIT, Copyright (c) 2026 Aleksandr Pasevin): mặt Kuro của Lưới (đường vẽ, các tâm trạng và chuyển động), hình học camera, cử chỉ, thẻ thu gọn và nhìn từ xa, các nút phủ, đường nối và cách tìm đường của chúng (v0.18), chuyển từ React sang drop-in Lưới trong `src/extensions-bundled/grid/`; xem `third_party/kurowire/`.
 
 ### Đóng góp
 

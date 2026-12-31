@@ -5,7 +5,7 @@
 
 const counts = new Map();
 
-/** Count `n` of a piece of work: `page`, `model`, `face`, `box`, `cull`, `cull.cards`, `card`, `talk`, `talk.item`, `markdown`, `glide` (PP-705). */
+/** Count `n` of a piece of work: `page`, `model`, `face`, `box`, `cull`, `cull.cards`, `card`, `talk`, `talk.item`, `markdown`, `glide` (PP-705); the lines' `route`, `route.search`, `route.kept`, `route.straight` (PP-736, `routing.js`). */
 export function countWork(name, n = 1) {
     counts.set(name, (counts.get(name) ?? 0) + n);
 }

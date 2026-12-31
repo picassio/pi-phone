@@ -1522,6 +1522,19 @@ so Pi changes them through the settings tools; "the last session" is the one the
   - **Motion** on the app's one clock (`pocket.tick` with `motion.js`'s kinds): Kuro reads while it works, blinks while
     it waits, hops while it calls; a line with work flows at 16 px/s; ready and asleep faces stand still, so a grid at
     rest keeps the clock quiet (Kurowire 0.8's calm default). A message passing is a finite Web Animation along the line.
+  - **Lines** (PP-736, pack G1 of PP-735; `grid/routing.js`, after Kurowire 0.18's `routing.ts`, `routing/*.ts` at
+    `ef20b2c`): at right angles out of the sides that face each other, out 24 before they turn, each corner a quadratic
+    curve of radius 10. Lines that share a side are a bundle: at most 28 apart around its middle (40 of its ends left
+    free), in the order of their other ends, so they never cross. A line whose direct elbow goes through a card goes
+    around it: A* on the lines the cards' edges give (±24), a turn costing 60 units of length, only cards within 600 of
+    its ends counted. `Router` keeps each route with its reach until its ends, or a card within its reach, stand
+    elsewhere: a pan draws nothing, a change that moves no card keeps every route, a card moved works out its lines and
+    those near it. While a card is dragged its lines take the direct elbow and the others stay (Kurowire 0.17's drag fix);
+    let go, they go around again. Counted (`route`, `route.search`, `route.kept`, `route.straight`;
+    `test/grid-links-ui.test.ts`). Strokes are in grid units, thicker far out (`--grid-thick`, 0.85 of the inverse zoom
+    between 1 and 3.4, set on the lines' layer as the camera rests, never while it moves). Kin (cell, fork, task, run,
+    started) share one quiet solid line, a drawn line is the out colour, only recent messages and notes are dotted; one
+    ring at the end of who leads (the parent, the starter, the sender, the main card), none at the other.
   - **Cards** (PP-712, the owner's "why does our grid not look like the original?", 2026-12-29; `grid/cards.js`): as
     Kurowire's large cards, 400×500 at 100 % (`CARD`): a head (Kuro, title, maker's mark, the board part as badges,
     the model short, `shortModel`; a pill of the mood; the subagents' count that folds their cell; collapse; ⋯), the
