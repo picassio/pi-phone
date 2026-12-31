@@ -1551,7 +1551,8 @@ so Pi changes them through the settings tools; "the last session" is the one the
     others quiet), the main card's "Main" when it has no board part, the model or "Waiting on …" (the one at work at the
     far end of its lines; "Waiting on N agents" for more, a cell counting each of its subagents at work), and the state's pill with
     its mark (a ring Ready, a still open ring Running, three dots Waiting, a tick Done or New answer); fold, collapse and
-    ⋯ at the right of both, so a name of 30 letters reads whole at 60 %. A line is lit only while it carries work: on
+    ⋯ at the right of both (32 px without a finger on a wide screen, so "Waiting on 4 agents" fits beside the part and
+    the pill; a thumb's 44 with one), so a name of 30 letters reads whole at 60 %. A line is lit only while it carries work: on
     a kin line, the one at its far end (the subagent, fork, task or started session; a message's receiver) at work,
     waiting or asking, not the one waiting for it; on a drawn line, a message on its way. Lit: cyan, heavier, its dashes
     flowing on the clock, over a wide faint stroke for its glow (no blur, no filter), with the task's title on the

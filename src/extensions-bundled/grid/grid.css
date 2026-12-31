@@ -17,10 +17,10 @@
     --grid-done: var(--ok);
     --grid-fail: var(--err);
     --grid-lead: var(--hl-kw);
-    --grid-lead-tint: color-mix(in srgb, var(--hl-kw) 18%, var(--card-2));
+    --grid-lead-tint: color-mix(in srgb, var(--hl-kw) 18%, var(--card));
     /* As words: a little toward the theme's text, so they keep 4.5:1 on the card and its tints in dark and light. */
     --grid-run-ink: color-mix(in oklab, var(--grid-run) 68%, var(--text));
-    --grid-wait-ink: color-mix(in oklab, var(--grid-wait) 36%, var(--text));
+    --grid-wait-ink: color-mix(in oklab, var(--grid-wait) 32%, var(--text));
     /* A message or a task on its way along a line is cyan; its answer coming back, green (PP-702, Kurowire's colours). */
     --grid-out: var(--grid-run);
     --grid-answer: var(--grid-done);
@@ -1768,6 +1768,10 @@
     color: var(--grid-lead);
 }
 
+.grid-card-tags .grid-role {
+    padding: 0 6px;
+}
+
 .grid-card-where .grid-role {
     display: inline-block;
     height: 16px;
@@ -1808,6 +1812,19 @@
 
 .grid-head-fold {
     padding: 0 8px;
+}
+
+/* On a wide screen without a finger, a head's buttons as small as Kurowire's (PP-738): its second row has room for
+   "Waiting on 4 agents" beside its part and its pill. A finger keeps a thumb's. */
+@media (min-width: 700px) and (not (pointer: coarse)) {
+    .grid-card-head.large :is(.grid-head-button, .grid-head-fold) {
+        min-width: 32px;
+        height: 32px;
+    }
+
+    .grid-card-head.large .grid-head-fold {
+        padding: 0 4px;
+    }
 }
 
 .grid-head-fold.folded {

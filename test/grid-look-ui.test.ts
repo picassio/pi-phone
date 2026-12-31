@@ -135,6 +135,24 @@ const showAll = async () => {
 };
 
 /** A picture of the grid at each width, fitted, without loading it again (what a line says a while stays). */
+/** Near, from every card in view: Ctrl and the wheel about the middle of the cards, to `zoom` % or more. */
+async function zoomIn(zoom: number): Promise<void> {
+    const zoomNow = async () => Number((await inPage<string>(`return JSON.stringify(document.querySelector(".grid-zoom-words").textContent)`)).replace("%", ""));
+    const middle = await inPage<{ x: number; y: number }>(`
+        const boxes = [...document.querySelectorAll("[data-card]")].map((card) => card.getBoundingClientRect());
+        const [left, top] = [Math.min(...boxes.map((box) => box.left)), Math.min(...boxes.map((box) => box.top))];
+        const [right, bottom] = [Math.max(...boxes.map((box) => box.right)), Math.max(...boxes.map((box) => box.bottom))];
+        return JSON.stringify({ x: (left + right) / 2, y: (top + bottom) / 2 });
+    `);
+
+    for (let step = 0; step < 80 && (await zoomNow()) < zoom; step++) {
+        await page.cdp("Input.dispatchMouseEvent", { type: "mouseWheel", x: middle.x, y: middle.y, deltaX: 0, deltaY: -12, modifiers: 2 });
+        await pause(100);
+    }
+
+    await pause(900);
+}
+
 async function pictures(name: string): Promise<void> {
     if (shots === undefined) {
         return;
@@ -149,23 +167,7 @@ async function pictures(name: string): Promise<void> {
 
         // On a computer, near as the owner's pictures of Kurowire (78 %): the cards' heads and the lines' words.
         if (viewport.width >= 1280) {
-            const zoom = viewport.width >= 1920 ? 78 : 60;
-            const zoomNow = async () => Number((await inPage<string>(`return JSON.stringify(document.querySelector(".grid-zoom-words").textContent)`)).replace("%", ""));
-
-            // Ctrl and the wheel, about the middle of the cards.
-            const middle = await inPage<{ x: number; y: number }>(`
-                const boxes = [...document.querySelectorAll("[data-card]")].map((card) => card.getBoundingClientRect());
-                const [left, top] = [Math.min(...boxes.map((box) => box.left)), Math.min(...boxes.map((box) => box.top))];
-                const [right, bottom] = [Math.max(...boxes.map((box) => box.right)), Math.max(...boxes.map((box) => box.bottom))];
-                return JSON.stringify({ x: (left + right) / 2, y: (top + bottom) / 2 });
-            `);
-
-            for (let step = 0; step < 80 && (await zoomNow()) < zoom; step++) {
-                await page.cdp("Input.dispatchMouseEvent", { type: "mouseWheel", x: middle.x, y: middle.y, deltaX: 0, deltaY: -12, modifiers: 2 });
-                await pause(100);
-            }
-
-            await pause(900);
+            await zoomIn(viewport.width >= 1920 ? 78 : 60);
             writeFileSync(join(shots, `grid-look-${name}-${viewport.width}-near.jpg`), Buffer.from((await page.screenshot()).data, "base64"));
         }
     }
@@ -178,7 +180,7 @@ async function pictures(name: string): Promise<void> {
 type Look = {
     lines: Record<string, { live: boolean; glow: boolean; stroke: string; width: number }>;
     chips: Record<string, { text: string; tone: string; contrast: number; mono: boolean }>;
-    cards: Record<string, { mood: string; pill: string; pillMood: string; pillContrast: number; border: string; mark: string; doing: string; background: string }>;
+    cards: Record<string, { mood: string; pill: string; pillMood: string; pillContrast: number; doingWhole: boolean; border: string; mark: string; doing: string; background: string }>;
     run: string;
     runInk: string;
     lead: string;
@@ -221,6 +223,7 @@ const look = () =>
                     border: style.borderTopColor,
                     mark: getComputedStyle(card, "::after").borderBottomColor,
                     doing: card.querySelector(".grid-card-head.large .grid-card-model")?.textContent ?? "",
+                    doingWhole: ((el) => el === null || el.scrollWidth <= el.clientWidth + 1)(card.querySelector(".grid-card-head.large .grid-card-model")),
                     background: style.backgroundColor,
                 }];
             })),
@@ -367,9 +370,21 @@ test("a task between two cards: its line lit with its title, both cards lit; ans
     assert.equal(nova.mark, working.lead, "its corners in the lead's colour");
     assert.equal(nova.doing, "Waiting on 2 agents", "how many it waits on, under its name");
 
-    for (const name of ["nova", "kaito", "mika", "iris"] as const) {
-        assert.ok(working.cards[card(name)]!.pillContrast >= 4.5, `${name}'s pill reads: ${JSON.stringify(working.cards[card(name)])}`);
-    }
+    // Near (where a head shows), each pill's words read on its tint over its card.
+    await page.setViewport(WIDTHS[2]!);
+    await showAll();
+    await zoomIn(78);
+    const near = await look();
+
+    await page.setViewport(VIEWPORTS.desktop);
+    await showAll();
+
+    const pills = Object.fromEntries((["nova", "kaito", "mika", "iris"] as const).map((name) => [name, near.cards[card(name)]!.pillContrast]));
+
+    console.log(`grid look, the pills' words near: ${JSON.stringify(pills)}`);
+    assert.ok(Object.values(pills).every((each) => each >= 4.5), `each pill reads: ${JSON.stringify(pills)}`);
+    // With a mouse its head's buttons are small, as Kurowire's: "Waiting on 2 agents" reads whole beside Main and its pill.
+    assert.equal(near.cards[card("nova")]!.doingWhole, true, `whole: ${near.cards[card("nova")]!.doing}`);
     assert.match(await inPage<string>(`return JSON.stringify(document.querySelector('[data-part="grid-running"]')?.textContent.trim() ?? "")`), /^3 running$/);
     assert.equal(await inPage<string>(`return JSON.stringify(getComputedStyle(document.querySelector('[data-part="grid-running"]')).color)`), working.runInk, "N running in cyan");
     assert.equal(
