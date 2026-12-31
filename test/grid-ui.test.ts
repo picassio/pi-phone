@@ -537,7 +537,7 @@ test("far out the cards show their glance; faces off screen stop; reduced motion
     // A message from the lead to the helper travels their line.
     await page.evaluate(`
         window.__glows = 0;
-        new MutationObserver((changes) => { for (const change of changes) window.__glows += change.addedNodes.length; }).observe(document.querySelector(".grid-glows"), { childList: true });
+        new MutationObserver((changes) => { for (const change of changes) for (const node of change.addedNodes) window.__glows += node.getAttribute?.("class")?.startsWith("grid-pulse") ? 1 : 0; }).observe(document.querySelector(".grid-pulses"), { childList: true });
         return "true";
     `);
     app.sessionFeed.sent(Number(lead), helper);

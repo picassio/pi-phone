@@ -9,7 +9,7 @@ import { allWithin, alongOf, CARD, cellSize, CELL_ROWS, SMALL, centredOn, clampZ
 // @ts-expect-error: a browser module, without types.
 import { crosses, elbow, facing, MARGIN, portsOf, rounded, routed, Router } from "../src/extensions-bundled/grid/routing.js";
 // @ts-expect-error: a browser module, without types.
-import { blinks, flows, hops, LINE_SPEED, MOVERS, reads } from "../src/extensions-bundled/grid/motion.js";
+import { blinks, breathes, flows, hops, MOVERS, reads, turns } from "../src/extensions-bundled/grid/motion.js";
 // @ts-expect-error: a browser module, without types.
 import { createGestures, LONG_PRESS_MS, SLOP } from "../src/extensions-bundled/grid/gestures.js";
 
@@ -321,17 +321,25 @@ test("a flight to a card starts where the view is and ends on it, zooming by rat
     assert.ok(near(flightAt(from, to, 0.5, size).zoom, 1), "halfway is the middle ratio");
 });
 
-test("Kuro's motions on the clock: it reads, blinks once in a while, hops while it calls; a line with work flows slowly", () => {
+test("Kuro's motions on the clock: it reads, blinks once in a while, hops while it calls; a line with work flows and breathes, a running pill's ring turns, as Kurowire's (PP-738)", () => {
     assert.equal(reads(0)["--grid-eyes-x"], "-4");
     assert.equal(reads(2.6 * 0.78)["--grid-eyes-x"], "5");
     assert.equal(blinks(1)["--grid-eyes-y"], "1", "open most of the time");
     assert.equal(blinks(6 * 0.975)["--grid-eyes-y"], "0.1", "shut for a moment");
     assert.equal(hops(2.4 * 0.12)["--grid-hop"], "-14");
     assert.equal(hops(2.4 * 0.7)["--grid-hop"], "0");
-    assert.equal(flows(0.5)["--grid-flow"], String(0.5 * LINE_SPEED));
+    // Kurowire's Neon pace, `900ms steps(18)`: one period of 24 in 0.9 s, a step of 24/18 at a time.
+    assert.equal(flows(0)["--grid-flow"], "0");
+    assert.equal(flows(0.06)["--grid-flow"], "1.333");
+    assert.equal(flows(0.45)["--grid-flow"], "12");
+    assert.equal(flows(0.9)["--grid-flow"], "0");
+    // Its light: 0.25 to 1 and back in 1.8 s.
+    assert.equal(breathes(0)["--grid-breath"], "0.25");
+    assert.equal(breathes(0.9)["--grid-breath"], "1");
+    assert.equal(turns(0.45)["--grid-turn"], "0.5");
     assert.deepEqual(
         MOVERS.map((kind: { name: string }) => kind.name),
-        ["grid-reads", "grid-blinks", "grid-hops", "grid-flows"],
+        ["grid-reads", "grid-blinks", "grid-hops", "grid-flows", "grid-breathes", "grid-turns"],
         "a face that is ready or asleep stands still: a grid at rest keeps the clock quiet",
     );
 });

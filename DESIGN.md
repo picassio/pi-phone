@@ -1535,6 +1535,42 @@ so Pi changes them through the settings tools; "the last session" is the one the
     between 1 and 3.4, set on the lines' layer as the camera rests, never while it moves). Kin (cell, fork, task, run,
     started) share one quiet solid line, a drawn line is the out colour, only recent messages and notes are dotted; one
     ring at the end of who leads (the parent, the starter, the sender, the main card), none at the other.
+  - **Colours and states** (PP-738, pack G3 of PP-735; the owner, 2026-12-31: "Kurowire is that colourful", with his
+    pictures of Kurowire 0.18, then "port it from their code, don't make it up"): ported from Kurowire's source at
+    `ef20b2c` (`third_party/kurowire/README.md` lists file by file). Its tokens (`kurowire.module.css`, `themes/sheet.ts`)
+    are the app theme's colours on `.grid-page`: `--accent` is `--grid-run` (`--hl-op`, cyan as its Neon theme; at work
+    and waiting alike, `--grid-wait` is the same), `--good` `--grid-done`, `--warn`, `--bad` `--grid-fail`, `--quiet`
+    `--muted`, `--operator` `--grid-lead` (`--hl-kw`); its Neon theme's light is the grid's (glow 20 %, sights, operator
+    tint 14 %, uplink widths 3 and 7, words on their colour). Words in the accent are `--grid-run-ink` (45 % toward
+    `--text`: measured, the pure colour is 3.8 to 4.3:1 on a card, the main card's paper the least). Cards
+    (`cards/cards.module.css`): the edge by how it does (at work accent 55 % and its light, a 26 px shadow at the glow
+    share; needing you warn and its light; failed bad; an answer unseen good 70 %), the two sights (`::before`, one box
+    of gradients) in that colour, quiet at rest; who leads (`data-operator`: the main card, a board's lead) on paper
+    tinted 14 % with its line, its writing field and its sights in its colour; selected and far rings as thick on the
+    screen from anywhere by `--grid-resting`, set as the camera rests (Kurowire's `camera.resting`), never at a pinch's
+    step: a width that followed every step had grid-ui's 60-card pan and pinch at p95 50 to 67 ms against 33. So are
+    `--grid-unzoom` (far letters) and `--grid-label` (a drawn line's words) now, both on the stage: each change of them
+    styles every card anew, and they changed at every 5 % of a pinch; meanwhile the plane's scale carries them (Kurowire's
+    `FromAfar`: "laid out anew by it, so only once the view rests"). Sights are drawn only where they say something (at
+    work, waiting, needing you, failed, an answer unseen, who leads, selected), in `currentColor`, and a far card's sign
+    is one masked box: on all 60 cards, and with a variable set on each, they cost grid-ui's pinch +50 % style work. The head
+    (`.head`, `glance/face.tsx`): 52 high, Kuro, the name and maker's mark over a role tag (always one: Main, a board's
+    key and part, Subagent, Agent) and the model or whom it waits on (`doing`: "Waiting on Cy and Dee", "Waiting on 3
+    agents", a cell as one), the pill beside them; the mark, then the pill's word, go before the name is cut (a flex
+    shrink of a million, as Kurowire's), so a name of 30 letters reads whole at 60 %; collapse and ⋯ 32 px without a
+    finger on a wide screen, a thumb's 44 with one. The pill (`pillOf`): Ready, Running with its ring, Waiting, Needs
+    you, Failed, Done (with a dot while the answer is unseen); far out its sign beside the face (`Named`). Lines
+    (`links/line.tsx`): the quiet line over its faint light; work on it (a kin session at work at its far end, a
+    message on its way along a drawn line) makes it the accent at 45 %, heavier, its light stronger and breathing, and a
+    dashed flow goes over it toward who does the work at Neon's pace (`900ms steps(18)`); a message's pulse runs along
+    it once (a dash of 0.14 of its length, 1.1 s, a Web Animation); the work's name is on its middle (`FlowLabels`:
+    mono 13 px in grid units, a dot; not far out, not when the card doing it is collapsed); answered, the line calms at
+    once and says "Answered: …" on green for 2.6 s (`SHOWS`, its `pass` keyframes), then a draw takes it off. What
+    Kurowire loops in CSS (the flow, the light's breath, the pill's ring) runs on the app's clock (`motion.js` flows,
+    breathes, turns): the no-looping-css rule. Not taken: Kurowire's lift shadow on every card, and its role tag's 10.6 px
+    letters (12 here). Each line's element is made again only as it changes (`lineNode`, counted `line`): a session's
+    start draws its card and its own line, a pan none (`test/grid-look-ui.test.ts`, which also takes the pictures with
+    `GRID_SHOTS`).
   - **Cards** (PP-712, the owner's "why does our grid not look like the original?", 2026-12-29; `grid/cards.js`): as
     Kurowire's large cards, 400×500 at 100 % (`CARD`): a head (Kuro, title, maker's mark, the board part as badges,
     the model short, `shortModel`; a pill of the mood; the subagents' count that folds their cell; collapse; ⋯), the

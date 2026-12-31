@@ -5,11 +5,40 @@
  * (`pocket.tick`, `motion.js`): variables this sheet draws, by transform only, with the still look as the fallback, so
  * nothing moves out of view, on a hidden page or with reduced motion. Far out (`data-far`), a card shows its glance: Kuro
  * and its title, in letters scaled against the zoom (`--grid-unzoom`). Colours and corners are the theme's.
+ *
+ * Ported from Kurowire ef20b2c (MIT, (c) 2026 Aleksandr Pasevin; third_party/kurowire, PP-738): the cards' colours,
+ * states and head (`cards/cards.module.css`, `glance/glance.module.css`), the lines' (`links/links.module.css`), the
+ * tokens and the Neon theme's light (`kurowire.module.css`, `themes/sheet.ts`, `themes/neon.ts`). Each rule says which.
  */
 .grid-page {
-    /* A message on its way along a drawn line is blue; its answer coming back, green (PP-702, Kurowire's colours). */
-    --grid-out: var(--hl-fn);
-    --grid-answer: var(--ok);
+    /*
+     * Kurowire's tokens (PP-738; `kurowire.module.css` `.kurowire`, `themes/sheet.ts` `partsOf`, at ef20b2c, MIT), each one
+     * of the app theme's colours, so a light theme has its own: `--accent` (`--grid-run`, cyan as Kurowire's Neon theme:
+     * at work and waiting alike), `--good` (`--grid-done`), `--warn`, `--bad` (`--grid-fail`), `--quiet` (`--muted`),
+     * `--operator` (`--grid-lead`, magenta). What Kurowire's themes set, as its Neon theme (`themes/neon.ts`), the one of
+     * the owner's pictures: the light a thing at work throws (`glow` 20 %), the colour of a card's sights at rest
+     * (`sights`), an operator's tint (`tint.operator` 14 %), how wide work and a message go over a line (`uplink.wide`), and
+     * that what goes over it is said on its colour (`uplink.fills`).
+     */
+    --grid-run: var(--hl-op);
+    --grid-wait: var(--grid-run);
+    --grid-done: var(--ok);
+    --grid-fail: var(--err);
+    --grid-lead: var(--hl-kw);
+    --grid-operator-tint: 14%;
+    --grid-glow-share: 20%;
+    --grid-sight-rest: color-mix(in srgb, var(--muted) 40%, var(--card));
+    --grid-wire: color-mix(in srgb, var(--muted) 62%, transparent);
+    --grid-flow-wide: 3px;
+    --grid-pulse-wide: 7px;
+    --grid-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+    --grid-lift: 0 1px 2px rgb(0 0 0 / 8%), 0 6px 20px rgb(0 0 0 / 9%);
+    /* As words: a little toward the theme's text, so they keep 4.5:1 on the card and its tints in dark and light. */
+    --grid-run-ink: color-mix(in oklab, var(--grid-run) 45%, var(--text));
+    --grid-wait-ink: var(--grid-run-ink);
+    /* A message or a task on its way along a line is the accent; its answer coming back, green (PP-702, Kurowire's colours). */
+    --grid-out: var(--grid-run);
+    --grid-answer: var(--grid-done);
     display: flex;
     flex-direction: column;
     min-height: 0;
@@ -100,51 +129,89 @@
 }
 
 /* Kin (a subagent's cell, a fork, a task session, a session started or run by another) share one quiet solid line, as
-   Kurowire's uplinks: what joins them is in the line's history, not in a dash. */
+   Kurowire's uplinks (`links/links.module.css` `.wire`, PP-738): what joins them is in the line's history, not in a dash. */
 .grid-line {
     fill: none;
-    stroke: color-mix(in srgb, var(--body) 40%, transparent);
+    stroke: var(--grid-wire);
     stroke-width: calc(2px * var(--grid-thick));
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    transition: stroke 160ms;
+}
+
+/* Work going over it (Kurowire's `[data-flowing] > .wire`): the accent at 45 %, heavier; over it the flow, its dashes
+   going toward who does the work on the app's clock (`--grid-flow`, `motion.js` flows, Kurowire's Neon pace). */
+.grid-line.live {
+    stroke: color-mix(in srgb, var(--grid-run) 45%, transparent);
+    stroke-width: calc(3px * var(--grid-thick));
+}
+
+.grid-line-flow {
+    fill: none;
+    stroke: var(--grid-run);
+    stroke-dasharray: calc(10px * var(--grid-thick)) calc(14px * var(--grid-thick));
+    stroke-dashoffset: calc(var(--grid-flow, 0) * var(--grid-thick) * -1px);
+    stroke-linecap: round;
+    stroke-width: calc(var(--grid-flow-wide) * var(--grid-thick));
+}
+
+.grid-line-flow[data-back] {
+    stroke-dashoffset: calc(var(--grid-flow, 0) * var(--grid-thick) * 1px);
+}
+
+/* Only messages sent lately, with no line drawn for them, are dotted. */
+/* No link of anyone's, drawn only while something goes that way (Kurowire's `g:not([data-own]) > .wire`): dotted. */
+.grid-line.send {
+    stroke: color-mix(in srgb, var(--grid-run) 40%, transparent);
+    stroke-dasharray: calc(2px * var(--grid-thick)) calc(7px * var(--grid-thick));
+}
+
+/* Light around a line (Kurowire's `.glow`, on in its Neon theme): a wider, fainter line under it, cheaper to draw than a
+   blur; while work goes over it, stronger and wider, and it breathes on the app's clock (`--grid-breath`, `motion.js`). */
+.grid-line-glow {
+    fill: none;
+    stroke: color-mix(in srgb, var(--grid-run) 7%, transparent);
+    stroke-width: calc(9px * var(--grid-thick));
     stroke-linecap: round;
     stroke-linejoin: round;
 }
 
-/* With work on it (either end at work, waiting on the other, or calling for you): in the accent, heavier, its dashes
-   flowing slowly on the ticker (--grid-flow, web/grid/motion.js, in steps of the dash's 14 units, scaled with the line).
-   The calm default: nothing glows, only what has work moves. */
-.grid-line.live {
-    stroke: var(--accent);
-    stroke-width: calc(3px * var(--grid-thick));
-    stroke-dasharray: calc(8px * var(--grid-thick)) calc(6px * var(--grid-thick));
-    stroke-dashoffset: calc(var(--grid-flow, 0) * var(--grid-thick) * -1px);
-}
-
-/* Only messages sent lately, with no line drawn for them, are dotted. */
-.grid-line.send {
-    stroke: color-mix(in srgb, var(--ok) 60%, transparent);
-    stroke-dasharray: calc(2px * var(--grid-thick)) calc(7px * var(--grid-thick));
+.grid-line-glow.live {
+    stroke: color-mix(in srgb, var(--grid-run) 42%, transparent);
+    stroke-width: calc(15px * var(--grid-thick));
+    opacity: var(--grid-breath, 0.6);
 }
 
 .grid-line.passing {
-    stroke: var(--accent);
-    stroke-width: calc(3.5px * var(--grid-thick));
+    stroke: var(--grid-run);
+    stroke-width: calc(3px * var(--grid-thick));
 }
 
-.grid-glow {
-    position: absolute;
-    left: -7px;
-    top: -7px;
-    width: 14px;
-    height: 14px;
-    border-radius: 50%;
-    background: var(--accent);
-    box-shadow: 0 0 14px 5px var(--accent-soft);
-    pointer-events: none;
-    opacity: 0;
+/* A message running along its line (Kurowire's `.pulse`, `links/pulses.tsx`): a dash 0.14 of the line's length, moved
+   once by a Web Animation; its answer green. */
+.grid-pulse {
+    fill: none;
+    stroke: var(--grid-out);
+    stroke-dasharray: 0.14 2;
+    stroke-dashoffset: 0.14;
+    stroke-linecap: round;
+    stroke-width: calc(var(--grid-pulse-wide) * var(--grid-thick));
+}
+
+.grid-pulse.answer {
+    stroke: var(--grid-answer);
+}
+
+/* `--grid-shine` (Kurowire's `--shine`, `cards/cards.module.css`): the colour of the light around a card that does
+   something. The card's alone: handed down, as a variable is, each change of it would style all of its conversation anew. */
+@property --grid-shine {
+    syntax: "*";
+    inherits: false;
 }
 
 .grid-card {
     --grid-mood: var(--hair-2);
+    --grid-shine: transparent;
     position: absolute;
     left: 0;
     top: 0;
@@ -163,23 +230,119 @@
     contain: layout style;
     cursor: pointer;
     outline: none;
+    /* Kurowire's: its edge and its light change softly, and a new card comes in (`arrive`, once). */
+    transition:
+        box-shadow 160ms,
+        border-color 160ms;
+    animation: grid-arrive 260ms var(--grid-ease);
+}
+
+@keyframes grid-arrive {
+    from {
+        opacity: 0;
+        scale: 0.96;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .grid-card {
+        animation: none;
+    }
+}
+
+:root[data-motion="reduced"] .grid-card {
+    animation: none;
 }
 
 .grid-card:focus-visible {
     box-shadow: 0 0 0 2px var(--focus-ring);
 }
 
+/*
+ * How it does, on its edge (PP-738, Kurowire's `cards/cards.module.css` `.card[data-tone]`, `data-mood` here): at work
+ * the accent at 55 % in its line and its light around it; needing you warn, and its light; failed bad; an answer not
+ * seen good at 70 %. Waiting says so in its sights and its pill only.
+ */
+.grid-card[data-mood="works"] {
+    --grid-shine: var(--grid-run);
+    border-color: color-mix(in srgb, var(--grid-run) 55%, var(--grid-mood));
+}
+
 .grid-card[data-mood="calls"] {
-    --grid-mood: var(--warn-line);
+    --grid-shine: var(--warn);
+    border-color: var(--warn);
 }
 
 .grid-card[data-mood="hurt"] {
-    --grid-mood: var(--err-line);
+    border-color: var(--grid-fail);
 }
 
-.grid-card[data-mood="works"],
-.grid-card[data-mood="waits"] {
-    --grid-mood: var(--accent-line);
+.grid-card[data-mood="glad"] {
+    border-color: color-mix(in srgb, var(--grid-done) 70%, var(--grid-mood));
+}
+
+/* Its light, in a theme that glows (Kurowire's Neon, `light.glow` 20 %): only where there is some. */
+.grid-card:is([data-mood="works"], [data-mood="calls"], [data-operator]) {
+    box-shadow: 0 0 26px color-mix(in srgb, var(--grid-shine) var(--grid-glow-share), transparent);
+}
+
+/*
+ * Its sights (Kurowire's `.card::before`, `--sight`): two corners as a sight on a screen has, 22 by 2 at its top left and
+ * its bottom right, in the colour of how it does; quiet at rest. One box of gradients over the card, taking no press. The
+ * colour is the box's own `color` (`currentColor`), not a variable of its own: a pinch far out styles every card anew at
+ * each step, and a variable set on each would be copied for each (measured: grid-ui's 60 cards, style work +50 %).
+ */
+/* Only where they say something (Kurowire's are on every card, quiet at rest): at rest a card draws no more boxes than
+   before, a pinch far out styling every card anew at each step (measured: style work +50 % with them on all 60). */
+.grid-card:is([data-mood="works"], [data-mood="waits"], [data-mood="calls"], [data-mood="hurt"], [data-mood="glad"], [data-operator], .selected)::before {
+    content: "";
+    position: absolute;
+    z-index: 1;
+    inset: -1px;
+    border-radius: inherit;
+    background:
+        linear-gradient(currentColor, currentColor) 0 0 / 22px 2px no-repeat,
+        linear-gradient(currentColor, currentColor) 0 0 / 2px 22px no-repeat,
+        linear-gradient(currentColor, currentColor) 100% 100% / 22px 2px no-repeat,
+        linear-gradient(currentColor, currentColor) 100% 100% / 2px 22px no-repeat;
+    color: var(--grid-sight-rest);
+    pointer-events: none;
+}
+
+.grid-card:is([data-mood="works"], [data-mood="waits"], .selected)::before {
+    color: var(--grid-run);
+}
+
+.grid-card[data-operator]::before {
+    color: var(--grid-lead);
+}
+
+.grid-card[data-mood="calls"]::before {
+    color: var(--warn);
+}
+
+.grid-card[data-mood="hurt"]::before {
+    color: var(--grid-fail);
+}
+
+.grid-card[data-mood="glad"]::before {
+    color: var(--grid-done);
+}
+
+/*
+ * Who leads (Kurowire's operator, `.card[data-operator]`: here the grid's main card and a board's lead) is on paper of its
+ * own colour, whatever it does, and so is the field one writes in on it; its line takes some of it too. How it does stays
+ * its edge's and its pill's to say. Its light is its own colour.
+ */
+.grid-card[data-operator] {
+    --grid-shine: var(--grid-lead);
+    --grid-mood: color-mix(in srgb, var(--grid-lead) 30%, var(--hair-2));
+}
+
+/* Kurowire tints its surface; here the darker of the app's two card grounds, so a pill on it keeps 4.5:1 (measured 4.3 on
+   the lighter). */
+.grid-card.agent[data-operator] {
+    background: color-mix(in srgb, var(--grid-lead) var(--grid-operator-tint), var(--card));
 }
 
 .grid-card.agent {
@@ -209,45 +372,87 @@
     height: 20px;
 }
 
+/*
+ * How it does, in one word and its colour (PP-738, Kurowire's `.pill`, `glance/glance.module.css`): its sign and its word
+ * on a tint of its colour; the colour alone carries the state, the rest of the card stays quiet. Running and waiting are
+ * the accent (as words, `--grid-run-ink`), needing you warn, failed bad, done good; ready and stopped quiet. 12 px, the
+ * app's least (Kurowire's 0.93em of 13).
+ */
 .grid-pill {
-    --pill: var(--muted);
+    position: relative;
     flex: none;
     display: inline-flex;
     align-items: center;
-    gap: 4px;
-    height: 20px;
-    padding: 0 8px;
-    border-radius: var(--r-tag);
-    background: color-mix(in srgb, var(--pill) 14%, transparent);
-    color: var(--pill);
+    gap: 0.36em;
+    padding: 0.2em 0.6em 0.2em 0.46em;
+    border-radius: min(var(--r-tag), 0.46em);
+    /* Its tone is its own `color` (Kurowire's `--tone`), so no variable is set on each pill. */
+    background: color-mix(in srgb, currentColor 13%, transparent);
+    color: var(--muted);
     font-size: 12px;
     font-weight: 500;
-    line-height: 20px;
+    line-height: 1.4;
     white-space: nowrap;
 }
 
-.grid-pill::before {
+.grid-pill > svg {
+    flex: none;
+    inline-size: 1.12em;
+    block-size: 1.12em;
+}
+
+.grid-pill:is([data-look="running"], [data-look="waiting"]) {
+    color: var(--grid-run-ink);
+}
+
+.grid-pill[data-look="needs"] {
+    color: var(--warn);
+}
+
+.grid-pill[data-look="failed"] {
+    color: var(--grid-fail);
+}
+
+.grid-pill[data-look="done"] {
+    color: var(--grid-done);
+}
+
+/* An answer nobody has seen yet: a dot on its corner. */
+.grid-pill[data-new]::after {
     content: "";
-    width: 6px;
-    height: 6px;
+    position: absolute;
+    top: -0.22em;
+    right: -0.22em;
+    width: 0.6em;
+    height: 0.6em;
+    box-sizing: border-box;
+    border: 0.14em solid var(--card-2);
     border-radius: 50%;
     background: currentColor;
 }
 
-.grid-pill:is([data-mood="works"], [data-mood="waits"]) {
-    --pill: var(--accent);
+/* In a row, or far out: its sign says it. */
+.grid-pill[data-brief] {
+    padding: 0.3em;
+    background: none;
 }
 
-.grid-pill[data-mood="calls"] {
-    --pill: var(--warn);
+.grid-pill[data-brief] > .grid-pill-word {
+    display: none;
 }
 
-.grid-pill[data-mood="glad"] {
-    --pill: var(--ok);
-}
-
-.grid-pill[data-mood="hurt"] {
-    --pill: var(--err);
+/* The ring of one that runs (Kurowire's `.spinner`): whole pixels, so it does not wobble; it turns on the app's clock
+   (`--grid-turn`, `motion.js` turns), still with reduced motion, out of sight or on a hidden page. */
+.grid-spinner {
+    flex: none;
+    box-sizing: border-box;
+    inline-size: round(1em, 1px);
+    block-size: round(1em, 1px);
+    border: 0.15em solid color-mix(in srgb, currentColor 24%, transparent);
+    border-block-start-color: currentColor;
+    border-inline-end-color: color-mix(in srgb, currentColor 70%, transparent);
+    border-radius: 50%;
+    transform: rotate(calc(var(--grid-turn, 0) * 1turn));
 }
 
 .grid-card-model {
@@ -359,11 +564,6 @@
     white-space: nowrap;
 }
 
-/* A board's main session leads: teal, as Kurowire's operators (red read as an error, 0.8.0). */
-.grid-card.role-lead {
-    --grid-mood: color-mix(in srgb, #2bb3a3 55%, transparent);
-    background: color-mix(in srgb, #2bb3a3 9%, var(--card));
-}
 
 .grid-card.role-subagent {
     background: var(--card-2);
@@ -423,7 +623,7 @@
 }
 
 .grid-fold-mark.works {
-    background: var(--accent);
+    background: var(--grid-run);
 }
 
 .grid-fold-mark.calls {
@@ -431,7 +631,7 @@
 }
 
 .grid-fold-mark.hurt {
-    background: var(--err);
+    background: var(--grid-fail);
 }
 
 .grid-guide {
@@ -506,8 +706,92 @@
     line-clamp: 2;
 }
 
+/*
+ * Far out, its face and the sign of its pill as high as that, over its name (PP-738, Kurowire's `.named`,
+ * `glance/glance.module.css`): the face reads at 12 px on screen at 15 %.
+ */
+.grid-far-sign {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.25em;
+    font-size: 1.18em;
+}
+
 .grid-card-far .grid-kuro {
-    inline-size: 1.8em;
+    inline-size: 2.04em;
+}
+
+/*
+ * The sign of its pill (Kurowire's brief `PillView`), one box: the same signs, drawn by a mask in its colour; the ring of
+ * one that runs still, as Kurowire's far out (`[data-far="name"] .spinner`). One box, not a pill's three: far out each
+ * card is styled anew at each step of a pinch.
+ */
+.grid-far-mark {
+    flex: none;
+    inline-size: 1.4em;
+    block-size: 1.4em;
+    background: currentColor;
+    color: var(--muted);
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='3.5'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+.grid-far-mark[data-look="running"] {
+    inline-size: 1em;
+    block-size: 1em;
+    box-sizing: border-box;
+    border: 0.15em solid color-mix(in srgb, currentColor 24%, transparent);
+    border-block-start-color: currentColor;
+    border-inline-end-color: color-mix(in srgb, currentColor 70%, transparent);
+    border-radius: 50%;
+    background: none;
+    color: var(--grid-run);
+    mask: none;
+}
+
+.grid-far-mark[data-look="waiting"] {
+    color: var(--grid-run);
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='6' cy='12' r='2'/%3E%3Ccircle cx='12' cy='12' r='2'/%3E%3Ccircle cx='18' cy='12' r='2'/%3E%3C/svg%3E");
+}
+
+.grid-far-mark[data-look="needs"] {
+    color: var(--warn);
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='8.5'/%3E%3Cpath d='M12 7.5V12l3 2'/%3E%3C/svg%3E");
+}
+
+.grid-far-mark[data-look="failed"] {
+    color: var(--grid-fail);
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3.5 2.5 20h19Z'/%3E%3Cpath d='M12 9.5v4.5M12 17h.01'/%3E%3C/svg%3E");
+}
+
+.grid-far-mark[data-look="done"] {
+    color: var(--grid-done);
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7'/%3E%3C/svg%3E");
+}
+
+/*
+ * Far out a card's edge is as thick on the screen as up close, and plain against a dark ground (PP-738, Kurowire's
+ * `.card[data-far]`): 1 px at rest, 2 px in the colour of how it does. By `--grid-resting`, set as the camera rests
+ * (Kurowire's `camera.resting`), never at each step of a pinch.
+ */
+.grid-stage[data-far] .grid-card:not(.selected) {
+    box-shadow: 0 0 0 calc(1px * var(--grid-resting, 1)) color-mix(in srgb, var(--muted) 45%, transparent);
+}
+
+.grid-stage[data-far] .grid-card:not(.selected):is([data-mood="works"], [data-mood="waits"]) {
+    box-shadow: 0 0 0 calc(2px * var(--grid-resting, 1)) var(--grid-run);
+}
+
+.grid-stage[data-far] .grid-card:not(.selected)[data-mood="calls"] {
+    box-shadow: 0 0 0 calc(2px * var(--grid-resting, 1)) var(--warn);
+}
+
+.grid-stage[data-far] .grid-card:not(.selected)[data-mood="hurt"] {
+    box-shadow: 0 0 0 calc(2px * var(--grid-resting, 1)) var(--grid-fail);
+}
+
+.grid-stage[data-far] .grid-card:not(.selected)[data-mood="glad"] {
+    box-shadow: 0 0 0 calc(2px * var(--grid-resting, 1)) var(--grid-done);
 }
 
 /* An empty grid: Kuro waits by a box for what you want done (Kurowire's welcome). */
@@ -578,8 +862,21 @@
     color: var(--warn);
 }
 
+/* "● N running", in cyan (PP-738). */
 .grid-chip.works {
-    color: var(--accent);
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    border-color: color-mix(in srgb, var(--grid-run) 40%, transparent);
+    color: var(--grid-run-ink);
+}
+
+.grid-chip.works::before {
+    content: "";
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--grid-run);
 }
 
 .grid-chip-icon {
@@ -651,8 +948,12 @@
     background: var(--muted);
 }
 
-.grid-find-dot:is(.mood-works, .mood-waits) {
-    background: var(--accent);
+.grid-find-dot.mood-works {
+    background: var(--grid-run);
+}
+
+.grid-find-dot.mood-waits {
+    background: var(--grid-wait);
 }
 
 .grid-find-dot.mood-calls {
@@ -660,11 +961,11 @@
 }
 
 .grid-find-dot.mood-hurt {
-    background: var(--err);
+    background: var(--grid-fail);
 }
 
 .grid-find-dot.mood-glad {
-    background: var(--ok);
+    background: var(--grid-done);
 }
 
 .grid-panel {
@@ -861,16 +1162,25 @@
     fill: color-mix(in srgb, var(--body) 30%, transparent);
 }
 
-.grid-map-card:is([data-mood="works"], [data-mood="waits"]) {
-    fill: var(--accent);
+/* Lit in its card's state colour (PP-738). */
+.grid-map-card[data-mood="works"] {
+    fill: var(--grid-run);
+}
+
+.grid-map-card[data-mood="waits"] {
+    fill: var(--grid-wait);
 }
 
 .grid-map-card[data-mood="calls"] {
     fill: var(--warn);
 }
 
+.grid-map-card[data-mood="glad"] {
+    fill: var(--grid-done);
+}
+
 .grid-map-card[data-mood="hurt"] {
-    fill: var(--err);
+    fill: var(--grid-fail);
 }
 
 .grid-map-view {
@@ -1002,28 +1312,12 @@
 /* ─── Acting on the grid (PP-702) ─── */
 
 /* A line a person drew carries messages: solid, a little heavier; with a message at work its dashes flow, in blue. */
-.grid-line.route {
-    stroke: color-mix(in srgb, var(--grid-out) 60%, transparent);
-}
-
-.grid-line.route.live {
-    stroke: var(--grid-out);
-}
 
 .grid-line.note {
     stroke: var(--warn-line);
     stroke-dasharray: calc(2px * var(--grid-thick)) calc(7px * var(--grid-thick));
 }
 
-.grid-glow.out {
-    background: var(--grid-out);
-    box-shadow: 0 0 14px 5px color-mix(in srgb, var(--grid-out) 30%, transparent);
-}
-
-.grid-glow.answer {
-    background: var(--grid-answer);
-    box-shadow: 0 0 14px 5px var(--ok-soft);
-}
 
 /* A drawn line's words at its middle: a 40 px tap target, its pill smaller inside; as large on screen when zoomed out
    (`--grid-label`, the inverse of the zoom under 100%, set by the page), where it is a dot in its colour that fits
@@ -1042,22 +1336,143 @@
     cursor: pointer;
 }
 
-.grid-line-pill {
-    display: inline-flex;
+/*
+ * The name of the work on its line, and what was just said (PP-738, Kurowire's `.flowLabel` and `.pulseWords`,
+ * `links/links.module.css`, `links.tsx` `FlowLabels`, `links/pulses.tsx` `PulseWords`): on the card's paper, edged in the
+ * accent, in the mono letters of its Neon theme (`words.uplink`, 13 px), with a dot as its card's (`.dot`); in the grid's
+ * own units, so it zooms with the lines. A drawn line's words (PP-702) look the same, and are its button.
+ */
+.grid-line-pill,
+.grid-line-chip {
+    display: flex;
     align-items: center;
-    gap: 4px;
-    max-width: 220px;
-    min-height: 24px;
-    padding: 0 8px;
+    gap: 7px;
+    max-width: 230px;
+    padding: 5px 11px;
     overflow: hidden;
-    border: 1px solid var(--hair-2);
+    box-sizing: border-box;
+    border: 1px solid color-mix(in srgb, var(--grid-run) 45%, var(--hair-2));
     border-radius: var(--r-tag);
-    background: var(--raised);
-    font-size: 12px;
-    line-height: 24px;
+    background: var(--card-2);
+    box-shadow:
+        var(--grid-lift),
+        0 0 18px color-mix(in srgb, var(--grid-run) calc(var(--grid-glow-share) * 1.5), transparent);
     color: var(--text);
+    font: 400 13px/1.4 var(--mono);
     white-space: nowrap;
+}
+
+.grid-line-words {
+    min-width: 0;
+    overflow: hidden;
     text-overflow: ellipsis;
+}
+
+/* Words only, nothing to press; gone far out, where it would cover the cards (Kurowire's `FlowLabels`: `isFar`). */
+.grid-line-chip {
+    position: absolute;
+    left: 0;
+    top: 0;
+    z-index: 3;
+    pointer-events: none;
+    animation: grid-fade 200ms;
+}
+
+.grid-stage[data-far] .grid-line-chip {
+    display: none;
+}
+
+@keyframes grid-fade {
+    from {
+        opacity: 0;
+    }
+}
+
+/* Its dot, as Kurowire's `.dot` (`kurowire.module.css`): the work's, in the accent; waiting, a ring; needing you, warn. */
+.grid-line-pill::before,
+.grid-line-chip::before {
+    content: "";
+    flex: none;
+    width: 9px;
+    height: 9px;
+    box-sizing: border-box;
+    border-radius: 50%;
+    background: var(--grid-run);
+}
+
+.grid-line-chip[data-tone="waits"]::before {
+    border: 2px solid var(--grid-run);
+    background: transparent;
+}
+
+.grid-line-chip[data-tone="calls"]::before {
+    background: var(--warn);
+}
+
+.grid-line-chip:is([data-tone="answered"], [data-tone="ended"])::before,
+.grid-line-label:is(.answered, .ended, .sent) .grid-line-pill::before,
+.grid-line-label.empty .grid-line-pill::before {
+    display: none;
+}
+
+/*
+ * What was just said (Kurowire's `.pulseWords`): "Answered: …" on its colour (Neon's `uplink.fills`), lighting it up
+ * around it, for 2.6 s (`ANSWERED_MS`, Kurowire's `SHOWS`) as its `pass` keyframes say, once. On a light ground tinted,
+ * so its words keep 4.5:1.
+ */
+.grid-line-chip:is([data-tone="answered"], [data-tone="ended"]) {
+    --tone: var(--grid-answer);
+    display: block;
+    border-color: color-mix(in srgb, var(--tone) 50%, var(--hair-2));
+    background: var(--tone);
+    box-shadow:
+        var(--grid-lift),
+        0 0 22px color-mix(in srgb, var(--tone) calc(var(--grid-glow-share) * 2.2), transparent);
+    color: var(--accent-ink);
+    text-overflow: ellipsis;
+    animation: grid-pass 2.6s both;
+}
+
+.grid-line-chip[data-tone="ended"] {
+    --tone: var(--grid-fail);
+}
+
+.grid-line-label.answered .grid-line-pill {
+    border-color: color-mix(in srgb, var(--grid-answer) 50%, var(--hair-2));
+    background: var(--grid-answer);
+    color: var(--accent-ink);
+}
+
+:root[data-mode="light"] :is(.grid-line-chip:is([data-tone="answered"], [data-tone="ended"]), .grid-line-label.answered .grid-line-pill) {
+    background: color-mix(in srgb, var(--tone, var(--grid-answer)) 14%, var(--bg));
+    color: color-mix(in oklab, var(--tone, var(--grid-answer)) 35%, var(--text));
+}
+
+@keyframes grid-pass {
+    0% {
+        opacity: 0;
+        scale: 0.9;
+    }
+
+    9%,
+    82% {
+        opacity: 1;
+        scale: 1;
+    }
+
+    100% {
+        opacity: 0;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .grid-line-chip {
+        animation: none;
+    }
+}
+
+:root[data-motion="reduced"] .grid-line-chip {
+    animation: none;
 }
 
 .grid-line-label.empty .grid-line-pill {
@@ -1069,13 +1484,7 @@
 }
 
 .grid-line-label.out .grid-line-pill {
-    border-color: var(--grid-out);
-    color: var(--grid-out);
-}
-
-.grid-line-label.answered .grid-line-pill {
-    border-color: var(--grid-answer);
-    color: var(--grid-answer);
+    border-color: color-mix(in srgb, var(--grid-out) 45%, transparent);
 }
 
 .grid-line-label.ended .grid-line-pill {
@@ -1103,6 +1512,14 @@
 
 .grid-stage[data-small-labels] .grid-line-label:not(.empty) .grid-line-pill {
     background: currentColor;
+}
+
+.grid-stage[data-small-labels] .grid-line-label.out .grid-line-pill {
+    color: var(--grid-out);
+}
+
+.grid-stage[data-small-labels] .grid-line-pill::before {
+    display: none;
 }
 
 .grid-stage[data-small-labels] .grid-line-pill b {
@@ -1462,10 +1879,11 @@
     gap: 8px;
 }
 
-/* The card pressed last: a ring in the accent (Kurowire's selected card). */
+/* The card pressed last: a ring in the accent, as thick on the screen from anywhere (Kurowire's `.card[data-selected]`). */
 .grid-card.selected {
-    border-color: var(--accent);
-    box-shadow: 0 0 0 1px var(--accent);
+    z-index: 2;
+    border-color: var(--grid-run);
+    box-shadow: 0 0 0 calc(1.5px * var(--grid-resting, 1)) var(--grid-run);
 }
 
 .grid-card.open > .grid-card-near {
@@ -1478,33 +1896,133 @@
     border-radius: inherit;
 }
 
+/*
+ * The head (PP-738, Kurowire's `.head`, `cards/cards.module.css`): its face and how it does, then its fold, collapse and
+ * menu; 52 high, in the letters of Pi's secondary text (13 px). Its face (`.face`, `glance/glance.module.css`): Kuro, who
+ * it is over what it is and runs on, and its pill. Before its name is cut, what stands beside it goes: the maker's mark,
+ * then the pill's word, each to a second line that isn't shown (`flex-shrink` of a million, Kurowire's way).
+ */
 .grid-card-head.large {
     flex: none;
-    gap: 8px;
-    min-height: 60px;
-    padding: 8px 8px 8px 16px;
+    gap: 11px;
+    min-height: 52px;
+    padding: 8px 10px 8px 14px;
     box-sizing: border-box;
-    border-bottom: 1px solid var(--hair);
+    border-bottom: 1px solid var(--grid-mood);
+    font-size: 13px;
     cursor: grab;
 }
 
-.grid-card-head.large .grid-kuro {
-    inline-size: 34px;
+.grid-face {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    column-gap: 0.72em;
+    min-width: 0;
 }
 
+.grid-face > .grid-kuro {
+    inline-size: 2.42em;
+}
+
+.grid-face .grid-card-who {
+    flex: 1 1 auto;
+    line-height: 1.28;
+}
+
+.grid-face .grid-card-title {
+    font-size: 1.08em;
+    font-weight: 600;
+    line-height: 1.28;
+}
+
+.grid-yields {
+    flex: 0 1e6 auto;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    min-width: 0;
+    height: 1.3em;
+    overflow: hidden;
+}
+
+.grid-yields::before {
+    content: "";
+    height: 100%;
+}
+
+.grid-yields > * {
+    margin-inline-start: 0.42em;
+}
+
+/* What it is and runs on, as wide as its name's line leaves it (Kurowire's `.under`). */
 .grid-card-tags {
     display: flex;
     align-items: center;
-    gap: 8px;
-    min-width: 0;
-    height: 20px;
+    gap: 0.5em;
+    inline-size: 0;
+    min-inline-size: 100%;
+    min-block-size: 1.45em;
+    margin-block-start: 0.1em;
+    color: var(--muted);
+    font-size: 12px;
+    white-space: nowrap;
 }
 
 .grid-card-tags .grid-card-model {
     flex: 0 1 auto;
 }
 
-/* Its part on a board (Kurowire's role badges). */
+/* Its pill beside its face: its word goes before the name is cut (Kurowire's `.face > .pill`). */
+.grid-face > .grid-pill {
+    flex: 0 1e6 auto;
+    flex-wrap: wrap;
+    row-gap: 1em;
+    justify-content: center;
+    min-inline-size: 2.08em;
+    box-sizing: border-box;
+    height: 1.8em;
+    clip-path: inset(-0.3em);
+}
+
+.grid-face > .grid-pill::before {
+    content: "";
+    height: 1.4em;
+    margin-inline-end: -0.36em;
+}
+
+/*
+ * What it is, in a tag (Kurowire's `.role`): a name is plain words, this never is. Quiet, who leads in its own colour.
+ * 12 px, the app's least (Kurowire's 0.88em of 12).
+ */
+.grid-badge.grid-role {
+    overflow: hidden;
+    max-inline-size: min(12.5em, 70%);
+    padding: 0 0.5em;
+    border-radius: min(var(--r-tag), 0.38em);
+    background: color-mix(in srgb, var(--muted) 16%, transparent);
+    /* Kurowire's quiet letters measured 4.3:1 on the tag here: a little nearer the theme's text. */
+    color: color-mix(in oklab, var(--muted) 70%, var(--text));
+    font-weight: 500;
+    line-height: 1.5;
+    text-overflow: ellipsis;
+}
+
+/* Kurowire's 80 % of the operator's colour measured 3.8:1 on its paper here: nearer the theme's text, 4.5 at least. */
+.grid-badge.grid-role[data-operator] {
+    background: color-mix(in srgb, var(--grid-lead) 20%, transparent);
+    color: color-mix(in srgb, var(--grid-lead) 45%, var(--text));
+}
+
+.grid-card-where .grid-role {
+    display: inline-block;
+    height: 16px;
+    margin-right: 8px;
+    padding: 0 6px;
+    line-height: 16px;
+    vertical-align: top;
+}
+
 .grid-badge {
     flex: none;
     height: 20px;
@@ -1536,6 +2054,19 @@
 
 .grid-head-fold {
     padding: 0 8px;
+}
+
+/* On a wide screen without a finger, a head's buttons as small as Kurowire's (its `IconButton`s, PP-738): its name keeps
+   its room. A finger keeps a thumb's. */
+@media (min-width: 700px) and (not (pointer: coarse)) {
+    .grid-card-head.large :is(.grid-head-button, .grid-head-fold) {
+        min-width: 32px;
+        height: 32px;
+    }
+
+    .grid-card-head.large .grid-head-fold {
+        padding: 0 4px;
+    }
 }
 
 .grid-head-fold.folded {
@@ -1736,6 +2267,12 @@
     cursor: auto;
 }
 
+/* On the paper of who leads, the field one writes in takes its colour too (Kurowire's operator `--field`). */
+.grid-card[data-operator] .grid-card-composer {
+    border-color: var(--grid-mood);
+    background: color-mix(in srgb, var(--grid-lead) calc(var(--grid-operator-tint) + 2%), var(--raised));
+}
+
 .grid-card-composer textarea {
     box-sizing: border-box;
     width: 100%;
@@ -1876,17 +2413,18 @@
    main card; the other end has none, so a line reads which way it goes. Beside the card, not under it (`--grid-ring-x`,
    `--grid-ring-y`: the way the line leaves it), larger far out as the line, but never so large that the rings of a
    bundle (28 apart) touch. The line being drawn from a dot, dashed. */
+/* Kurowire's `.origin` (`links/links.module.css`): on the card's paper, in the quiet colour; the accent with work on it. */
 .grid-line-end {
     --grid-ring: min(var(--grid-thick), 2.4);
     fill: var(--card);
-    stroke: color-mix(in srgb, var(--body) 55%, transparent);
+    stroke: color-mix(in srgb, var(--muted) 80%, var(--desk));
     stroke-width: calc(2px * var(--grid-ring));
     r: calc(4.5px * var(--grid-ring));
     transform: translate(calc(var(--grid-ring-x, 0) * 4.5px * var(--grid-ring)), calc(var(--grid-ring-y, 0) * 4.5px * var(--grid-ring)));
 }
 
 .grid-line-end.live {
-    stroke: var(--accent);
+    stroke: var(--grid-run);
 }
 
 .grid-line.drawing {
@@ -2037,9 +2575,14 @@
     border-radius: 50%;
 }
 
-.grid-cell-state:is([data-mood="works"], [data-mood="waits"]) .grid-cell-dot {
-    border-color: var(--accent);
-    background: var(--accent);
+.grid-cell-state[data-mood="works"] .grid-cell-dot {
+    border-color: var(--grid-run);
+    background: var(--grid-run);
+}
+
+.grid-cell-state[data-mood="waits"] .grid-cell-dot {
+    border-color: var(--grid-wait);
+    background: var(--grid-wait);
 }
 
 .grid-cell-state[data-mood="calls"] .grid-cell-dot {
@@ -2048,12 +2591,12 @@
 }
 
 .grid-cell-state[data-mood="hurt"] .grid-cell-dot {
-    border-color: var(--err);
-    background: var(--err);
+    border-color: var(--grid-fail);
+    background: var(--grid-fail);
 }
 
 .grid-cell-state[data-mood="glad"] .grid-cell-dot {
-    border-color: var(--ok);
+    border-color: var(--grid-done);
 }
 
 .grid-cell-more {
@@ -2259,6 +2802,7 @@
 }
 
 .grid-line.faded,
+.grid-line-glow.faded,
 .grid-line-end.faded {
     opacity: 0.35;
 }
@@ -2371,8 +2915,10 @@
 .grid-card.hub {
     z-index: 1;
     transform-origin: 0 0;
-    border: 2px solid var(--accent);
-    box-shadow: 0 0 0 4px var(--accent-soft);
+    border-width: 2px;
+    box-shadow:
+        0 0 0 4px color-mix(in srgb, var(--grid-lead) 18%, transparent),
+        0 0 26px color-mix(in srgb, var(--grid-shine) var(--grid-glow-share), transparent);
 }
 
 .grid-card.hub.lifted {
@@ -2386,7 +2932,7 @@
     height: 24px;
     padding: 0 12px;
     border-radius: var(--r-tag);
-    background: var(--accent);
+    background: var(--grid-lead);
     color: var(--accent-ink);
     font-size: 12px;
     font-weight: 600;
@@ -2420,7 +2966,7 @@
  * By colour only, never `filter` or `opacity` on a card (PP-719's Build APK #660): each card with one is drawn on a
  * surface of its own every frame of a pan, which a machine without a GPU cannot keep up with across dozens of cards.
  * The card's own colours are set to muted ones, so all it holds (its words, its face, its marks) follows; what has a
- * colour of its own (a model's maker, a role's teal) is set here too. `test/grid-ui.test.ts` checks no card has one.
+ * colour of its own (a model's maker, a role's magenta) is set here too; its pill keeps its state's colour. `test/grid-ui.test.ts` checks no card has one.
  */
 .grid-card.finished {
     --text: var(--muted);
@@ -2434,12 +2980,13 @@
     background: var(--card);
 }
 
-.grid-card.finished :is(.grid-maker, .grid-pill, .grid-badge, .grid-linked-count) {
+/* Its pill keeps its green tick, as Kurowire's quiet cards keep theirs: the one thing that says it is done. */
+.grid-card.finished :is(.grid-maker, .grid-badge, .grid-role, .grid-linked-count) {
     color: var(--muted);
 }
 
-.grid-card.finished .grid-pill {
-    --pill: var(--muted);
+.grid-card.finished .grid-role {
+    background: var(--hair);
 }
 
 .grid-card.finished .grid-kuro {
@@ -2457,6 +3004,10 @@
 
 .grid-line.dim {
     stroke: var(--hair-2);
+}
+
+.grid-line-glow.dim {
+    display: none;
 }
 
 .grid-line-end.dim {
@@ -2498,13 +3049,30 @@
     gap: 0 0.5em;
 }
 
-.grid-card.collapsed > .grid-card-far .grid-kuro {
+.grid-card.collapsed > .grid-card-far .grid-far-sign {
     grid-row: 1 / span 2;
     align-self: center;
 }
 
 .grid-card.collapsed > .grid-card-far .grid-far-ref {
     font-size: 1.5em;
+}
+
+/* A longer ref (#2238242) a little smaller, whole on the card's width (PP-738): 7 or 8 letters, then 9 and more. */
+.grid-card-far[data-len="m"] .grid-far-ref {
+    font-size: 1.7em;
+}
+
+.grid-card-far[data-len="l"] .grid-far-ref {
+    font-size: 1.35em;
+}
+
+.grid-card.collapsed > .grid-card-far[data-len="m"] .grid-far-ref {
+    font-size: 1.25em;
+}
+
+.grid-card.collapsed > .grid-card-far[data-len="l"] .grid-far-ref {
+    font-size: 1em;
 }
 
 .grid-card.collapsed > .grid-card-far .grid-far-words {

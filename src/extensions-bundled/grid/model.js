@@ -15,6 +15,8 @@ export const LOOSE = "loose";
 export const AGENT_SHOWN_MS = 3_600_000;
 /** How long a message one session sent another draws a line between them. */
 export const SEND_SHOWN_MS = 30 * 60_000;
+/** How long a line says its task was answered, green, before it calms down (PP-738): Kurowire's `SHOWS` (`links/pulses.tsx`). */
+export const ANSWERED_MS = 2600;
 
 /** A grid's id: `loose`, or `project:<KEY>`. */
 export const PLACE = /^(loose|project:[A-Z][A-Z0-9]{1,5})$/;

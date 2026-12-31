@@ -77,7 +77,9 @@ Each line links to its part of [docs/features.md](docs/features.md), which has t
   plane, as Kurowire's: each with its live conversation and a message box in the card, a head with Kuro's face, its part,
   model and state; a session's subagents as one cell of rows; one grid per board and one for the rest; lines join related
   sessions (drag from a card's dot to draw one) and carry the messages between them, as Kurowire draws them: around the
-  cards, the lines of a side side by side, corners rounded, thicker far out, a ring at the end of who leads; a toolbar (select, pan, + Agent,
+  cards, the lines of a side side by side, corners rounded, thicker far out, a ring at the end of who leads; in Kurowire's
+  colours and states, ported from its code: a card's edge, sights and pill lit by its state (at work and waiting cyan, done green, failed red), the main card
+  tinted, a line carrying work lit and glowing with its task's title on it, then "Answered: …" in green; a toolbar (select, pan, + Agent,
   note, line, tidy); pan, pinch, drag to place, tap to bring a card near (zoomed out it is the compact card). Hold on the empty grid for a new
   session or a note (a page in Documents); Connect to… draws a line along which a session's messages go and their
   answers come back once (blue out, green answered; cut it, take a message back); Stop, Archive and Take off name what
