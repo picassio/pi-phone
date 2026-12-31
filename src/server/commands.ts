@@ -957,6 +957,14 @@ export class Commands {
         app.requireSee(user, id);
         await app.requireDriver(id, user);
 
+        // A message sent for a person (a report, a line's word) to a frozen session waits until it is unfrozen (PP-723,
+        // `session-freeze.ts`); the person's own words go.
+        if (via !== undefined && (request.attachments ?? []).length === 0 && request.mode !== "interrupt" && app.freeze.isFrozen(id)) {
+            const held = app.freeze.hold({ kind: "submit", to: Number(id), by: user.id, text: request.text, key: request.requestId, mode: request.mode ?? "followUp", via });
+
+            return { submissionId: held as unknown as SubmissionId, requestId: request.requestId };
+        }
+
         const conversation = await app.conversation(id);
         // A known secret's value pasted into a message stays out of the conversation: its name takes its place. So does a
         // value an extension hides here (`host.hide`): its label does.
@@ -1660,8 +1668,14 @@ export class Commands {
 
         app.requireSee(user, id);
         app.requireSteer(user);
-        // Until the run has ended, a message sent waits for it, and goes in after the Stop (PP-646).
-        const ended = this.stops.begin(id);
+        // Until the run has ended, a message sent waits for it, and goes in after the Stop (PP-646). Its cards end as
+        // stopped by this person, which a late answer is told (PP-729).
+        const stopping = this.stops.begin(id);
+        const cards = app.approvals.stopping(id, user.name);
+        const ended = () => {
+            cards();
+            stopping();
+        };
         let held: number;
         let busy: boolean;
 
@@ -1697,8 +1711,14 @@ export class Commands {
      */
     async stopFor(id: ConversationId, why: string): Promise<void> {
         const app = this.#app;
-        // The Stop is known from here until its run ended (PP-646): what comes meanwhile goes in after it.
-        const ended = this.stops.begin(id);
+        // The Stop is known from here until its run ended (PP-646): what comes meanwhile goes in after it. Its cards end as
+        // stopped, by the owner who changed the access (PP-729).
+        const stopping = this.stops.begin(id);
+        const cards = app.approvals.stopping(id, app.config.users.find((each) => each.role === "owner")?.name ?? "the owner");
+        const ended = () => {
+            cards();
+            stopping();
+        };
         let held: number;
 
         try {
@@ -1831,6 +1851,27 @@ export class Commands {
      * places them all, in their order, each still its author's. Sending is sending to Pi: it takes the wheel and the
      * spend limit, as a message does.
      */
+    /** The words of the messages that wait in a session's queue, oldest first (PP-723: a Kill names what it withdraws). */
+    async queuedTexts(id: ConversationId): Promise<string[]> {
+        const items = (await this.#app.harness.snapshot(InboxDoc, id, context))?.items ?? [];
+
+        return items.flatMap((item) => {
+            if (item.mode === "write") {
+                return [];
+            }
+
+            const content = item.content as unknown;
+
+            return [
+                typeof content === "string"
+                    ? content
+                    : Array.isArray(content)
+                      ? content.flatMap((part: { type?: unknown; text?: unknown }) => (part?.type === "text" && typeof part.text === "string" ? [part.text] : [])).join(" ")
+                      : "",
+            ];
+        });
+    }
+
     async sendHeld(id: ConversationId, user: User): Promise<void> {
         const app = this.#app;
 

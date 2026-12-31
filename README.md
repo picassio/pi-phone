@@ -29,7 +29,8 @@ Each line links to its part of [docs/features.md](docs/features.md), which has t
 - Sessions, subagents and tool calls are stored as they happen. Kill or update the app mid-run and the work goes on
   where it stopped. [Durable sessions](docs/features.md#durable-sessions-and-notifications)
 - A notification and a floating bubble show what each session does from any app; cards waiting for you are pinned at
-  the top of their session. [Notifications](docs/features.md#durable-sessions-and-notifications)
+  the top of their session. A card answered in another tab, asked again, timed out or stopped takes no second answer:
+  the tab says why ("Tuan answered it already", "Tuan stopped the session"). [Notifications](docs/features.md#durable-sessions-and-notifications)
 - The session list has Priority, Recent and folder groups, and settles idle sessions.
   [Session list](docs/features.md#the-session-list)
 - `/review` has a read-only subagent review changes or a GitHub pull request; `/better` rewrites a prompt against
@@ -68,6 +69,9 @@ Each line links to its part of [docs/features.md](docs/features.md), which has t
   [Other sessions](docs/features.md#plan-mode-schedules-and-other-sessions)
 - What Pi leaves running (dev servers, test runs, tunnels, on the phone and Linux machines) shows in Running now, the
   session's top bar and its Grid card, with ports, output and Stop. [Left running](docs/features.md#plan-mode-schedules-and-other-sessions)
+- Background work keeps a record with the end of its output (machine-tool installs, Stop, site learning runs, videos,
+  CI watches): one a restart cut off is told to Pi once, where it got to (`machine_tools status`, the next `site_learn`
+  or `video_generate`).
 - The Grid (comes with pi-phone, off until you turn it on): the sessions you put on it as large cards on an endless
   plane, as Kurowire's: each with its live conversation and a message box in the card, a head with Kuro's face, its part,
   model and state; a session's subagents as one cell of rows; one grid per board and one for the rest; lines join related
@@ -83,7 +87,15 @@ Each line links to its part of [docs/features.md](docs/features.md), which has t
   top, with Show; More › Show hidden cards shows them faded). The main session stands out (larger, a ring and a
   "Main" badge; its board's main session, the one most hang from, or a card's Make main), finished ones step back
   (More › Dim finished cards), far out each card says its short ref (PP-712, #993), and More › Hide finished sessions
-  or Pick several hides or takes off many at once, with Undo. [The Grid](docs/features.md#the-grid)
+  or Pick several hides or takes off many at once, with Undo. Sectors: a frame of cards whose sessions work in one git
+  worktree of the project (branch sector/<name>) or in the project's own folder; new sessions started in one work there,
+  a card moved in follows from its next step, and closing it keeps its branch. Cells: sessions given one goal as one
+  card, a row each, led by one, with Tell everyone; nobody in a cell starts sessions. More › Guardrails…: whether the
+  grid's sessions start sessions or subagents, the most sessions, merging, sends an hour (refused past them), pushing
+  (said in their prompt only), with a table of which is which. "N running" opens Freeze (no new run starts; what they
+  send each other and their schedules wait; Undo) and the kill switch, which names each run it stops, each task that
+  loses its answer, each message withdrawn, and (a switch) what their commands left running. Pi does all of it too.
+  [The Grid](docs/features.md#the-grid)
 - Project boards (an extension), with a main session per project and task sessions in git worktrees.
   [Projects](docs/features.md#projects)
 
@@ -126,8 +138,8 @@ Each line links to its part of [docs/features.md](docs/features.md), which has t
   [Phone apps](docs/features.md#this-phones-apps), [desktop apps](docs/features.md#your-machines-apps)
 
 ### People and the app
-- Your laptop and invited people over Tailscale, devices you can sign out, voice calls with Pi, the side key's
-  assistant, and dictation. [People, devices and voice](docs/features.md#people-devices-and-voice)
+- Your laptop and invited people over Tailscale, who else has a session open (your other devices too), devices you
+  can sign out, voice calls with Pi, the side key's assistant, and dictation. [People, devices and voice](docs/features.md#people-devices-and-voice)
 - A terminal, Changes with undo, backups, storage cleanup, English, 简体中文 and Tiếng Việt, and updates from GitHub
   releases. [The app](docs/features.md#the-app)
 - A server and team edition in Docker. [Server and team edition](docs/features.md#server-and-team-edition)

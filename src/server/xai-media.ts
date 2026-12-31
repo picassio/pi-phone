@@ -325,6 +325,8 @@ export class XaiMedia {
                 throw new XaiError(`xAI started no video: no request_id in ${JSON.stringify(started).slice(0, 300)}`);
             }
 
+            // Its job first: what a restart that cuts the wait off leaves to find it by (PP-731).
+            progress?.(`xAI's job ${job}`);
             progress?.("pending");
 
             let last = "pending";

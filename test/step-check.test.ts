@@ -3,16 +3,21 @@
 // between (as the owner changes someone's access while the route reads or waits), and the write is refused, with
 // nothing of it written. One test per kind of right: seeing a session (a guest's sessions), steering (made a viewer),
 // the wheel (take turns), starting sessions (invited to one session); and two kinds of write: one outside the store
-// (a file) and a tool's (the person Pi works for).
-import { type App, cleanUpAll, lastText, newSession, openApp, owner, root, scriptedModel, work } from "./helpers.ts";
+// (a file) and a tool's (the person Pi works for). Then the writes that came with PP-723, PP-729 and PP-732: the Grid's
+// Kill, a vote on a card for several people, and the pages a tab holds.
+import { type App, cleanUpAll, context, fakeTab, lastText, newSession, openApp, owner, root, scriptedModel, work } from "./helpers.ts";
 import assert from "node:assert/strict";
 import { existsSync, rmSync } from "node:fs";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { fauxAssistantMessage, fauxText } from "@earendil-works/pi-ai/providers/faux";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { ChatDoc, ScheduleDoc, TurnsDoc } from "../src/server/docs.ts";
 import { HttpError } from "../src/server/errors.ts";
+import type { ApprovalRequest } from "../src/server/host.ts";
+import { createHandler } from "../src/server/http.ts";
 
 const dataDir = join(root, "step-check");
 /** What reached the model, so a refused message is seen not to. */
@@ -24,12 +29,58 @@ const model = scriptedModel((request) => {
 });
 
 let app: App;
+let server: Server;
+let base = "";
 
 before(async () => {
     app = await openApp(model, dataDir);
+    await app.setExtensionEnabled(owner(app), "grid.ts", true);
+    server = createServer(createHandler({ app, listen: { host: "127.0.0.1", port: 0 }, restart: () => {} }));
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });
 
-after(() => cleanUpAll(() => app?.close(), () => rmSync(dataDir, { recursive: true, force: true })));
+after(() =>
+    cleanUpAll(
+        () => server?.closeAllConnections(),
+        () => server?.close(),
+        () => app?.close(),
+        () => rmSync(dataDir, { recursive: true, force: true }),
+    ),
+);
+
+/** One of the Grid's routes, as a person's browser calls it with their token. */
+async function grid(token: string, path: string, body: unknown): Promise<{ status: number; error?: string }> {
+    const response = await fetch(`${base}/api/x/grid/${path}`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}`, "x-pocket": "1", "content-type": "application/json" },
+        body: JSON.stringify(body),
+    });
+
+    return { status: response.status, error: ((await response.json()) as { error?: string }).error };
+}
+
+/** The next call of `object[method]` runs as it does, then `revoke`: for a check and a write with nothing awaited between. */
+function rightAfter<T extends object>(object: T, method: keyof T & string, revoke: () => unknown): () => void {
+    const own = object as unknown as Record<string, unknown>;
+    const original = own[method] as (...args: unknown[]) => unknown;
+    let armed = true;
+
+    own[method] = (...args: unknown[]) => {
+        const result = original.apply(object, args);
+
+        if (armed) {
+            armed = false;
+            revoke();
+        }
+
+        return result;
+    };
+
+    return () => {
+        Reflect.deleteProperty(object, method);
+    };
+}
 
 /**
  * The next call of `object[method]` runs `revoke` first, then itself: the access change lands after the route's first
@@ -157,4 +208,74 @@ test("a tool's write: once the person Pi works for is a viewer, Pi's schedule is
     const schedules = await app.harness.snapshot(ScheduleDoc, id, BACKGROUND_CONTEXT);
 
     assert.equal(Object.keys(schedules?.items ?? {}).length, 0, "Pi's schedule was set after Hal became a viewer");
+});
+
+test("the Grid's Kill (PP-723): a guest made a viewer while it looks at what runs freezes and stops nothing", async () => {
+    const id = await newSession(app);
+    const { user: kai, token } = app.config.addUser("Kai", "guest");
+
+    assert.equal((await grid(token, "change", { ops: [{ place: "loose", put: [{ id: `s${id}`, x: 0, y: 0 }] }] })).status, 200);
+
+    // The Kill names what it stops first (it looks at what sessions left running), then freezes the grid and stops it.
+    const hook = meanwhile(app.background, "lookAll", () => app.setAccess(owner(app), kai.id, { role: "viewer" }));
+
+    try {
+        const killed = await grid(token, "kill", { place: "loose" });
+
+        assert.equal(killed.status, 403, killed.error ?? "");
+    } finally {
+        hook();
+        await app.revoking;
+    }
+
+    const settings = app.dataFor("grid").get(kai.id, "settings") as Record<string, { frozen?: unknown }> | undefined;
+
+    assert.equal(app.freeze.isFrozen(id), false, "the session was frozen after Kai became a viewer");
+    assert.equal(settings?.loose?.frozen, undefined, "Kai's grid says it is frozen");
+});
+
+test("a card for several people (PP-729): the vote of a guest made a viewer meanwhile is not counted", async () => {
+    const id = await newSession(app);
+    const mia = guest("Mia");
+    const ned = guest("Ned");
+    const request: ApprovalRequest = {
+        id: "step-check-quorum",
+        conversationId: id,
+        taskId: 1 as never,
+        callId: "call-quorum",
+        tool: "bash",
+        subject: "rm -rf build",
+        reason: "risky",
+        createdAt: Date.now(),
+        audience: { people: [mia.id, ned.id], policy: "quorum", quorum: 2 },
+    };
+    const answered = app.approvals.request(request, context);
+    const step = app.approvals.waiting(request.id)?.step;
+    // Who may answer is decided; the vote is counted right after, with nothing awaited between.
+    const hook = rightAfter(app, "cannotAllow", () => app.setAccess(owner(app), mia.id, { role: "viewer" }));
+
+    await refused(hook, () => app.answerApproval(request.id, true, mia, false, undefined, { step }), 403);
+    assert.deepEqual(app.approvals.waiting(request.id)?.votes ?? [], [], "Mia's yes was counted after she became a viewer");
+
+    // Ned's no ends it: two yes can no longer come.
+    assert.equal(await app.answerApproval(request.id, false, ned, false, undefined, { step }), true);
+    assert.deepEqual(await answered, { allow: false, by: "Ned" });
+});
+
+test("the pages a tab holds (PP-732): a guest invited to one session meanwhile holds no Grid page", async () => {
+    const id = await newSession(app);
+    const ola = guest("Ola");
+    const tab = fakeTab(id, ola);
+
+    await app.attach(tab.client);
+
+    try {
+        // The route checked Ola as the request came in; the owner limits her to this session while its body is read.
+        app.setAccess(owner(app), ola.id, { sessions: [String(id)] });
+        await app.revoking;
+        assert.throws(() => app.setReferences(ola, tab.client.connection, ["page:grid:loose"]), (error: unknown) => error instanceof HttpError && error.status === 403);
+        assert.deepEqual(app.references.holders("page:grid:loose"), [], "Ola holds the Grid's page she may no longer open");
+    } finally {
+        app.detach(tab.client);
+    }
 });

@@ -303,7 +303,7 @@ test("an ask's card is answered by the person Pi works for, and its values reach
         const response = await fetch(`${base}/api/asks/${card!.id.split("/").map(encodeURIComponent).join("/")}`, {
             method: "POST",
             headers: { authorization: `Bearer ${app.config.ownerToken}`, "x-pocket": "1", "content-type": "application/json" },
-            body: JSON.stringify({ values: { user: "tevis", password: "correct-horse" } }),
+            body: JSON.stringify({ values: { user: "tevis", password: "correct-horse" }, step: card!.step }),
         });
 
         assert.equal(response.status, 200, await response.text());

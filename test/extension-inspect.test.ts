@@ -42,7 +42,7 @@ test("the drop-in API's names come from the app's own files", () => {
         "version", "module", "title", "h", "html", "Fragment", "useState", "useEffect", "useLayoutEffect", "useRef", "useMemo", "useCallback", "useReducer",
         "Icon", "Spinner", "Loader", "Markdown", "Switch", "Choice", "MultiChoice", "StateTag", "t", "tn", "tx", "language", "formatAgo", "formatDuration",
         // The Grid's (PP-706, PP-702).
-        "serverNow", "unseen", "tick", "showRunning", "openInterview",
+        "serverNow", "onConnect", "unseen", "tick", "showRunning", "openInterview",
         // The Grid's large cards (PP-712).
         "useTalk", "useDictation", "MicButton",
         "me", "conversationId",

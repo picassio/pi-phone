@@ -1,6 +1,7 @@
 // The Grid's pure parts (PP-701, a drop-in that comes with pi-phone): the camera, placement and lines' routes
 // (`grid/geometry.js`), what moves on the app's clock (`grid/motion.js`), and what fingers and a mouse do
-// (`grid/gestures.js`), and who watches it (`grid/watches.js`). Its model (moods, cards, lines, changes) is `test/grid-model.test.ts`.
+// (`grid/gestures.js`). Its model (moods, cards, lines, changes) is `test/grid-model.test.ts`; who has its page open,
+// `test/references.test.ts` (PP-732: `web.follow` took the place of its lease).
 import assert from "node:assert/strict";
 import { test } from "node:test";
 // @ts-expect-error: a browser module, without types.
@@ -9,7 +10,6 @@ import { allWithin, alongOf, CARD, cellSize, CELL_ROWS, SMALL, centredOn, clampZ
 import { blinks, flows, hops, LINE_SPEED, MOVERS, reads } from "../src/extensions-bundled/grid/motion.js";
 // @ts-expect-error: a browser module, without types.
 import { createGestures, LONG_PRESS_MS, SLOP } from "../src/extensions-bundled/grid/gestures.js";
-import { createWatches, LEASE_MS, PING_MS } from "../src/extensions-bundled/grid/watches.js";
 
 type Point = { x: number; y: number };
 type Camera = Point & { zoom: number };
@@ -450,58 +450,4 @@ test("a small card or a cell placed by a large one stands clear of it (PP-712)",
     assert.deepEqual(at.get("c1"), { x: CARD.w + 60, y: 0 }, "the cell to the right of its session, level with it");
     assert.equal(cellSize(2).h, cellSize(0).h + 104, "a row each");
     assert.equal(cellSize(40).h, cellSize(CELL_ROWS).h + 24, "the rest counted on one line");
-});
-
-test("the server hears a person's sessions only while a tab of theirs shows the Grid (PP-711)", () => {
-    const timers = new Map<number, { run: () => void; at: number }>();
-    let clock = 0;
-    let next = 0;
-    const fake = {
-        set: (run: () => void, ms: number) => (timers.set(++next, { run, at: clock + ms }), next),
-        clear: (handle: number) => void timers.delete(handle),
-    };
-    const pass = (ms: number) => {
-        clock += ms;
-
-        for (const [handle, timer] of [...timers].filter(([, each]) => each.at <= clock)) {
-            timers.delete(handle);
-            timer.run();
-        }
-    };
-    let started = 0;
-    let stopped = 0;
-    const watches = createWatches(() => (started++, [() => stopped++, () => stopped++]), fake);
-
-    assert.deepEqual(watches.watch("ann", "tab-one"), { fresh: true });
-    assert.deepEqual(watches.watch("ann", "tab-two"), { fresh: true }, "another tab: it reads its own view");
-    assert.equal(started, 1, "one person's listeners start once, however many tabs");
-    watches.unwatch("ann", "tab-one");
-    assert.equal(stopped, 0, "another tab still shows it");
-
-    // An open page says so every PING_MS: kept. Its last word too long ago: let go, and its listeners stop.
-    for (let n = 0; n < 5; n++) {
-        pass(PING_MS);
-        assert.deepEqual(watches.watch("ann", "tab-two"), { fresh: false });
-    }
-
-    assert.equal(stopped, 0);
-    pass(LEASE_MS);
-    assert.equal(stopped, 2, "a tab that went without a word is let go");
-    assert.equal(watches.watching("ann"), false);
-    assert.equal(timers.size, 0);
-
-    // It comes back (awake again): fresh, so the page reads its view again.
-    assert.deepEqual(watches.watch("ann", "tab-two"), { fresh: true });
-    assert.equal(started, 2);
-    watches.unwatch("ann", "tab-two");
-    assert.equal(stopped, 4, "the last tab to close stops them");
-    assert.equal(timers.size, 0);
-    watches.unwatch("ann", "tab-two");
-    assert.equal(stopped, 4, "a second unwatch does nothing");
-
-    watches.watch("ann", "tab-one");
-    watches.watch("bob", "tab-three");
-    watches.close();
-    assert.equal(stopped, 8, "everything stops as the drop-in goes");
-    assert.equal(timers.size, 0);
 });

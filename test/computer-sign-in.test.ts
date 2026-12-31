@@ -217,7 +217,11 @@ test("Not now leaves the fields alone", async () => {
     assert.equal(card?.tool, "computer_sign_in");
     assert.match(said, /said not now: nothing was filled in/);
     assert.ok(!ocuCalls().slice(before).some((each) => each.tool === "set_value" || each.tool === "type_text"), "nothing typed");
-    assert.equal(await app.answerComputerSignIn(card!.id, { values: { username: USER, password: PASSWORD } }, owner(app)), false, "a late answer finds no card");
+    // A late answer is told why (PP-729).
+    await assert.rejects(app.answerComputerSignIn(card!.id, { values: { username: USER, password: PASSWORD } }, owner(app), card!.step), {
+        status: 409,
+        message: `This card is no longer waiting: ${owner(app).name} answered it already (no).`,
+    });
     assert.ok(!ocuCalls().slice(before).some((each) => each.tool === "set_value"), "a late answer fills nothing");
     await turn(id, "stop it");
 });

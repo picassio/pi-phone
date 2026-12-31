@@ -10,9 +10,11 @@ import { ScheduleDoc, SubagentsDoc, subagentNameOf } from "./docs.ts";
 import { PHONE } from "./background.ts";
 import { HttpError } from "./errors.ts";
 import type { LeftProcessView, ProcessesHost } from "./host.ts";
+import type { SessionSource } from "./session-feed.ts";
 import { COMMAND_TASK } from "./extension-commands.ts";
 import { projectEntry } from "./projection.ts";
 import { describeMoment, describeRepeat, nextRepeat, type Repeat } from "./when.ts";
+import { countWork } from "./work.ts";
 
 const context = BACKGROUND_CONTEXT;
 
@@ -270,6 +272,8 @@ export async function runningNow(app: PocketApp, user: User): Promise<RunningSes
     const nodes = await liveTasks(app);
     const since = seenSince(nodes, Date.now());
 
+    countWork("running.tasks", nodes.length);
+
     for (const node of nodes) {
         // A subagent's anchor stays for as long as the subagent does, doing nothing: its work shows on its own.
         if (node.kind === "pocket.subagent-anchor" || !app.canSee(user, node.conversationId)) {
@@ -395,7 +399,7 @@ export async function stopLeftProcess(app: PocketApp, user: User, id: Conversati
 export function processesHost(app: PocketApp): ProcessesHost {
     const titleOf = (session: number): string => app.sessionCatalogue()[String(session)]?.title ?? "New session";
     // The tree `key`, when the person Pi works for may steer its session, as they are now.
-    const steerable = (source: ConversationId, key: string) => {
+    const steerable = (source: SessionSource, key: string) => {
         const person = app.sessionFeed.person(source);
         const found = app.background.find(key);
 
@@ -412,7 +416,8 @@ export function processesHost(app: PocketApp): ProcessesHost {
     return {
         async list(source, all) {
             const person = app.sessionFeed.person(source);
-            const root = Number(app.rootOf(source));
+            // A person (PP-723: the Grid's Kill, for whoever pressed) has no session of their own: `all` only.
+            const root = typeof source === "object" ? undefined : Number(app.rootOf(source as ConversationId));
 
             await app.background.lookAll();
             const processes: LeftProcessView[] = [];
@@ -522,6 +527,8 @@ function upcomingOf(id: string, next: number, every: Repeat | undefined, zone: s
  * its next times and whether it is held.
  */
 export async function runningBoard(app: PocketApp, user: User): Promise<RunningBoard> {
+    // Each answer to a tab's poll, every 2 s while its sheet is open (PP-727): what it reads is counted.
+    countWork("running.read");
     // A scheduled message waits, it does not work: it is in the schedules, and a session with nothing else is not at work.
     const at = (await runningNow(app, user))
         .map((session) => ({ ...session, tasks: session.tasks.filter((task) => task.scheduleId === undefined) }))
@@ -586,6 +593,8 @@ export async function runningBoard(app: PocketApp, user: User): Promise<RunningB
             continue;
         }
 
+        countWork("running.schedules");
+
         for (const schedule of await app.schedules.list(id)) {
             const held = app.schedules.held(id, schedule);
 
@@ -612,6 +621,7 @@ export async function runningBoard(app: PocketApp, user: User): Promise<RunningB
     }
 
     schedules.sort((a, b) => a.next - b.next);
+    countWork("running.sessions", sessions.length);
 
     // Schedules that ended (and those this person cannot see) keep no times: the next board makes them again.
     if (upcomingKept.size > schedules.length * 2 + 64) {

@@ -13,7 +13,7 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { ConversationId } from "@earendil-works/pi-durable";
 import type { PocketApp } from "./app.ts";
 import { HttpError } from "./errors.ts";
-import { type Interview, InterviewsDoc, type OptionValue, type Question } from "./interviews.ts";
+import { type Interview, interviewEndedText, InterviewsDoc, type OptionValue, type Question } from "./interviews.ts";
 import { askSessionModel } from "./side-model.ts";
 import type { StepCheck } from "./step-check.ts";
 
@@ -75,7 +75,7 @@ export class InterviewHelpers {
         }
 
         if (interview.status !== "waiting") {
-            throw new HttpError(409, "This interview has ended");
+            throw new HttpError(409, interviewEndedText(interview));
         }
 
         const question = interview.questions.questions.find((each) => each.id === questionId);
@@ -95,8 +95,12 @@ export class InterviewHelpers {
         return this.#app.harness.commit(async (tx) => {
             const item = (await tx.doc(InterviewsDoc, id)).items[callId];
 
-            if (item === undefined || item.status !== "waiting") {
-                throw new HttpError(409, "This interview has ended");
+            if (item === undefined) {
+                throw new HttpError(404, "No such interview");
+            }
+
+            if (item.status !== "waiting") {
+                throw new HttpError(409, interviewEndedText(item));
             }
 
             change(item);

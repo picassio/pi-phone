@@ -3,7 +3,7 @@
 // `grid_place`, which read the grids and put cards on one or take them off (a session on one grid at most); and (PP-705)
 // how Pi arranges a grid: beside a card with its session's family, lined up or tidied, lines drawn and cut (never one the
 // person cut), each change kept with its Undo, for the person and for Pi.
-import { type App, cleanUp, context, lastText, modelTexts, openApp, owner, scriptedModel, until, work } from "./helpers.ts";
+import { type App, cleanUp, context, fakeTab, lastText, modelTexts, openApp, owner, scriptedModel, until, work } from "./helpers.ts";
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import type { FauxResponseStep } from "@earendil-works/pi-ai";
@@ -103,21 +103,34 @@ async function gridRoute(method: "GET" | "POST", path: string, body: Record<stri
     return await found.route.handle({ method, params: found.params, query: new URLSearchParams(), body, user: owner(app), signal: new AbortController().signal } as never);
 }
 
-test("the Grid hears sessions change only while a page of it is open: its listeners go as the last tab closes (PP-711)", async () => {
+test("the Grid hears sessions change only while a page of it is open: its listeners go as the last tab closes or drops (PP-711, PP-732)", async () => {
     const before = app.sessionFeed.listening();
+    const one = fakeTab(undefined, owner(app));
+    const two = fakeTab(undefined, owner(app));
 
-    assert.deepEqual(await gridRoute("POST", "watch", { tab: "tab-one-0001" }), { fresh: true });
-    assert.equal(app.sessionFeed.listening(), before + 4, "changed, removed, sent and the lines that carry messages (PP-702)");
-    assert.deepEqual(await gridRoute("POST", "watch", { tab: "tab-two-0002" }), { fresh: true });
-    assert.deepEqual(await gridRoute("POST", "watch", { tab: "tab-one-0001" }), { fresh: false }, "a page's half-minute word");
-    assert.equal(app.sessionFeed.listening(), before + 4, "once a person, however many tabs");
+    await app.attach(one.client);
+    await app.attach(two.client);
 
-    await gridRoute("POST", "unwatch", { tab: "tab-one-0001" });
-    assert.equal(app.sessionFeed.listening(), before + 4, "another tab still shows it");
-    await gridRoute("POST", "unwatch", { tab: "tab-two-0002" });
-    assert.equal(app.sessionFeed.listening(), before, "no page open: nothing listens, so a beat of the list reads nothing more");
+    try {
+        app.setReferences(owner(app), one.client.connection, ["page:grid:main"], 1);
+        assert.equal(app.sessionFeed.listening(), before + 4, "changed, removed, sent and the lines that carry messages (PP-702)");
+        app.setReferences(owner(app), two.client.connection, ["page:grid:main"], 1);
+        app.setReferences(owner(app), one.client.connection, ["page:grid:main"], 2);
+        assert.equal(app.sessionFeed.listening(), before + 4, "once a person, however many tabs, and a list said again changes nothing");
 
-    await assert.rejects(gridRoute("POST", "watch", {}), /tab/);
+        app.setReferences(owner(app), one.client.connection, [], 3);
+        assert.equal(app.sessionFeed.listening(), before + 4, "another tab still shows it");
+        app.setReferences(owner(app), one.client.connection, ["page:grid:main"], 2);
+        assert.equal(app.references.holds(one.client).length, 0, "a list that came late is dropped");
+        // The other tab's link drops (closed, asleep, the network gone): a departure, at once, with no lease to wait out.
+        app.detach(two.client);
+        assert.equal(app.sessionFeed.listening(), before, "no page open: nothing listens, so a beat of the list reads nothing more");
+        assert.throws(() => app.setReferences(owner(app), one.client.connection, ["session:1"]), /page reference/);
+        assert.equal(app.webs.match("grid", "POST", ["watch"], owner(app)), undefined, "no lease to keep: the watch route went");
+    } finally {
+        app.detach(one.client);
+        app.detach(two.client);
+    }
 });
 
 /** The change an answer of a Grid tool names, for its Undo. */
@@ -205,7 +218,7 @@ test("what is no grid, no card, too far, or no session of theirs is refused, say
     const one = await session();
 
     assert.match(await use("grid_place", { place: "PP", cards: [{ card: `s${one}`, x: 0, y: 0 }] }), /loose .* or project:<KEY>/);
-    assert.match(await use("grid_place", { place: "loose", cards: [{ card: `x${one}`, x: 0, y: 0 }] }), /s<session>, a<subagent>, c<session's cell> or n<note>/);
+    assert.match(await use("grid_place", { place: "loose", cards: [{ card: `x${one}`, x: 0, y: 0 }] }), /s<session>, a<subagent>, c<session's cell>, g<cell> or n<note>/);
     assert.match(await use("grid_place", { place: "loose", cards: [{ card: `s${one}`, x: 5e6, y: 0 }] }), /within a million/);
     assert.match(await use("grid_place", { place: "loose", cards: [{ card: "s999999", x: 0, y: 0 }] }), /no session or subagent s999999/);
     assert.match(await use("grid_place", { place: "loose" }), /Give cards to put, or remove/);

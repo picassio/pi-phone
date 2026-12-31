@@ -272,12 +272,18 @@ function HiddenPanel({ cards, onShow, onClose }) {
  * (one who steers), add the finished ones, or stop picking. A tap picks a card or lets it go; a drag on the empty grid
  * draws a box around those to pick.
  */
-function PickBar({ count, steers, finishedLeft, onFinished, onHide, onTakeOff, onDone }) {
+function PickBar({ count, steers, finishedLeft, onFinished, onHide, onTakeOff, onMore, onDone }) {
     return html`<div class="grid-connect grid-pick" data-part="grid-pick" role="toolbar" aria-label=${t("Picked cards")}>
         <span class="grid-pick-count" data-part="grid-pick-count">${count === 0 ? t("Tap cards, or drag a box around them") : tn(count, "{n} picked", "{n} picked")}</span>
         ${finishedLeft > 0 && html`<button class="button small ghost" data-part="grid-pick-finished" onClick=${onFinished}>${tn(finishedLeft, "+ {n} finished", "+ {n} finished")}</button>`}
         <button class="button small" data-part="grid-pick-hide" disabled=${count === 0} onClick=${onHide}>${count === 0 ? t("Hide") : tn(count, "Hide {n}", "Hide {n}")}</button>
         ${steers && html`<button class="button small" data-part="grid-pick-remove" disabled=${count === 0} onClick=${onTakeOff}>${count === 0 ? t("Take off") : tn(count, "Take {n} off", "Take {n} off")}</button>`}
+        ${
+            onMore !== undefined &&
+            html`<button class="icon-button" data-part="grid-pick-more" aria-haspopup="menu" disabled=${count === 0} title=${t("A cell or a sector of them")} aria-label=${t("A cell or a sector of them")} onClick=${(event) => onMore(event.currentTarget)}>
+                <${Icon} name="more" size=${18} />
+            </button>`
+        }
         <button class="button small ghost" data-part="grid-pick-done" onClick=${onDone}>${t("Done")}</button>
     </div>`;
 }

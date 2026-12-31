@@ -43,7 +43,7 @@ export function McpServerCard({ approval }) {
     const owner = me?.role === "owner";
     const answer = (allow) => {
         setBusy(true);
-        attempt(() => actions.approve(approval.id, allow)).finally(() => setBusy(false));
+        attempt(() => actions.approve(approval, allow)).finally(() => setBusy(false));
     };
     const approve = { save: form.diff === undefined ? t("Add") : t("Change"), enable: t("Turn on"), disable: t("Turn off"), remove: t("Remove") }[form.action];
     const edit = form.diff !== undefined;

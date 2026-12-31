@@ -544,7 +544,8 @@ export class SessionRoutes {
             return;
         }
 
-        if (next.state === "waiting" && (this.#store.held.includes(to) || app.isBusy(target) || app.sessionState(target)?.waiting === true)) {
+        // A frozen session (PP-723, `session-freeze.ts`) gets none until it is unfrozen; then `pump` delivers again.
+        if (next.state === "waiting" && (this.#store.held.includes(to) || app.freeze.isFrozen(target) || app.isBusy(target) || app.sessionState(target)?.waiting === true)) {
             return;
         }
 

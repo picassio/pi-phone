@@ -74,6 +74,9 @@ newest loaded wins, and `extension_inspect` says whose shows. Setting `--o-*` re
 - `pocket.useDictation(boxRef, onText)` and `pocket.MicButton({ dictation })`: dictation into your own textarea, as the
   message box's mic does it; the button shows only where the browser can dictate and Menu › Dictation shows the mic.
 - `pocket.serverNow()`: the server's clock now, in milliseconds: times from `host.sessions` are the server's.
+- `pocket.onConnect(listener)`: runs each time the tab's link to the server came back after it dropped, once its page
+  is held again: what the server part sent meanwhile was lost (and its `web.follow` work stopped), so read again what
+  the page shows. Returns `{ remove() }`.
 - `pocket.unseen(sessionId)`: whether this browser has not seen how a session's last run ended, or the person marked it
   unread (the session list's bold title and dot; kept in each browser, so the server does not know it).
 - `pocket.tick({ selector, variables, set(seconds, index) })`: what moves, on the app's one clock, never a looping CSS

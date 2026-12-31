@@ -18,8 +18,11 @@ export const SEND_SHOWN_MS = 30 * 60_000;
 
 /** A grid's id: `loose`, or `project:<KEY>`. */
 export const PLACE = /^(loose|project:[A-Z][A-Z0-9]{1,5})$/;
-/** A card: a session's (`s<id>`), a subagent's (`a<id>`), a note's (`n<n>`, PP-702), or a session's subagents' cell (`c<id>`, PP-712). */
-export const CARD_ID = /^[sanc][1-9][0-9]{0,11}$/;
+/**
+ * A card: a session's (`s<id>`), a subagent's (`a<id>`), a note's (`n<n>`, PP-702), a session's subagents' cell (`c<id>`,
+ * PP-712), or a cell of sessions given one goal (`g<n>`, PP-723).
+ */
+export const CARD_ID = /^[sancg][1-9][0-9]{0,11}$/;
 
 export const sessionCard = (id) => `s${id}`;
 export const agentCard = (id) => `a${id}`;
@@ -221,9 +224,11 @@ export function foldsOf(entries, members, now) {
  * (`sends`: `{ from, to, at }`, server times). One line per pair of cards, the first of these that holds; a message
  * between two cards already joined passes along their line. Then a note to each session joined to it (`notes`: the
  * notes on this grid, `{ id, links }`). A session's cell hangs from it by a subagent's line (`cells`, `cellsOf`, PP-712).
+ * `alias` (PP-723): sessions drawn as a row of another card (a cell of sessions, `g<n>`), by session id: their lines go to
+ * that card, and none goes between two of its rows.
  */
-export function linesOf(cards, sends = [], now = Date.now(), routes = [], notes = [], cells = []) {
-    const byId = new Map(cards.map((card) => [card.entry.id, card.id]));
+export function linesOf(cards, sends = [], now = Date.now(), routes = [], notes = [], cells = [], alias = new Map()) {
+    const byId = new Map([...cards.map((card) => [card.entry.id, card.id]), ...alias]);
     const lines = [];
     const pairs = new Set();
     const add = (kind, from, to, more = {}) => {
@@ -238,7 +243,7 @@ export function linesOf(cards, sends = [], now = Date.now(), routes = [], notes 
             lines.push({ id: `${kind}:${from}:${to}`, kind, from, to, ...more });
         }
     };
-    const leads = new Map(cards.filter((card) => card.entry.board?.role === "lead").map((card) => [card.entry.board.key, card.id]));
+    const leads = new Map(cards.filter((card) => card.entry.board?.role === "lead").map((card) => [card.entry.board.key, byId.get(card.entry.id)]));
 
     for (const route of routes) {
         add("route", byId.get(route.a), byId.get(route.b), { line: route.id, replies: route.replies === true, a: route.a, b: route.b });
@@ -250,26 +255,26 @@ export function linesOf(cards, sends = [], now = Date.now(), routes = [], notes 
 
     for (const card of cards) {
         if (card.entry.forkOf !== undefined) {
-            add("fork", card.id, byId.get(card.entry.forkOf));
+            add("fork", byId.get(card.entry.id), byId.get(card.entry.forkOf));
         }
     }
 
     for (const card of cards) {
         if (card.entry.board?.role === "task") {
-            add("task", card.id, leads.get(card.entry.board.key));
+            add("task", byId.get(card.entry.id), leads.get(card.entry.board.key));
         }
     }
 
     // A task session to the session that ran its task and hears its reports (PP-718), when that is not its board's lead.
     for (const card of cards) {
         if (card.entry.ranBy !== undefined) {
-            add("run", card.id, byId.get(card.entry.ranBy));
+            add("run", byId.get(card.entry.id), byId.get(card.entry.ranBy));
         }
     }
 
     for (const card of cards) {
         if (card.entry.startedFrom !== undefined) {
-            add("started", card.id, byId.get(card.entry.startedFrom));
+            add("started", byId.get(card.entry.id), byId.get(card.entry.startedFrom));
         }
     }
 
@@ -578,14 +583,14 @@ export function checkOps(ops) {
             const [x, y] = [Number(each?.x), Number(each?.y)];
 
             if (!CARD_ID.test(String(each?.id)) || !Number.isFinite(x) || !Number.isFinite(y) || Math.abs(x) > 1e6 || Math.abs(y) > 1e6) {
-                throw new Error("A card put on a grid is { id: s<session>, a<subagent>, c<session's cell> or n<note>, x, y } within a million of the middle.");
+                throw new Error("A card put on a grid is { id: s<session>, a<subagent>, c<session's cell>, g<cell> or n<note>, x, y } within a million of the middle.");
             }
 
             return { id: String(each.id), x: Math.round(x), y: Math.round(y) };
         });
         const remove = (op.remove ?? []).map((id) => {
             if (!CARD_ID.test(String(id))) {
-                throw new Error("A card taken off a grid is s<session>, a<subagent>, c<session's cell> or n<note>.");
+                throw new Error("A card taken off a grid is s<session>, a<subagent>, c<session's cell>, g<cell> or n<note>.");
             }
 
             return String(id);
@@ -735,6 +740,39 @@ export function refOf(entry) {
         .trim();
 
     return { ref: found[0], words };
+}
+
+/** How far a sector's frame stands around its cards, and the room on top for its name (PP-723). */
+export const SECTOR_PAD = 32;
+export const SECTOR_HEAD = 24;
+
+/**
+ * Each sector of grid `place` as a frame around the cards of its sessions (PP-723): `sectors` the person's, by id;
+ * `spots` where each card stands (a Map); `sizeOf` a card's size; `cardOf` the card a session shows as (its own, a cell's,
+ * or none when it does not show). A sector none of whose sessions shows has no frame. Worked out with the model, once.
+ */
+export function sectorFrames(sectors, place, spots, sizeOf, cardOf) {
+    return Object.entries(sectors ?? {})
+        .filter(([, sector]) => sector.place === place)
+        .flatMap(([id, sector]) => {
+            const cards = [...new Set(sector.members.map(cardOf).filter((card) => card !== undefined))];
+            const boxes = cards.flatMap((card) => {
+                const at = spots.get(card);
+
+                return at === undefined ? [] : [{ ...at, ...sizeOf(card) }];
+            });
+
+            if (boxes.length === 0) {
+                return [];
+            }
+
+            const x = Math.min(...boxes.map((box) => box.x)) - SECTOR_PAD;
+            const y = Math.min(...boxes.map((box) => box.y)) - SECTOR_PAD - SECTOR_HEAD;
+            const right = Math.max(...boxes.map((box) => box.x + box.w)) + SECTOR_PAD;
+            const bottom = Math.max(...boxes.map((box) => box.y + box.h)) + SECTOR_PAD;
+
+            return [{ id, name: sector.name, kind: sector.kind, branch: sector.branch ?? null, folder: sector.folder, cards, x, y, w: right - x, h: bottom - y }];
+        });
 }
 
 /** A card's part: a board's main session (it leads), a task session, a subagent, or a session. */

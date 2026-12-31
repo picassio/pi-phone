@@ -204,7 +204,11 @@ test("Pi asks; the person answers in the form, saved as they go, and submits: Pi
     assert.match(answer, /Which features\?: Auth, Database/);
     assert.match(answer, /Anything else\?: Ship by Friday/);
     assert.equal((await app.interview(id, callId, owner(app))).status, "completed");
-    await assert.rejects(app.answerInterview(id, callId, owner(app), { action: "submit" }), /has ended/);
+    // A second answer is told why (PP-729).
+    await assert.rejects(app.answerInterview(id, callId, owner(app), { action: "submit" }), {
+        status: 409,
+        message: `This interview is no longer waiting: ${owner(app).name} sent it already.`,
+    });
 });
 
 test("skipping from the card, or a timeout, tells Pi nothing was decided; bad questions say why", async () => {
@@ -322,7 +326,7 @@ test("helpers on the session's model: more options, a review to take, and asking
     // Pi gets the answer with the question as it is now.
     await app.answerInterview(id, callId, owner(app), { action: "submit" });
     assert.match(await turn.done(), /Which UI framework should the app use\?: Vue\.js \(we know it\)/);
-    await assert.rejects(helpers.moreOptions(id, callId, "framework", check), /has ended/);
+    await assert.rejects(helpers.moreOptions(id, callId, "framework", check), /This interview is no longer waiting: .* sent it already/);
 });
 
 test("asking is allowed in plan mode: the person answers, Pi changes nothing", () => {

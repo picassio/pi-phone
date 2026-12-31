@@ -26,6 +26,7 @@ import { uptime } from "node:os";
 import { join } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
+import type { Jobs } from "./jobs.ts";
 
 const context = BACKGROUND_CONTEXT;
 
@@ -111,6 +112,8 @@ export type LeftProcess = {
 /** What the module needs of the app. */
 export type BackgroundHost = {
     dataDir: string;
+    /** Stop runs as a job (`background.stop`, PP-731): what it signalled, and the end of the tree's output, kept. */
+    jobs: Jobs;
     /** The session a conversation belongs to (itself, for a session; its session, for a subagent). */
     rootOf(conversation: number): number;
     /** The machine a folder is on (`places.ts`); undefined on this phone. */
@@ -685,13 +688,24 @@ export class BackgroundProcesses {
 
     /**
      * Stop the tree `key`: SIGTERM to each of its processes that is still the one seen (its pid with its start), then,
-     * a few seconds later, SIGKILL to what is still there. What is left of it after.
+     * a few seconds later, SIGKILL to what is still there. What is left of it after. It runs as a job
+     * (`background.stop`): the end of the tree's output first, then each signal, kept after the tree is gone.
      */
     async stop(key: string): Promise<{ stopped: boolean; left: number }> {
         const known = this.find(key);
 
         if (known === undefined) {
             return { stopped: true, left: 0 };
+        }
+
+        const job = this.#host.jobs.start("background.stop", {
+            label: `Stop ${known.command}${known.machine === undefined ? "" : ` on ${known.machine}`}`,
+            args: { key, place: known.place, pids: known.pids.map((each) => each.pid), command: known.command },
+            conversation: known.conversation,
+        });
+
+        if (known.tail !== undefined && known.tail !== "") {
+            job.write(`${known.tail}\n`);
         }
 
         const signal = async (name: "TERM" | "KILL") => {
@@ -701,21 +715,28 @@ export class BackgroundProcesses {
             const targets = known.pids.filter((each) => now.has(`${each.pid}:${each.start}`)).map((each) => each.pid);
 
             if (targets.length > 0) {
+                job.say(`SIG${name}`);
+                job.write(`[pi-phone] SIG${name} to ${targets.join(" ")}\n`);
                 await this.#kill(known.place, targets, name);
             }
 
             return targets.length;
         };
 
-        if ((await signal("TERM")) > 0) {
-            await new Promise((resolve) => setTimeout(resolve, KILL_AFTER_MS));
-            await signal("KILL");
-        }
+        return await job.run(
+            async () => {
+                if ((await signal("TERM")) > 0) {
+                    await new Promise((resolve) => setTimeout(resolve, KILL_AFTER_MS));
+                    await signal("KILL");
+                }
 
-        const after = await this.look(known.place);
-        const still = after.find((each) => each.key === key);
+                const after = await this.look(known.place);
+                const still = after.find((each) => each.key === key);
 
-        return { stopped: still === undefined, left: still?.pids.length ?? 0 };
+                return { stopped: still === undefined, left: still?.pids.length ?? 0 };
+            },
+            (result) => result,
+        );
     }
 
     #placeOf(cwd: string): string {

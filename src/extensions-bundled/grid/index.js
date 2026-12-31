@@ -6,6 +6,7 @@ import { cardPartsOf } from "./cards.js";
 import { MOVERS } from "./motion.js";
 import { gridPageOf } from "./page.js";
 import { partsOf } from "./parts.js";
+import { sectorPartsOf } from "./sectors.js";
 import { WORDS } from "./words.js";
 
 export const pocketApi = 2;
@@ -21,7 +22,8 @@ export default function createGrid(pocket) {
     pocket.style("grid.css");
 
     const parts = partsOf(pocket, say, sayN);
-    const GridPage = gridPageOf(pocket, say, sayN, parts, actPartsOf(pocket, say, sayN), cardPartsOf(pocket, say, sayN, parts));
+    const act = actPartsOf(pocket, say, sayN);
+    const GridPage = gridPageOf(pocket, say, sayN, parts, act, cardPartsOf(pocket, say, sayN, parts), sectorPartsOf(pocket, say, sayN, act));
 
     pocket.page({ id: "main", title: say("Grid"), component: GridPage, bare: true, swipe: false });
     pocket.rail({ id: "grid", title: say("Grid"), iconPath: CANVAS, page: "main" });

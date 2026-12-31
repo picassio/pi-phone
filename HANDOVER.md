@@ -77,6 +77,10 @@ Done:
   puts the rest by it, and hidden cards keep their places (`grid_hide`). A grid's main card is larger with a Main badge,
   finished cards step back, far out cards say their short ref, and many hide at once (PP-719, `hubOf`, `finishedOf`,
   `refOf`, `POST look`).
+- Presence from references (PP-732, `references.ts`, `web/here.js`, `web/references.js`): each tab's link holds its
+  session, page and board; a session's people are the holders (devices counted, the owner's other devices shown), a
+  dropped link is a departure at once, the app smooths departures under 3 s. `web.follow` replaced the Grid's lease.
+  Next: feeds that follow the same references (PP-728).
 - Continue in Pi, and back (`pi-handoff.ts`, `web/sheets/pi-handoff.js`, the dock's Pi bar).
 - `npm run upstream` (`scripts/upstream.ts`): pi packages vs npm (`--bump` pins and installs the newest), and
   pi-pocket / pi-termux-mobile commits since `UPSTREAM.md`'s, with the files this fork still has.
