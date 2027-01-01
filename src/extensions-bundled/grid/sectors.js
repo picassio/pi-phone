@@ -21,11 +21,21 @@ export function sectorPartsOf(pocket, say, sayN, act) {
         </div>`;
     }
 
-    /** The box that makes a sector: its name, a worktree of its own or the project's folder, and the project's folder. */
-    function SectorDialog({ count, busy, onMake, onClose }) {
+    /**
+     * The box that makes a sector: its name, a worktree of its own or the project's folder, and the project's folder.
+     * PP-724 (Kurowire's `dialogs/sector.tsx`): a worktree gets the git-ignored files named in `copy` (the grid's list,
+     * kept as changed here), and, when asked, the project's uncommitted changes.
+     */
+    function SectorDialog({ count, busy, copy = [], onMake, onClose }) {
         const [name, setName] = useState("");
         const [kind, setKind] = useState("worktree");
         const [folder, setFolder] = useState("");
+        const [files, setFiles] = useState(copy.join(", "));
+        const [carry, setCarry] = useState(false);
+        const patterns = files
+            .split(/[,\n]/)
+            .map((each) => each.trim())
+            .filter((each) => each !== "");
         const field = useRef(null);
         const clean = name.trim().toLowerCase();
         const good = /^[a-z0-9][a-z0-9-]{0,29}$/.test(clean);
@@ -37,7 +47,14 @@ export function sectorPartsOf(pocket, say, sayN, act) {
             part="grid-sector-new"
             onClose=${onClose}
             foot=${html`<button class="button ghost" data-cancel="" onClick=${onClose}>${t("Cancel")}</button>
-                <button class="button primary" data-part="grid-sector-make" disabled=${busy || !good} onClick=${() => onMake({ name: clean, kind, folder: folder.trim() })}>${t("Make")}</button>`}
+                <button
+                    class="button primary"
+                    data-part="grid-sector-make"
+                    disabled=${busy || !good}
+                    onClick=${() => onMake({ name: clean, kind, folder: folder.trim(), ...(kind === "worktree" ? { copy: patterns, carry } : {}) })}
+                >
+                    ${t("Make")}
+                </button>`}
         >
             <p class="muted grid-line-help">${count === 0 ? t("Sessions you start in it work in its folder.") : tn(count, "Its {n} session works in its folder from its next step.", "Its {n} sessions work in its folder from their next step.")}</p>
             <label class="grid-field">
@@ -52,6 +69,18 @@ export function sectorPartsOf(pocket, say, sayN, act) {
                 <span>${t("Project folder")}</span>
                 <input class="grid-panel-search" data-part="grid-sector-folder" placeholder=${t("The first card's folder")} value=${folder} onInput=${(event) => setFolder(event.currentTarget.value)} />
             </label>
+            ${
+                kind === "worktree" &&
+                html`<label class="grid-field">
+                        <span>${t("Copy what git ignores")} <small class="muted">${t("patterns, by commas")}</small></span>
+                        <input class="grid-panel-search" data-part="grid-sector-copy" placeholder=".env*" value=${files} onInput=${(event) => setFiles(event.currentTarget.value)} />
+                    </label>
+                    <p class="muted grid-line-help">${t("So it runs at once: local settings such as .env. Its sessions can read what is in them.")}</p>
+                    <div class="grid-panel-row">
+                        <span class="grid-panel-title">${t("Copy uncommitted changes too")}<small>${carry ? t("What the project has changed and not committed comes along") : t("It starts from the last commit")}</small></span>
+                        <${Switch} on=${carry} label=${t("Copy uncommitted changes too")} onChange=${() => setCarry(!carry)} />
+                    </div>`
+            }
         <//>`;
     }
 

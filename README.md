@@ -102,7 +102,13 @@ Each line links to its part of [docs/features.md](docs/features.md), which has t
   out a card is its face, state and name, furthest out its colour (needing you and failed bright); near, the 3 nearest
   the middle (a phone 1) show their conversation; looking from afar reads no session. Sectors: a frame of cards whose sessions work in one git
   worktree of the project (branch sector/<name>) or in the project's own folder; new sessions started in one work there,
-  a card moved in follows from its next step, and closing it keeps its branch. Cells: sessions given one goal as one
+  a card moved in follows from its next step (dropped into a sector's frame too; asked first while it works), and
+  closing it keeps its branch. A new worktree gets the project's .env* (and the git-ignored files you list), and, if you
+  ask, your uncommitted changes. The sectors stand in a list, as Kurowire 0.18's (a column on a desktop, chips on a
+  phone): who works on what, whom they wait on, what needs you, Ready to review, Blocked, Last:, how far from their
+  tasks' checklists, and how the branch stands (↑ to merge, ↓ behind, ✎ not committed, Merged). Merge… shows what it
+  would bring (commits, lines, files, conflicts by name), refuses uncommitted work or a conflict naming the files,
+  merges (as one commit if you like), closes the sector and archives its sessions. Cells: sessions given one goal as one
   card, a row each, led by one, with Tell everyone; nobody in a cell starts sessions. More › Guardrails…: whether the
   grid's sessions start sessions or subagents, the most sessions, merging, sends an hour (refused past them), pushing
   (said in their prompt only), with a table of which is which. "N running" opens Freeze (no new run starts; what they

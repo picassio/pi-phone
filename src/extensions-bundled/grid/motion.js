@@ -71,5 +71,6 @@ export const MOVERS = [
     { name: "grid-hops", selector: ".grid-kuro.mood-calls:not([data-still])", variables: ["--grid-hop"], set: hops },
     { name: "grid-flows", selector: ".grid-line-flow", variables: ["--grid-flow"], set: flows },
     { name: "grid-breathes", selector: ".grid-line-glow.live", variables: ["--grid-breath"], set: breathes },
-    { name: "grid-turns", selector: ".grid-pill[data-look='running'] > .grid-spinner", variables: ["--grid-turn"], set: turns },
+    // And the ring of a sector at work, in the list of sectors (PP-724).
+    { name: "grid-turns", selector: ".grid-pill[data-look='running'] > .grid-spinner, .grid-rail-ring", variables: ["--grid-turn"], set: turns },
 ];

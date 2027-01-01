@@ -81,8 +81,14 @@ type Host = {
         used(root: number): number;
     };
     worktrees: {
-        make(source: Source, place: string, request: { branch: string; name: string }): Promise<{ folder: string; branch: string; base: string; root: string }>;
+        make(
+            source: Source,
+            place: string,
+            request: { branch: string; name: string; copy?: readonly string[]; carry?: boolean },
+        ): Promise<{ folder: string; branch: string; base: string; root: string; copied: string[]; carried: boolean; problem: string }>;
         close(source: Source, folder: string): Promise<{ branch: string; root: string }>;
+        state(source: Source, folder: string, options?: { full?: boolean }): Promise<GitState>;
+        merge(source: Source, folder: string, request: { squash: boolean; message?: string }): Promise<{ commit: string; into: string; branch: string; files: number; added: number; removed: number }>;
     };
     processes: {
         list(source: Source, all: boolean): Promise<{ processes: { key: string; session: number; title: string; command: string; ports: number[]; machine?: string }[]; problems: string[] }>;
@@ -153,8 +159,34 @@ const SETTINGS = "settings";
  * `sessionSendLimit` counts them). Unset: allowed, no limit.
  */
 type Guard = { spawn?: boolean; most?: number | null; merge?: boolean; push?: boolean; sends?: number | null };
-/** PP-723: `guard`, its guardrails; `frozen`, when the person froze it and which sessions (no new run starts in them). */
-type GridSettings = Record<string, { join?: boolean; dim?: boolean; main?: string; guard?: Guard; frozen?: { at: number; by: string; ids: number[] } }>;
+/**
+ * PP-723: `guard`, its guardrails; `frozen`, when the person froze it and which sessions (no new run starts in them).
+ * PP-724: `copy`, the git-ignored files a new sector's worktree gets (patterns; unset: `COPY`).
+ */
+type GridSettings = Record<string, { join?: boolean; dim?: boolean; main?: string; guard?: Guard; frozen?: { at: number; by: string; ids: number[] }; copy?: string[] }>;
+/** What a new sector's worktree gets of what git ignores, unless the person said otherwise (PP-724): local settings. */
+const COPY = [".env*"];
+/** A file changed and not committed, as git says it (`M`, `A`, `??`, `R`…). */
+type Changed = { path: string; status: string };
+/**
+ * How a sector's branch stands (PP-724, the app's `place-worktrees.ts` `WorktreeState`, Kurowire's `GitState`): commits
+ * to merge and behind, files not committed, the project's own, lines, conflicts, merged; with `full` what a merge brings.
+ */
+type GitState = {
+    branch: string;
+    base: string;
+    ahead: number;
+    behind: number;
+    dirty: number;
+    files: Changed[];
+    project: Changed[];
+    added: number;
+    removed: number;
+    conflicts: string[];
+    merged: { commit: string; at: number | null } | null;
+    changed?: Changed[];
+    commits?: { hash: string; subject: string }[];
+};
 
 /**
  * A person's sectors (PP-723, Kurowire's): parts of a grid whose sessions work in one folder, a git worktree of the
@@ -1270,9 +1302,24 @@ export default function createGrid(host: Host, web: Web) {
      * folder (`core`); `folder` the project's (else the first card's session's, or the grid's main card's). The cards
      * named move into it.
      */
-    const makeSector = async (person: string, place: string, request: { name?: unknown; kind?: unknown; folder?: unknown; cards?: unknown }): Promise<{ id: string; sector: Sector; said: string }> => {
+    const makeSector = async (
+        person: string,
+        place: string,
+        request: { name?: unknown; kind?: unknown; folder?: unknown; cards?: unknown; copy?: unknown; carry?: unknown },
+    ): Promise<{ id: string; sector: Sector; said: string }> => {
         const name = typeof request.name === "string" ? request.name.trim().toLowerCase() : "";
         const kind = request.kind ?? "worktree";
+
+        // PP-724: what git ignores that it gets (kept as the grid's, for the next), and the project's uncommitted changes.
+        if (request.copy !== undefined && (!Array.isArray(request.copy) || request.copy.length > 20 || request.copy.some((each) => typeof each !== "string" || each.trim() === "" || each.length > 100 || each.includes("..")))) {
+            throw new Error('copy is a list of up to 20 patterns of files git ignores (".env*", "config/local.json"), each without "..".');
+        }
+
+        if (request.carry !== undefined && typeof request.carry !== "boolean") {
+            throw new Error("carry is true (the project's uncommitted changes come along) or false.");
+        }
+
+        const copy = request.copy === undefined ? copyOf(person, place) : (request.copy as string[]).map((each) => each.trim());
 
         if (!SECTOR_NAME.test(name)) {
             throw new Error("A sector's name is 1 to 30 small letters, digits and -, starting with a letter or digit: it names its branch, sector/<name>.");
@@ -1295,7 +1342,16 @@ export default function createGrid(host: Host, web: Web) {
             throw new Error("Give folder: the project's folder (a sector works in a worktree of its repository, or in it).");
         }
 
-        const made = kind === "worktree" ? await host.worktrees.make({ person }, folder, { branch: `sector/${name}`, name: `sector-${name}` }) : undefined;
+        const made = kind === "worktree" ? await host.worktrees.make({ person }, folder, { branch: `sector/${name}`, name: `sector-${name}`, copy, carry: request.carry === true }) : undefined;
+
+        if (request.copy !== undefined) {
+            const all = settingsOf(person);
+            const next = { ...all, [place]: { ...all[place], copy } };
+
+            host.data.set(person, SETTINGS, next);
+            web.send("settings", next, { to: person });
+        }
+
         const sectors = sectorsOf(person);
         const id = `k${++sectors.seq}`;
         const sector: Sector =
@@ -1312,8 +1368,80 @@ export default function createGrid(host: Host, web: Web) {
         return {
             id,
             sector,
-            said: `Made sector ${name} (${id}) on ${place}: ${made === undefined ? `the project's own folder, ${folder}` : `a worktree at ${made.folder} on branch ${made.branch}, from ${made.base}`}.${moved}`,
+            said: `Made sector ${name} (${id}) on ${place}: ${made === undefined ? `the project's own folder, ${folder}` : `a worktree at ${made.folder} on branch ${made.branch}, from ${made.base}${broughtWords(made)}`}.${moved}`,
         };
+    };
+    /** What grid `place`'s new sectors get of what git ignores (PP-724). */
+    const copyOf = (person: string, place: string): string[] => settingsOf(person)[place]?.copy ?? COPY;
+    /** What came along into a new worktree, in words: the files copied, the changes carried, what could not be. */
+    const broughtWords = (made: { copied: string[]; carried: boolean; problem: string }) =>
+        `${made.copied.length === 0 ? "" : `, with ${made.copied.slice(0, 8).join(", ")}${made.copied.length > 8 ? ` and ${made.copied.length - 8} more` : ""} copied`}${made.carried ? ", and the project's uncommitted changes" : ""}${made.problem === "" ? "" : ` (${made.problem})`}`;
+    /** How a worktree sector's branch stands (PP-724); `full` with what a merge would bring. Only the owner's. */
+    const stateOfSector = async (person: string, id: string, full: boolean): Promise<GitState> => {
+        const sector = sectorsOf(person).items[id]!;
+
+        if (sector.kind !== "worktree") {
+            throw new Error(`Sector ${sector.name} works in the project's own folder: it has no branch of its own to merge.`);
+        }
+
+        return await host.worktrees.state({ person }, sector.folder, { full });
+    };
+    /**
+     * Merge a worktree sector's branch into the project's (PP-724, Kurowire's `mergeSector`): refused, changing nothing,
+     * while either has uncommitted work or it would conflict, naming the files; `squash` as one commit. Then, unless
+     * `close` is false, the sector is closed, and unless `archive` is false its sessions go to the archive (those at work
+     * stopped first). Answers what was done, in words.
+     */
+    const mergeSector = async (person: string, id: string, request: { squash?: unknown; message?: unknown; close?: unknown; archive?: unknown }): Promise<{ said: string; closed: boolean }> => {
+        const sector = sectorsOf(person).items[id]!;
+
+        for (const key of ["squash", "close", "archive"] as const) {
+            if (request[key] !== undefined && typeof request[key] !== "boolean") {
+                throw new Error(`${key} is true or false.`);
+            }
+        }
+
+        if (request.message !== undefined && (typeof request.message !== "string" || request.message.length > 500)) {
+            throw new Error("message is the merge commit's message, up to 500 characters.");
+        }
+
+        if (sector.kind !== "worktree") {
+            throw new Error(`Sector ${sector.name} works in the project's own folder: there is no branch of its own to merge.`);
+        }
+
+        const merged = await host.worktrees.merge({ person }, sector.folder, { squash: request.squash === true, ...(typeof request.message === "string" ? { message: request.message } : {}) });
+        const what = `${merged.branch} into ${merged.into} as ${merged.commit}${request.squash === true ? " (one commit)" : ""}: ${merged.files === 1 ? "1 file" : `${merged.files} files`}, +${merged.added} −${merged.removed}`;
+
+        did(person, { kind: "sector-merge", text: `${sector.name}: ${what}`, place: sector.place, by: person });
+
+        if (request.close === false) {
+            return { said: `Merged ${what}. Nothing was pushed. The sector stays.`, closed: false };
+        }
+
+        const members = [...sector.members];
+        const closed = await closeSector(person, id);
+        const archived: number[] = [];
+
+        if (request.archive !== false) {
+            const entries = host.sessions.list({ person }, { scope: members });
+
+            for (const session of members) {
+                const entry = entries.find((each) => each.id === session);
+
+                if (entry === undefined || entry.state === "archived") {
+                    continue;
+                }
+
+                if (entry.state === "working" || entry.state.startsWith("waiting")) {
+                    await host.sessions.stop({ person }, session);
+                }
+
+                await host.sessions.update({ person }, session, { archived: true });
+                archived.push(session);
+            }
+        }
+
+        return { said: `Merged ${what}. Nothing was pushed. ${closed}${archived.length === 0 ? "" : ` Archived ${archived.map((each) => `#${each}`).join(", ")}.`}`, closed: true };
     };
     /** Close a sector: its worktree's folder goes (refused while it has uncommitted changes) and its branch stays; its sessions work in the project's folder again. */
     const closeSector = async (person: string, id: string): Promise<string> => {
@@ -1644,9 +1772,36 @@ export default function createGrid(host: Host, web: Web) {
                     return { said: await moveSector(person, id, sessionsOn(person, place, request.body.cards), action === "out") };
                 }
 
-                throw new Error("action is make, move, out or close.");
+                if (action === "merge") {
+                    return await mergeSector(person, id, request.body);
+                }
+
+                throw new Error("action is make, move, out, merge or close.");
             }),
         { access: "steer" },
+    );
+    // How the worktree sectors of a grid stand (PP-724): each by its id, or one with what a merge would bring (`full`). A
+    // sector whose git does not answer says why, the others stand. The owner's, as worktrees are.
+    web.route(
+        "GET",
+        "sector-git",
+        (request) =>
+            acting(async () => {
+                const person = request.user.id;
+                const place = placeOf(request.query.get("place"));
+                const one = request.query.get("sector");
+                const ids = one === null ? Object.entries(sectorsOf(person).items).flatMap(([id, sector]) => (sector.place === place && sector.kind === "worktree" ? [id] : [])) : [sectorAt(person, place, one)[0]];
+                const states: Record<string, GitState | { error: string }> = {};
+
+                await Promise.all(
+                    ids.map(async (id) => {
+                        states[id] = await stateOfSector(person, id, one !== null && request.query.get("full") === "1").catch((error: unknown) => ({ error: error instanceof Error ? error.message : String(error) }));
+                    }),
+                );
+
+                return { states };
+            }),
+        { access: "owner" },
     );
     web.route(
         "POST",
@@ -2254,20 +2409,26 @@ export default function createGrid(host: Host, web: Web) {
     const sectorTool = defineTool({
         name: "grid_sector",
         description:
-            "A grid's sectors: make one with its cards (a git worktree of the project on sector/<name>, or core: the project's folder), move session cards in or out (their folder follows from their next step), or close one (its branch stays).",
+            "A grid's sectors: make one with its cards (a git worktree of the project on sector/<name>, or core: the project's folder), move session cards in or out (their folder follows from their next step), merge a worktree sector's branch into the project's (asks on a card; refused while either side has uncommitted work or it would conflict), or close one (its branch stays).",
         parameters: obj(
             {
                 place: str({ description: "loose, or project:<KEY>" }),
-                action: str({ description: "make, move, out or close" }),
+                action: str({ description: "make, move, out, merge or close" }),
                 sector: str({ description: "its name" }),
                 kind: opt(str({ description: "worktree (default) or core" })),
                 folder: opt(str({ description: "the project's folder" })),
                 cards: opt(arr(str({ description: "s<session id>" }))),
+                copy: opt(arr(str(), { description: "make: git-ignored files it gets (default .env*)" })),
+                carry: opt(bool({ description: "make: the project's uncommitted changes come along" })),
+                squash: opt(bool({ description: "merge: as one commit" })),
+                message: opt(str({ description: "merge: its commit message" })),
+                close: opt(bool({ description: "merge: close the sector after (default true), archiving its sessions" })),
+                reason: opt(str()),
             },
             { open: true },
         ),
         replay: "unsafe",
-        execute: async (args, api) => {
+        execute: async (args, api, context) => {
             const person = personOf(api.conversationId);
             const where = gridArg(args.place);
 
@@ -2275,10 +2436,10 @@ export default function createGrid(host: Host, web: Web) {
             host.stepCheck(Number(api.conversationId), "steer");
 
             if (args.action === "make") {
-                return reply((await makeSector(person, where, { name: args.sector, kind: args.kind, folder: args.folder, cards: args.cards })).said);
+                return reply((await makeSector(person, where, { name: args.sector, kind: args.kind, folder: args.folder, cards: args.cards, copy: args.copy, carry: args.carry })).said);
             }
 
-            const [id] = sectorAt(person, where, args.sector);
+            const [id, sector] = sectorAt(person, where, args.sector);
 
             if (args.action === "close") {
                 return reply(await closeSector(person, id));
@@ -2288,7 +2449,38 @@ export default function createGrid(host: Host, web: Web) {
                 return reply(await moveSector(person, id, sessionsOn(person, where, args.cards ?? []), args.action === "out"));
             }
 
-            throw new Error("action is make, move, out or close.");
+            if (args.action === "merge") {
+                // Merging is the person's (PP-724): their guardrails may refuse it, else they say yes on a card.
+                if (settingsOf(person)[where]?.guard?.merge === false) {
+                    throw new Error(`Your person's guardrails on ${gridWords(where)} say its sessions do not merge (Grid › Guardrails): leave the merge to them.`);
+                }
+
+                const state = await stateOfSector(person, id, true);
+                const close = args.close !== false;
+                const answer = await host.approvals.request(
+                    {
+                        id: `grid-merge-${String(api.conversationId)}-${api.callId}`,
+                        conversationId: api.conversationId,
+                        taskId: api.taskId,
+                        callId: api.callId,
+                        tool: "grid_sector",
+                        subject: `Merge ${state.branch} into ${state.base}${args.squash === true ? " as one commit" : ""}: ${state.ahead === 1 ? "1 commit" : `${state.ahead} commits`}, ${(state.changed ?? []).length} files, +${state.added} −${state.removed}${close ? `; then close sector ${sector.name} and archive its ${sector.members.length === 1 ? "session" : "sessions"}` : ""}. Nothing is pushed.`,
+                        reason: args.reason ?? `Asked to merge sector ${sector.name}.`,
+                        createdAt: Date.now(),
+                    },
+                    context,
+                );
+
+                if (!answer.allow) {
+                    return reply(`${answer.by} said no: nothing was merged.`);
+                }
+
+                host.stepCheck(Number(api.conversationId), "steer");
+
+                return reply((await mergeSector(person, id, { squash: args.squash, message: args.message, close })).said);
+            }
+
+            throw new Error("action is make, move, out, merge or close.");
         },
     });
     const cellTool = defineTool({

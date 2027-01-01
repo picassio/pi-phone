@@ -1379,6 +1379,38 @@ export class Projects {
         return new Map(rows.map((row) => [row.conversation_id, row.report_to]));
     }
 
+    /**
+     * The board task each session works on (PP-724, the Grid's sector list): the newest it is the worker of, with its
+     * state, why it is Blocked, and its checklist's items ticked of all; by the session's id. One read, for the session list.
+     */
+    workerTasks(): Map<string, { ref: string; title: string; state: TaskState; blocked?: string; done: number; of: number }> {
+        const rows = this.#db
+            .prepare("SELECT s.conversation_id AS conversation_id, t.* FROM pocket_task_sessions s JOIN pocket_tasks t ON t.id = s.task_id WHERE s.role = 'worker' ORDER BY s.created_at")
+            .all() as Row[];
+        const tasks = new Map<string, { ref: string; title: string; state: TaskState; blocked?: string; done: number; of: number }>();
+
+        for (const row of rows) {
+            const project = this.#projectById(String(row.project_id));
+
+            if (project === undefined) {
+                continue;
+            }
+
+            const task = taskOf(row, project.key);
+
+            tasks.set(String(row.conversation_id), {
+                ref: task.ref,
+                title: task.title,
+                state: task.state,
+                ...(task.state === "blocked" && task.blockedReason !== null ? { blocked: task.blockedReason } : {}),
+                done: task.checklist.filter((item) => item.done).length,
+                of: task.checklist.length,
+            });
+        }
+
+        return tasks;
+    }
+
     /** The run a review session reads the branch of (PP-359). */
     runOfReviewSession(conversationId: string): Run | undefined {
         return this.#runs("SELECT * FROM pocket_task_runs WHERE review_session = ? ORDER BY created_at DESC LIMIT 1", conversationId)[0];

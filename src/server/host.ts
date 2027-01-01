@@ -56,6 +56,7 @@ import { HttpError } from "./errors.ts";
 import type { TurnAnnotator } from "./turn-notes.ts";
 import type { InboxApi } from "./inbox.ts";
 import type { StepCheck } from "./step-check.ts";
+import type { WorktreeState } from "./place-worktrees.ts";
 
 export type { CommandEnvProvider, CommandRun, HiddenValue } from "./hidden.ts";
 
@@ -878,11 +879,20 @@ export interface PocketHost {
     /**
      * Git worktrees at a place (PP-723, `place-worktrees.ts`; the Grid's sectors): `make` one of the repository at `place`
      * on `branch`, in `.worktrees/<name>` (found again when made before), and `close` one (its folder goes, its branch
-     * stays; refused while it has uncommitted changes). The owner's alone, for whom `source` means.
+     * stays; refused while it has uncommitted changes). The owner's alone, for whom `source` means. PP-724: `make` copies the
+     * git-ignored files `copy` names (`.env*`) and, with `carry`, the project's uncommitted changes into a new one; `state`
+     * says how its branch stands (`full`: with the files and commits a merge would bring); `merge` merges it into the
+     * project's branch, refused while either side has uncommitted work or it would conflict, naming the files.
      */
     readonly worktrees: {
-        make(source: SessionSource, place: string, request: { branch: string; name: string }): Promise<{ folder: string; branch: string; base: string; root: string }>;
+        make(
+            source: SessionSource,
+            place: string,
+            request: { branch: string; name: string; copy?: readonly string[]; carry?: boolean },
+        ): Promise<{ folder: string; branch: string; base: string; root: string; copied: string[]; carried: boolean; problem: string }>;
         close(source: SessionSource, folder: string): Promise<{ branch: string; root: string }>;
+        state(source: SessionSource, folder: string, options?: { full?: boolean }): Promise<WorktreeState>;
+        merge(source: SessionSource, folder: string, request: { squash: boolean; message?: string }): Promise<{ commit: string; into: string; branch: string; files: number; added: number; removed: number }>;
     };
     /**
      * A drop-in's own data, kept for each person (PP-706, `extension-data.ts`): the loader gives each drop-in its own as

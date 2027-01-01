@@ -626,7 +626,23 @@ what Pi changes with `setting_change`, after you approve a card.
   branch on top; its sessions work in its folder from their next step, and **New session in it…** (its label's menu)
   starts one there. Into or out of it from a card's ⋯ (out: back to the project's folder). **Close the sector**: its
   worktree's folder goes and its branch stays, with what was committed on it; one with uncommitted changes stays open,
-  naming them. Worktrees are the owner's.
+  naming them. Worktrees are the owner's. PP-724: a new worktree gets the project's git-ignored files the box lists
+  (**Copy what git ignores**, `.env*` at first, kept per grid) and, with **Copy uncommitted changes too**, what the
+  project changed and did not commit. A card dropped into another sector's frame moves into it; one at work is asked
+  about first, and goes on in its folder from its next step.
+- **The sectors' list** (PP-724, Kurowire 0.18's rail): a column at a desktop's left (folded to icons by its button),
+  a row of chips on a phone (a chip opens the sector's sheet). Each sector a card: its icon with one mark (what needs
+  you first), its name and a dot for each session, then what goes on: who needs you or failed, a task **Blocked**,
+  **Ready to review** (a task in Review, until somebody there works again), who works on what (a ring), whom they wait
+  on, a new answer, else **Last:** what was said last; how far, as a bar and a %, from its sessions' open tasks'
+  checklists (only what was counted); and its branch: ↑ commits to merge (red when they would conflict), ↓ commits of
+  the project's branch it has not, ✎ files not committed; **Merged into main** with a tick once git has its work
+  (merged here, by hand, or squashed). Git is read as the grid opens, a moment after one of its sessions stops, and
+  every 20 s. Its bar has **Merge…**: what it would bring (commits, lines, files, conflicts and uncommitted files by
+  name), **As a single commit**, a message, **Close the sector after** and **Archive its sessions** (those at work are
+  stopped first); refused while either side has uncommitted work or it would conflict, naming the files, and the
+  button is off until git was read since the sheet opened. Nothing is pushed. Pi: `grid_sector` merge (asks you on a
+  card; the grid's Merge guardrail refuses it).
 - **Cells of sessions**: Pick several › ⋯ › **Make a cell of them…**: one goal (400 characters at most) and who leads.
   They show as one card, a row each (Kuro, title, model, what it does, its state and time; the lead marked), with
   **Tell everyone** (one message to each, as your own words); their lines go to it. Nobody in a cell starts sessions or

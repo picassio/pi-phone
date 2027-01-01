@@ -96,8 +96,13 @@ Mỗi dòng dẫn tới mục tương ứng trong [docs/features.md](docs/featur
   gỡ nhiều thẻ cùng lúc, có Hoàn tác. Hàng trăm thẻ vẫn mượt như Kurowire 0.18: ở xa mỗi thẻ là mặt, trạng thái và
   tên, xa nhất chỉ là một màu (cần bạn và lỗi thì sáng); ở gần, 3 thẻ gần giữa nhất (điện thoại 1) hiện hội thoại;
   nhìn từ xa không đọc phiên nào. Sector: một khung thẻ mà các phiên trong đó làm việc trong một git worktree
-  của dự án (nhánh sector/<tên>) hoặc ngay thư mục dự án; phiên mới tạo trong đó làm việc ở đó, đóng sector thì nhánh
-  vẫn giữ. Cell: các phiên cùng một mục tiêu thành một thẻ, mỗi phiên một hàng, có người dẫn và Nhắn mọi người; trong
+  của dự án (nhánh sector/<tên>) hoặc ngay thư mục dự án; phiên mới tạo trong đó làm việc ở đó, thả một thẻ vào khung
+  sector là nó chuyển vào (đang làm thì hỏi trước), đóng sector thì nhánh vẫn giữ. Worktree mới có sẵn .env* của dự án
+  (và các tệp git bỏ qua mà bạn liệt kê), muốn thì mang theo cả thay đổi chưa commit. Các sector nằm trong một danh
+  sách như Kurowire 0.18 (cột bên trái trên máy tính, hàng chip trên điện thoại): ai đang làm gì, chờ ai, cái gì cần
+  bạn, Sẵn sàng review, Bị chặn, Gần nhất:, xong bao nhiêu % theo checklist của task, và nhánh ra sao (↑ cần merge, ↓
+  kém, ✎ chưa commit, Đã merge). Merge… cho xem trước (commit, dòng, tệp, xung đột theo tên), từ chối khi còn thay đổi
+  chưa commit hay xung đột và kể tên tệp, merge (gộp một commit nếu muốn), đóng sector và lưu trữ các phiên. Cell: các phiên cùng một mục tiêu thành một thẻ, mỗi phiên một hàng, có người dẫn và Nhắn mọi người; trong
   cell không ai tạo phiên. Thêm › Rào chắn…: có được tạo phiên hay subagent, tối đa bao nhiêu phiên, có được merge,
   bao nhiêu tin mỗi giờ (bị từ chối khi vượt), có được push (chỉ là lời dặn), kèm bảng cái nào bắt buộc. "N đang chạy"
   mở Đóng băng (không lượt chạy mới nào bắt đầu; tin và lịch chờ; có Hoàn tác) và Công tắc dừng, kể tên từng thứ nó
