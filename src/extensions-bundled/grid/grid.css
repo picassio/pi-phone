@@ -3496,7 +3496,7 @@
     white-space: pre-wrap;
 }
 
-.grid-stage[data-inside] > :is(.grid-top, .grid-tools, .grid-toolbar, .grid-welcome, .grid-connect, .grid-thumb) {
+.grid-stage[data-inside] > :is(.grid-top, .grid-tools, .grid-toolbar, .grid-welcome, .grid-connect, .grid-thumb, .grid-rail) {
     visibility: hidden;
 }
 
@@ -3781,5 +3781,475 @@
     .grid-sheet > .grid-panel,
     .grid-inside-next {
         animation: none;
+    }
+}
+
+/*
+ * PP-724, ported from Kurowire ef20b2c (MIT, (c) 2026 Aleksandr Pasevin; `rail/rail.module.css`, `dialogs/merge.module.css`):
+ * the sectors, each a card a little off the ground, down the grid's left on a desktop (248 wide, folded to 56), in a row
+ * of chips on a phone; a name with a dot for each session, a line or two of what goes on, a last one with how far it is
+ * and how its branch stands. What is merged needs nobody: it lies back. Still, but for the ring of one at work, which
+ * turns on the app's clock (`motion.js`).
+ */
+.grid-rail {
+    position: absolute;
+    z-index: 1;
+    top: 12px;
+    left: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    box-sizing: border-box;
+    width: 248px;
+    max-height: calc(100% - 100px);
+    padding: 8px;
+    border: 1px solid var(--hair-2);
+    border-radius: var(--r-card);
+    background: var(--raised);
+    box-shadow: var(--shadow);
+}
+
+.grid-rail[data-folded] {
+    width: 56px;
+    align-items: center;
+}
+
+.grid-rail-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-left: 4px;
+}
+
+.grid-rail-head h3 {
+    margin: 0;
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.grid-rail-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    overflow-y: auto;
+    list-style: none;
+    scrollbar-width: none;
+}
+
+.grid-rail-sector {
+    position: relative;
+    border: 1px solid var(--hair-2);
+    border-radius: 12px;
+    background: var(--card);
+}
+
+.grid-rail-sector[data-mark="merged"] {
+    background: none;
+}
+
+.grid-rail-press {
+    display: flex;
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 44px;
+    padding: 8px 12px;
+    border: 0;
+    border-radius: inherit;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+}
+
+.grid-rail[data-folded] .grid-rail-press {
+    justify-content: center;
+    padding: 12px 8px;
+}
+
+@media (hover: hover) {
+    .grid-rail-press:hover {
+        background: color-mix(in srgb, var(--text) 5%, transparent);
+    }
+}
+
+.grid-rail-press:focus-visible,
+.grid-rail-chip:focus-visible {
+    box-shadow: 0 0 0 2px var(--focus-ring);
+}
+
+/* Its icon, with how it does at its corner: what is under that mark is cut out of the icon. */
+.grid-rail-icon {
+    position: relative;
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    color: var(--accent);
+}
+
+.grid-rail-icon[data-mark] > svg {
+    mask: radial-gradient(circle at 15px 15px, transparent 7px, #000 7.5px);
+}
+
+.grid-rail-mark {
+    position: absolute;
+    top: 12px;
+    left: 12px;
+    display: grid;
+    place-items: center;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--muted);
+}
+
+.grid-rail-mark[data-tone="works"],
+.grid-rail-mark[data-tone="waits"] {
+    background: var(--grid-run);
+}
+
+.grid-rail-mark[data-tone="calls"] {
+    background: var(--warn);
+}
+
+.grid-rail-mark[data-tone="hurt"] {
+    background: var(--grid-fail);
+}
+
+.grid-rail-mark[data-tone="glad"] {
+    background: var(--grid-done);
+}
+
+.grid-rail-mark[data-tone="merged"] {
+    background: none;
+    color: var(--grid-done);
+}
+
+.grid-rail-words {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 16px;
+}
+
+.grid-rail-name {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 20px;
+    padding-right: 40px;
+    color: var(--text);
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.grid-rail-sector[data-mark="merged"] :is(.grid-rail-icon, .grid-rail-name) {
+    color: var(--muted);
+}
+
+.grid-rail-goes {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.grid-rail-said {
+    display: -webkit-box;
+    min-width: 0;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+}
+
+.grid-rail-dots {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+    margin-left: auto;
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 400;
+}
+
+.grid-rail-now {
+    display: flex;
+    gap: 8px;
+    min-height: 16px;
+}
+
+.grid-rail-sign {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 20px;
+    height: 16px;
+    color: var(--grid-done);
+    font-size: 12px;
+}
+
+.grid-rail-ring {
+    color: var(--grid-run);
+}
+
+.grid-rail-now b {
+    font-weight: 600;
+}
+
+.grid-rail-now:is([data-kind="goes"], [data-kind="asks"]) {
+    color: var(--text);
+}
+
+.grid-rail-now[data-kind="asks"] b {
+    color: var(--warn);
+}
+
+.grid-rail-now[data-kind="ready"] b {
+    color: var(--grid-done);
+}
+
+.grid-rail-since {
+    flex: none;
+    margin-left: auto;
+    font-variant-numeric: tabular-nums;
+}
+
+/* How far it is, in the colour of what is under way: a red one would look like a fault. */
+.grid-rail-foot {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 12px;
+    margin-left: 28px;
+    min-height: 16px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.grid-rail-steps {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: 8px;
+}
+
+.grid-rail-bar {
+    flex: 1;
+    height: 4px;
+    min-width: 24px;
+    overflow: hidden;
+    border-radius: 2px;
+    background: color-mix(in srgb, var(--muted) 24%, transparent);
+}
+
+.grid-rail-bar > span {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--grid-run);
+}
+
+.grid-rail-git {
+    display: flex;
+    flex: none;
+    gap: 8px;
+    margin-left: auto;
+    font-variant-numeric: tabular-nums;
+}
+
+.grid-rail-fact[data-bad] {
+    color: var(--grid-fail);
+}
+
+/* The bar of a worktree sector (Kurowire's `SectorBar`): Merge… first, its branch, how it stands, its lines. */
+.grid-rail-sectorbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+    padding: 0 12px 8px 40px;
+    color: var(--muted);
+    font-size: 12px;
+}
+
+.grid-rail-sectorbar code {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 12px;
+}
+
+.grid-rail-sectorbar .button {
+    min-height: 32px;
+}
+
+.grid-rail-lines ins {
+    color: var(--grid-done);
+    text-decoration: none;
+}
+
+.grid-rail-lines del {
+    color: var(--grid-fail);
+    text-decoration: none;
+}
+
+.grid-rail-problem {
+    color: var(--grid-fail);
+}
+
+.grid-rail-menu {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+}
+
+.grid-rail-fact {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.grid-rail-percent {
+    color: var(--muted);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+}
+
+/* What a merge would bring (Kurowire's `dialogs/merge.module.css`): its facts read from a step away, what is in the way first. */
+.grid-merge-facts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 16px;
+    margin: 0;
+    font-size: 16px;
+}
+
+.grid-merge-facts b.more {
+    color: var(--grid-done);
+}
+
+.grid-merge-facts b.less {
+    color: var(--grid-fail);
+}
+
+.grid-merge-block {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 8px 12px;
+    border: 1px solid var(--hair-2);
+    border-radius: var(--r-control);
+}
+
+.grid-merge-block p {
+    margin: 0;
+}
+
+.grid-merge-warns {
+    border-color: var(--warn-line);
+}
+
+.grid-merge-warns > b {
+    color: var(--warn);
+}
+
+.grid-merge-files {
+    margin: 0;
+    padding-left: 16px;
+    font-size: 13px;
+    overflow-wrap: anywhere;
+}
+
+.grid-merge-files code {
+    display: inline-block;
+    min-width: 20px;
+    color: var(--muted);
+}
+
+.grid-merge-busy {
+    margin: 0;
+    color: var(--warn);
+}
+
+/* A sector's sheet's rows are presses: as wide as the sheet, their words from the start. */
+button.grid-panel-row {
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 56px;
+    border: 0;
+    background: none;
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+}
+
+.grid-danger-row .grid-panel-title {
+    color: var(--err);
+}
+
+.grid-rail-sheet {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.grid-rail-sheet .grid-rail-sectorbar {
+    padding: 0 0 0 28px;
+}
+
+@media (max-width: 699px) {
+    /* A row of chips under those on top, each a sector's icon, mark and name; it scrolls sideways when there are many. */
+    .grid-rail.grid-rail-chips {
+        top: 60px;
+        right: 12px;
+        flex-direction: row;
+        width: auto;
+        max-height: none;
+        padding: 0;
+        overflow-x: auto;
+        border: 0;
+        background: none;
+        box-shadow: none;
+        scrollbar-width: none;
+        pointer-events: none;
+    }
+
+    .grid-rail-chip {
+        display: inline-flex;
+        flex: none;
+        align-items: center;
+        gap: 8px;
+        max-width: 200px;
+        height: 44px;
+        padding: 0 12px;
+        border: 1px solid var(--hair-2);
+        border-radius: var(--r-control);
+        background: var(--raised);
+        box-shadow: var(--shadow);
+        color: var(--text);
+        font-size: 14px;
+        font-weight: 500;
+        pointer-events: auto;
+    }
+
+    .grid-rail-chip[data-mark="merged"] {
+        color: var(--muted);
+    }
+
+    .grid-rail-sheet .grid-rail-words {
+        font-size: 14px;
+        line-height: 20px;
     }
 }

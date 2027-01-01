@@ -182,7 +182,7 @@ import { SessionSearch } from "./session-search.ts";
 import { SessionRemoval } from "./session-remove.ts";
 import { SessionRoutes } from "./session-routes.ts";
 import { SessionFreeze } from "./session-freeze.ts";
-import { closePlaceWorktree, placeWorktree } from "./place-worktrees.ts";
+import { closePlaceWorktree, mergePlaceWorktree, placeWorktree, worktreeState } from "./place-worktrees.ts";
 import { maintainAtStart, StorageCleanup } from "./storage-cleanup.ts";
 import { APP_DATABASE, moveAppTables } from "./app-database.ts";
 import { ExtensionSessions } from "./extension-sessions.ts";
@@ -2091,6 +2091,17 @@ export class PocketApp {
                     this.#worktreeOwner(source);
 
                     return await closePlaceWorktree((cwd, command, timeout) => this.runIn(cwd, command, timeout), folder);
+                },
+                // PP-724: how a sector's branch stands, and its merge into the project's.
+                state: async (source, folder, options) => {
+                    this.#worktreeOwner(source);
+
+                    return await worktreeState((cwd, command, timeout) => this.runIn(cwd, command, timeout), folder, options);
+                },
+                merge: async (source, folder, request) => {
+                    this.#worktreeOwner(source);
+
+                    return await mergePlaceWorktree((cwd, command, timeout) => this.runIn(cwd, command, timeout), folder, request);
                 },
             },
             // Each drop-in's own data, kept for each person (PP-706): the loader gives a drop-in its own as `host.data`.
@@ -9147,7 +9158,7 @@ export class PocketApp {
         const user = this.sessionFeed.person(source);
 
         if (user.role !== "owner") {
-            throw new HttpError(403, "Only the owner makes and closes worktrees.");
+            throw new HttpError(403, "Only the owner makes, merges and closes worktrees.");
         }
 
         return user;
@@ -9800,7 +9811,11 @@ export class PocketApp {
 
     /** The boards' store, opened when first needed. */
     #boardsStore(): Projects {
-        this.#boards ??= new Projects(this.dataDir, () => this.config.users.map((user) => ({ id: user.id, name: user.name, role: user.role })));
+        if (this.#boards === undefined) {
+            this.#boards = new Projects(this.dataDir, () => this.config.users.map((user) => ({ id: user.id, name: user.name, role: user.role })));
+            // A task's state and checklist are in its sessions' entries (PP-724, the Grid's sectors): a change is a new list.
+            this.#boards.onChange(() => this.sessionsChanged());
+        }
 
         return this.#boards;
     }
@@ -10879,6 +10894,11 @@ export class PocketApp {
      */
     taskRunReporters(): Map<number, number> {
         return new Map([...this.#boardsStore().runReporters()].map(([session, reportTo]) => [Number(session), Number(reportTo)]));
+    }
+
+    /** The board task each session works on, by its id (PP-724: the Grid's sectors say how far and what waits). */
+    sessionTasks(): Map<number, { ref: string; title: string; state: TaskState; blocked?: string; done: number; of: number }> {
+        return new Map([...this.#boardsStore().workerTasks()].map(([session, task]) => [Number(session), task]));
     }
 
     /** A session's board tasks in `states` (PP-473: what its self-compaction keeps). */

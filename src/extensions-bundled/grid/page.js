@@ -23,6 +23,11 @@
 // goes to the next in the grid's order, and back leads to the map where it was (`inside.js`). PP-741, from the same
 // (`phone/line.tsx`, `phone/phone.tsx` `useRound`, `sheets/`): "N for you" at the thumb's foot goes into the first who
 // has something for you and round the others, and every box is a sheet from below (`sheet.js`).
+// PP-724, from Kurowire ef20b2c (`rail/`, `merged.ts`, `grid/git.ts`, `controls/sector-bar.tsx`, `dialogs/merge.tsx`):
+// the sectors as a list of cards (a column on a desktop, chips on a phone) saying who works on what, whom they wait on,
+// what needs you, what is ready and how far, with how each branch stands (`rail.js`, `story.js`), read from git when the
+// grid opens, when a session there is done, and now and then; Merge… with what it would bring; a card dropped into
+// another sector's frame moves there (asked first while it works).
 import {
     allWithin,
     boundsOf,
@@ -97,8 +102,17 @@ import {
     shortModel,
     stepOf,
 } from "./model.js";
+import { railPartsOf, useFresh } from "./rail.js";
+import { gitFacts, storyOf } from "./story.js";
 import { countWork } from "./work.js";
 
+/** Whether the sectors' column of a desktop is folded to its icons, on this device (PP-724). */
+const RAIL_FOLDED_KEY = "pi-phone.grid.rail-folded";
+/** How long after a session there stopped working its sector's git is read (its last files may be on their way), and how often anyway (Kurowire's `AFTER`, `EVERY`). */
+const GIT_AFTER_MS = 600;
+const GIT_EVERY_MS = 20_000;
+/** The room the sectors' column takes at a desktop's left, when it shows (PP-724): a fit keeps the cards clear of it. */
+let railRoom = 0;
 /** The grid this device showed last. */
 export const PLACE_KEY = "pi-phone.grid.place";
 /** No lines drawn yet. */
@@ -152,7 +166,8 @@ const phone = matchMedia("(max-width: 699px)");
  * What a fit keeps clear of: the chips on top, the toolbar below; on a phone, the map and the zoom over the toolbar too
  * (on a wide screen they stand at the lower right, beside it).
  */
-const room = () => (phone.matches ? { top: 64, right: 16, bottom: 136, left: 16 } : { top: 64, right: 32, bottom: 88, left: 32 });
+// With the sectors' column at a desktop's left the cards go right, so a fit keeps them above the small map there too.
+const room = () => (phone.matches ? { top: 64 + railRoom, right: 16, bottom: 136, left: 16 } : { top: 64, right: 32, bottom: railRoom === 0 ? 88 : 168, left: 32 + railRoom });
 /** From what zoom an open card shows its conversation here. */
 const nearZoom = () => (phone.matches ? NEAR_PHONE : NEAR);
 /** Kept collapses as this device had them: PP-701's one switch, or Kurowire's all-but. */
@@ -193,6 +208,7 @@ export function gridPageOf(pocket, say, sayN, parts, act, large, sectorParts) {
     const { AgentCard, CellCard, GroupCard, Glyph, Toolbar } = large;
     const { Inside } = insidePartsOf(pocket, say, sayN, large);
     const { SectorFrame, SectorDialog, CellDialog, GuardSheet, RunningSheet } = sectorParts;
+    const { SectorRail, SectorSheet, MergeSheet } = railPartsOf(pocket, say, sayN);
     const { PressMenu, NewSession, SendDialog, Confirm, LineSheet, Activity, NoteCard, ConnectBar, LineLabel, tellWords, piToast } = act;
     const t = say;
     const tn = sayN;
@@ -345,6 +361,27 @@ function GridLine({ id, kind, d, live, back, faded, dim }) {
         />${live && html`<path class=${`grid-line-flow ${faded ? "faded" : ""}`} data-back=${back ? "" : undefined} d=${d} />`}`;
 }
 
+/**
+ * A sector's merge (PP-724): its sheet, with the sector's branch read from git anew as it opens and while it is open
+ * (with the files and commits it would bring), and the merge only once that was read.
+ */
+function MergeFlow({ place, id, sector, members, busy, onMerge, onClose }) {
+    const [state, setState] = useState(null);
+    const fresh = useFresh(pocket, () =>
+        pocket.api(`sector-git?place=${encodeURIComponent(place)}&sector=${encodeURIComponent(id)}&full=1`).then(
+            (answer) => {
+                const next = answer.states[id] ?? null;
+
+                setState((was) => (JSON.stringify(was) === JSON.stringify(next) ? was : next));
+            },
+            // Said where its facts would be; the button stays off.
+            (error) => setState({ error: error.message }),
+        ),
+    );
+
+    return html`<${MergeSheet} sector=${{ id, name: sector.name, branch: sector.branch ?? "" }} state=${state} fresh=${fresh} busy=${busy} members=${members} onMerge=${onMerge} onClose=${onClose} />`;
+}
+
 function GridPage({ close, place: wanted, focus }) {
     countWork("page");
     // What the server says (`view`): every session and subagent this person may see, by id, where they put the cards of
@@ -402,10 +439,94 @@ function GridPage({ close, place: wanted, focus }) {
     // PP-740: the card open over the whole screen on a phone (`at`, a page of `orderOf`), and whether it goes back into its
     // card; null on the map. Back closes it first, and the map is where it was.
     const [inside, setInside] = useState(null);
+    // PP-724: how each worktree sector's branch stands (the owner's, read from git), whether a desktop's column of them is
+    // folded, and the sector whose sheet is open on a phone.
+    const [gitStates, setGitStates] = useState(NO_ITEMS);
+    const [railFolded, setRailFolded] = useState(() => kept(RAIL_FOLDED_KEY, false) === true);
+    const [sectorSheet, setSectorSheet] = useState(null);
+    const owner = pocket.me()?.role === "owner";
+    /** The list's element as last drawn, with the text of what it shows: the same element while that is the same. */
+    const railNode = useRef({ key: "", node: null });
+    /** How many sessions of the worktree sectors worked at the last draw. */
+    const wasWorking = useRef(0);
+    const [onRailFold] = useState(() => () => setRailFolded((was) => !was));
+    /** A press on a sector's card: the grid shows its frame (on a phone, its sheet closes first). */
+    const [onRailShow] = useState(() => (id) => {
+        const frame = geometry.current.model.sectors.find((each) => each.id === id);
+
+        setSectorSheet(null);
+
+        if (frame !== undefined) {
+            geometry.current.fitTo([{ id: frame.id, x: frame.x, y: frame.y, w: frame.w, h: frame.h }]);
+        }
+    });
+    const [onRailMerge] = useState(() => (id) => {
+        setSectorSheet(null);
+        setDialog({ kind: "merge", sector: id });
+    });
 
     useEffect(() => {
         localStorage.setItem(PLACE_KEY, place);
     }, [place]);
+    useEffect(() => localStorage.setItem(RAIL_FOLDED_KEY, JSON.stringify(railFolded)), [railFolded]);
+
+    // PP-724: the worktree sectors' git (Kurowire's `GitReader`), read when the grid opens or its sectors change, a moment
+    // after one of their sessions stopped working (below), and every 20 s while the page is in sight: files change
+    // outside Pi too. One look at a time, and one after it when asked meanwhile. A look that fails leaves what was shown,
+    // and the next tries again; a sector whose git answers with an error says it on its card.
+    const gitSectors = Object.entries(sectorsAll)
+        .filter(([, sector]) => sector.place === place && sector.kind === "worktree")
+        .map(([id, sector]) => `${id}:${sector.folder}`)
+        .join(" ");
+    const readGit = useRef(null);
+
+    useEffect(() => {
+        if (!owner || gitSectors === "") {
+            setGitStates(NO_ITEMS);
+            readGit.current = null;
+
+            return undefined;
+        }
+
+        let over = false;
+        let going = null;
+        let again = false;
+        const look = () => {
+            if (going !== null) {
+                again = true;
+
+                return going;
+            }
+
+            going = pocket
+                .api(`sector-git?place=${encodeURIComponent(place)}`)
+                .then(
+                    (answer) => !over && setGitStates((was) => (JSON.stringify(was) === JSON.stringify(answer.states) ? was : answer.states)),
+                    () => undefined,
+                )
+                .finally(() => {
+                    going = null;
+
+                    if (again && !over) {
+                        again = false;
+                        void look();
+                    }
+                });
+
+            return going;
+        };
+
+        readGit.current = look;
+        void look();
+
+        const timer = setInterval(() => !document.hidden && void look(), GIT_EVERY_MS);
+
+        return () => {
+            over = true;
+            clearInterval(timer);
+            readGit.current = null;
+        };
+    }, [owner, place, gitSectors]);
     useEffect(() => localStorage.setItem(SHOW_HIDDEN_KEY, JSON.stringify(showHidden)), [showHidden]);
 
     /** Whether a card is collapsed: every one is, or none, but those turned the other way. */
@@ -1281,7 +1402,47 @@ function GridPage({ close, place: wanted, focus }) {
             },
         });
     };
-    /** A sector's menu, at its label: a new session in it, the selected card into it, close it. */
+    /** Merge a sector's branch (PP-724), as its sheet was set: the sector closes after unless that was switched off. */
+    const mergeSector = async (id, request) => {
+        const sector = geometry.current.sectorsAll[id];
+        const answer = await call("sector", { place: geometry.current.place, action: "merge", sector: id, ...request });
+
+        if (answer !== undefined) {
+            setDialog(null);
+            setToast({ text: answer.closed ? t("Merged and closed the sector {name}") : t("Merged the sector {name}"), titles: { name: sector?.name ?? "" } });
+            void readGit.current?.();
+        }
+    };
+    /** A card dropped into another sector's frame moves there (PP-724); one at work is asked about first. */
+    geometry.current.dropped = (card, spot) => {
+        if (!card.startsWith("s") || !geometry.current.steers) {
+            return;
+        }
+
+        const size = geometry.current.model.sizeOf(card);
+        const [x, y] = [spot.x + size.w / 2, spot.y + size.h / 2];
+        const frame = geometry.current.model.sectors.find((each) => !each.cards.includes(card) && x >= each.x && x <= each.x + each.w && y >= each.y && y <= each.y + each.h);
+
+        if (frame === undefined) {
+            return;
+        }
+
+        if (AT_WORK.has(geometry.current.moods?.get(card))) {
+            ask({
+                title: t("Move {title} into the sector {name}?", { title: titleOfId(card.slice(1)), name: frame.name }),
+                yes: t("Move"),
+                items: [],
+                note: t("It is at work: it goes on in the sector's folder ({folder}) from its next step.", { folder: frame.folder }),
+                run: async () => {
+                    await moveSector(frame.id, [card], false);
+                    setDialog(null);
+                },
+            });
+        } else {
+            void moveSector(frame.id, [card], false);
+        }
+    };
+    /** A sector's menu, at its label: a new session in it, the selected card into it, merge it, close it. */
     const [onSectorMenu] = useState(() => (id, button) => {
         const sector = geometry.current.sectorsAll[id];
         const chosen = geometry.current.selected;
@@ -1294,6 +1455,9 @@ function GridPage({ close, place: wanted, focus }) {
             ...(may ? [{ label: t("New session in it…"), small: sector?.folder, part: "grid-sector-start", run: () => setDialog({ kind: "new", point, sector: id, folder: sector?.folder }) }] : []),
             ...(may && chosen?.startsWith("s") && !sector?.members.includes(Number(chosen.slice(1)))
                 ? [{ label: t("Move {title} into it", { title: titleOfId(chosen.slice(1)) }), part: "grid-sector-move", run: () => void moveSector(id, [chosen], false) }]
+                : []),
+            ...(may && sector?.kind === "worktree" && pocket.me()?.role === "owner"
+                ? [{ label: t("Merge…"), small: t("into the project's branch"), part: "grid-sector-merge", run: () => setDialog({ kind: "merge", sector: id }) }]
                 : []),
             ...(may ? [{ label: t("Close the sector"), small: sector?.kind === "worktree" ? t("its branch stays") : undefined, part: "grid-sector-close", danger: true, run: () => closeSector(id) }] : []),
         ]);
@@ -2356,6 +2520,8 @@ function GridPage({ close, place: wanted, focus }) {
                                     { ops: [{ place: here, put: [{ id: card, ...spot }] }], undo: [{ place: here, put: [{ id: card, x: from.x, y: from.y }] }] },
                                     t("Moved a card"),
                                 );
+                                // Into another sector's frame, it moves into that sector (PP-724).
+                                geometry.current.dropped?.(card, spot);
                             }
                         }
 
@@ -2700,6 +2866,8 @@ function GridPage({ close, place: wanted, focus }) {
     geometry.current.startConnect = startConnect;
     geometry.current.forkCard = forkCard;
     geometry.current.keepInView = keepInView;
+    // A sector's frame in view, with room for its label above it (PP-724: a press on its card in the list).
+    geometry.current.fitTo = (list) => flyTo(fitted(list, size.current, { ...room(), top: room().top + 48 }, 1));
     /** A menu at a button (the toolbar's, a card's +): under it where there is room, else over it, within the stage. */
     geometry.current.popupAt = (button, title, items) => {
         const box = button.getBoundingClientRect();
@@ -3014,6 +3182,85 @@ function GridPage({ close, place: wanted, focus }) {
     const frameOf = bounds === undefined ? null : { x: bounds.x - CARD.w, y: bounds.y - CARD.h, w: bounds.w + CARD.w * 2, h: bounds.h + CARD.h * 2 };
 
     mapFrame.current = frameOf;
+
+    // PP-724: each sector of this grid as its card in the list says it (`story.js`): its sessions as they stand, how its
+    // branch stands. Made one text, so the list is drawn again only when something in it changed, never on a pan.
+    const railItems = Object.entries(sectorsAll)
+        .filter(([, sector]) => sector.place === place)
+        .map(([id, sector]) => {
+            const doers = sector.members.flatMap((session) => {
+                const entry = entries.get(session);
+
+                if (entry === undefined || entry.state === "archived") {
+                    return [];
+                }
+
+                const card = sessionCard(session);
+                const mood = moods.get(card) ?? moodOf(entry, { unseen: pocket.unseen(entry.id), linkedWork: model.linked.has(entry.id) });
+                const last = typeof lastLines[entry.id] === "string" ? lastLines[entry.id] : entry.lastLine;
+
+                return [
+                    {
+                        id: card,
+                        name: byId.has(card) ? nameOf(card) : entry.title,
+                        mood,
+                        ...(entry.task === undefined ? {} : { task: entry.task }),
+                        ...(entry.step?.text === undefined ? {} : { doing: entry.step.text }),
+                        ...(mood === "waits" && waitsOn(card) !== undefined ? { waitsOn: waitsOn(card) } : {}),
+                        ...(last === undefined || last === "" ? {} : { last }),
+                        at: entry.lastActivityAt,
+                    },
+                ];
+            });
+            const git = sector.kind === "worktree" ? (gitStates[id] ?? null) : null;
+            const merged = git?.merged ? { base: git.base, at: git.merged.at === null ? 0 : toLocal(git.merged.at) } : null;
+            const story = storyOf(doers, { merged, t, tn });
+
+            return {
+                id,
+                name: sector.name,
+                kind: sector.kind,
+                branch: sector.branch ?? "",
+                folder: sector.folder,
+                story,
+                facts: story.mark === "merged" ? [] : gitFacts(git, { t, tn }),
+                git: git === null ? null : git.error !== undefined ? { error: git.error } : { base: git.base, ahead: git.ahead, behind: git.behind, dirty: git.dirty, added: git.added, removed: git.removed, merged: git.merged },
+                dots: doers.map((doer) => ({ id: doer.id, mood: doer.mood, name: doer.name })),
+                owner,
+                steers,
+                working: doers.filter((doer) => doer.mood === "works").length,
+            };
+        });
+    const railKey = `${phone.matches ? "p" : "d"}${railFolded ? "f" : ""}${JSON.stringify(railItems)}`;
+
+    railRoom = railItems.length === 0 ? 0 : phone.matches ? 52 : railFolded ? 64 : 264;
+
+    if (railNode.current.key !== railKey) {
+        railNode.current = {
+            key: railKey,
+            node:
+                railItems.length === 0
+                    ? null
+                    : html`<${SectorRail} sectors=${railItems} phone=${phone.matches} folded=${railFolded} onFold=${onRailFold} onShow=${onRailShow} onOpen=${setSectorSheet} onMerge=${onRailMerge} onMenu=${onSectorMenu} />`,
+        };
+    }
+
+    // A session of a worktree sector stopped working: its git is read a moment later (Kurowire's `follow`).
+    const sectorsWorking = railItems.reduce((sum, item) => sum + (item.kind === "worktree" ? item.working : 0), 0);
+
+    useEffect(() => {
+        const was = wasWorking.current;
+
+        wasWorking.current = sectorsWorking;
+
+        if (sectorsWorking >= was) {
+            return undefined;
+        }
+
+        const timer = setTimeout(() => void readGit.current?.(), GIT_AFTER_MS);
+
+        return () => clearTimeout(timer);
+    }, [sectorsWorking]);
 
     const candidates = useMemo(() => candidatesOf(list, place, all), [list, all, place]);
     const choices = places.map((each) => ({
@@ -3336,6 +3583,7 @@ function GridPage({ close, place: wanted, focus }) {
                     onCancel=${() => setConnecting(null)}
                 />`
             }
+            ${railNode.current.node}
             <div class="grid-pick-box" ref=${pickBox} aria-hidden="true"></div>
             ${
                 picked !== null &&
@@ -3377,7 +3625,49 @@ function GridPage({ close, place: wanted, focus }) {
             }
             ${
                 dialog?.kind === "sector" &&
-                html`<${SectorDialog} count=${dialog.cards.length} busy=${busy} onMake=${(request) => void makeSector(dialog.cards, request)} onClose=${() => setDialog(null)} />`
+                html`<${SectorDialog}
+                    count=${dialog.cards.length}
+                    busy=${busy}
+                    copy=${gridSettings[place]?.copy ?? [".env*"]}
+                    owner=${owner}
+                    onMake=${(request) => void makeSector(dialog.cards, request)}
+                    onClose=${() => setDialog(null)}
+                />`
+            }
+            ${
+                sectorSheet !== null &&
+                railItems.some((item) => item.id === sectorSheet) &&
+                html`<${SectorSheet}
+                    sector=${railItems.find((item) => item.id === sectorSheet)}
+                    onShow=${onRailShow}
+                    onMerge=${onRailMerge}
+                    onStart=${(id) => {
+                        const frame = model.sectors.find((each) => each.id === id);
+
+                        setSectorSheet(null);
+                        setDialog({ kind: "new", point: frame === undefined ? pointOf() : { x: frame.x + frame.w / 2, y: frame.y + frame.h - CARD.h / 2 }, sector: id, folder: sectorsAll[id]?.folder });
+                    }}
+                    onCloseSector=${(id) => (setSectorSheet(null), closeSector(id))}
+                    onClose=${() => setSectorSheet(null)}
+                />`
+            }
+            ${
+                dialog?.kind === "merge" &&
+                sectorsAll[dialog.sector] !== undefined &&
+                html`<${MergeFlow}
+                    key=${dialog.sector}
+                    place=${place}
+                    id=${dialog.sector}
+                    sector=${sectorsAll[dialog.sector]}
+                    members=${sectorsAll[dialog.sector].members.flatMap((session) => {
+                        const entry = entries.get(session);
+
+                        return entry === undefined || entry.state === "archived" ? [] : [{ id: session, title: entry.title, working: AT_WORK.has(moods.get(sessionCard(session)) ?? "") }];
+                    })}
+                    busy=${busy}
+                    onMerge=${(request) => void mergeSector(dialog.sector, request)}
+                    onClose=${() => setDialog(null)}
+                />`
             }
             ${
                 dialog?.kind === "cell" &&

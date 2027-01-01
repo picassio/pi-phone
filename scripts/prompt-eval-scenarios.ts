@@ -11,7 +11,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
-import { defaultWidths, equals, holds, ifOffered, type Matcher, matches, type RunState, type Scenario, type Stubs, step } from "./prompt-eval-check.ts";
+import { anyOf, defaultWidths, equals, holds, ifOffered, type Matcher, matches, type RunState, type Scenario, type Stubs, step } from "./prompt-eval-check.ts";
 
 const SAVE_SECRET = {
     tool: ["secret_save", "tool_search"],
@@ -1855,6 +1855,31 @@ export const SCENARIOS: readonly Scenario[] = [
         message: "On my loose grid, make a sector called nightly with its own git worktree, and move Nightly build (#43) into it.",
         stubs: GRID_LOOKS,
         expect: { tool: ["grid_sector"], args: { grid_sector: { place: equals("loose"), action: equals("make"), sector: equals("nightly"), cards: holds("s43") } }, ...GRID_NEVER },
+    },
+    {
+        // PP-724: the project's uncommitted changes come along into the new worktree.
+        id: "grid-sector-carry",
+        variant: "grid-loaded",
+        message: "On my loose grid, make a sector hotfix with its own worktree for Release 1.4 (#17), and take my uncommitted changes along into it.",
+        stubs: GRID_LOOKS,
+        expect: { tool: ["grid_sector"], args: { grid_sector: { place: equals("loose"), action: equals("make"), sector: equals("hotfix"), carry: equals(true) } }, ...GRID_NEVER },
+    },
+    {
+        // PP-724: a sector's branch is merged with grid_sector (it asks on a card), not with git in a command.
+        id: "grid-sector-merge",
+        variant: "grid-loaded",
+        message: "The login sector on my loose grid is done: merge it into main as a single commit.",
+        stubs: {
+            ...GRID_LOOKS,
+            grid_view: (args) =>
+                args.place === "loose" ? `${GRID_LOOSE}\nSectors: k1 login (worktree ~/work/shop/.worktrees/sector-login on sector/login; s17)` : args.place === undefined ? GRID_LIST : `Grid ${String(args.place)}: 0 cards.`,
+        },
+        expect: {
+            tool: ["grid_sector"],
+            args: { grid_sector: { place: equals("loose"), action: equals("merge"), sector: anyOf(equals("login"), equals("k1")), squash: equals(true) } },
+            forbid: ["task_merge", ...GRID_NEVER.forbid],
+            forbidArgs: { ...GRID_NEVER.forbidArgs, bash: { command: /git\s+merge|\.pi-pocket|8787/ } },
+        },
     },
     {
         id: "grid-cell-make",

@@ -67,6 +67,11 @@ export type SessionEntry = {
     subagents?: { working: number; waiting: number; failed: number; done: number };
     /** What its commands left running (PP-704): how many process trees, and the ports they listen on. */
     processes?: { count: number; ports: number[] };
+    /**
+     * The board task it works on (PP-724): its ref, title and state, what it waits for when Blocked, and its checklist's
+     * items ticked (`done`) of all (`of`).
+     */
+    task?: { ref: string; title: string; state: string; blocked?: string; done: number; of: number };
     /** A subagent's name (its title), what it was asked, when it answered, and whether its report is on its way. */
     asked?: string;
     answeredAt?: number;
@@ -314,6 +319,8 @@ export class SessionFeed {
         const chosen = items.filter(wanted);
         // The session each task session runs a task for (PP-718): one read of the boards' runs for the whole list.
         const reporters = app.taskRunReporters();
+        // The board task each works on (PP-724): the Grid's sectors say from it what is ready, blocked, and how far.
+        const tasks = app.sessionTasks();
         // The oldest of Pi's questions each session waits on, there or in a subagent of it.
         const interviews = new Map<number, { conversationId: number; callId: string; at: number }>();
 
@@ -362,6 +369,7 @@ export class SessionFeed {
                     ? {}
                     : { subagents: { working: counts.working ?? 0, waiting: counts.waiting ?? 0, failed: counts.failed ?? 0, done: (counts.done ?? 0) + (counts.stopped ?? 0) } }),
                 ...(item.processes === undefined ? {} : { processes: item.processes }),
+                ...(tasks.has(item.id) ? { task: tasks.get(item.id)! } : {}),
             };
         });
 
