@@ -1,7 +1,7 @@
 // Types for story.js (PP-724), which the tests use.
 
 export type Task = { ref: string; title: string; state: string; blocked?: string; done: number; of: number };
-export type Doer = { id: string; name: string; mood: string; task?: Task; doing?: string; waitsOn?: string; last?: string; at?: number };
+export type Doer = { id: string; name: string; mood: string; task?: Task; plan?: { steps: string[]; done: number }; doing?: string; waitsOn?: string; last?: string; at?: number };
 export type Line = { kind: "asks" | "ready" | "goes" | "rests"; sign: "" | "working" | "merged"; lead: string; text: string; since: number; title: string };
 export type Steps = { done: number; of: number; percent: number; title: string };
 export type Story = { mark: string; lines: Line[]; steps: Steps | null };

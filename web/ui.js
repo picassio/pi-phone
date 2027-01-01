@@ -636,7 +636,7 @@ export function Markdown({
 
         const blocks = liveBlocks(text, conversationId, base, breaks, live.current.kept);
 
-        return html`<div ref=${root} class=${`md ${className}`}>
+        return html`<div ref=${root} class=${`md ${className}`} data-conversation=${conversationId ?? undefined}>
             ${blocks.flatMap(({ key, parts }) =>
                 parts
                     .filter((part) => part.kind !== undefined || part.html.trim() !== "")
@@ -652,11 +652,12 @@ export function Markdown({
         return html`<div
             ref=${root}
             class=${`md ${className}`}
+            data-conversation=${conversationId ?? undefined}
             dangerouslySetInnerHTML=${{ __html: parts[0].html }}
         ></div>`;
     }
 
-    return html`<div ref=${root} class=${`md ${className}`}>
+    return html`<div ref=${root} class=${`md ${className}`} data-conversation=${conversationId ?? undefined}>
         ${parts.map((part, index) => drawPart(part, index, !cache))}
     </div>`;
 }
@@ -760,11 +761,19 @@ let fileRequests = 0;
 
 /**
  * Open a file (or folder) of the session in the viewer: in the Files tile while it is open, otherwise in a sheet.
- * `path:42` opens it at line 42.
+ * `path:42` opens it at line 42. `conversationId`: another session's file (PP-742: a path in a card on the Grid names a
+ * file of that card's session), in the sheet, read through that session; left out, the session open here.
  */
-export function openFile(path) {
+export function openFile(path, conversationId) {
     const match = /^(.*?):(\d+)(?:-\d+)?$/.exec(path);
     const target = { path: match ? match[1] : path, line: match ? Number(match[2]) : undefined };
+    const other = conversationId !== undefined && conversationId !== store.state.conversationId;
+
+    if (other) {
+        openSheet({ type: "file", id: target.path, line: target.line, n: ++fileRequests, conversationId });
+
+        return;
+    }
 
     if (filesShown()) {
         // From the tile's Changes tab, back from the file goes back there (files-panel.js).
@@ -781,7 +790,14 @@ export function openFile(path) {
     openSheet({ type: "file", id: target.path, line: target.line, n: ++fileRequests });
 }
 
-/** File paths in rendered markdown open in the viewer. */
+/** The session whose words hold `target`: the one its Markdown was drawn for (`data-conversation`), else none said. */
+function conversationOf(target) {
+    const id = Number(target.closest(".md[data-conversation]")?.dataset.conversation);
+
+    return Number.isSafeInteger(id) && id > 0 ? id : undefined;
+}
+
+/** File paths in rendered markdown open in the viewer, of the session whose words they are in. */
 document.addEventListener("click", (event) => {
     const target = event.target.closest?.(".md code[data-path], .md a[data-path]");
 
@@ -800,7 +816,7 @@ document.addEventListener("click", (event) => {
     }
 
     event.stopPropagation();
-    openFile(target.dataset.path);
+    openFile(target.dataset.path, conversationOf(target));
 });
 
 // Enter or Space on a file path in inline code opens it, as a tap does: it is a button for keys.
@@ -809,7 +825,7 @@ document.addEventListener("keydown", (event) => {
 
     if (target && (event.key === "Enter" || event.key === " ") && !event.repeat) {
         event.preventDefault();
-        openFile(target.dataset.path);
+        openFile(target.dataset.path, conversationOf(target));
     }
 });
 

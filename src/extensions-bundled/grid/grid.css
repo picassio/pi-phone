@@ -4256,3 +4256,211 @@ button.grid-panel-row {
         line-height: 20px;
     }
 }
+
+/*
+ * A session's plan (PP-742), ported from Kurowire ef20b2c (MIT, (c) 2026 Aleksandr Pasevin; third_party/kurowire):
+ * `glance/plan.module.css` (a line under the card's head, in Pi's secondary letters: the step it is at, the bar, "3 of 7",
+ * and its steps once open, the one under way a dot that stands still) and `parts/steps-bar.module.css` (a part for each
+ * step, 4 high, 2 apart). Its tone (`--grid-plan`) is the accent while it goes, green all done, grey once it is old.
+ */
+.grid-plan,
+.grid-plan-small {
+    --grid-plan: var(--grid-run);
+}
+
+:is(.grid-plan, .grid-plan-small)[data-plan="done"] {
+    --grid-plan: var(--grid-done);
+}
+
+:is(.grid-plan, .grid-plan-small)[data-plan="old"] {
+    --grid-plan: var(--muted);
+}
+
+.grid-plan {
+    flex: none;
+    border-bottom: 1px solid var(--hair);
+    font-size: 13px;
+}
+
+.grid-plan-line {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 28px;
+    margin: 0;
+    /* Its words begin where those of the conversation below do; 28 high, as Kurowire's 5 + 18 + 5 on the 4 px grid. */
+    padding: 4px 12px;
+    border: 0;
+    background: none;
+    color: var(--muted);
+    font: inherit;
+    line-height: 18px;
+    text-align: start;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.grid-plan-line > .grid-glyph {
+    flex: none;
+}
+
+.grid-plan-line:focus-visible {
+    outline: 2px solid var(--grid-run);
+    outline-offset: -2px;
+}
+
+@media (hover: hover) {
+    .grid-plan-line:hover {
+        background: color-mix(in srgb, var(--grid-run) 7%, transparent);
+    }
+}
+
+.grid-plan-at {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--text);
+    text-overflow: ellipsis;
+}
+
+.grid-plan[data-plan="old"] .grid-plan-at,
+.grid-plan[data-plan="old"] .grid-plan-steps > li {
+    color: var(--muted);
+    font-weight: 400;
+}
+
+.grid-plan-bar {
+    display: flex;
+    flex: 0 1 76px;
+    min-width: 40px;
+}
+
+.grid-plan-count {
+    flex: none;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+}
+
+.grid-plan-steps {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    max-height: 192px;
+    margin: 0;
+    padding: 4px 12px 8px;
+    overflow-y: auto;
+    list-style: none;
+}
+
+.grid-plan-steps > li {
+    display: flex;
+    gap: 8px;
+    color: var(--text);
+    line-height: 18px;
+    overflow-wrap: anywhere;
+}
+
+.grid-plan-steps > li[data-step="done"] {
+    color: var(--muted);
+}
+
+.grid-plan-steps > li[data-step="next"] {
+    font-weight: 600;
+}
+
+.grid-plan-sign {
+    display: grid;
+    flex: none;
+    width: 16px;
+    height: 18px;
+    place-items: center;
+    color: var(--muted);
+}
+
+.grid-plan[data-plan="done"] .grid-plan-sign {
+    color: var(--grid-done);
+}
+
+.grid-plan-sign > i {
+    box-sizing: border-box;
+    width: 8px;
+    height: 8px;
+    border: 1.5px solid color-mix(in srgb, var(--muted) 60%, transparent);
+    border-radius: 50%;
+}
+
+.grid-plan-steps > li[data-step="next"] .grid-plan-sign > i {
+    border-color: var(--grid-plan);
+    background: var(--grid-plan);
+}
+
+.grid-steps {
+    display: flex;
+    flex: 1;
+    gap: 2px;
+}
+
+.grid-steps-part {
+    flex: 1;
+    height: var(--grid-bar, 4px);
+    overflow: hidden;
+    border-radius: 2px;
+    background: color-mix(in srgb, var(--grid-plan) 20%, transparent);
+}
+
+.grid-steps-part::before {
+    content: "";
+    display: block;
+    height: 100%;
+    background: var(--grid-plan);
+    transform: scaleX(var(--grid-share, 0));
+    transform-origin: 0 0;
+    transition: transform 400ms var(--grid-ease);
+}
+
+.grid-steps-part[data-done] {
+    --grid-share: 1;
+}
+
+/* Where there is room for no more: the bar, and "3 of 7" in a small card and a cell's row. */
+.grid-plan-small {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    font-size: 12px;
+}
+
+.grid-card-glance .grid-plan-small,
+.grid-card-near > .grid-plan-small {
+    width: 100%;
+}
+
+.grid-cell-state .grid-plan-small {
+    width: 72px;
+}
+
+/* Far out, under its name: a wider bar, in its letters' scale. */
+.grid-card-far .grid-plan-small {
+    width: 70%;
+    --grid-bar: 0.32em;
+}
+
+.grid-card.collapsed > .grid-card-far .grid-plan-small {
+    display: none;
+}
+
+/* Answered with more of its plan to do (Kurowire's `answered` pill): the quiet colour, a little toward the text for 4.5:1 on its tint. */
+.grid-pill[data-look="answered"] {
+    color: color-mix(in oklab, var(--muted) 80%, var(--text));
+}
+
+/* As high as a finger, where one is the pointer (Kurowire's 44). */
+@media (pointer: coarse) {
+    .grid-plan-line {
+        min-height: 44px;
+    }
+}

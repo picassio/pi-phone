@@ -90,7 +90,15 @@ export type SessionMeta = {
      * The list settles a session that sat idle for a day on its own; activity after `at` (`updatedAt`) brings it back.
      */
     settle?: { state: "settled" | "active"; at: number; reason?: string };
+    /** The plan Pi reported here (PP-742, `step-plans.ts`): its steps, how many are done, and when it said so. */
+    plan?: StepPlan;
 };
+
+/**
+ * A plan as Pi said it (PP-742, Kurowire's `Plan`, `shapes.ts`): its steps in order, each in a few words, the first
+ * `done` of them done, and when it last said how far it is. Nothing more than Pi said of it: never a guess.
+ */
+export type StepPlan = { steps: string[]; done: number; at: number };
 
 /** The catalogue of user-facing sessions: ownerless conversations created by the app. Subagents are not listed. */
 export const SessionsDoc = defineDoc<{ items: Record<string, SessionMeta> }>({
@@ -277,6 +285,8 @@ export type SubagentRecord = {
      * expects to be done (`eta`, a time), if it knew. New work clears it.
      */
     step?: { text: string; at: number; eta?: number };
+    /** The plan it reported (PP-742, `step-plans.ts`): it stays with the subagent across its work, until it says another. */
+    plan?: StepPlan;
     /**
      * A file another subagent of its parent at work changed too, within the hour (PP-600, after pi-pocket 0.33's same-file
      * note): the file as its folder names it, the other's name, and when. The parent was told once. New work clears it.

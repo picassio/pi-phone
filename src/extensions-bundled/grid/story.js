@@ -23,10 +23,12 @@ export const line = (kind, text, more = {}) => ({ kind, sign: "", lead: "", text
 
 /**
  * The story of a sector (Kurowire's `storyOf` and `useTold`): `doers` its sessions as they stand, each `{ id, name, mood,
- * task?: { ref, title, state, blocked?, done, of }, doing?, waitsOn?, last?, at }` (`doing` what it is at, its step;
+ * task?: { ref, title, state, blocked?, done, of }, plan?: { steps, done }, doing?, waitsOn?, last?, at }` (`plan` the
+ * one it reported, while it is on that work, PP-742; `doing` what it is at, its step;
  * `waitsOn` whom it waits on, in words; `last` the end of its last answer; `at` when it last did something), `merged`
  * its branch's merge (`{ base, at }`) when git says its work is in the project's branch. Answers `{ mark, lines, steps }`:
- * `steps` `{ done, of, percent, title }` from its sessions' open tasks' checklists, only what was counted, else null.
+ * `steps` `{ done, of, percent, title }` from its sessions' plans, else their open tasks' checklists, only what was
+ * counted, else null.
  */
 export function storyOf(doers, { merged = null, t = (words, vars) => fill(words, vars), tn = (n, one, other, vars) => fill(n === 1 ? one : other, { n, ...vars }) } = {}) {
     const all = (...tones) => doers.filter((doer) => tones.includes(TONE[doer.mood]));
@@ -124,21 +126,21 @@ function restLine(doers, fresh, t, tn) {
 }
 
 /**
- * How far it is, from what was counted (the owner's rule, Kurowire's `stepsOf`): the checklists of its sessions' tasks
- * still open; none with no checklist, and once their tasks are done.
+ * How far it is, from what was counted (the owner's rule, Kurowire's `stepsOf`): first the plans its sessions reported
+ * (PP-742: `doer.plan`, for as long as one is on that work), then the checklists of the tasks still open of those with
+ * none; none with neither, and once their tasks are done.
  */
 function stepsOf(doers, t) {
-    const tasks = [...new Map(doers.flatMap((doer) => (doer.task !== undefined && doer.task.state !== "done" && doer.task.of > 0 ? [[doer.task.ref, doer.task]] : []))).values()];
-    const [done, of] = tasks.reduce(([d, o], task) => [d + Math.min(task.done, task.of), o + task.of], [0, 0]);
+    const planned = doers.filter((doer) => doer.plan !== undefined && doer.plan.steps.length > 0);
+    const counted = new Set(planned.map((doer) => doer.task?.ref).filter((ref) => ref !== undefined));
+    const tasks = [...new Map(doers.flatMap((doer) => (doer.plan === undefined && doer.task !== undefined && doer.task.state !== "done" && doer.task.of > 0 && !counted.has(doer.task.ref) ? [[doer.task.ref, doer.task]] : []))).values()];
+    const parts = [
+        ...planned.map((doer) => ({ done: Math.min(doer.plan.done, doer.plan.steps.length), of: doer.plan.steps.length, title: `${doer.name}: ${t("{done} of {of} done", { done: Math.min(doer.plan.done, doer.plan.steps.length), of: doer.plan.steps.length })}` })),
+        ...tasks.map((task) => ({ done: Math.min(task.done, task.of), of: task.of, title: `${task.ref}: ${t("{done} of {of} ticked", { done: task.done, of: task.of })}` })),
+    ];
+    const [done, of] = parts.reduce(([d, o], part) => [d + part.done, o + part.of], [0, 0]);
 
-    return of === 0
-        ? null
-        : {
-              done,
-              of,
-              percent: Math.round((done / of) * 100),
-              title: tasks.map((task) => `${task.ref}: ${t("{done} of {of} ticked", { done: task.done, of: task.of })}`).join("\n"),
-          };
+    return of === 0 ? null : { done, of, percent: Math.round((done / of) * 100), title: parts.map((part) => part.title).join("\n") };
 }
 
 /**

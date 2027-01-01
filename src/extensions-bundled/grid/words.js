@@ -544,7 +544,14 @@ export const WORDS = {
         "{base} has {n} commit that isn't here": "{base} có {n} commit chưa có ở đây",
         "{base} has {n} commits that aren't here": "{base} có {n} commit chưa có ở đây",
         "{n} changed file not committed yet": "{n} tệp đã sửa chưa commit",
-        "{n} changed files not committed yet": "{n} tệp đã sửa chưa commit"
+        "{n} changed files not committed yet": "{n} tệp đã sửa chưa commit",
+        "{title}'s plan": "Kế hoạch của {title}",
+        "Plan": "Kế hoạch",
+        "All done": "Xong hết",
+        "{done} of {of}": "{done}/{of}",
+        "Plan: {said} done": "Kế hoạch: xong {said}",
+        "Answered, with more of its plan to do": "Đã trả lời, kế hoạch còn bước chưa làm",
+        "{done} of {of} done": "xong {done}/{of}"
     },
     "zh-CN": {
         "At work": "工作中",
@@ -1000,6 +1007,13 @@ export const WORDS = {
         "Unfreeze or stop…": "解冻或停止…",
         "Freeze, the kill switch": "冻结、紧急停止",
         "Sector {name}…": "分区 {name}…",
-        "A cell or a sector of them": "组成小组或分区"
+        "A cell or a sector of them": "组成小组或分区",
+        "{title}'s plan": "{title} 的计划",
+        "Plan": "计划",
+        "All done": "全部完成",
+        "{done} of {of}": "{done}/{of}",
+        "Plan: {said} done": "计划：已完成 {said}",
+        "Answered, with more of its plan to do": "已回答，计划还有未完成的步骤",
+        "{done} of {of} done": "已完成 {done}/{of}"
     }
 };

@@ -81,6 +81,7 @@ import {
     hiddenOn,
     hubOf,
     isHidden,
+    isPartly,
     labelOf,
     LOOSE,
     lineOfSend,
@@ -94,6 +95,7 @@ import {
     PLACE,
     placeOf,
     placesOf,
+    planOf,
     refOf,
     removeOps,
     roleOf,
@@ -108,6 +110,8 @@ import { countWork } from "./work.js";
 
 /** Whether the sectors' column of a desktop is folded to its icons, on this device (PP-724). */
 const RAIL_FOLDED_KEY = "pi-phone.grid.rail-folded";
+/** The cards whose plan shows all its steps, on this device (PP-742). */
+const PLANS_OPEN_KEY = "pi-phone.grid.plans-open";
 /** How long after a session there stopped working its sector's git is read (its last files may be on their way), and how often anyway (Kurowire's `AFTER`, `EVERY`). */
 const GIT_AFTER_MS = 600;
 const GIT_EVERY_MS = 20_000;
@@ -261,6 +265,8 @@ const asked = new Set();
  * a new object only for one that did) keeps its face (PP-715: one session's change works out one face, not all).
  */
 const faces = new WeakMap();
+/** When the soonest plan shown goes (PP-742), as the last draw found it: a draw then takes it off. */
+const plans = { next: Number.POSITIVE_INFINITY };
 
 /** What a card says, worked out again only as its entry, its mood, its last line or its session's title changed. */
 function faceFor(entry, { mood, lines, parent }) {
@@ -300,6 +306,25 @@ function timeOf(entry, now) {
                     : pocket.formatAgo(toLocal(entry.lastActivityAt)),
     };
 }
+
+/**
+ * A card's plan as it shows now (PP-742, `planOf`): null without one, or once its time is up; with `ago`, how long
+ * since it last said how far it is, once that is a minute (Kurowire's `ago`: "12m ago").
+ */
+function planFor(entry, mood, now) {
+    const plan = planOf(entry, mood, toLocal);
+
+    if (plan === null || plan.until <= now) {
+        return null;
+    }
+
+    plans.next = Math.min(plans.next, plan.until);
+
+    return { ...plan, ago: now - plan.at < 60_000 ? "" : pocket.formatAgo(plan.at) };
+}
+
+/** Its pill's word and its state's, Answered where its plan has more to do (PP-742, Kurowire's `pillOf` `partly`). */
+const saidOf = (mood, plan, face) => (plan !== null && isPartly(plan) && (mood === "glad" || mood === "asleep") ? { pill: t("Answered"), label: t("Answered, with more of its plan to do") } : { pill: face.pill, label: face.label });
 
 /** What a card says: its title, where it works, its model and last line; at a glance its job. */
 function faceOf(entry, { mood, line, parent }) {
@@ -411,6 +436,18 @@ function GridPage({ close, place: wanted, focus }) {
     const [guides, setGuides] = useState([]);
     const [collapses, setCollapses] = useState(keptCollapses);
     const [folded, setFolded] = useState(() => new Set(kept(FOLDED_KEY, [])));
+    // PP-742: the cards whose plan shows all its steps (Kurowire's `openPlan`, `collapsed.ts`), on this device.
+    const [plansOpen, setPlansOpen] = useState(() => new Set(kept(PLANS_OPEN_KEY, [])));
+    const [togglePlan] = useState(() => (id) =>
+        setPlansOpen((was) => {
+            const next = new Set(was);
+
+            next.has(id) ? next.delete(id) : next.add(id);
+            localStorage.setItem(PLANS_OPEN_KEY, JSON.stringify([...next].slice(-500)));
+
+            return next;
+        }),
+    );
     // PP-712: the card pressed last (its ring, and what the toolbar's line starts from), the toolbar's tool, the cards
     // whose conversation shows (in sight, near enough to read), a line drawn from a card's dot, a menu of the toolbar's.
     const [selected, setSelected] = useState(null);
@@ -1797,8 +1834,10 @@ function GridPage({ close, place: wanted, focus }) {
         const mood = moodOf(entry, entry.kind === "session" ? { unseen: pocket.unseen(entry.id), linkedWork: model.linked.has(entry.id) } : {});
         const face = faceFor(entry, { mood, lines: lastLines, parent: entry.parent === undefined ? undefined : entries.get(entry.parent) });
 
+        const plan = planFor(entry, mood, Date.now());
+
         // A subagent has no box of its own, as on the map: its session gives it its work.
-        return { session: entry.id, title: entry.title, mood, label: face.label, pill: face.pill, last: face.last, asks: entry.interview !== undefined, writes: entry.kind === "session" };
+        return { session: entry.id, title: entry.title, mood, ...saidOf(mood, plan, face), plan, planOpen: plansOpen.has(id), last: face.last, asks: entry.interview !== undefined, writes: entry.kind === "session" };
     };
     // ─── PP-741: who has something for you, and going round them (Kurowire's `phone/line.tsx` `useForYou`, `phone/phone.tsx` `useRound`) ───
     /** Who asks you something, then who failed, then answers you have not seen; each in the grid's order. */
@@ -2165,7 +2204,7 @@ function GridPage({ close, place: wanted, focus }) {
     const cardNode = (props) => {
         const was = cards.current.get(props.id);
 
-        if (was !== undefined && Object.keys(props).every((key) => key === "folds" || key === "rows" || key === "badges" || Object.is(was.props[key], props[key]))) {
+        if (was !== undefined && Object.keys(props).every((key) => key === "folds" || key === "rows" || key === "badges" || key === "plan" || Object.is(was.props[key], props[key]))) {
             return was.node;
         }
 
@@ -2685,7 +2724,7 @@ function GridPage({ close, place: wanted, focus }) {
             // its rows, a link in its conversation.
             if (
                 event.target.closest?.(
-                    ".grid-tools, .grid-toolbar, .grid-top, .grid-thumb, .grid-sheet, .grid-panel, .grid-find, .grid-menu, .grid-toast, .grid-welcome, .grid-card-more, .grid-head-button, .grid-head-fold, .grid-linked, .grid-card-left, .grid-fold, .grid-answer, .grid-note-edit, .grid-line-label, .grid-sector-label, .grid-connect, .grid-card-composer, .grid-cell-row, .grid-cell-foot, .grid-talk a, .grid-talk button",
+                    ".grid-tools, .grid-toolbar, .grid-top, .grid-thumb, .grid-sheet, .grid-panel, .grid-find, .grid-menu, .grid-toast, .grid-welcome, .grid-card-more, .grid-head-button, .grid-head-fold, .grid-linked, .grid-card-left, .grid-fold, .grid-answer, .grid-note-edit, .grid-line-label, .grid-sector-label, .grid-connect, .grid-card-composer, .grid-cell-row, .grid-cell-foot, .grid-talk a, .grid-talk button, .grid-talk [data-path], .grid-plan-line",
                 )
             ) {
                 return;
@@ -2936,6 +2975,8 @@ function GridPage({ close, place: wanted, focus }) {
     // ─── What shows ───
     const now = Date.now();
     const counts = { calls: 0, works: 0 };
+    // The soonest a plan shown goes (PP-742): one draw then.
+    plans.next = Number.POSITIVE_INFINITY;
     const shown = model.cards.map((card) => {
         const { entry } = card;
         const spot = spotOf(card.id);
@@ -2960,7 +3001,9 @@ function GridPage({ close, place: wanted, focus }) {
         // Done for now, it steps back (PP-719); the main card never does.
         const done = model.dim && entry.kind === "session" && card.id !== model.hub && finished(mood);
 
-        return { id: card.id, session: entry.id, spot, mood, role, fold: model.folds.get(entry.id), folded: folded.has(entry.id), schedule, asks, faded, linked, done, ...face, ...timeOf(entry, now) };
+        const plan = planFor(entry, mood, now);
+
+        return { id: card.id, session: entry.id, spot, mood, role, fold: model.folds.get(entry.id), folded: folded.has(entry.id), schedule, asks, faded, linked, done, ...face, ...saidOf(mood, plan, face), plan, ...timeOf(entry, now) };
     });
     // Each session's subagents' cell (PP-712): a row for each, the first `CELL_ROWS`, the rest counted.
     const cellsShown = model.cells.map((cell) => {
@@ -2968,8 +3011,9 @@ function GridPage({ close, place: wanted, focus }) {
             const mood = moodOf(entry);
             const face = faceFor(entry, { mood, lines: lastLines, parent: entries.get(cell.lead) });
             const time = timeOf(entry, now);
+            const plan = planFor(entry, mood, now);
 
-            return { card: agentCard(entry.id), title: entry.title, mood, label: face.label, model: face.model, task: time.step ?? entry.waitingFor ?? entry.asked ?? "", time: time.time, stuck: time.stuck };
+            return { card: agentCard(entry.id), title: entry.title, mood, label: saidOf(mood, plan, face).label, model: face.model, task: time.step ?? entry.waitingFor ?? entry.asked ?? "", time: time.time, stuck: time.stuck, plan };
         });
         const mood = cellMood(cell.members);
         const faded = model.faded.has(cell.id);
@@ -3005,8 +3049,9 @@ function GridPage({ close, place: wanted, focus }) {
             const mood = moodsOf[index];
             const face = faceFor(entry, { mood, lines: lastLines, parent: undefined });
             const time = timeOf(entry, now);
+            const plan = planFor(entry, mood, now);
 
-            return { card: sessionCard(entry.id), title: entry.title, mood, label: face.label, model: face.model, task: time.step ?? face.last ?? "", time: time.time, stuck: time.stuck, lead: entry.id === group.lead };
+            return { card: sessionCard(entry.id), title: entry.title, mood, label: saidOf(mood, plan, face).label, model: face.model, task: time.step ?? face.last ?? "", time: time.time, stuck: time.stuck, lead: entry.id === group.lead, plan };
         });
 
         for (const mood of moodsOf) {
@@ -3165,6 +3210,16 @@ function GridPage({ close, place: wanted, focus }) {
               : t("Waiting on {title}", { title: names.join(t(" and ")) });
     };
 
+    // A plan all done goes from its card a while after its session is through (PP-742): one draw then.
+    useEffect(() => {
+        if (!Number.isFinite(plans.next)) {
+            return undefined;
+        }
+
+        const timer = setTimeout(() => setCalmed((n) => n + 1), Math.max(0, plans.next - Date.now()) + 50);
+
+        return () => clearTimeout(timer);
+    });
     // An answer's words leave their line when their time is up: one draw then (its cards are not drawn again).
     useEffect(() => {
         const next = Math.min(...[...answered.current.values()].map((each) => each.until));
@@ -3198,6 +3253,8 @@ function GridPage({ close, place: wanted, focus }) {
                 const card = sessionCard(session);
                 const mood = moods.get(card) ?? moodOf(entry, { unseen: pocket.unseen(entry.id), linkedWork: model.linked.has(entry.id) });
                 const last = typeof lastLines[entry.id] === "string" ? lastLines[entry.id] : entry.lastLine;
+                // Its plan while it is on it (PP-742): the sector counts that first, then its task's checklist.
+                const plan = planFor(entry, mood, now);
 
                 return [
                     {
@@ -3206,6 +3263,9 @@ function GridPage({ close, place: wanted, focus }) {
                         mood,
                         ...(entry.task === undefined ? {} : { task: entry.task }),
                         ...(entry.step?.text === undefined ? {} : { doing: entry.step.text }),
+                        // Counted as long as it is on that work, between two turns too (Kurowire's `stepsOf`); not once all is done and it is through.
+                        ...(plan === null || (plan.look === "done" && !AT_WORK.has(mood)) ? {} : { plan: { steps: plan.steps, done: plan.done } }),
+                        ...(plan === null || plan.look === "done" || mood !== "works" ? {} : { doing: entry.step?.text ?? plan.steps[plan.done] }),
                         ...(mood === "waits" && waitsOn(card) !== undefined ? { waitsOn: waitsOn(card) } : {}),
                         ...(last === undefined || last === "" ? {} : { last }),
                         at: entry.lastActivityAt,
@@ -3392,6 +3452,11 @@ function GridPage({ close, place: wanted, focus }) {
                         asks: card.asks,
                         faded: card.faded,
                         linked: card.linked,
+                        // Its plan (PP-742), drawn again only as what it shows changes (`planKey`).
+                        plan: card.plan,
+                        planKey: card.plan === null ? "" : `${card.plan.look}\0${card.plan.done}\0${card.plan.ago}\0${card.plan.steps.join("\0")}`,
+                        planOpen: plansOpen.has(card.id),
+                        onPlan: togglePlan,
                         open,
                         onMore,
                         onFold,
@@ -3931,7 +3996,7 @@ function GridPage({ close, place: wanted, focus }) {
                 onOpen=${open}
                 next=${nextOne}
                 onNext=${onNext}
-                page=${{ steers, drafts, onSend, onAdd: onInsideAdd, onAnswer: answer }}
+                page=${{ steers, drafts, onSend, onAdd: onInsideAdd, onAnswer: answer, onPlan: togglePlan }}
             />`
         }
     </div>`;

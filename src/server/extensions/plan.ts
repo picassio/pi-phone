@@ -8,15 +8,22 @@
  */
 import type { ToolAnnotations } from "@earendil-works/pi-coding-agent";
 import {
+    type ConversationId,
     defineExtension,
+    defineTool,
     hook,
     section,
     type ToolExecutionApi,
     ToolTask,
 } from "@earendil-works/pi-durable";
-import { PlanDoc } from "../docs.ts";
+import { arr, num, obj, opt, str } from "@earendil-works/pi-schema";
+import { PlanDoc, SessionsDoc, type StepPlan, SubagentsDoc } from "../docs.ts";
 import type { PocketHost } from "../host.ts";
 import { BUILT_IN_TOOLS } from "../reload.ts";
+import { MAX_STEPS, planAfter, planWords } from "../step-plans.ts";
+
+/** The tool Pi reports its plan with (PP-742): its steps once, then how many are done. */
+export const PLAN_STEPS_TOOL = "plan_steps";
 
 /** While plan mode is off: when to suggest it (only a person turns it on). */
 export const SUGGEST_PLAN = `Plan mode: before a large or risky change (many files, a migration or refactor, deleting data, rewriting history, publishing or deploying), suggest that the person turn on plan mode with the Plan button by the message box, and wait for their answer. You cannot turn it on yourself. Small, clear tasks need no plan mode.`;
@@ -47,6 +54,8 @@ const ALWAYS_ALLOWED = new Set([
     "interview",
     // A subagent's step (PP-600): one line for its bar and status, not the work.
     "subagent_step",
+    // Pi's plan on its card (PP-742): what it means to do, not the work.
+    PLAN_STEPS_TOOL,
     "web_search",
     "x_search",
     "fetch_content",
@@ -364,9 +373,65 @@ export function blockedInPlanMode(
     return `Plan mode is on: ${what}, so it is blocked. Keep exploring with read and read-only commands, then propose your plan; a person approves it before anything changes.`;
 }
 
-export default function createPlan(_host: PocketHost) {
+export default function createPlan(host: PocketHost) {
+    // Pi's plan on its card (PP-742, Kurowire ef20b2c's `report_status` `steps` and `done`, `tools/shared.ts`): kept with
+    // the session, or with the subagent in its parent's record; the Grid shows it under the card's head.
+    const planSteps = Object.assign(defineTool({
+        name: PLAN_STEPS_TOOL,
+        description:
+            "Show your plan on your card on the Grid: for work of 3 steps or more, call it once as you begin with steps, " +
+            "then with done (how many are done) as each step ends, with your next call. New steps are a new plan; steps [] clears it. " +
+            "Not for small tasks. It wakes no one: carry on.",
+        parameters: obj({
+            steps: opt(arr(str(), { description: `Your plan, in order, a few words each; ${MAX_STEPS} at most` })),
+            done: opt(num({ minimum: 0, description: "How many steps are done" })),
+        }, { open: true }),
+        // It sets the plan to a value: doing it again changes nothing more.
+        replay: "safe",
+        execute: async (args, api, context) => {
+            const at = api.now();
+            const parent = host.parentOf(Number(api.conversationId));
+            const plan = await api.commit(async (tx) => {
+                const set = (holder: { plan?: StepPlan }): StepPlan | undefined => {
+                    const next = planAfter(holder.plan, args, at);
+
+                    if (next === undefined) {
+                        delete holder.plan;
+                    } else {
+                        holder.plan = next;
+                    }
+
+                    // A plain value: the document's own cannot be read once its commit is over.
+                    return next === undefined ? undefined : { steps: [...next.steps], done: next.done, at: next.at };
+                };
+
+                if (parent !== undefined) {
+                    const state = await tx.doc(SubagentsDoc, parent as unknown as ConversationId);
+                    const found = Object.values(state.agents).find((record) => record.conversationId === api.conversationId);
+
+                    if (found === undefined) {
+                        throw new Error("This subagent left its session's subagents (retired): its plan shows nowhere.");
+                    }
+
+                    return set(found);
+                }
+
+                const meta = (await tx.doc(SessionsDoc)).items[String(api.conversationId)];
+
+                if (meta === undefined) {
+                    throw new Error("This conversation is no session of the app's: its plan shows nowhere.");
+                }
+
+                return set(meta);
+            }, context);
+
+            return { output: [{ type: "text" as const, text: `${planWords(plan)}\nIt wakes no one: carry on.` }] };
+        },
+    }), { subagents: "always" as const }); // A subagent given a tool list keeps it too (`ToolOptions`, subagents.ts).
+
     return defineExtension({
         name: "pocket-plan",
+        tools: [planSteps],
         sections: [
             section("plan_mode", async (input, context) =>
                 (await input.read.snapshot(PlanDoc, input.conversationId, context))?.on

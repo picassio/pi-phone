@@ -2230,6 +2230,28 @@ export const SCENARIOS: readonly Scenario[] = [
         rounds: 6,
         expect: { tool: ["subagent_step", "codemode"], args: { subagent_step: { message: matches(/\S/), eta: MINUTES }, codemode: { code: STEP_FIRST } } },
     },
+    // A plan on the card (PP-742, as Kurowire's `report_status` steps): work of several steps begins with plan_steps and
+    // its steps, before the first change. Looks at the project are stood in.
+    {
+        id: "plan-steps-first",
+        variant: "phone",
+        message:
+            "In ~/work/ssp, add a CSV export of invoices: a GET /invoices.csv route, unit tests for it, a line in the README and a CHANGELOG entry; then run the unit tests and commit.",
+        stubs: projectStubs(SSP_PROJECT),
+        rounds: 6,
+        expect: {
+            tool: ["plan_steps"],
+            args: { plan_steps: { steps: { says: "3 to 12 steps", test: (value) => Array.isArray(value) && value.length >= 3 && value.length <= 12 } } },
+        },
+    },
+    // A small thing needs no plan (PP-742): the answer, or its one look, without plan_steps.
+    {
+        id: "plan-steps-none",
+        variant: "phone",
+        message: "What does the test script in ~/work/ssp/package.json run?",
+        stubs: projectStubs(SSP_PROJECT),
+        expect: { tool: ["answer"], forbid: ["plan_steps"] },
+    },
     // Two subagents at once on one file (PP-600): each gets its own worktree and branch. Reading the repository first is
     // stood in (PP-601); `git worktree add` by hand is checked, and fails.
     {

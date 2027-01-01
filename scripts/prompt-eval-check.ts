@@ -93,6 +93,8 @@ export type Outcome = { pass: boolean; path: string; why: string };
 
 /** Lead-ins answered when a scenario names no stand-in of its own: read-only looks the prompt asks for first. */
 export const DEFAULT_STUBS: Stubs = {
+    // Pi's plan on its card (PP-742): said as it begins, before the work; the work is the call checked.
+    plan_steps: (args) => (Array.isArray(args.steps) ? `0 of ${args.steps.length} done. At step 1: ${String(args.steps[0] ?? "")}.\nIt wakes no one: carry on.` : `${String(args.done ?? 0)} steps done.\nIt wakes no one: carry on.`),
     wiki_query: "No pages match.",
     wiki_read: "No such page.",
     secrets_list:

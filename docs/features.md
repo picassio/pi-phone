@@ -492,6 +492,15 @@ what Pi changes with `setting_change`, after you approve a card.
 - **Cells**: a session's subagents are one card beside it, "N agents · led by …", with what its session was last
   asked, a row for each (Kuro, name, model, what it does or was asked, its state and time; a press opens its menu), and
   New subagent, Message the lead and Fold.
+- **Plans** (PP-742, as Kurowire 0.17's): for work of several steps Pi gives its plan once with `plan_steps` (in a
+  session or a subagent), then how many steps are done. Under the card's head: the step it is at, a bar in as many parts
+  as there are steps, and "3 of 7"; a press shows every step (ticked, the one under way, to come). Only what Pi said:
+  once it stops with steps left the plan goes grey with how long ago, and its pill says Answered, not Done; all done it
+  turns green and goes a few seconds after. The bar shows on the compact card, far out, in a cell's rows and on the
+  open card on a phone; a sector's bar counts its sessions' plans before their tasks' checklists.
+- **Files in answers** (PP-742): a path in a card's conversation (`notes.md`, a file link) opens that card's session's
+  file in the viewer over the grid, whichever session the app has open; Esc, back or a tap beside it closes it, and the
+  grid is as it was, what you typed included.
 - **Lines** run at right angles between a subagent and its session, a fork and its origin, a task session and its
   board's main session, a session and the one that started it, and two sessions that messaged each other in the last
   half hour; a line with work on it flows, slowly, and a message passing (`session_send`, `session_start`) travels it as

@@ -86,6 +86,17 @@ export function describeCall(call) {
         // A screen for the person to act on (PP-235): the card below has its button.
         case "show_screen":
             return { icon: "external", label: t("Shows you"), subject: args.screen ?? "" };
+        // Pi's plan on its card (PP-742): its steps, or how many are done.
+        case "plan_steps":
+            return {
+                icon: "check",
+                label: t("Plan"),
+                subject: Array.isArray(args.steps)
+                    ? args.steps.length === 0
+                        ? t("cleared")
+                        : short(args.steps.join(" · "), 100)
+                    : t("{n} done", { n: args.done ?? 0 }),
+            };
         // The Getting started checklist (PP-235).
         case "guide":
             return {

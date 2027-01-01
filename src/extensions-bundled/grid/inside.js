@@ -103,7 +103,7 @@ export async function shrink(page, card) {
     );
 }
 
-export function insidePartsOf(pocket, say, sayN, { Talk, CardComposer, Pill }) {
+export function insidePartsOf(pocket, say, sayN, { Talk, CardComposer, Pill, PlanLine }) {
     const { html, Icon, useEffect, useLayoutEffect, useRef, useState } = pocket;
     const t = say;
 
@@ -366,7 +366,7 @@ export function insidePartsOf(pocket, say, sayN, { Talk, CardComposer, Pill }) {
      * "rested"), else its last line; Answer while Pi asks; its box, with what was written there before (`drafts`). A
      * note's title and words.
      */
-    function PageOf({ page, stands, facts, steers, drafts, next, onNext, onSend, onAdd, onAnswer }) {
+    function PageOf({ page, stands, facts, steers, drafts, next, onNext, onSend, onAdd, onAnswer, onPlan }) {
         countWork("inside.page");
 
         if (facts.session === undefined) {
@@ -379,12 +379,14 @@ export function insidePartsOf(pocket, say, sayN, { Talk, CardComposer, Pill }) {
 
         const live = stands !== "beside";
 
+        // Its plan under the bar (PP-742), as under its card's head.
         return html`<div class="grid-inside-session" data-mood=${facts.mood}>
+            ${facts.plan && html`<${PlanLine} id=${page.id} title=${facts.title} plan=${facts.plan} open=${facts.planOpen} onPlan=${onPlan} />`}
             ${
                 live
                     ? html`<${Talk} session=${facts.session} />`
                     : html`<div class="grid-inside-still" data-part="grid-inside-still">
-                          <${Pill} mood=${facts.mood} word=${facts.pill} title=${facts.label} />
+                          <${Pill} mood=${facts.mood} word=${facts.pill} title=${facts.label} partly=${facts.plan !== null && facts.plan !== undefined && facts.plan.done < facts.plan.steps.length} />
                           <p>${facts.last}</p>
                       </div>`
             }

@@ -390,9 +390,11 @@ function sheetBody(sheet) {
                 : null;
             break;
         case "file":
-            body = view.conversation
-                ? html`<${FileSheet} key=${sheet.id} path=${sheet.id} line=${sheet.line} refresh=${sheet.n} />`
-                : null;
+            // Another session's file (PP-742, a card's on the Grid) needs no session open here.
+            body =
+                view.conversation || sheet.conversationId !== undefined
+                    ? html`<${FileSheet} key=${`${sheet.conversationId ?? ""}:${sheet.id}`} path=${sheet.id} line=${sheet.line} refresh=${sheet.n} conversationId=${sheet.conversationId} />`
+                    : null;
             break;
         case "find":
             body = view.conversation

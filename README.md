@@ -86,7 +86,9 @@ Each line links to its part of [docs/features.md](docs/features.md), which has t
   where it was, and what you typed stays with each card; "N for you" at the foot, where the thumb is, counts who asks
   you, who failed and answers not seen, goes into the first, and "Next: … ›" over its box goes round the others; every
   box of the grid (add, settings, sectors, a new session) comes up from below with its action at its foot, over the
-  keyboard, and back or a drag down closes it. Hold on the empty grid for a new
+  keyboard, and back or a drag down closes it. A session's plan (Pi's `plan_steps`) shows under its card's head as the
+  step it is at, a bar and "3 of 7", grey once it stops with steps left (its pill Answered, not Done); a path in a
+  card's answer opens that session's file over the grid, and Esc or back returns to the grid as it was. Hold on the empty grid for a new
   session or a note (a page in Documents); Connect to… draws a line along which a session's messages go and their
   answers come back once (blue out, green answered; cut it, take a message back); Stop, Archive and Take off name what
   ends first; the Activity, schedules and Pi's questions on the cards. Ask Pi to arrange it: put a session on it with

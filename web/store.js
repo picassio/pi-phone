@@ -1840,8 +1840,8 @@ export const actions = {
     /** Run an extension's command; sending the same request id again finds the first run. */
     extensionCommand: (commandId, args, requestId = uid()) =>
         api(`c/${current()}/extension-commands`, { commandId, args, requestId }),
-    /** A file or folder for the viewer. */
-    view: (path) => api(`c/${current()}/view?path=${encodeURIComponent(path)}`),
+    /** A file or folder for the viewer, of the session open here or of session `id` (PP-742: a card's on the Grid). */
+    view: (path, id = current()) => api(`c/${id}/view?path=${encodeURIComponent(path)}`),
     /** What changed in the session's folder: git's uncommitted changes, and Pi's edits. */
     changes: (id = current()) => api(`c/${id}/changes`),
     branches: () => api(`c/${current()}/branches`),
