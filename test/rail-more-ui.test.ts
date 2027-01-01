@@ -278,6 +278,38 @@ test("many tools on the rail: nothing in it scrolls, one icon size, the rest beh
     assert.ok(counts["844x390"]! > 0, JSON.stringify(counts));
 });
 
+test("the rail measures itself only when its size changes: thirty redraws measure nothing, a new size once or twice (PP-756)", real, async () => {
+    const work = () => inPage<Record<string, number>>(`return JSON.stringify(window.piWork())`);
+    const frames = () => page.evaluate(`await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))); return "true";`);
+
+    await page.setViewport({ width: 1280, height: 800, scale: 1, mobile: false });
+    await page.navigate(`${base}/login?token=${encodeURIComponent(app.config.ownerToken)}`);
+    await see(`return JSON.stringify(globalThis.railTools === true && document.querySelector('.sidebar [data-part="rail-more"]') !== null)`, "the rail with More", 30_000);
+    await frames();
+    const before = await work();
+
+    for (let each = 0; each < 30; each++) {
+        await page.evaluate(`(await import("/store.js")).store.set({}); return "true";`);
+        await frames();
+    }
+
+    const redrawn = await work();
+
+    assert.ok((redrawn["rail.draw"] ?? 0) - (before["rail.draw"] ?? 0) >= 30, `drawn again: ${JSON.stringify({ before, redrawn })}`);
+    assert.equal(redrawn["rail.measure"], before["rail.measure"], "no redraw measures the rail");
+
+    await page.setViewport({ width: 1280, height: 700, scale: 1, mobile: false });
+    await see(`return JSON.stringify(window.piWork()["rail.measure"] > ${redrawn["rail.measure"] ?? 0})`, "measured for the new size");
+    await frames();
+    await frames();
+    const resized = await work();
+    const rail = (counts: Record<string, number>) => Object.fromEntries(Object.entries(counts).filter(([name]) => name.startsWith("rail.")));
+
+    console.log(`rail work: loaded ${JSON.stringify(rail(before))}, 30 redraws ${JSON.stringify(rail(redrawn))}, a new size ${JSON.stringify(rail(resized))}`);
+
+    assert.ok(resized["rail.measure"]! - redrawn["rail.measure"]! <= 2, `a new size, measured once or twice: ${JSON.stringify(resized)}`);
+});
+
 test("More's badge: numbers add up, past 99 is 99+, and a worded badge or a dot shows as a dot (PP-756)", real, async () => {
     const badge = (items: unknown) => inPage<{ count: string; dot: string | null }>(`return JSON.stringify((await import("/rail.js")).hiddenBadge(${JSON.stringify(items)}))`);
 

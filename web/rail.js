@@ -10,6 +10,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { t } from "./i18n.js";
 import { fixedOrigin, html, Icon, railState } from "./ui.js";
+import { countWork } from "./work.js";
 
 /**
  * More's icon: three dots as rings of the icons' stroke, so they read as solid dots at the rail's size (the `more`
@@ -146,6 +147,9 @@ export function RailFlow({ items, folded = false }) {
     const shown = items.length <= fits ? items : items.slice(0, Math.max(0, fits - 1));
     const hidden = items.slice(shown.length);
 
+    // Work counters (`window.piWork()`): the flow drawn, and the rail measured (each a style and layout read).
+    countWork("rail.flow");
+
     useLayoutEffect(() => {
         const rail = flow.current?.parentElement;
 
@@ -153,7 +157,12 @@ export function RailFlow({ items, folded = false }) {
             return undefined;
         }
 
-        const measure = () => flow.current && setFits(fitting(rail, flow.current));
+        const measure = () => {
+            if (flow.current) {
+                countWork("rail.measure");
+                setFits(fitting(rail, flow.current));
+            }
+        };
         const watch = new ResizeObserver(measure);
 
         measure();

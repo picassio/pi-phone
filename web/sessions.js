@@ -2748,6 +2748,8 @@ function RailTiles() {
  */
 function Rail({ foldable = false, folded = false }) {
     const { sessions, board, me } = store.state;
+
+    countWork("rail.draw");
     const canStart = canSteer() && !scoped();
     // Counted again only when the session list changes, not on each draw of the rail.
     const { busy, agents } = useMemo(
