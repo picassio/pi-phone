@@ -106,7 +106,7 @@ test("Keep as a page: kept from the chat's card, on the rail, opened in the sand
 
     await (await app.harness.submission(submissionId, context))!.wait(context);
     const key = `${id}/paper-reader`;
-    const button = `document.querySelector('[data-part="kept-pages"] [data-page="${key}"]')`;
+    const button = `document.querySelector('[data-part="rail"] .rail-kept[data-page="${key}"]')`;
     // How many times the message box holds the page's question.
     const asked = `(document.querySelector('[data-part="composer"] textarea')?.value ?? "").split(${JSON.stringify(QUESTION)}).length - 1`;
 

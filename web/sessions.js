@@ -4,12 +4,13 @@ import { t, tn, updatedWhen } from "./i18n.js";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Avatar, folderColor, initials } from "./avatar.js";
 import { goHome, useBack } from "./back.js";
-import { ExtensionRailButtons, extensionRowActions } from "./extension-ui.js";
-import { KeptPageRailButtons } from "./pages.js";
-import { LibraryRailButton } from "./library.js";
+import { extensionRailItems, extensionRowActions } from "./extension-ui.js";
+import { keptPageRailItems } from "./pages.js";
+import { libraryRailItem } from "./library.js";
+import { RailFlow } from "./rail.js";
 import { GATEWAY_PAGE, openGatewayPage } from "./gateway-panel.js";
 import { useDragToClose } from "./gestures.js";
-import { PeekApproval, PeeksRailButton, wholeOnTile } from "./peeks.js";
+import { PeekApproval, peeksRailItem, wholeOnTile } from "./peeks.js";
 import { VoiceNewButton } from "./voice-view.js";
 import { sessionForest, unfolded } from "./session-tree.js";
 import { countWork } from "./work.js";
@@ -2778,6 +2779,95 @@ function Rail({ foldable = false, folded = false }) {
     const keys = APPLE ? "⌘B" : "Ctrl+B";
     const fold = () => setPrefs({ sidebar: folded ? "open" : "rail" });
     const role = me?.role === "owner" ? "owner" : me?.role === "viewer" ? "view only" : "guest";
+    // The tools, in the rail's order, in one flow: those that do not fit go behind More (PP-756). Settings and you stay.
+    const gateway = store.state.server?.gateway === true;
+    const tools = [
+        foldable && peeksRailItem(),
+        {
+            key: "running",
+            label: t("Running now"),
+            aria: busy > 0 ? t("Running now, {n}", { n: busy }) : t("Running now"),
+            icon: "pulse",
+            cls: "rail-running",
+            lit: busy > 0,
+            badge: busy > 0 ? String(busy) : "",
+            run: () => openSheet({ type: "running" }),
+        },
+        {
+            key: "agents",
+            label: t("Subagents"),
+            title: t("Subagents in every session"),
+            aria: [
+                t("Subagents"),
+                live > 0 && t("{n} at work", { n: live }),
+                agents.waiting > 0 && t("{n} waiting for approval", { n: agents.waiting }),
+                failed > 0 && t("{n} failed", { n: failed }),
+            ]
+                .filter(Boolean)
+                .join(", "),
+            icon: "fork",
+            cls: "rail-agents",
+            open: board,
+            lit: live > 0,
+            pressed: board,
+            badge: live > 0 ? String(live) : "",
+            dot: failed > 0 || agents.waiting > 0 ? "trouble" : undefined,
+            run: toggleBoard,
+        },
+        {
+            key: "all-artifacts",
+            label: t("All artifacts"),
+            title: t("Artifacts in every session"),
+            icon: "grid",
+            rail: "all-artifacts",
+            run: () => openSheet({ type: "all-artifacts" }),
+        },
+        libraryRailItem(),
+        ...extensionRailItems(),
+        ...keptPageRailItems(),
+        // Behind the server edition's gateway, people and devices are its (PP-21): the rail opens its pages in the People
+        // & account panel (PP-80), on People (Account for a role that may not see people).
+        gateway
+            ? {
+                  key: "people",
+                  label: t("People & account"),
+                  title: t("Your account and people"),
+                  icon: "users",
+                  cls: "rail-ext",
+                  open: store.state.page?.module === GATEWAY_PAGE,
+                  run: () => openGatewayPage("people"),
+              }
+            : collab()
+              ? {
+                    key: "people",
+                    label: t("People"),
+                    title: canStart ? t("People and invites") : t("People"),
+                    icon: "users",
+                    run: () => openSheet({ type: "people" }),
+                }
+              : {
+                    key: "people",
+                    label: t("Devices"),
+                    title: t("Sign in another device"),
+                    icon: "users",
+                    run: () => openSheet({ type: "invite" }),
+                },
+        me?.role === "owner" &&
+            roleAllows("providers.signin") && {
+                key: "providers",
+                label: t("Providers"),
+                title: t("Model providers"),
+                icon: "key",
+                run: () => openSheet({ type: "providers" }),
+            },
+        {
+            key: "theme",
+            label: t("Theme"),
+            title: t("Theme, tiling, motion"),
+            icon: "palette",
+            run: () => openSheet({ type: "appearance" }),
+        },
+    ].filter(Boolean);
 
     return html`<nav class="rail" data-part="rail" aria-label=${t("Sessions and tools")}>
         ${
@@ -2832,110 +2922,7 @@ function Rail({ foldable = false, folded = false }) {
             </button>`
         }
         ${folded && html`<${RailTiles} />`}
-        ${foldable && html`<${PeeksRailButton} />`}
-        <button
-            class=${`rail-button rail-running ${busy > 0 ? "lit" : ""}`}
-            data-part="rail-button"
-            data-state=${railState(false, busy > 0)}
-            title=${t("Running now")}
-            aria-label=${busy > 0 ? t("Running now, {n}", { n: busy }) : t("Running now")}
-            onClick=${() => openSheet({ type: "running" })}
-        >
-            <${Icon} name="pulse" size=${20} />
-            ${busy > 0 && html`<span class="rail-count">${busy}</span>`}
-        </button>
-        <button
-            class=${`rail-button rail-agents ${live > 0 ? "lit" : ""} ${board ? "open" : ""}`}
-            data-part="rail-button"
-            data-state=${railState(board, live > 0)}
-            title=${t("Subagents in every session")}
-            aria-label=${[
-                t("Subagents"),
-                live > 0 && t("{n} at work", { n: live }),
-                agents.waiting > 0 && t("{n} waiting for approval", { n: agents.waiting }),
-                failed > 0 && t("{n} failed", { n: failed }),
-            ]
-                .filter(Boolean)
-                .join(", ")}
-            aria-pressed=${board}
-            onClick=${toggleBoard}
-        >
-            <${Icon} name="fork" size=${20} />
-            ${live > 0 && html`<span class="rail-count">${live}</span>`}
-            ${
-                (failed > 0 || agents.waiting > 0) &&
-                html`<span class="rail-trouble" aria-hidden="true"></span>`
-            }
-        </button>
-        <button
-            class="rail-button"
-            data-part="rail-button"
-            data-rail="all-artifacts"
-            data-state=${railState(false, false)}
-            title=${t("Artifacts in every session")}
-            aria-label=${t("All artifacts")}
-            onClick=${() => openSheet({ type: "all-artifacts" })}
-        >
-            <${Icon} name="grid" size=${20} />
-        </button>
-        <${LibraryRailButton} />
-        <${ExtensionRailButtons} />
-        <${KeptPageRailButtons} />
-        ${
-            // Behind the server edition's gateway, people and devices are its (PP-21): the rail opens its pages in the
-            // People & account panel (PP-80), on People (Account for a role that may not see people).
-            store.state.server?.gateway
-                ? html`<button
-                    class=${`rail-button rail-ext ${store.state.page?.module === GATEWAY_PAGE ? "open" : ""}`}
-                    data-part="rail-button"
-                    title=${t("Your account and people")}
-                    aria-label=${t("People & account")}
-                    onClick=${() => openGatewayPage("people")}
-                >
-                    <${Icon} name="users" size=${20} />
-                </button>`
-                : collab()
-                ? html`<button
-                    class="rail-button"
-                    data-part="rail-button"
-                    title=${canStart ? t("People and invites") : t("People")}
-                    aria-label=${t("People")}
-                    onClick=${() => openSheet({ type: "people" })}
-                >
-                    <${Icon} name="users" size=${20} />
-                </button>`
-                : html`<button
-                    class="rail-button"
-                    data-part="rail-button"
-                    title=${t("Sign in another device")}
-                    aria-label=${t("Devices")}
-                    onClick=${() => openSheet({ type: "invite" })}
-                >
-                    <${Icon} name="users" size=${20} />
-                </button>`
-        }
-        ${
-            me?.role === "owner" &&
-            roleAllows("providers.signin") &&
-            html`<button
-                class="rail-button"
-                data-part="rail-button"
-                title=${t("Model providers")}
-                aria-label=${t("Providers")}
-                onClick=${() => openSheet({ type: "providers" })}
-            >
-                <${Icon} name="key" size=${20} />
-            </button>`
-        }
-        <button
-            class="rail-button"
-            data-part="rail-button"
-            title=${t("Theme, tiling, motion")}
-            aria-label=${t("Theme")}
-            onClick=${() => openSheet({ type: "appearance" })}
-        >
-            <${Icon} name="palette" size=${20} />
-        </button>
+        <${RailFlow} items=${tools} folded=${folded} />
         <button
             class="rail-button"
             data-part="rail-button"

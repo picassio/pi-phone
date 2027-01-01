@@ -25,7 +25,7 @@ import {
     workspaceOrder,
 } from "./store.js";
 import { prefs, setPrefs } from "./theme.js";
-import { formatWhen, html, Icon, Linked, railState, shortPath, usePresence } from "./ui.js";
+import { formatWhen, html, Icon, Linked, shortPath, usePresence } from "./ui.js";
 import { countWork } from "./work.js";
 
 /** Wide enough for the column beside the conversation: where People and the Browser panel dock too. */
@@ -163,25 +163,27 @@ export function togglePeeks() {
     }
 }
 
-/** The rail's switch, where the top bar's is out of room (a narrow pane). */
-export function PeeksRailButton() {
+/**
+ * The rail's switch, where the top bar's is out of room (a narrow pane), as the rail's flow takes it (`web/rail.js`);
+ * or none.
+ */
+export function peeksRailItem() {
     if (store.state.server?.peeks !== true) {
         return null;
     }
 
     const on = peeksOn();
 
-    return html`<button
-        class=${`rail-button rail-peeks ${on ? "open" : ""}`}
-        data-part="rail-button"
-        data-state=${railState(on)}
-        title=${on ? "Hide peek tiles (Alt+P)" : "Peek at other sessions (Alt+P)"}
-        aria-label=${t("Peek tiles")}
-        aria-pressed=${on}
-        onClick=${togglePeeks}
-    >
-        <${Icon} name="tiles" size=${20} />
-    </button>`;
+    return {
+        key: "peeks",
+        label: t("Peek tiles"),
+        title: on ? "Hide peek tiles (Alt+P)" : "Peek at other sessions (Alt+P)",
+        icon: "tiles",
+        open: on,
+        cls: "rail-peeks",
+        pressed: on,
+        run: togglePeeks,
+    };
 }
 
 /** The top bar's switch. While off, a dot says another session waits for you. */

@@ -1653,7 +1653,8 @@ card on the session list (and the home screen on a wide screen) offers a tour of
 - **The session menu** (⋯ in the session's top bar) has the session's own things: rename, folder, terminal, context,
   instructions, schedules, board. Below them, under **App**, are the app's settings, listed in the next part.
 - **The rail** (left edge on a wide screen) opens Sessions, Projects, and the Wiki. A session's **Places** open its Files,
-  Changes, Artifacts, Find, and Branch.
+  Changes, Artifacts, Find, and Branch. With more tools, extensions and kept pages than fit its height, the rest are
+  behind **More** (⋯) at its foot, its badge adding up theirs: it opens them as a grid of icons with their names.
 
 ### Skills and slash commands
 - **Your own skills and slash commands.** The app keeps a library of your skills (Agent Skills folders: SKILL.md and

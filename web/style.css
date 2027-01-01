@@ -6033,10 +6033,8 @@ pre.diff .del {
     min-height: 0;
     padding: calc(env(safe-area-inset-top) + 12px) 0 calc(env(safe-area-inset-bottom) + 12px);
     border-right: 1px solid var(--hair);
-    /* A short screen (a phone on its side) scrolls the rail rather than cut off its last buttons. */
-    overflow-x: hidden;
-    overflow-y: auto;
-    scrollbar-width: none;
+    /* Nothing in it scrolls (PP-756): the tools that do not fit go behind More (`web/rail.js`). */
+    overflow: hidden;
 }
 
 .rail-brand,
@@ -6193,10 +6191,6 @@ pre.diff .del {
     border-top: 1px solid var(--hair);
     border-bottom: 1px solid var(--hair);
     scrollbar-width: none;
-}
-
-.rail:has(.rail-items) {
-    overflow-y: hidden;
 }
 
 /* The open session's tile is lit by a soft fill that slides from tile to tile, under the numbers. */
@@ -17988,33 +17982,77 @@ textarea.notes {
 }
 
 /*
- * Extensions' rail buttons, together: four buttons' height at most, past which they scroll rather than push the app's
- * own buttons away. Beside the session list it keeps that height, and a short window scrolls the whole rail, as it does
- * the app's own buttons; in the folded rail it gives way first (to one button), so the sessions' tiles keep their room.
+ * The rail's tools in one flow (PP-756, `web/rail.js`): the app's, the extensions' and the kept pages, spaced as the
+ * rail spaces its buttons. As many as fit show; the rest are behind More. It never scrolls.
  */
-.rail-exts {
+.rail-flow {
     flex: none;
-    max-height: calc(4 * 44px + 3 * 4px);
     width: 100%;
     display: flex;
     flex-direction: column;
     align-items: center;
+    gap: inherit;
+}
+
+/* More's menu: the hidden tools as a grid of cells, each its icon over its name, in as many columns as fit. */
+.rail-more-menu {
+    z-index: 40;
+    display: grid;
+    grid-template-columns: repeat(var(--rail-more-cols, 3), 80px);
+    grid-auto-rows: 72px;
     gap: 4px;
-    overflow-x: hidden;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    scrollbar-width: none;
+    padding: 8px;
 }
 
-.rail:has(.rail-items) .rail-exts {
-    flex: 0 1 auto;
-    min-height: 44px;
-    max-height: max(44px, min(4 * 44px + 3 * 4px, 22vh));
+.rail-more-cell {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    padding: 4px;
+    border-radius: var(--r-control);
+    color: var(--muted);
+    transition:
+        background-color var(--t-hover) var(--ease-out),
+        color var(--t-hover) var(--ease-out);
 }
 
-/* Inside the button, where the group's edge does not cut it off. */
-.rail-exts .rail-button:focus-visible {
-    outline-offset: -1px;
+@media (hover: hover) {
+    .rail-more-cell:hover {
+        background: var(--hover);
+        color: var(--text);
+    }
+}
+
+.rail-more-cell.open {
+    color: var(--accent);
+    background: var(--accent-soft);
+}
+
+.rail-more-name {
+    max-width: 100%;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    font-size: 12px;
+    line-height: 16px;
+    text-align: center;
+    color: var(--text);
+    overflow-wrap: anywhere;
+}
+
+.rail-more-cell .rail-count {
+    top: 4px;
+    right: 12px;
+}
+
+.rail-more-cell :is(.rail-trouble, .rail-news) {
+    top: 8px;
+    right: 20px;
+    bottom: auto;
 }
 
 /* An extension's badge may be text: it stays within its button, cut with an ellipsis. */
