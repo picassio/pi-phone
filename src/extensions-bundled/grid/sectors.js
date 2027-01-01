@@ -36,7 +36,7 @@ export function sectorPartsOf(pocket, say, sayN, act) {
             title=${t("New sector")}
             part="grid-sector-new"
             onClose=${onClose}
-            foot=${html`<button class="button ghost" onClick=${onClose}>${t("Cancel")}</button>
+            foot=${html`<button class="button ghost" data-cancel="" onClick=${onClose}>${t("Cancel")}</button>
                 <button class="button primary" data-part="grid-sector-make" disabled=${busy || !good} onClick=${() => onMake({ name: clean, kind, folder: folder.trim() })}>${t("Make")}</button>`}
         >
             <p class="muted grid-line-help">${count === 0 ? t("Sessions you start in it work in its folder.") : tn(count, "Its {n} session works in its folder from its next step.", "Its {n} sessions work in its folder from their next step.")}</p>
@@ -67,7 +67,7 @@ export function sectorPartsOf(pocket, say, sayN, act) {
             title=${t("New cell")}
             part="grid-cell-new"
             onClose=${onClose}
-            foot=${html`<button class="button ghost" onClick=${onClose}>${t("Cancel")}</button>
+            foot=${html`<button class="button ghost" data-cancel="" onClick=${onClose}>${t("Cancel")}</button>
                 <button class="button primary" data-part="grid-cell-make" disabled=${busy || goal.trim() === ""} onClick=${() => onMake({ goal: goal.trim(), lead })}>${t("Make")}</button>`}
         >
             <label class="grid-field">
@@ -157,6 +157,7 @@ export function sectorPartsOf(pocket, say, sayN, act) {
         return html`<${Dialog}
             title=${frozen ? t("The grid is frozen") : t("Freeze or stop the grid")}
             part="grid-running-sheet"
+            asks=${true}
             onClose=${onClose}
             foot=${html`<button class="button ghost" data-part="grid-running-cancel" ref=${cancel} onClick=${onClose}>${t("Cancel")}</button>
                 ${steers && html`<button class="button" data-part=${frozen ? "grid-unfreeze" : "grid-freeze"} disabled=${busy} onClick=${() => onFreeze(!frozen)}><${Icon} name=${frozen ? "play" : "pause"} size=${16} /><span>${frozen ? t("Unfreeze") : t("Freeze")}</span></button>`}

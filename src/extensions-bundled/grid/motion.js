@@ -67,7 +67,8 @@ export const turns = (seconds) => ({ "--grid-turn": round(phase(seconds, 0.9)) }
 export const MOVERS = [
     { name: "grid-reads", selector: ".grid-kuro.mood-works > .grid-kuro-eyes", variables: ["--grid-eyes-x"], set: reads },
     { name: "grid-blinks", selector: ".grid-kuro.mood-waits > .grid-kuro-eyes", variables: ["--grid-eyes-y"], set: blinks },
-    { name: "grid-hops", selector: ".grid-kuro.mood-calls", variables: ["--grid-hop"], set: hops },
+    // Not the face of "N for you" (PP-741): it stands there as long as anything waits, and the clock stays quiet.
+    { name: "grid-hops", selector: ".grid-kuro.mood-calls:not([data-still])", variables: ["--grid-hop"], set: hops },
     { name: "grid-flows", selector: ".grid-line-flow", variables: ["--grid-flow"], set: flows },
     { name: "grid-breathes", selector: ".grid-line-glow.live", variables: ["--grid-breath"], set: breathes },
     { name: "grid-turns", selector: ".grid-pill[data-look='running'] > .grid-spinner", variables: ["--grid-turn"], set: turns },

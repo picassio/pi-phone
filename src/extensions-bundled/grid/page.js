@@ -20,7 +20,9 @@
 // it is in sight, decided as the view rests (`stores/sight.ts`, `sight.js`), the cards in a part of the grid found by
 // where they stand (`geometry.js` `indexOf`), and the most conversations at once (`stores/awake.ts` `MOST`).
 // PP-740, from Kurowire ef20b2c's phone (0.18.0, `phone/`): on a phone a tap opens a card over the whole screen, a swipe
-// goes to the next in the grid's order, and back leads to the map where it was (`inside.js`).
+// goes to the next in the grid's order, and back leads to the map where it was (`inside.js`). PP-741, from the same
+// (`phone/line.tsx`, `phone/phone.tsx` `useRound`, `sheets/`): "N for you" at the thumb's foot goes into the first who
+// has something for you and round the others, and every box is a sheet from below (`sheet.js`).
 import {
     allWithin,
     boundsOf,
@@ -187,7 +189,7 @@ function resolvePlace(id, places, entries, open) {
  */
 export function gridPageOf(pocket, say, sayN, parts, act, large, sectorParts) {
     const { html, Icon, Choice, useEffect, useLayoutEffect, useMemo, useRef, useState } = pocket;
-    const { AddPanel, CardMenu, Find, HiddenPanel, LinkedPanel, PickBar, Toast, Welcome, roleWords } = parts;
+    const { AddPanel, CardMenu, Find, HiddenPanel, Kuro, LinkedPanel, PickBar, Toast, Welcome, roleWords } = parts;
     const { AgentCard, CellCard, GroupCard, Glyph, Toolbar } = large;
     const { Inside } = insidePartsOf(pocket, say, sayN, large);
     const { SectorFrame, SectorDialog, CellDialog, GuardSheet, RunningSheet } = sectorParts;
@@ -228,6 +230,8 @@ const pillWords = (mood) =>
 const KIN = new Set(["subagent", "fork", "task", "run", "started", "send"]);
 /** The moods of one at work on a task: its line is lit and says the task. */
 const AT_WORK = new Set(["works", "waits", "calls"]);
+/** What has something for the person, the most urgent first (PP-741, Kurowire's `URGENT`): asks, failed, answered. */
+const URGENT = ["calls", "hurt", "glad"];
 /** The card at work on a line: a message's receiver; else the end that hangs off the other (a subagent, a fork, …). */
 const workerOf = (line) => (line.kind === "send" ? line.to : line.from);
 
@@ -1632,6 +1636,40 @@ function GridPage({ close, place: wanted, focus }) {
         // A subagent has no box of its own, as on the map: its session gives it its work.
         return { session: entry.id, title: entry.title, mood, label: face.label, pill: face.pill, last: face.last, asks: entry.interview !== undefined, writes: entry.kind === "session" };
     };
+    // ─── PP-741: who has something for you, and going round them (Kurowire's `phone/line.tsx` `useForYou`, `phone/phone.tsx` `useRound`) ───
+    /** Who asks you something, then who failed, then answers you have not seen; each in the grid's order. */
+    const forYou = order
+        .flatMap((page, index) => {
+            const entry = page.kind === "session" && !model.faded.has(page.card) ? byId.get(page.id)?.entry : undefined;
+            const mood = entry === undefined ? undefined : moodOf(entry, entry.kind === "session" ? { unseen: pocket.unseen(entry.id), linkedWork: model.linked.has(entry.id) } : {});
+
+            return URGENT.includes(mood) ? [{ id: page.id, title: entry.title, mood, index }] : [];
+        })
+        .sort((one, other) => URGENT.indexOf(one.mood) - URGENT.indexOf(other.mood) || one.index - other.index);
+    /** Whom one went to since "N for you" at the foot began the round; it ends on the map. */
+    const [round, setRound] = useState(null);
+
+    useEffect(() => {
+        if (inside === null) {
+            setRound(null);
+        }
+    }, [inside === null]);
+
+    /** The first who has something for you, over the whole screen: the round begins. */
+    const startRound = () => {
+        const [first] = forYou;
+
+        if (first !== undefined && geometry.current.enter(first.id)) {
+            setRound(new Set([first.id]));
+        }
+    };
+    // In the round, the next one not gone to yet; none while the one open asks you something (that waits for you first).
+    const asks = inside !== null && forYou.some((each) => each.id === inside.at && each.mood === "calls");
+    const nextOne = round === null || inside === null || inside.leaving || asks ? undefined : forYou.find((each) => each.id !== inside.at && !round.has(each.id));
+    const [onNext] = useState(() => (id) => {
+        setRound((was) => new Set([...(was ?? []), id]));
+        onAt(id);
+    });
     // Its + : what else for its session, without what needs the map (a line drawn from it).
     const [onInsideAdd] = useState(() => (id, button) => {
         const { byId: cards, steers: may } = geometry.current;
@@ -2481,7 +2519,7 @@ function GridPage({ close, place: wanted, focus }) {
             // its rows, a link in its conversation.
             if (
                 event.target.closest?.(
-                    ".grid-tools, .grid-toolbar, .grid-top, .grid-panel, .grid-find, .grid-menu, .grid-toast, .grid-welcome, .grid-card-more, .grid-head-button, .grid-head-fold, .grid-linked, .grid-card-left, .grid-fold, .grid-answer, .grid-note-edit, .grid-line-label, .grid-sector-label, .grid-connect, .grid-card-composer, .grid-cell-row, .grid-cell-foot, .grid-talk a, .grid-talk button",
+                    ".grid-tools, .grid-toolbar, .grid-top, .grid-thumb, .grid-sheet, .grid-panel, .grid-find, .grid-menu, .grid-toast, .grid-welcome, .grid-card-more, .grid-head-button, .grid-head-fold, .grid-linked, .grid-card-left, .grid-fold, .grid-answer, .grid-note-edit, .grid-line-label, .grid-sector-label, .grid-connect, .grid-card-composer, .grid-cell-row, .grid-cell-foot, .grid-talk a, .grid-talk button",
                 )
             ) {
                 return;
@@ -2545,7 +2583,7 @@ function GridPage({ close, place: wanted, focus }) {
         const lost = (event) => event.target === element && cancel(event);
         // A mouse's right button on the empty grid asks what to make there, as a held finger does.
         const context = (event) => {
-            if (event.target.closest?.("[data-card], .grid-tools, .grid-top, .grid-panel, .grid-find, .grid-menu, .grid-toast, .grid-welcome, .grid-line-label, .grid-sector-label") || !geometry.current.steers) {
+            if (event.target.closest?.("[data-card], .grid-tools, .grid-top, .grid-thumb, .grid-sheet, .grid-panel, .grid-find, .grid-menu, .grid-toast, .grid-welcome, .grid-line-label, .grid-sector-label") || !geometry.current.steers) {
                 return;
             }
 
@@ -2557,7 +2595,7 @@ function GridPage({ close, place: wanted, focus }) {
             setPressMenu({ at, point: toGrid(camera.current, at) });
         };
         const wheel = (event) => {
-            if (event.target.closest?.(".grid-panel, .grid-find, .grid-menu, .grid-note-edit")) {
+            if (event.target.closest?.(".grid-sheet, .grid-panel, .grid-find, .grid-menu, .grid-note-edit")) {
                 return;
             }
 
@@ -3466,6 +3504,20 @@ function GridPage({ close, place: wanted, focus }) {
                     onClose=${() => setHiddenOpen(false)}
                 />`
             }
+            ${
+                // PP-741, Kurowire's thumb's line (`phone/line.tsx`): on a phone, at the foot where the thumb is, who has
+                // something for you; a press goes into the first of them, over the whole screen.
+                view !== null &&
+                forYou.length > 0 &&
+                picked === null &&
+                connecting === null &&
+                html`<div class="grid-thumb" data-part="grid-thumb">
+                    <button class="grid-for-you" data-part="grid-thumb-for-you" aria-label=${tn(forYou.length, "{n} for you: go to the first", "{n} for you: go to the first")} onClick=${startRound}>
+                        <${Kuro} mood="calls" still=${true} />
+                        <span>${t("{n} for you", { n: forYou.length })}</span>
+                    </button>
+                </div>`
+            }
             ${popup !== null && html`<${CardMenu} at=${popup.at} title=${popup.title} items=${popup.items} onClose=${() => setPopup(null)} />`}
             ${toast !== null && html`<${Toast} text=${toast.text} titles=${toast.titles} onUndo=${toast.undo} action=${toast.action} onClose=${() => setToast(null)} />`}
             ${
@@ -3587,6 +3639,8 @@ function GridPage({ close, place: wanted, focus }) {
                 onLeave=${leave}
                 onLeft=${onLeft}
                 onOpen=${open}
+                next=${nextOne}
+                onNext=${onNext}
                 page=${{ steers, drafts, onSend, onAdd: onInsideAdd, onAnswer: answer }}
             />`
         }

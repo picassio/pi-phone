@@ -4,9 +4,11 @@
 // went along it, answers back, cut), the Activity (Tasks / Everything), a note as a card (edited where it is, with who is
 // told of it), and the bar while a line is being drawn ("Connect to…"). Each draws what it is given; the page holds the
 // state and does the work.
+import { sheetOf } from "./sheet.js";
 
 export function actPartsOf(pocket, say, sayN) {
     const { html, Icon, Switch, useEffect, useMemo, useRef, useState } = pocket;
+    const { Sheet } = sheetOf(pocket, say);
     const t = say;
     const tn = sayN;
 
@@ -59,16 +61,12 @@ function Composer({ placeholder, label, sending, onSend, autofocus = true, part 
     </div>`;
 }
 
-/** A box over the grid: a title, what it holds, its buttons; Escape closes it. */
-function Dialog({ title, part, onClose, children, foot }) {
-    return html`<div class="grid-panel grid-dialog" data-part=${part} role="dialog" aria-label=${title} onKeyDown=${(event) => event.key === "Escape" && onClose()}>
-        <header class="grid-panel-head">
-            <strong>${title}</strong>
-            <button class="icon-button" aria-label=${t("Close")} title=${t("Close")} onClick=${onClose}><${Icon} name="close" size=${18} /></button>
-        </header>
-        ${children}
-        ${foot && html`<footer class="grid-panel-foot">${foot}</footer>`}
-    </div>`;
+/**
+ * A box over the grid: a title, what it holds, its buttons; Escape closes it. On a phone a sheet from below, its buttons
+ * at its foot (PP-741, `sheet.js`); `asks`: a question, whose Cancel stays there.
+ */
+function Dialog({ title, part, onClose, children, foot, asks = false }) {
+    return html`<${Sheet} title=${title} part=${part} kind="grid-dialog" asks=${asks} foot=${foot} onClose=${onClose}>${children}<//>`;
 }
 
 /**
@@ -89,7 +87,7 @@ function NewSession({ folder, busy, onStart, onClose }) {
         title=${t("New session here")}
         part="grid-new-session"
         onClose=${onClose}
-        foot=${html`<button class="button ghost" onClick=${onClose}>${t("Cancel")}</button>
+        foot=${html`<button class="button ghost" data-cancel="" onClick=${onClose}>${t("Cancel")}</button>
             <button class="button primary" data-part="grid-new-start" disabled=${busy} onClick=${start}>${message.trim() === "" ? t("Start empty") : t("Start")}</button>`}
     >
         <label class="grid-field">
@@ -109,9 +107,13 @@ function NewSession({ folder, busy, onStart, onClose }) {
 
 /** A message to a session, as the person's own words (the card's message box in PP-712). */
 function SendDialog({ title, sending, onSend, onClose, placeholder, heading }) {
-    return html`<${Dialog} title=${heading ?? t("Message {title}", { title })} part="grid-send" onClose=${onClose}>
-        <${Composer} placeholder=${placeholder ?? t("Your message")} label=${t("Your message")} sending=${sending} onSend=${onSend} />
-    <//>`;
+    // The box is what it is there for: at its foot, over the keyboard.
+    return html`<${Dialog}
+        title=${heading ?? t("Message {title}", { title })}
+        part="grid-send"
+        onClose=${onClose}
+        foot=${html`<${Composer} placeholder=${placeholder ?? t("Your message")} label=${t("Your message")} sending=${sending} onSend=${onSend} />`}
+    />`;
 }
 
 /** What a stop, an archive or a removal ends, as the server named it (`loss`), in words. */
@@ -145,6 +147,7 @@ function Confirm({ title, items, loading, yes, danger, note, onYes, onClose }) {
     return html`<${Dialog}
         title=${title}
         part="grid-confirm"
+        asks=${true}
         onClose=${onClose}
         foot=${html`<button class="button ghost" data-part="grid-confirm-cancel" ref=${cancel} onClick=${onClose}>${t("Cancel")}</button>
             <button class=${`button ${danger ? "danger" : "primary"}`} data-part="grid-confirm-yes" disabled=${loading} onClick=${onYes}>${yes}</button>`}

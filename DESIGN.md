@@ -1774,8 +1774,25 @@ so Pi changes them through the settings tools; "the last session" is the one the
       closes the card before the page; a swipe changes the page, not the history. The map's camera does not move to
       open; leaving jumps it only when the card it goes back into is out of sight. Drafts are the page's `drafts` by card
       id, shared by the open card's box and the map card's. Not taken (pack A's other items, for later): the open card in
-      the address, double tap for two zoom levels, the bar's name opening "Who is here", a pull down or a pinch to leave,
-      Kurowire's sheets (pack B).
+      the address, double tap for two zoom levels, the bar's name opening "Who is here", a pull down or a pinch to leave.
+    - **A thumb's foot and sheets from below on a phone** (PP-741, Kurowire `ef20b2c` `phone/line.tsx`,
+      `phone/phone.tsx` `useRound`, `sheets/frame.tsx`, `sheets/sheets.module.css`, `sheets/in-sight.ts`,
+      `dialogs/dialogs.module.css` `.ways`). "N for you" stands at the foot on the left under 700 px (the top chip there
+      goes): it counts the cards in `order` whose mood is `calls`, `hurt` or `glad` (asks, failed, an answer not seen),
+      in that order and then the grid's, not faded; a press opens the first over the whole screen and begins a round
+      (the page's `round`, whom one went to). In it "Next: <name> asks you something / failed / is done ›" stands over
+      the box of the card open, the first of them not gone to yet; none while the one open asks (that waits for you
+      first), none once everyone was, and it goes while one writes. Back on the map the round ends. Every box of the
+      grid is one frame, `sheet.js` `Sheet` (`act.js` `Dialog`, the add, linked and hidden lists): under 700 px a layer
+      over the stage (the scrim; a tap there closes) with the sheet standing on its foot, its handle and title on top (a
+      drag down of 96 px, or a flick of 0.5 px/ms past 24 px, closes it), what it holds scrolling as one (rows 56 high),
+      and its buttons side by side at its foot, 48 high, without Cancel unless it asks (`asks`: a Confirm, the kill
+      switch). It is over the keyboard because the app's page is only as high as the keyboard leaves it
+      (`interactive-widget=resizes-content`, Android's `adjustResize`), so nothing measures the keyboard; the field with
+      the caret is scrolled into sight as the body changes height. Each sheet is a `pocket.useBack` layer, so back closes
+      the one on top, then the card open, then the page. Wider, its layer, body and parts are `display: contents`: the
+      box near the top it was. Not taken: Kurowire's half second in which a new sheet takes no press (`calm.ts`; the
+      tests' clicks come sooner), the ⋯ sheet with the minimap, "Who is here", and a card's menu as a sheet.
     - A **cell** (`g<n>` card: goal of 400 characters at most, lead, members) draws its sessions as rows
       (`GroupCard`); their own cards are not drawn and their lines go to it (`linesOf` `alias`). Tell everyone is
       `host.sessions.send` to each, its request id `<key>:<session>`, so a retry sends nothing twice.

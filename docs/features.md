@@ -461,6 +461,17 @@ what Pi changes with `setting_change`, after you approve a card.
   the finger, and a swipe puts the keyboard away. The phone's back (or Back) leads to the map where it was, the card going
   back into its place (the map comes to it first if a swipe went to a card out of sight). What you typed and did not send
   stays with each card, in the open card and on the map. A mouse in a narrow window keeps the map's way.
+- **N for you, at the thumb's foot** (PP-741, as Kurowire 0.18's): on a phone it stands at the foot on the left and counts
+  who asks you something, who failed, and the answers you have not seen. A press opens the first of them over the whole
+  screen (who asks first, then who failed, then the answers, each in the grid's order); over its message box **Next:
+  <name> asks you something / failed / is done ›** goes to the next one you have not been to, until you have been to them
+  all. While the card open asks you something, nothing is next: answer it first. Back on the map, the round ends.
+- **Sheets from below** (PP-741, as Kurowire 0.18's): on a phone every box of the grid (Add sessions, New session,
+  Guardrails and Freeze, a new sector or cell, a message, a question before a stop, a line, the Activity, linked and
+  hidden cards) comes up from below as wide as the screen. Its title and handle are at the top, what it holds scrolls,
+  and what it is for is at its foot, in reach of the thumb and above the keyboard, rows and buttons a thumb high. The
+  phone's back closes it (the one on top only; then the card open, then the grid), and so do a drag down on its handle
+  or title, a tap beside it, and Close. In a wider window it is the box it was.
 - **Kuro**, Kurowire's face, says how each does: ready, at work (reading along a line), waiting for another agent (its
   subagents or the sessions it started at work), needs you (an approval or Pi's questions: it hops), an answer you have
   not seen (glad), asleep (settled; a subagent done) and failed.
