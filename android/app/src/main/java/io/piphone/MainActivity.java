@@ -764,68 +764,40 @@ public final class MainActivity extends Activity {
             ContentResolver resolver = getContentResolver();
             ContentValues values = new ContentValues();
             // Named as what it is: a JPEG called "read image 1.png" was saved by Android as "read image 1.png.jpg" (PP-744).
-            String savedAs = nameFor(name, mime);
+            String savedAs = DownloadNames.nameFor(name, mime);
             values.put(MediaStore.Downloads.DISPLAY_NAME, savedAs);
             values.put(MediaStore.Downloads.MIME_TYPE, mime);
             values.put(MediaStore.Downloads.IS_PENDING, 1);
-            Uri saved;
-            try {
-                saved = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
-            } catch (RuntimeException full) {
-                // Android numbers a name taken already "name (1)" to "name (31)", then gives up ("Failed to build unique
-                // file"), as whichever exception crosses from MediaProvider (not always IllegalStateException, PP-744): a
-                // name saved often ("read image 1.png") gets the time added instead; a second refusal is the one shown.
-                savedAs = timedName(savedAs);
-                values.put(MediaStore.Downloads.DISPLAY_NAME, savedAs);
-                saved = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
-            }
-            final String shownName = savedAs;
+            // Android numbers a name taken already "name (1)" to "name (31)", then gives up ("Failed to build unique
+            // file"), as whichever exception crosses from MediaProvider (not always IllegalStateException, PP-744): a name
+            // saved often ("read image 1.png") gets the time added instead; a second refusal is the one shown. It refuses
+            // at the insert, or (PP-754) only when the pending file is published under its final name; a pending row
+            // that is not published is deleted, not left as ".pending-…".
+            Uri[] inserted = new Uri[1];
+            savedAs = DownloadNames.withTimedName(savedAs, tried -> {
+                values.put(MediaStore.Downloads.DISPLAY_NAME, tried);
+                inserted[0] = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+            });
+            Uri saved = inserted[0];
             if (saved == null) throw new IOException(getString(R.string.downloads_no_file));
-            try (InputStream in = connection.getInputStream(); OutputStream out = resolver.openOutputStream(saved)) {
-                byte[] buffer = new byte[64 * 1024];
-                int read;
-                while ((read = in.read(buffer)) >= 0) out.write(buffer, 0, read);
-            }
-            values.clear();
-            values.put(MediaStore.Downloads.IS_PENDING, 0);
-            resolver.update(saved, values, null, null);
+            final String pendingAs = savedAs;
+            String shownName = DownloadNames.publishOrDiscard(savedAs, () -> {
+                try (InputStream in = connection.getInputStream(); OutputStream out = resolver.openOutputStream(saved)) {
+                    byte[] buffer = new byte[64 * 1024];
+                    int read;
+                    while ((read = in.read(buffer)) >= 0) out.write(buffer, 0, read);
+                }
+            }, tried -> {
+                ContentValues publish = new ContentValues();
+                if (!tried.equals(pendingAs)) publish.put(MediaStore.Downloads.DISPLAY_NAME, tried);
+                publish.put(MediaStore.Downloads.IS_PENDING, 0);
+                resolver.update(saved, publish, null, null);
+            }, () -> resolver.delete(saved, null, null));
             savedNotification(shownName, saved, type.split(";")[0].trim());
             runOnUiThread(() -> Toast.makeText(this, getString(R.string.saved_name_to_downloads, shownName), Toast.LENGTH_SHORT).show());
         } catch (Exception e) {
             runOnUiThread(() -> alert(getString(R.string.could_not_save, name), e.getMessage() == null ? e.toString() : e.getMessage()));
         }
-    }
-
-    /** The extension files of a type are saved with, for the types the server sends; another type keeps its name. */
-    private static final java.util.Map<String, String> EXTENSIONS = new java.util.HashMap<>();
-
-    static {
-        // A HashMap, not Map.of: minSdk 26 has no Map.of without desugaring.
-        String[] pairs = {"image/jpeg", "jpg", "image/png", "png", "image/webp", "webp", "image/gif", "gif", "video/mp4", "mp4",
-            "video/webm", "webm", "audio/mp4", "m4a", "audio/mpeg", "mp3", "audio/wav", "wav", "application/pdf", "pdf"};
-        for (int at = 0; at < pairs.length; at += 2) EXTENSIONS.put(pairs[at], pairs[at + 1]);
-    }
-
-    /**
-     * "read image 1.png" of a JPEG → "read image 1.jpg": Android adds the type's extension to a name whose own does not
-     * fit ("read image 1.png.jpg"), so the name takes the type's. jpeg and jpg are one; an unknown type keeps the name.
-     */
-    static String nameFor(String name, String mime) {
-        String wanted = EXTENSIONS.get(mime);
-        if (wanted == null) return name;
-        int dot = name.lastIndexOf('.');
-        String has = dot > 0 ? name.substring(dot + 1).toLowerCase(java.util.Locale.ROOT) : "";
-        if (has.equals(wanted) || (wanted.equals("jpg") && has.equals("jpeg"))) return name;
-        // Another type's extension is replaced (".png" of a JPEG); any other dot is part of the name ("v1.2 notes").
-        boolean known = has.equals("jpeg") || EXTENSIONS.containsValue(has);
-        return (known ? name.substring(0, dot) : name) + "." + wanted;
-    }
-
-    /** "read image 1.png" → "read image 1 2026-12-31 113056.png": a name of its own when Android ran out of numbers. */
-    static String timedName(String name) {
-        String time = new java.text.SimpleDateFormat("yyyy-MM-dd HHmmss", java.util.Locale.ROOT).format(new java.util.Date());
-        int dot = name.lastIndexOf('.');
-        return dot > 0 ? name.substring(0, dot) + " " + time + name.substring(dot) : name + " " + time;
     }
 
     private void savedNotification(String name, Uri saved, String type) {

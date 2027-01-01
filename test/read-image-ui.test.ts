@@ -52,6 +52,9 @@ function square(size: number): Buffer {
 
 const PNG = square(48);
 const picture = join(work, "dot.png");
+/** The owner's read of "/tmp/shots/b1.png" (PP-754): its picture was called "read image 1", not "b1.png". */
+const shots = join(work, "shots");
+const b1 = join(shots, "b1.png");
 let imageServer: Server;
 let imageUrl = "";
 
@@ -61,6 +64,10 @@ const route: FauxResponseStep = (request) => {
 
     if (text === "read the picture") {
         return fauxAssistantMessage([fauxToolCall("read", { path: picture })], { stopReason: "toolUse" });
+    }
+
+    if (text === "read b1") {
+        return fauxAssistantMessage([fauxToolCall("read", { path: b1 })], { stopReason: "toolUse" });
     }
 
     if (text === "fetch the picture") {
@@ -118,6 +125,8 @@ before(async () => {
 
     mkdirSync(work, { recursive: true });
     writeFileSync(picture, PNG);
+    mkdirSync(shots, { recursive: true });
+    writeFileSync(b1, PNG);
     imageServer = createServer((_request, response) => {
         response.writeHead(200, { "content-type": "image/png", "content-length": PNG.length });
         response.end(PNG);
@@ -161,6 +170,23 @@ for (const [size, viewport] of [["390", VIEWPORTS.mobile], ["1280", VIEWPORTS.de
         await shot(`read-open-${size}`);
     });
 }
+
+test("a read's picture is called by its file: its alt, the lightbox's title and the file the shell saves are b1.png (PP-754)", real, async () => {
+    await asked("read b1", VIEWPORTS.mobile);
+    await inPage(`document.querySelector('${step} .step-head').click(); return "null";`);
+    await see(`return JSON.stringify(document.querySelector('${step} .step-body .thumbs img') !== null)`, "the picture in the opened read");
+    assert.equal(await inPage<string>(`return JSON.stringify(document.querySelector('${step} .thumbs img').alt)`), "b1.png");
+
+    await inPage(`document.querySelector('${step} .thumbs .thumb').click(); return "null";`);
+    await see(`return JSON.stringify(document.querySelector(".lightbox-title")?.textContent === "b1.png")`, "the lightbox titled b1.png");
+    // The app's shell, as MainActivity's PiPhoneApp.download: the name it is asked to save under.
+    await inPage(`window.__saved = []; window.PiPhoneApp = { download: (url, name) => window.__saved.push(name) }; return "null";`);
+    await inPage(`[...document.querySelectorAll(".lightbox-bar button")].find((each) => each.textContent.trim() === "Download").click(); return "null";`);
+    await see(`return JSON.stringify(window.__saved.length === 1)`, "the shell asked to save");
+    assert.deepEqual(await inPage<string[]>(`return JSON.stringify(window.__saved)`), ["b1.png"]);
+    await inPage(`delete window.PiPhoneApp; document.querySelector('.lightbox-bar [aria-label="Close"]').click(); return "null";`);
+    await see(`return JSON.stringify(document.querySelector(".lightbox") === null)`, "the lightbox closed");
+});
 
 test("a picture another call brings is new: it shows under its line, closed", real, async () => {
     await asked("fetch the picture", VIEWPORTS.mobile);
