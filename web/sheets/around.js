@@ -73,9 +73,7 @@ export function AroundSheet({ entryId }) {
         html`<div class="around" data-part="around">
             ${entries.map(
                 (entry) => html`<div class="around-entry" data-entry=${entry.id} data-target=${entry.id === entryId ? "true" : undefined}>
-                    <div class="muted small">
-                        <span class="mono">e#${entry.id}</span> · ${speaker(entry)}${entry.at ? html` · ${clockTime(new Date(entry.at))}` : ""}
-                    </div>
+                    <div class="muted small">${speaker(entry)}${entry.at ? `, ${clockTime(new Date(entry.at))}` : ""} (e#${entry.id})</div>
                     <${Body} entry=${entry} />
                 </div>`,
             )}

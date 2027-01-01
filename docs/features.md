@@ -177,6 +177,14 @@ what Pi changes with `setting_change`, after you approve a card.
 - **Auto-compact when you want.** A session compacts its context by itself just before the model's limit; it can
   happen sooner, at a percentage of the context you pick (10–95%), for every session or one (Menu › Compact context).
   The context meter marks where. Pi changes both on a card (`sessions.compactAt`, `sessions.sessionCompactAt`).
+- **Compaction is no amnesia (Total Recall).** Every message stays kept after a compaction. From a session's first
+  compaction on, Pi has `transcript_search` (its own history, newest first, with what a fork came from) and
+  `transcript_read` (a message by its id, with those around it, a long one page by page), and its prompt tells it to look
+  up a requirement, decision or exact value rather than guess from the summary. The summary cites its sources as
+  `[src: e#42]`: only ids of messages it was shown. Tap an `e#42` and the transcript shows that message, with the earlier
+  history above it, or, further back, the messages around it in a sheet. On by default; Menu › Compact context ›
+  **Total Recall** turns it off (Pi: `extensions.total-recall.ts`), and **Recall across providers** (on by default;
+  Pi: `sessions.crossProviderRecall`) off withholds what a session recorded on another provider after a switch.
 - **A waiting session stops paying for a cold cache.** A session that hands work out and waits (subagents, other
   sessions, CI runs, schedules) loses its prompt cache after 5 minutes, and the wake-up writes its whole context again.
   Pi can compact its own session first, with `compact_self`: when its turn ends, the app asks it for the summary in the
@@ -1738,6 +1746,7 @@ and the new one. Ask "what can you change?" and Pi lists every setting with its 
 | Spend and limits | **Spend** | "Limit this session to $5" |
 | When sessions compact by themselves | **Menu › Compact context**, for this session or every session | "Compact this session at 60%" |
 | Compacting while a session waits (`compact_self`, the reminder's share, before the cache expires, a cold subagent before new work) | **Menu › Compact context** | "Compact waiting sessions before their cache expires" |
+| Total Recall after a compaction, and recall across providers | **Menu › Compact context** › After compacting | "Turn off recall across providers" |
 | How long the prompt cache lasts (5 minutes or 1 hour) | **Menu › Compact context**, for this session or every session | "Give this session the 1-hour prompt cache" |
 | Keeping the 5-minute cache warm while a tool runs, and for subscription accounts | **Menu › Compact context** | "Turn off the cache keeper", "Don't warm subscription accounts" |
 | What of the wiki, secrets and skills goes into the prompt | **Menu › Compact context** | "Put the wiki's index back in this session's prompt" |

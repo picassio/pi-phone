@@ -4011,6 +4011,34 @@ so Pi changes them through the settings tools; "the last session" is the one the
   - **Output:** fenced in `<session-transcript>` (`defang`), with `Secrets.redact` for the session read and the calling
     one (parts of values too, PP-582); titles too.
   - **Measured** (`scripts/session-index-bench.ts`, on a copy of the owner's 9.6 GB database of 2026-12-04): see PP-588.
+- **Total Recall** (PP-651; `src/server/total-recall.ts`, `compaction-citations.ts`, `compaction-tail.ts`, tools in
+  `extensions/total-recall.ts`; from pi-pocket 0.34.0's transcript recall, #547 #550 #551 #570 #573). Owner's decisions
+  (2026-12-13, 2027-01-01, #993): on by default, recall across providers allowed, a switch for each.
+  - **The tools:** `transcript_search` (words in the index above, newest first, in this session's range; `mode:
+    "substring"` scans the entries' whole text, 2000 entries or 4 M characters a call, and names the next call when it
+    stops) and `transcript_read` (an entry by id, 1 neighbor each side by default, pages of 4000 characters with a
+    footer that gives the next offset; a page too small for its header, 80 characters and the footer fails with the
+    maxChars that fits). Upstream's limits: 12 hits, 8000 characters a read, 6 calls and 28 000 characters a run.
+  - **The range:** the session's own entries and what it inherited as a fork (Pi Durable's lineage, each parent up to
+    its fork point), after its last reset (head markers walked back with `findLatestHeadMarker`). Recall results are
+    never history; `!!` commands, the prompt and bookkeeping are not shown. Rights: the person the session works for
+    must see it. Text fenced in `<session-transcript>`, secrets replaced.
+  - **Providers:** with the setting `sessions.crossProviderRecall` off, an entry recorded under another provider (an
+    answer's own provider, else the provider of the first answer after it) is withheld; only looked for when the
+    session's usage names more than one provider.
+  - **Offered after a compaction:** the tools are deferred; a `pi.compaction` entry committed (`#committed`) adds them to
+    the conversation's `modelTools` (and to an explicit `tools` list), and the section `total_recall` renders only while
+    they are offered, so a session that never compacts pays nothing (prompt budget unchanged).
+  - **Citations:** the summarize request (compaction-tail's wrapper) labels each source message `[User e#42]` and asks
+    for `[src: e#id]`; the answer keeps only ids it was shown or that the earlier summary cites, which the session still
+    sees as sources (`TotalRecall.sources`), at most 5 a line and 60 a summary. Off: the earlier summary's citations
+    leave the request and the answer cites nothing. Not taken: upstream's anchors, History index footer, clipped marks.
+  - **In the app:** `e#42` in rendered Markdown is a link (`ui.js`, `citeLinks`, outside code and links); a jump to an
+    entry the transcript does not hold joins up to 5 pages of earlier history above it, as Find does, and further back
+    opens the messages around it in a sheet (`GET /api/c/:id/around?entry=`).
+  - **Not taken:** upstream's recall index of controls (edits, provider spans, redactions): pi-phone edits no entries
+    and redacts as it reads; PiP; 8280fe391's read-only history controls for worktree sessions (pi-phone's worktrees
+    have no such sharing).
 - **Pictures as files** (PP-587; `src/server/media-store.ts`, `media-sync.ts`, `media-move.ts`). 6.2 GB of the owner's
   9.6 GB database was base64 images in entries. Owner's decisions (2026-12-05, #993):
   - **New pictures:** an `afterTool` hook (pocket-core, after the others) turns each image part of a tool result into

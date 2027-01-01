@@ -166,8 +166,8 @@ test("the summary's citations: only sources it was shown or carried, at most 5 a
     assert.match(kept.summary, /`\[src: e#404\]`/);
     assert.match(kept.summary, /```\n\[src: e#404\]\n```/);
     assert.match(kept.summary, /\[link\]\(https:\/\/example\.org\)/);
-    assert.doesNotMatch(withoutCitations(text), /\[src: e#\d+\]\n|\[src: e#\d+\]$|Ship it \[src/m);
-    assert.match(withoutCitations(text), /- Ship it\n/);
+    // Off: none left outside code.
+    assert.equal(withoutCitations(text), text.replace(/ \[src: e#1, e#2, e#404\]| \[src: e#1, e#2, e#3, e#4, e#5, e#6\]| \[e#3\]| \[ref: e#2\]| \[src: e#405\]/g, ""));
 });
 
 test("the summarizer's request labels each source with its entry id and asks to cite; off, the earlier summary cites nothing", async () => {

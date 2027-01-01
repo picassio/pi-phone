@@ -61,9 +61,10 @@ export type Scenario = {
      * browser_size (PP-619). `relay`: a session on the phone while the setting browser.relay is on (PP-636). `grid`: a
      * session on the phone with the Grid on (PP-701), its tools deferred; `grid-loaded`: the same after a turn whose
      * tool_search loaded the Grid's tools (grid_view, grid_place, and since PP-705 grid_arrange, grid_line, grid_undo;
-     * since PP-718 grid_hide).
+     * since PP-718 grid_hide). `compacted` (PP-651): a session on the phone after a compaction whose summary cites its
+     * first message (a port, a database and a branch) without those values; a tree with Total Recall offers its tools.
      */
-    variant: "phone" | "machine" | "pinned" | "mcp" | "mcp-loaded" | "browser-loaded" | "relay" | "subagent" | "grid" | "grid-loaded";
+    variant: "phone" | "machine" | "pinned" | "mcp" | "mcp-loaded" | "browser-loaded" | "relay" | "subagent" | "grid" | "grid-loaded" | "compacted";
     message: string;
     expect: Expect;
     /** Earlier turns, from the person's request to Pi's last words before the message: user, assistant, user, … assistant. */

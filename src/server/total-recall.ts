@@ -184,8 +184,10 @@ export class TotalRecall {
             const names = [...RECALL_TOOL_NAMES];
 
             // An explicit list (a spawn's tools) gets them as subagents.ts's `offerTool` adds one.
-            if (Array.isArray(state.tools) && !names.every((name) => state.tools!.includes(name))) {
-                state.tools = [...new Set([...state.tools, ...names])];
+            const tools = state.tools;
+
+            if (Array.isArray(tools) && !names.every((name) => tools.includes(name))) {
+                state.tools = [...new Set([...tools, ...names])];
             }
 
             if (Array.isArray(state.modelTools)) {

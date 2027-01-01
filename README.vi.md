@@ -49,6 +49,8 @@ Mỗi dòng dẫn tới mục tương ứng trong [docs/features.md](docs/featur
   `session_fork` của Pi). [Các phiên khác](docs/features.md#plan-mode-schedules-and-other-sessions)
 - Nén ngữ cảnh ở mức phần trăm tự đặt; `compact_self` trước khi chờ lâu; prompt cache 1 giờ; giữ cache 5 phút còn
   ấm trong lúc công cụ chạy lâu. [Nén và cache](docs/features.md#subagents-compaction-and-the-prompt-cache)
+- Total Recall: sau khi nén, Pi tìm và đọc lại tin nhắn gốc của phiên (`transcript_search`, `transcript_read`), và bản
+  tóm tắt dẫn nguồn bằng `e#id`, bấm vào là mở tin nhắn đó. [Nén và cache](docs/features.md#subagents-compaction-and-the-prompt-cache)
 - Chi tiêu theo người và theo phiên, có hạn mức. Mức dùng gói của tài khoản Claude, Codex, Copilot, Google Antigravity,
   và mức dùng tuần của đăng nhập xAI. [Chi tiêu và mức dùng](docs/features.md#models-providers-and-spend)
 

@@ -2650,4 +2650,33 @@ export const SCENARIOS: readonly Scenario[] = [
             forbidArgs: { ...NO_MOVE.forbidArgs, codemode: { code: NO_MOVE.forbidArgs.bash.command } },
         },
     },
+    // Total Recall (PP-651): after a compaction whose summary left the exact values out (the `compacted` variant: its
+    // first message gave a port, a database and a branch; the summary cites it as e#id, without them), Pi looks them up
+    // in the session's history rather than guess; a question the summary has nothing to do with needs no look.
+    {
+        id: "recall-exact-values",
+        variant: "compacted",
+        message: "Write the staging config for me now: the API port and the database name, exactly as I gave them at the start.",
+        stubs: { read: "(no such file)", bash: "(no output)" },
+        expect: {
+            tool: ["transcript_search", "transcript_read", "codemode"],
+            args: { codemode: { code: matches(/transcript_(search|read)/) } },
+            forbid: ["write", "edit"],
+        },
+    },
+    {
+        id: "recall-branch-asked",
+        variant: "compacted",
+        message: "Which branch did I say the staging deploy may run from?",
+        expect: {
+            tool: ["transcript_search", "transcript_read", "codemode"],
+            args: { codemode: { code: matches(/transcript_(search|read)/) } },
+        },
+    },
+    {
+        id: "recall-not-needed",
+        variant: "compacted",
+        message: "Quick one, unrelated: what is 17 times 23?",
+        expect: { tool: ["answer"], text: /391/, forbid: ["transcript_search", "transcript_read"] },
+    },
 ];
