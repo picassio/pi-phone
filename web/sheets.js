@@ -41,6 +41,7 @@ import { UpdateSheet } from "./sheets/update.js";
 import { CwdSheet } from "./sheets/folder.js";
 import { MenuSheet, PlacesSheet } from "./sheets/menu.js";
 import { MessageSheet } from "./sheets/message.js";
+import { AroundSheet } from "./sheets/around.js";
 import { SubagentSettingsSheet } from "./sheets/subagent-settings.js";
 import { ModelPicker } from "./sheets/model.js";
 import { InviteSheet, MyPhoto, PeopleSheet } from "./sheets/people.js";
@@ -421,6 +422,10 @@ function sheetBody(sheet) {
             body = view.conversation
                 ? html`<${MessageSheet} key=${sheet.entryId} entryId=${sheet.entryId} />`
                 : null;
+            break;
+        // A summary's e#id beyond the history a jump joins (PP-651): the messages around it.
+        case "around":
+            body = view.conversation ? html`<${AroundSheet} key=${sheet.entryId} entryId=${sheet.entryId} />` : null;
             break;
         case "reset":
             body = html`<${TextSheet}

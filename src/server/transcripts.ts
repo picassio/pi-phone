@@ -145,6 +145,43 @@ export class Transcripts {
         return out.slice(0, limit).reverse();
     }
 
+    /**
+     * The entries around one of a conversation's history, oldest first, as browsers get them: where a summary's `e#id`
+     * (Total Recall, PP-651) or a jump to a message leads when it is not in the transcript the tab shows. Undefined for
+     * an entry the conversation does not see.
+     */
+    async around(id: ConversationId, entryId: number, before = 6, after = 12): Promise<ClientEntry[] | undefined> {
+        if ((await this.visibleEntry(id, entryId)) === undefined) {
+            return undefined;
+        }
+
+        const conversation = await this.#app.conversation(id);
+        const read = async (query: { minEntryId?: EntryId; maxEntryId?: EntryId; order: "ascending" | "descending" }, want: number) => {
+            const out: ClientEntry[] = [];
+            let cursor: Cursor | undefined;
+
+            do {
+                const page = await conversation.entries(query, READ_PAGE, cursor, context);
+
+                for (const entry of page.items) {
+                    const projected = projectEntry(entry);
+
+                    if (projected !== undefined && out.length < want) {
+                        out.push(projected);
+                    }
+                }
+
+                cursor = out.length < want ? page.next : undefined;
+            } while (cursor !== undefined);
+
+            return out;
+        };
+        const older = await read({ maxEntryId: entryId as unknown as EntryId, order: "descending" }, before + 1);
+        const newer = await read({ minEntryId: (entryId + 1) as unknown as EntryId, order: "ascending" }, after);
+
+        return [...older.reverse(), ...newer];
+    }
+
     /** A conversation's whole history, oldest first, as browsers get it (`full`: nothing clipped). */
     async allEntries(id: ConversationId, full: boolean): Promise<ClientEntry[]> {
         return (await this.entriesAfter(id, 0, full)).entries;

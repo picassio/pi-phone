@@ -16,6 +16,7 @@ import {
     drafts,
     insertIntoComposer,
     markChatRead,
+    isRow,
     notify,
     openSheet,
     peopleDocked,
@@ -143,8 +144,53 @@ export function TypingLine({ where }) {
 
 const clock = (at) => clockTime(new Date(at));
 
-/** Close the sheet and scroll the transcript to a message, briefly highlighted. The docked People panel stays. */
-export function jumpToEntry(entryId) {
+/** How many pages of earlier history (400 entries each, `Transcripts.history`) a jump reads back to join a message. */
+const EARLIER_PAGES = 5;
+
+/**
+ * A message older than the transcript shows (a summary's e#id, PP-651): its history from a little before it, joined
+ * above the transcript as Find shows one, then the jump; further back than `EARLIER_PAGES`, the messages around it in a
+ * sheet.
+ */
+async function showEarlier(entryId) {
+    const { view } = store.state;
+    const firstId = view.order[0];
+    const firstRow = view.order.map((id) => view.entries.get(id)).find((each) => each && isRow(each));
+    let entries = [];
+
+    if (firstId !== undefined && entryId < firstId) {
+        let before = firstId;
+
+        for (let page = 0; page < EARLIER_PAGES; page++) {
+            const batch = await actions.history(before);
+
+            entries = [...batch, ...entries];
+
+            if (batch.length === 0 || batch[0].id <= entryId || batch.length < 400) {
+                break;
+            }
+
+            before = batch[0].id;
+        }
+    }
+
+    const at = entries.findIndex((each) => each.id === entryId);
+
+    if (at === -1 || store.state.view.conversation?.id !== view.conversation?.id) {
+        openSheet({ type: "around", entryId });
+
+        return;
+    }
+
+    store.set({ history: entries.slice(Math.max(0, at - 10)), ...(firstRow ? { transcriptFrom: firstRow.id } : {}) });
+    requestAnimationFrame(() => requestAnimationFrame(() => jumpToEntry(entryId, true)));
+}
+
+/**
+ * Close the sheet and scroll the transcript to a message, briefly highlighted. The docked People panel stays. `joined`:
+ * its earlier history was just shown above the transcript; not found even so, it opens in a sheet.
+ */
+export function jumpToEntry(entryId, joined = false) {
     closeSheet();
     const { view } = store.state;
 
@@ -171,11 +217,13 @@ export function jumpToEntry(entryId) {
     requestAnimationFrame(() => {
         const found = document.getElementById(`entry-${entryId}`);
 
+        // Earlier history, before what the transcript shows (a summary's e#id, PP-651).
         if (!found) {
-            notify(
-                "info",
-                t("That message is in earlier history: use “Show earlier messages” at the top."),
-            );
+            if (joined) {
+                openSheet({ type: "around", entryId });
+            } else {
+                attempt(() => showEarlier(entryId));
+            }
 
             return;
         }
@@ -194,6 +242,9 @@ export function jumpToEntry(entryId) {
         element.classList.add("flash");
     });
 }
+
+// An e#id in rendered Markdown (a summary's source, PP-651; `ui.js` makes the link): it jumps to that message.
+document.addEventListener("pocket:jump-entry", (event) => jumpToEntry(event.detail));
 
 /** Chat text with `@Name` mentions of known people highlighted (and the reader's own name more so). */
 function MessageText({ text, mentions, users, me }) {

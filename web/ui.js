@@ -317,6 +317,46 @@ function codeBlock(pre, fold) {
     }
 }
 
+/** `e#42`, as a summary cites a source (PP-651): not part of a word, a path or an anchor. */
+const CITE = /(?<![\w#/])e#(\d+)\b/g;
+const HAS_CITE = /(?<![\w#/])e#\d+\b/;
+
+/**
+ * A summary's sources, `e#42`, become links to their messages (PP-651, src/server/compaction-citations.ts): outside code
+ * and links, by the DOM, so no text becomes markup. A tap jumps there (`pocket:jump-entry`, chat.js).
+ */
+function citeLinks(fragment) {
+    const walker = document.createTreeWalker(fragment, NodeFilter.SHOW_TEXT, {
+        acceptNode: (node) => (HAS_CITE.test(node.nodeValue ?? "") && !node.parentElement?.closest("code, pre, a") ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT),
+    });
+    const nodes = [];
+
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        nodes.push(node);
+    }
+
+    for (const node of nodes) {
+        const text = node.nodeValue ?? "";
+        const parts = document.createDocumentFragment();
+        let cursor = 0;
+
+        for (const match of text.matchAll(CITE)) {
+            const link = document.createElement("a");
+
+            parts.append(text.slice(cursor, match.index));
+            link.className = "cite";
+            link.href = `#entry-${match[1]}`;
+            link.dataset.entry = match[1];
+            link.textContent = match[0];
+            parts.append(link);
+            cursor = match.index + match[0].length;
+        }
+
+        parts.append(text.slice(cursor));
+        node.replaceWith(parts);
+    }
+}
+
 /**
  * Sanitized HTML, changed only through the DOM afterwards: editing the sanitized string could turn text inside an
  * attribute into markup. An image from another site becomes a link, since its address could carry data out the moment
@@ -350,6 +390,8 @@ function sanitize(html, fold) {
             link.removeAttribute("target");
         }
     }
+
+    citeLinks(fragment);
 
     for (const pre of fragment.querySelectorAll("pre")) {
         codeBlock(pre, fold);
@@ -827,6 +869,18 @@ document.addEventListener("keydown", (event) => {
         event.preventDefault();
         openFile(target.dataset.path, conversationOf(target));
     }
+});
+
+/** A summary's source, e#42 (PP-651): the transcript jumps to that message. */
+document.addEventListener("click", (event) => {
+    const link = event.target.closest?.(".md a.cite[data-entry]");
+
+    if (!link) {
+        return;
+    }
+
+    event.preventDefault();
+    document.dispatchEvent(new CustomEvent("pocket:jump-entry", { detail: Number(link.dataset.entry) }));
 });
 
 /** Images in rendered markdown open full screen, unless they are links. */
