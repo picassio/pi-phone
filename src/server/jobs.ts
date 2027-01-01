@@ -152,6 +152,8 @@ export class Job {
     readonly #progress: Progress;
     /** Its end, from the moment it was asked: nothing is taken after it. */
     #ending: Promise<void> | undefined;
+    /** The paced commit in flight (its file written on the thread pool), while one is. */
+    #committing: Promise<number> | undefined;
 
     constructor(jobs: Jobs, record: JobRecord, limits: OutputLimits, paceMs: number, clock: ProgressClock | undefined) {
         this.id = record.id;
@@ -222,6 +224,20 @@ export class Job {
         await (this.#ending ?? this.#progress.markAndWait());
     }
 
+    /**
+     * Settles once no paced commit is in flight: every commit started so far is written, counted and told, and the next
+     * waits for a change or its pace. It starts none (`written` does). Counts read after it are whole (PP-750: a commit
+     * still on the thread pool landed after a count of the run, and the end counted two).
+     */
+    async settled(): Promise<void> {
+        do {
+            await this.#committing?.catch(() => undefined);
+            // Progress starts the next commit (changes that came meanwhile, past their pace) in the microtasks after this
+            // one settles: a turn of the event loop lets them run, and the loop waits for that one too.
+            await new Promise((resolve) => setImmediate(resolve));
+        } while (this.#committing !== undefined);
+    }
+
     /** The server stops under it (a clean restart): recorded interrupted, as a crash would be found at the next start. */
     async interrupt(why = INTERRUPTED): Promise<void> {
         await this.#end("interrupted", { error: why });
@@ -256,7 +272,17 @@ export class Job {
     async #commit(): Promise<number> {
         this.#record.output = this.#output();
 
-        return await this.#jobs.write(this.#record);
+        const commit = this.#jobs.write(this.#record);
+
+        this.#committing = commit;
+
+        try {
+            return await commit;
+        } finally {
+            if (this.#committing === commit) {
+                this.#committing = undefined;
+            }
+        }
     }
 
     /** Its end, once: a second ask (a clean stop under a finish) waits for the first. */

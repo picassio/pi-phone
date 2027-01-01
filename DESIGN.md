@@ -1864,7 +1864,8 @@ so Pi changes them through the settings tools; "the last session" is the one the
   by the next `site_learn` read of that site, with its moves), video making (`video.make`: the provider's job and
   states; one cut off is told once after the session's next `video_generate`), CI watches (`ci.watch`, key run and task:
   a line per status, the report). Counted (`work.ts`): `job.start`, `job.mark`, `job.commit`, `job.end`, `send:job`;
-  tests assert counts, not times. Tests: `test/jobs.test.ts`, `test/machine-tools-jobs.test.ts`, and the moved jobs'
+  tests assert counts, not times, read after `Job.settled()` (no paced commit in flight: PP-750, one still on the thread
+  pool landed after a count). Tests: `test/jobs.test.ts`, `test/machine-tools-jobs.test.ts`, and the moved jobs'
   own (`background`, `sites`, `videos`, `ci-watch`).
   Shown (PP-733): `job` carries `jobView` (kind, label, phase, times, status, the output's tail and the lines it dropped,
   conversation, error; never the arguments or result), and goes only to the owner's tabs that follow Running now (PP-728).

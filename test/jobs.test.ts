@@ -43,15 +43,6 @@ function fakeClock() {
     return { clock, advance, now: () => now };
 }
 
-/** Wait until `check` holds: a commit's file write settles on the thread pool, not on the fake clock. */
-async function until(check: () => boolean, what: string): Promise<void> {
-    for (let tries = 0; tries < 400 && !check(); tries++) {
-        await new Promise((resolve) => setTimeout(resolve, 5));
-    }
-
-    assert.ok(check(), what);
-}
-
 const onDisk = (dir: string, id: string): JobRecord => JSON.parse(readFileSync(join(dir, "jobs", `${id}.json`), "utf8")) as JobRecord;
 
 test("a job's record is written before its work, its output and status as they come, and its end with the result", async () => {
@@ -197,7 +188,10 @@ test("progress is paced: a job writing all the time commits (writes and tells th
         await new Promise((resolve) => setTimeout(resolve, 2));
     }
 
-    await until(() => sends === count("job.commit"), "each commit told once");
+    // The commit the last step started may still be on the thread pool: counted before it lands, the end would count two
+    // (PP-750, CI #682: 9 !== 8).
+    await job.settled();
+    assert.equal(sends, count("job.commit"), "each commit told once");
     const during = count("job.commit");
 
     await job.finish();
