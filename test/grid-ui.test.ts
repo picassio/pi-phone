@@ -3,7 +3,7 @@
 // held finger drags a card (kept on the server), a tap opens it; a mouse drags at once and its wheel pans and zooms;
 // far out the cards show their glance; faces off screen stop, and reduced motion stops them all; a message passing
 // glows; nothing spills at a phone's, a laptop's or a large screen's width; and 60 cards pan smoothly (measured).
-import { type App, assertFrameTimes, cleanUp, cleanUpAll, context, GRID_FILLED, lastText, newSession, openApp, owner, root, scriptedModel, until, work } from "./helpers.ts";
+import { type App, assertFrameTimes, cleanUp, cleanUpAll, context, GRID_FILLED, GRID_STATE, lastText, newSession, openApp, owner, root, scriptedModel, until, work } from "./helpers.ts";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
@@ -109,7 +109,10 @@ async function showGrid(): Promise<void> {
 
 async function openGrid(): Promise<void> {
     await showGrid();
-    await see(`return JSON.stringify(document.querySelector('[data-card="s${lead}"]') !== null && document.querySelector('[data-card^="c"]') !== null)`, "the grid with its cards", 20_000);
+    await see(`return JSON.stringify(document.querySelector('[data-card="s${lead}"]') !== null && document.querySelector('[data-card^="c"]') !== null)`, "the grid with its cards", 20_000).catch(async (error: unknown) => {
+        console.log("openGrid:", await page.evaluate(GRID_STATE).catch(String), JSON.stringify(page.logs().slice(-12)));
+        throw error;
+    });
     await see(GRID_FILLED, "the cards in sight filled");
 }
 
@@ -154,7 +157,26 @@ const showAll = async () => {
     await pause(700);
     await see(GRID_FILLED, "the cards in sight filled");
 };
+/** A mouse's click brings card `id` near, as a person does to read it: far out it holds its name alone (PP-739). */
+async function nearByMouse(id: string): Promise<void> {
+    await page.evaluate(`
+        const card = document.querySelector('[data-card="${id}"]');
+        const box = card.getBoundingClientRect();
+        const at = { clientX: box.left + box.width / 2, clientY: box.top + box.height / 2, pointerId: 73, pointerType: "mouse", button: 0, buttons: 1, bubbles: true, cancelable: true };
+        card.dispatchEvent(new PointerEvent("pointerdown", at));
+        card.dispatchEvent(new PointerEvent("pointerup", at));
+        return "true";
+    `);
+    await see(`return JSON.stringify(document.querySelector('[data-card="${id}"]')?.dataset.sight === "near")`, `${id} near`);
+}
+
+/**
+ * Clicks what `selector` finds, once it is there: what a card holds (its menu button, a cell's rows) is drawn as the view
+ * rests (PP-739), on a slow runner some frames after the card itself (PP-751: CPU 4, "nothing is [data-card] [data-part=
+ * grid-card-more]").
+ */
 const click = async (selector: string) => {
+    await see(`return JSON.stringify(document.querySelector(${JSON.stringify(selector)}) !== null)`, `something at ${selector}`);
     const found = await page.evaluate(`const each = document.querySelector(${JSON.stringify(selector)}); each?.click(); return JSON.stringify(each !== null);`);
 
     assert.equal(found, "true", `nothing is ${selector}`);
@@ -680,7 +702,11 @@ test("a session started from a card joins by it; a card's +N linked puts the res
     await until(() => hidden().loose === undefined, "shown on the server");
     assert.deepEqual(spotsNow().loose?.[`s${helper}`], was, "where it stood");
 
-    // The extra session leaves, so the grid is as the tests after it know it.
+    // The extra session leaves, so the grid is as the tests after it know it (else it hangs from the lead with the helper,
+    // which makes the lead the main card by itself: PP-719's test after it, "no main card"). Brought near first, where its
+    // menu is: after the 1920 px view above it held none on a slow runner (PP-739; PP-751: CPU 4, no menu button in 10 s).
+    await showAll();
+    await nearByMouse(`s${extra}`);
     await click(`[data-card="s${extra}"] [data-part="grid-card-more"]`);
     await click('[data-part="grid-remove"]');
     await see(`return JSON.stringify(document.querySelector('[data-part="grid-confirm-yes"]')?.disabled === false)`, "what goes, named");
@@ -828,13 +854,22 @@ const mainCardAndBulkHide = async () => {
         await page.setViewport(viewport);
         await pause(400);
 
-        const bar = await inPage<{ out: string[]; small: string[] }>(`
-            const each = [...document.querySelectorAll('[data-part="grid-pick"], [data-part="grid-pick"] *')].filter((node) => node.getClientRects().length > 0);
-            const out = each.filter((node) => { const box = node.getBoundingClientRect(); return box.left < -0.5 || box.right > innerWidth + 0.5; }).map((node) => node.className || node.tagName);
-            const small = each.filter((node) => node.tagName === "BUTTON").filter((node) => { const box = node.getBoundingClientRect(); return box.width < 39.5 || box.height < 39.5; }).map((node) => node.dataset.part + " " + node.getBoundingClientRect().height);
-            return JSON.stringify({ out, small });
-        `);
+        const measure = () =>
+            inPage<{ out: string[]; small: string[] }>(`
+                const each = [...document.querySelectorAll('[data-part="grid-pick"], [data-part="grid-pick"] *')].filter((node) => node.getClientRects().length > 0);
+                const out = each.filter((node) => { const box = node.getBoundingClientRect(); return box.left < -0.5 || box.right > innerWidth + 0.5; }).map((node) => node.className || node.tagName);
+                const small = each.filter((node) => node.tagName === "BUTTON").filter((node) => { const box = node.getBoundingClientRect(); return box.width < 39.5 || box.height < 39.5; }).map((node) => node.dataset.part + " " + node.getBoundingClientRect().height);
+                return JSON.stringify({ out, small });
+            `);
+        // Measured once the bar is laid out for the new width: on a slow runner the page takes longer than the pause
+        // (PP-751, CPU 4: every button 38.9 px high at 1280 400 ms after the width changed, a thumb's once at rest).
+        let bar = await measure();
 
+        await until(async () => {
+            bar = await measure();
+
+            return bar.out.length === 0 && bar.small.length === 0;
+        }, `the bar laid out at ${viewport.width}`).catch(() => {});
         assert.deepEqual(bar, { out: [], small: [] }, `at ${viewport.width}`);
         assert.deepEqual(await outside(), [], `at ${viewport.width}`);
 
