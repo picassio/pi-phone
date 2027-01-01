@@ -379,9 +379,9 @@ export default function createPlan(host: PocketHost) {
     const planSteps = Object.assign(defineTool({
         name: PLAN_STEPS_TOOL,
         description:
-            "Show your plan on your card on the Grid: for work of 3 steps or more, call it once as you begin with steps, " +
-            "then with done (how many are done) as each step ends, with your next call. New steps are a new plan; steps [] clears it. " +
-            "Not for small tasks. It wakes no one: carry on.",
+            "Show your plan on your card on the Grid: for work of 3 steps or more, call it with steps as soon as you know them, " +
+            "before you run or change anything (a look first is fine), then with done (how many are done) as each step ends, with your " +
+            "next call. New steps are a new plan; steps [] clears it. Not for small tasks. It wakes no one: carry on.",
         parameters: obj({
             steps: opt(arr(str(), { description: `Your plan, in order, a few words each; ${MAX_STEPS} at most` })),
             done: opt(num({ minimum: 0, description: "How many steps are done" })),
