@@ -31,11 +31,12 @@ export const EYES = {
 /**
  * The face as a component of the app's Preact (`html` is `pocket.html`): as large as the letters beside it ask for
  * (`font-size`). Its mood is said in words beside it, so it is not read out. A new mood draws its eyes again, which opens
- * them (`grid-kuro-opens`, once), and gives it the clock's kind for that mood (`mood-<mood>`).
+ * them (`grid-kuro-opens`, once), and gives it the clock's kind for that mood (`mood-<mood>`); `still`: it never moves
+ * on the clock (the face of "N for you", PP-741).
  */
 export const kuroOf = (html) =>
-    function Kuro({ mood }) {
-        return html`<span class=${`grid-kuro mood-${mood}`} aria-hidden="true">
+    function Kuro({ mood, still = false }) {
+        return html`<span class=${`grid-kuro mood-${mood}`} data-still=${still ? "" : undefined} aria-hidden="true">
             <svg viewBox=${VIEW}><path d=${BODY} /></svg>
             <svg key=${mood} class="grid-kuro-eyes" viewBox=${VIEW}><path d=${EYES[mood] ?? EYES.awake} /></svg>
         </span>`;

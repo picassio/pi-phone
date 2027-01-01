@@ -83,7 +83,8 @@
     position: relative;
     flex: 1;
     min-height: 0;
-    overflow: hidden;
+    /* Clipped, never scrolled: a field brought in sight (the keyboard comes) would scroll a hidden overflow (PP-741). */
+    overflow: clip;
     touch-action: none;
     user-select: none;
     -webkit-user-select: none;
@@ -1859,9 +1860,9 @@
         padding-left: 16px;
     }
 
-    /* Above the map and the zoom, which take the phone's lower right over the toolbar. */
+    /* Above the zoom, which takes the phone's lower right over the toolbar, and "N for you" over it on the left (PP-741). */
     .grid-toast {
-        bottom: calc(144px + env(safe-area-inset-bottom));
+        bottom: calc(188px + env(safe-area-inset-bottom));
     }
 
     .grid-tools {
@@ -3232,7 +3233,9 @@
 
 /* Their rows keep their height and the sheet scrolls, rather than squeezing the rows over each other. */
 .grid-dialog[data-part="grid-guard"] > *,
-.grid-dialog[data-part="grid-running-sheet"] > * {
+.grid-dialog[data-part="grid-running-sheet"] > *,
+.grid-dialog[data-part="grid-guard"] > .grid-panel-body > *,
+.grid-dialog[data-part="grid-running-sheet"] > .grid-panel-body > * {
     flex-shrink: 0;
 }
 
@@ -3493,10 +3496,290 @@
     white-space: pre-wrap;
 }
 
-.grid-stage[data-inside] > :is(.grid-top, .grid-tools, .grid-toolbar, .grid-welcome, .grid-connect) {
+.grid-stage[data-inside] > :is(.grid-top, .grid-tools, .grid-toolbar, .grid-welcome, .grid-connect, .grid-thumb) {
     visibility: hidden;
 }
 
 .grid-stage[data-inside="under"] > :is(.grid-world, .grid-dots) {
     display: none;
+}
+
+/*
+ * PP-741, ported from Kurowire ef20b2c (MIT, (c) 2026 Aleksandr Pasevin): every box of the grid is one frame
+ * (`sheet.js`), which on a phone is a sheet from below (`sheets/sheets.module.css` `.view`, `.sheet[data-low]`,
+ * `.handle`, `.head`, `.body`, `.foot`; `dialogs/dialogs.module.css` `.ways`, `.pickRow`, `.toggle`): as wide as the
+ * screen, its handle and title at the top (a drag down there closes it), what it holds scrolling as one, and its
+ * buttons side by side at its foot, 48 high, over the keyboard, without Cancel unless it asks something; each row 56
+ * high, one tap. Wider, the frame is the box near the top it was: its parts are laid out as before. And "N for you" at
+ * the foot where the thumb is (`phone/line.module.css` `.line`, `.forYou`), with "Next: … ›" over the box of the card
+ * open while one goes round (`.next`).
+ */
+.grid-sheet,
+.grid-panel-parts,
+.grid-panel-body {
+    display: contents;
+}
+
+.grid-sheet-grip,
+.grid-thumb {
+    display: none;
+}
+
+.grid-panel-foot > .grid-composer {
+    flex: 1;
+}
+
+@media (max-width: 699px) {
+    .grid-sheet {
+        position: absolute;
+        inset: 0;
+        z-index: 5;
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-end;
+        background: var(--scrim);
+        cursor: default;
+        animation: grid-scrim-comes 200ms ease-out;
+    }
+
+    .grid-sheet > .grid-panel {
+        position: relative;
+        top: auto;
+        left: auto;
+        gap: 0;
+        width: 100%;
+        max-width: 640px;
+        max-height: calc(100% - 12px);
+        margin: 0 auto;
+        padding: 0;
+        border-width: 1px 0 0;
+        border-radius: calc(var(--r-sheet) + 8px) calc(var(--r-sheet) + 8px) 0 0;
+        background: var(--panel);
+        box-shadow: 0 -20px 40px -20px var(--sh);
+        transform: none;
+        animation: grid-sheet-comes 240ms var(--grid-ease);
+    }
+
+    /* The handle: 40 by 4, in a strip as wide as the sheet that a finger finds. */
+    .grid-sheet-grip {
+        position: relative;
+        display: block;
+        flex: none;
+        height: 16px;
+        touch-action: none;
+    }
+
+    .grid-sheet-grip::before {
+        position: absolute;
+        top: 8px;
+        left: calc(50% - 20px);
+        width: 40px;
+        height: 4px;
+        border-radius: 2px;
+        background: var(--hair-2);
+        content: "";
+    }
+
+    .grid-sheet .grid-panel-head {
+        flex: none;
+        gap: 12px;
+        min-height: 52px;
+        padding: 0 4px 0 16px;
+        touch-action: none;
+    }
+
+    .grid-sheet .grid-panel-head .grid-panel-heading {
+        overflow: hidden;
+        font-size: 17px;
+        font-weight: 600;
+        line-height: 24px;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+    }
+
+    .grid-sheet .grid-panel-head .icon-button {
+        width: 44px;
+        height: 44px;
+    }
+
+    .grid-sheet .grid-panel-parts {
+        display: block;
+        flex: none;
+        padding: 0 16px 12px;
+    }
+
+    /* All of it scrolls, and nothing in it: a field with the caret is kept in sight as the keyboard comes. */
+    .grid-sheet .grid-panel-body {
+        display: flex;
+        flex: 1 1 auto;
+        flex-direction: column;
+        gap: 12px;
+        min-height: 0;
+        padding: 4px 16px 20px;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        touch-action: pan-y;
+        scroll-padding-block: 40px 14px;
+    }
+
+    .grid-sheet .grid-panel-body:empty {
+        display: none;
+    }
+
+    .grid-sheet .grid-panel-body > * {
+        flex-shrink: 0;
+    }
+
+    .grid-sheet .grid-panel-list {
+        flex: none;
+        min-height: auto;
+        max-height: none;
+        margin: 0 -16px;
+        overflow: visible;
+    }
+
+    /* A row turns or picks as a whole, up to the edges of the screen. */
+    .grid-sheet .grid-panel-list > .grid-panel-none {
+        margin: 12px 16px;
+    }
+
+    .grid-sheet .grid-panel-row {
+        gap: 12px;
+        min-height: 56px;
+        padding: 8px 16px;
+        box-sizing: border-box;
+        border-radius: 0;
+        font-size: 15px;
+    }
+
+    .grid-sheet .grid-panel-body > .grid-panel-row {
+        margin: 0 -16px;
+    }
+
+    .grid-sheet .grid-panel-search,
+    .grid-sheet .grid-goal {
+        min-height: 44px;
+        font-size: 16px;
+    }
+
+    .grid-sheet textarea.grid-goal {
+        height: 104px;
+    }
+
+    .grid-sheet .grid-panel-foot {
+        flex: none;
+        display: grid;
+        grid-auto-columns: minmax(0, 1fr);
+        grid-auto-flow: column;
+        gap: 8px;
+        padding: 12px 16px max(12px, env(safe-area-inset-bottom));
+        border-top: 1px solid var(--hair);
+    }
+
+    .grid-sheet .grid-panel-foot > .button {
+        justify-content: center;
+        min-height: 48px;
+        font-size: 15px;
+    }
+
+    .grid-sheet > .grid-panel:not([data-asks]) .grid-panel-foot > [data-cancel] {
+        display: none;
+    }
+
+    /* "N for you" is at the foot on a phone, where the thumb is. */
+    .grid-top > [data-part="grid-for-you"] {
+        display: none;
+    }
+
+    /* Over the zoom's row (50 high, 68 over the foot), on the left: the zoom and the toolbar take the rest of the foot. */
+    .grid-thumb {
+        position: absolute;
+        z-index: 2;
+        left: 12px;
+        bottom: calc(128px + env(safe-area-inset-bottom));
+        display: flex;
+        max-width: calc(100% - 24px);
+    }
+
+    .grid-for-you {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-height: 48px;
+        padding: 0 16px 0 12px;
+        box-sizing: border-box;
+        border: 1px solid var(--warn);
+        border-radius: var(--r-card);
+        background: color-mix(in srgb, var(--warn) 18%, var(--raised));
+        box-shadow: var(--grid-lift);
+        color: var(--text);
+        font-size: 15px;
+        font-weight: 600;
+        white-space: nowrap;
+    }
+
+    .grid-for-you > .grid-kuro {
+        inline-size: 28px;
+    }
+}
+
+.grid-inside-next {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 12px;
+    box-sizing: border-box;
+    width: calc(100% - 24px);
+    max-width: 720px;
+    min-height: 48px;
+    margin: 0 auto 8px;
+    padding: 4px 12px 4px 16px;
+    border: 1px solid var(--warn);
+    border-radius: var(--r-control);
+    background: color-mix(in srgb, var(--warn) 14%, var(--bg));
+    color: var(--text);
+    font-size: 15px;
+    line-height: 20px;
+    text-align: left;
+    animation: grid-next-comes 240ms var(--grid-ease);
+}
+
+.grid-inside-next > span:nth-child(2) {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+/* While one writes, the conversation has that room. */
+.grid-inside-session:has(.grid-card-composer :focus) .grid-inside-next {
+    display: none;
+}
+
+@keyframes grid-sheet-comes {
+    from {
+        transform: translateY(100%);
+    }
+}
+
+@keyframes grid-scrim-comes {
+    from {
+        background-color: transparent;
+    }
+}
+
+@keyframes grid-next-comes {
+    from {
+        opacity: 0;
+        translate: 0 12px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .grid-sheet,
+    .grid-sheet > .grid-panel,
+    .grid-inside-next {
+        animation: none;
+    }
 }

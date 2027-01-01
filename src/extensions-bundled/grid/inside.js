@@ -9,7 +9,8 @@
 // 280 ms, one transform the compositor does; from `phone/inside.tsx` and `phone/pages.tsx` the bar (the way back, whom
 // one is with and how it does) and a page's conversation with its box. Changed: what one wrote stays by its card in the
 // page's `drafts` (the map's card box shows it too), a neighbour shows its last line until one rests on it, and the bar's
-// other button opens the session in the app.
+// other button opens the session in the app. PP-741, from `phone/line.tsx` `NextOne`: while one goes round those who
+// have something for one ("N for you"), who is next stands over the box.
 import { countWork } from "./work.js";
 
 /** What lies between two pages, in pixels. */
@@ -226,7 +227,7 @@ export function insidePartsOf(pocket, say, sayN, { Talk, CardComposer, Pill }) {
      * `order`: the pages (`orderOf`); `at`: the page shown; `leaving`: on its way back into its card (`onLeft` once it is
      * there); `rectOf(card)`: where a card is on the screen, from the layer's corner; `factsOf(id)`: what a page shows.
      */
-    function Inside({ order, at, leaving, rectOf, factsOf, onAt, onLeave, onLeft, onOpen, page: pageProps }) {
+    function Inside({ order, at, leaving, rectOf, factsOf, onAt, onLeave, onLeft, onOpen, next, onNext, page: pageProps }) {
         countWork("inside");
         const layer = useRef(null);
         const whole = useRef(null);
@@ -334,7 +335,7 @@ export function insidePartsOf(pocket, say, sayN, { Talk, CardComposer, Pill }) {
                                 inert=${n !== index}
                                 style=${`left:calc(${n} * (100cqi + ${BETWEEN}px))`}
                             >
-                                ${isDrawn(n) && html`<${PageOf} page=${page} stands=${standing(n)} facts=${factsOf(page.id)} ...${pageProps} />`}
+                                ${isDrawn(n) && html`<${PageOf} page=${page} stands=${standing(n)} facts=${factsOf(page.id)} next=${n === index ? next : undefined} onNext=${onNext} ...${pageProps} />`}
                             </section>`;
                         })}
                     </div>
@@ -342,6 +343,19 @@ export function insidePartsOf(pocket, say, sayN, { Talk, CardComposer, Pill }) {
             </div>
         </div>`;
     }
+
+    /**
+     * PP-741, Kurowire's `NextOne` (`phone/line.tsx`): once one goes round those who have something for one ("N for you"),
+     * who is next, over the box; a press goes there. `next`: `{ id, title, mood }`.
+     */
+    const Next = ({ next, onNext }) =>
+        html`<button class="grid-inside-next" data-part="grid-inside-next" onClick=${() => onNext(next.id)}>
+            <span class=${`grid-find-dot mood-${next.mood}`} aria-hidden="true"></span>
+            <span>${t("Next:")} <b>${next.title}</b> ${NEXT[next.mood]()}</span>
+            <${Icon} name="chevron" size=${18} />
+        </button>`;
+    /** Why one goes to somebody next. */
+    const NEXT = { calls: () => t("asks you something"), hurt: () => t("failed"), glad: () => t("is done") };
 
     /** Whom one is with, and how it does; a note says it is one. */
     const Name = ({ facts }) =>
@@ -352,14 +366,15 @@ export function insidePartsOf(pocket, say, sayN, { Talk, CardComposer, Pill }) {
      * "rested"), else its last line; Answer while Pi asks; its box, with what was written there before (`drafts`). A
      * note's title and words.
      */
-    function PageOf({ page, stands, facts, steers, drafts, onSend, onAdd, onAnswer }) {
+    function PageOf({ page, stands, facts, steers, drafts, next, onNext, onSend, onAdd, onAnswer }) {
         countWork("inside.page");
 
         if (facts.session === undefined) {
             return html`<div class="grid-inside-note" data-part="grid-inside-note">
-                <h3>${facts.title}</h3>
-                <p>${facts.body}</p>
-            </div>`;
+                    <h3>${facts.title}</h3>
+                    <p>${facts.body}</p>
+                </div>
+                ${next !== undefined && html`<${Next} next=${next} onNext=${onNext} />`}`;
         }
 
         const live = stands !== "beside";
@@ -380,6 +395,7 @@ export function insidePartsOf(pocket, say, sayN, { Talk, CardComposer, Pill }) {
                     <button class="button small grid-answer" data-part="grid-inside-answer" onClick=${() => onAnswer(page.id)}>${t("Answer")}</button>
                 </div>`
             }
+            ${live && next !== undefined && html`<${Next} next=${next} onNext=${onNext} />`}
             ${live && steers && facts.writes && html`<${CardComposer} id=${page.id} session=${facts.session} title=${facts.title} drafts=${drafts} onSend=${onSend} onAdd=${onAdd} onFocus=${NOTHING} />`}
         </div>`;
     }

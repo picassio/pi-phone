@@ -4,10 +4,12 @@
 // Each draws what it is given; the page (`page.js`) holds the state and does the work. Made of `pocket`'s pieces (the
 // app's Preact, its icons) and the Grid's own words (`say`, `sayN`).
 import { kuroOf } from "./kuro.js";
+import { sheetOf } from "./sheet.js";
 
 export function partsOf(pocket, say, sayN) {
     const { html, Icon, useEffect, useMemo, useRef, useState } = pocket;
     const Kuro = kuroOf(html);
+    const { Sheet } = sheetOf(pocket, say);
     const t = say;
     const tn = sayN;
 
@@ -127,12 +129,16 @@ function AddPanel({ candidates, boardName, onAdd, onClose }) {
         return next;
     });
 
-    return html`<div class="grid-panel" data-part="grid-add" role="dialog" aria-label=${t("Add sessions you have")} onKeyDown=${(event) => event.key === "Escape" && onClose()}>
-        <header class="grid-panel-head">
-            <strong>${t("Add sessions you have")}</strong>
-            <button class="icon-button" aria-label=${t("Close")} title=${t("Close")} onClick=${onClose}><${Icon} name="close" size=${18} /></button>
-        </header>
-        <input class="grid-panel-search" ref=${field} type="search" placeholder=${t("Search by title or folder")} aria-label=${t("Search by title or folder")} value=${query} onInput=${(event) => setQuery(event.currentTarget.value)} />
+    return html`<${Sheet}
+        title=${t("Add sessions you have")}
+        part="grid-add"
+        onClose=${onClose}
+        parts=${html`<input class="grid-panel-search" ref=${field} type="search" placeholder=${t("Search by title or folder")} aria-label=${t("Search by title or folder")} value=${query} onInput=${(event) => setQuery(event.currentTarget.value)} />`}
+        foot=${html`<button class="button ghost" data-cancel="" onClick=${onClose}>${t("Cancel")}</button>
+            <button class="button primary" data-part="grid-add-ticked" disabled=${ticked.size === 0} onClick=${() => onAdd([...ticked])}>
+                ${ticked.size === 0 ? t("Add") : tn(ticked.size, "Add {n} session", "Add {n} sessions")}
+            </button>`}
+    >
         <label class="grid-panel-row all">
             <input
                 type="checkbox"
@@ -158,13 +164,7 @@ function AddPanel({ candidates, boardName, onAdd, onClose }) {
                       )
             }
         </div>
-        <footer class="grid-panel-foot">
-            <button class="button ghost" onClick=${onClose}>${t("Cancel")}</button>
-            <button class="button primary" data-part="grid-add-ticked" disabled=${ticked.size === 0} onClick=${() => onAdd([...ticked])}>
-                ${ticked.size === 0 ? t("Add") : tn(ticked.size, "Add {n} session", "Add {n} sessions")}
-            </button>
-        </footer>
-    </div>`;
+    <//>`;
 }
 
 /** Why a session is linked to the card (`model.js` `LINKS`), in words. */
@@ -202,11 +202,15 @@ function LinkedPanel({ title, linked, onPut, onClose }) {
             return next;
         });
 
-    return html`<div class="grid-panel" data-part="grid-linked-panel" role="dialog" aria-label=${t("Linked to {title}", { title })} onKeyDown=${(event) => event.key === "Escape" && onClose()}>
-        <header class="grid-panel-head">
-            <strong class="grid-panel-heading">${t("Linked to {title}", { title })}</strong>
-            <button class="icon-button" aria-label=${t("Close")} title=${t("Close")} onClick=${onClose}><${Icon} name="close" size=${18} /></button>
-        </header>
+    return html`<${Sheet}
+        title=${t("Linked to {title}", { title })}
+        part="grid-linked-panel"
+        onClose=${onClose}
+        foot=${html`<button class="button ghost" data-cancel="" onClick=${onClose}>${t("Cancel")}</button>
+            <button class="button primary" data-part="grid-linked-put" disabled=${chosen.length === 0} onClick=${() => onPut(chosen.map((each) => each.id))}>
+                ${chosen.length === 0 ? t("Put on the grid") : tn(chosen.length, "Put {n} on the grid", "Put {n} on the grid")}
+            </button>`}
+    >
         <p class="muted grid-panel-note">${t("Not on this grid: put them by it, and their lines show.")} ${linked.some((each) => !each.active) ? t("Ticked: those not finished.") : ""}</p>
         <label class="grid-panel-row all">
             <input type="checkbox" checked=${all} disabled=${linked.length === 0} onChange=${() => setTicked(all ? new Set() : new Set(linked.map((each) => each.id)))} />
@@ -226,13 +230,7 @@ function LinkedPanel({ title, linked, onPut, onClose }) {
                       )
             }
         </div>
-        <footer class="grid-panel-foot">
-            <button class="button ghost" onClick=${onClose}>${t("Cancel")}</button>
-            <button class="button primary" data-part="grid-linked-put" disabled=${chosen.length === 0} onClick=${() => onPut(chosen.map((each) => each.id))}>
-                ${chosen.length === 0 ? t("Put on the grid") : tn(chosen.length, "Put {n} on the grid", "Put {n} on the grid")}
-            </button>
-        </footer>
-    </div>`;
+    <//>`;
 }
 
 /**
@@ -240,11 +238,13 @@ function LinkedPanel({ title, linked, onPut, onClose }) {
  * They keep their places, so each shows again where it stood.
  */
 function HiddenPanel({ cards, onShow, onClose }) {
-    return html`<div class="grid-panel" data-part="grid-hidden-panel" role="dialog" aria-label=${t("Hidden cards")} onKeyDown=${(event) => event.key === "Escape" && onClose()}>
-        <header class="grid-panel-head">
-            <strong class="grid-panel-heading">${t("Hidden cards")}</strong>
-            <button class="icon-button" aria-label=${t("Close")} title=${t("Close")} onClick=${onClose}><${Icon} name="close" size=${18} /></button>
-        </header>
+    return html`<${Sheet}
+        title=${t("Hidden cards")}
+        part="grid-hidden-panel"
+        onClose=${onClose}
+        foot=${html`<button class="button ghost" data-cancel="" onClick=${onClose}>${t("Close")}</button>
+            <button class="button primary" data-part="grid-show-all" disabled=${cards.length === 0} onClick=${() => onShow(cards.map((card) => card.id))}>${t("Show all")}</button>`}
+    >
         <p class="muted grid-panel-note">${t("They stay on the grid where they stood, their lines with them.")}</p>
         <div class="grid-panel-list">
             ${
@@ -260,11 +260,7 @@ function HiddenPanel({ cards, onShow, onClose }) {
                       )
             }
         </div>
-        <footer class="grid-panel-foot">
-            <button class="button ghost" onClick=${onClose}>${t("Close")}</button>
-            <button class="button primary" data-part="grid-show-all" disabled=${cards.length === 0} onClick=${() => onShow(cards.map((card) => card.id))}>${t("Show all")}</button>
-        </footer>
-    </div>`;
+    <//>`;
 }
 
 /**

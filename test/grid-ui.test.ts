@@ -546,7 +546,7 @@ test("far out the cards show their glance; faces off screen stop; reduced motion
         face.id = "calling-face";
         return "true";
     `);
-    await see(`return JSON.stringify(window.piTicker().inView.includes("grid:.grid-kuro.mood-calls") && window.piTicker().rate > 0)`, "the clock beats for it");
+    await see(`return JSON.stringify(window.piTicker().inView.includes("grid:.grid-kuro.mood-calls:not([data-still])") && window.piTicker().rate > 0)`, "the clock beats for it");
     await see(`return JSON.stringify(document.getElementById("calling-face").style.getPropertyValue("--grid-hop") !== "")`, "its hop on the clock");
     assert.equal(await inPage<number>(`return JSON.stringify(document.getAnimations().filter((each) => each.effect?.getTiming().iterations === Infinity).length)`), 0, "nothing loops in CSS");
     await page.cdp("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
