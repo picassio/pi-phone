@@ -1758,6 +1758,24 @@ so Pi changes them through the settings tools; "the last session" is the one the
       before a restart holds until the session's next run ends, so a restart reads no context again. A card written in
       or carried keeps all on it (`sight.keep`). Not taken: Kurowire's `glance` level between near and far (pi-phone's
       far words are its `Named`), and waking a conversation only when pressed (pi-phone runs no process per session).
+    - **A card over the whole screen on a phone** (PP-740, Kurowire `ef20b2c` `phone/order.ts`, `pager.tsx`,
+      `growing.ts`, `inside.tsx`, `pages.tsx`; `grid/inside.js`). A finger's tap (`pointerType` not a mouse, width under
+      700 px) opens the card at any zoom, as a layer over the Grid's whole page, not the stage; a mouse keeps the map's
+      tap (select, bring near) so a narrow desktop window and the tests' clicks work as before. The pages are
+      `orderOf`: rows of 200 grid units from the left, a cell's members (`a<id>`, or a cell of sessions' `s<id>`, lead
+      first) in its place, notes last; each page knows the map card it is seen as (`card`), which it grows out of
+      (300 ms, one transform on the compositor) and goes back into (280 ms). They lie in the browser's own scroller with
+      `scroll-snap` (no gesture of ours: the app's edge swipe is off on the page, `swipe: false`), two drawn at each side
+      of the one open, those beside drawn once it rests 250 ms; a neighbour shows its last line, the page open its live
+      conversation (`pocket.useTalk`), so a swipe opens one conversation and the map's stop while a card is open (`cull`
+      asks none): at most two for the 250 ms after a swipe. The map is `display: none` under it once grown (400 ms), so
+      its motion and painting stop; a swipe draws no card of the map (`inside.swipe`, `inside.page` counters). Back is
+      `pocket.useBack` (new in the drop-in API, `web/back.js` `useBack`): one layer above the page's, so the phone's back
+      closes the card before the page; a swipe changes the page, not the history. The map's camera does not move to
+      open; leaving jumps it only when the card it goes back into is out of sight. Drafts are the page's `drafts` by card
+      id, shared by the open card's box and the map card's. Not taken (pack A's other items, for later): the open card in
+      the address, double tap for two zoom levels, the bar's name opening "Who is here", a pull down or a pinch to leave,
+      Kurowire's sheets (pack B).
     - A **cell** (`g<n>` card: goal of 400 characters at most, lead, members) draws its sessions as rows
       (`GroupCard`); their own cards are not drawn and their lines go to it (`linesOf` `alias`). Tell everyone is
       `host.sessions.send` to each, its request id `<key>:<session>`, so a retry sends nothing twice.
@@ -1901,7 +1919,8 @@ so Pi changes them through the settings tools; "the last session" is the one the
   - **pocket**: `openPage(id, props)` (props in `state.page.props`, JSON only), a page's `bare: true` (no app head; the
     drop-in draws it all, a canvas), `sessionMenu`'s `running: true` (a button on each session of Running now,
     `extensionRunningActions`), `tick(spec)` (the app's one clock: `tick.js` `addMoving`, its own variables only, a
-    `set` that throws stops and says so, gone with the version), `serverNow()`, `unseen(id)`, `showRunning()`.
+    `set` that throws stops and says so, gone with the version), `serverNow()`, `unseen(id)`, `showRunning()`,
+    `useBack(open, close)` (PP-740: a layer of the drop-in's over its page, which back closes first; `web/back.js`).
   - Tests: `test/extension-loader.test.ts` (bundled), `test/session-feed.test.ts` (list, scopes, rights per listener,
     sends, lastLines, host.data), `test/drop-in-api-ui.test.ts` (Chrome: Running now's button opens a bare page with
     props, tick in view and gone under reduced motion, serverNow, unseen, changes heard, data kept).

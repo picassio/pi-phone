@@ -454,6 +454,13 @@ what Pi changes with `setting_change`, after you approve a card.
   top; a session is on one grid at most. Nothing is on a grid until you put it there: **+** (or the empty grid's
   welcome) lists the sessions you have, its own board's first, with search and **Tick all**; one Undo takes back a
   whole add. A card's ⋯ takes it off the grid (the session stays as it is), after a question, with an Undo.
+- **On a phone** (as Kurowire 0.18's): a finger's tap on a card opens it over the whole screen, growing out of the card,
+  at any zoom: a bar with Back, its name and how it does, and Open the session; its live conversation with Answer while
+  Pi asks and its message box. Swipe left or right for the next or previous card in the grid's order (by rows, each from
+  the left; a cell's subagents or sessions in its place; the notes last, their words); the names in the bar go along with
+  the finger, and a swipe puts the keyboard away. The phone's back (or Back) leads to the map where it was, the card going
+  back into its place (the map comes to it first if a swipe went to a card out of sight). What you typed and did not send
+  stays with each card, in the open card and on the map. A mouse in a narrow window keeps the map's way.
 - **Kuro**, Kurowire's face, says how each does: ready, at work (reading along a line), waiting for another agent (its
   subagents or the sessions it started at work), needs you (an approval or Pi's questions: it hops), an answer you have
   not seen (glad), asleep (settled; a subagent done) and failed.

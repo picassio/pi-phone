@@ -78,12 +78,15 @@ async function showEvery(): Promise<void> {
     await see(GRID_FILLED, "the cards in sight filled");
 }
 
-/** A tap brings card `id` near, as a person does to use it: far out or out of sight it holds no buttons (PP-739). */
+/**
+ * A click brings card `id` near, as a person does to use it: far out or out of sight it holds no buttons (PP-739). A mouse's:
+ * a finger's tap on a phone opens the card over the whole screen instead (PP-740, `test/grid-inside-ui.test.ts`).
+ */
 async function near(id: string): Promise<void> {
     await page.evaluate(`
         const card = document.querySelector('[data-card="${id}"]');
         const box = card.getBoundingClientRect();
-        const at = { clientX: box.left + box.width / 2, clientY: box.top + Math.min(box.height / 2, 24), pointerId: 74, pointerType: "touch", bubbles: true, cancelable: true };
+        const at = { clientX: box.left + box.width / 2, clientY: box.top + Math.min(box.height / 2, 24), pointerId: 74, pointerType: "mouse", button: 0, buttons: 1, bubbles: true, cancelable: true };
         card.dispatchEvent(new PointerEvent("pointerdown", at));
         card.dispatchEvent(new PointerEvent("pointerup", at));
         return "true";

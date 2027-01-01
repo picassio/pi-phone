@@ -215,8 +215,9 @@ test("large cards as Kurowire's: a head with its part, model and state, the conv
     // The small map draws every card, and the zoom says its percentage.
     assert.equal(await inPage<number>(`return JSON.stringify(document.querySelectorAll(".grid-map-card").length)`), await inPage<number>(`return JSON.stringify(document.querySelectorAll("[data-card]").length)`));
     assert.match(await inPage<string>(`return JSON.stringify(document.querySelector(".grid-zoom-words").textContent)`), /^\d+%$/);
-    // The scout is a row of the lead's cell, done (read near: a tap brings it there); a line joins the cell to the lead.
-    await page.tap(await middleOf(`c${lead}`));
+    // The scout is a row of the lead's cell, done (read near: a click brings it there; a finger's tap opens it over the
+    // whole screen instead, PP-740); a line joins the cell to the lead.
+    await page.input([{ type: "click", ...(await middleOf(`c${lead}`)) }]);
     await see(`return JSON.stringify(document.querySelector('[data-card="c${lead}"] .grid-card-near') !== null)`, "the cell near");
     const cell = await inPage<{ mood: string; rows: string[]; where: string }>(`
         const cell = document.querySelector('[data-card="c${lead}"]');
@@ -227,9 +228,9 @@ test("large cards as Kurowire's: a head with its part, model and state, the conv
     assert.match(cell.where, /^1 agent · led by \S/);
     await see(`return JSON.stringify(document.querySelector('[data-line="started:s${helper}:s${lead}"]') !== null)`, "the started line");
     await see(`return JSON.stringify(document.querySelector('[data-line="subagent:c${lead}:s${lead}"]') !== null)`, "the cell's line");
-    // A tap on a card too small to read flies to it: near, its conversation shows, from its start, with times.
+    // A click on a card too small to read flies to it: near, its conversation shows, from its start, with times.
     await showAll();
-    await page.tap(await middleOf(`s${lead}`));
+    await page.input([{ type: "click", ...(await middleOf(`s${lead}`)) }]);
     await see(`return JSON.stringify(document.querySelector('[data-card="s${lead}"] [data-part="grid-talk"] .grid-talk-start')?.textContent === "Start of conversation")`, "its conversation", 10_000);
     // Its head: its face, name, part, model and pill.
     const head = await inPage<{ faces: number; title: string; pill: string; model: string }>(`
@@ -409,7 +410,7 @@ test("a change of Pi's glides the cards there and says so with Undo; Undo glides
     assert.deepEqual(((app.dataFor("grid").get(owner(app).id, "pi-changes") ?? { items: [] }) as { items: unknown[] }).items, []);
 });
 
-test("a finger pans, two pinch about their middle, a held finger drags a card and it is kept, a tap brings it near and a second opens it", real, async () => {
+test("a finger pans, two pinch about their middle, a held finger drags a card and it is kept, a tap opens it over the whole screen and its bar opens its session", real, async () => {
     await page.setViewport(VIEWPORTS.mobile);
     await openGrid();
 
@@ -468,17 +469,17 @@ test("a finger pans, two pinch about their middle, a held finger drags a card an
     assert.equal(now.x % 20, 0, "on the grid's lines");
     assert.equal(now.y, was!.y);
 
-    // A tap brings a card too small to read near; a second, on its head, opens its session.
+    // On a phone a tap opens a card over the whole screen, even one too small to read, and the map stays where it is
+    // (PP-740, `test/grid-inside-ui.test.ts`); Open the session in its bar opens its session in the app.
     await showAll();
-    await page.tap(await middleOf(`s${lead}`));
     await pause(700);
-    await see(GRID_FILLED, "the cards in sight filled");
-    assert.ok((await camera()).zoom >= 0.8, "near");
-    assert.ok(await inPage<boolean>(`return JSON.stringify(document.querySelector('[data-part="grid-page"]') !== null)`), "one tap opens nothing");
-    const head = await gripOf(`s${lead}`);
+    const still = await camera();
 
-    await page.tap(head);
-    await page.tap(head);
+    await page.tap(await middleOf(`s${lead}`));
+    await see(`return JSON.stringify(document.querySelector('[data-grid-names] > [data-place="0"] strong')?.textContent === ${JSON.stringify(app.sessions(owner(app)).find((each) => each.id === lead)?.title ?? "")})`, "its card over the whole screen");
+    assert.deepEqual(await camera(), still, "the map where it was");
+    await pause(400);
+    await click('[data-part="grid-inside-open"]');
     await see(`return JSON.stringify(location.pathname.endsWith("/s/${lead}"))`, "the session opened");
 });
 
