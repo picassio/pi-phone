@@ -26,7 +26,11 @@ import {
     moodOf,
     placeOf,
     placesOf,
+    STUB_FAR,
+    STUBS_NAMED,
+    stubsOf,
     type Entry,
+    type Line,
     type Spots,
 } from "../src/extensions-bundled/grid/model.js";
 // @ts-expect-error: functions model.d.ts does not declare, for the browser part only.
@@ -360,4 +364,44 @@ test("far out a card says its short ref large and the rest of its title (PP-719)
     assert.deepEqual(refOf({ id: 6, title: "Review PP-97 before it ships" }), { ref: "PP-97", words: "Review before it ships" });
     assert.deepEqual(refOf({ id: 993, title: "pi-phone dev" }), { ref: "#993", words: "pi-phone dev" });
     assert.deepEqual(refOf({ id: 7, title: "Use utf-8 everywhere" }), { ref: "#7", words: "Use utf-8 everywhere" }, "lower-case is no ref");
+});
+
+test("a card's ways to the cards it is linked to out of sight (PP-745, Kurowire's stubs): another sector, hidden, far off; none while in sight", () => {
+    const line = (kind: Line["kind"], from: string, to: string): Line => ({ id: `${kind}:${from}:${to}`, kind, from, to });
+    const lines = [
+        line("route", "s1", "s2"),
+        line("started", "s3", "s1"),
+        line("fork", "s4", "s1"),
+        line("task", "s5", "s1"),
+        line("send", "s6", "s1"),
+        line("note", "n1", "s1"),
+        line("route", "s1", "s2"),
+        line("started", "s7", "s1"),
+    ];
+    const sectors: Record<string, string> = { s1: "a", s2: "b", s3: "a", s4: "a", s5: "a", s6: "b", s7: "a" };
+    const boxes: Record<string, { x: number; y: number; w: number; h: number }> = {
+        s1: { x: 0, y: 0, w: 400, h: 500 },
+        s2: { x: 460, y: 0, w: 400, h: 500 },
+        s3: { x: 0, y: 540, w: 400, h: 500 },
+        s4: { x: 460 + STUB_FAR, y: 0, w: 400, h: 500 },
+        s5: { x: 400 + STUB_FAR, y: 0, w: 400, h: 500 },
+        s7: { x: 0, y: 540, w: 400, h: 500 },
+    };
+    const hidden = new Set(["s7"]);
+    const stubs = stubsOf(lines, { sectorOf: (id) => sectors[id], hidden: (id) => hidden.has(id), boxOf: (id) => boxes[id] });
+
+    assert.deepEqual(stubs.get("s1"), [
+        { id: "s2", why: "sector", sector: "b" },
+        { id: "s4", why: "far", sector: "a" },
+        { id: "s7", why: "hidden", sector: "a" },
+    ], "a message's line and a note's make no way; s3 is by it; s5 stands exactly as far as it counts, no farther");
+    assert.deepEqual(stubs.get("s2"), [{ id: "s1", why: "sector", sector: "a" }], "both ways");
+    assert.equal(stubs.has("s7"), false, "a hidden card has none: it does not show");
+    assert.equal(stubs.has("s3"), false);
+
+    const inNone = stubsOf([line("route", "s1", "s9")], { sectorOf: (id) => sectors[id], hidden: () => false, boxOf: (id) => boxes[id] });
+
+    assert.deepEqual(inNone.get("s1"), [{ id: "s9", why: "sector", sector: null }], "one in no sector, from one in a sector");
+    assert.deepEqual(inNone.get("s9"), [{ id: "s1", why: "sector", sector: "a" }]);
+    assert.equal(STUBS_NAMED, 4, "Kurowire's NAMED");
 });

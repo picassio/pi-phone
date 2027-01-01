@@ -591,6 +591,12 @@ what Pi changes with `setting_change`, after you approve a card.
   main session, those it messaged lately; none archived). Press
   it (or the card's Linked sessions…) for the list, each saying why and where it is now, ticked (Tick all): **Put on
   the grid** puts them by the card, where their lines show, with Undo. Zoomed out, the card shows the number only.
+- **Ways to linked cards out of sight** (PP-745, Kurowire 0.18's stubs): under a card, a dashed chip for each card on
+  the grid it is linked to (a line you drew, its fork, one it started or ran, its board's, its subagents) that is in
+  another sector (or in none while it is in one), hidden, or far off (more than 1600 grid units away, edge to edge):
+  the link's mark, its name, where it is. Four are named, **+N** shows the rest over what is below until you press
+  elsewhere. A press flies there and picks it; a hidden one shows first, with Undo. Solid in the accent while a message
+  goes between the two. Drawn from 40 % up; a pan draws none again.
 - **Hide** (a card's ⋯): the card stays on its grid where it stood, but neither it nor its lines (nor its subagents'
   cell) show; yours, per grid, also as a viewer. "N hidden" on top lists them, with Show and Show all, and a dot when
   one needs you (it asks, or failed); hidden cards are not counted in "N for you" or "N running". More › **Show hidden

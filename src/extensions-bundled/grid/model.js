@@ -557,6 +557,52 @@ export function linkedOff(entries, all, place, sends = [], now = Date.now()) {
     );
 }
 
+/** How many of a card's ways elsewhere are named under it before a "+N" (Kurowire's `NAMED`, `cards/stubs.tsx`). */
+export const STUBS_NAMED = 4;
+/**
+ * How far, in grid units, a linked card in the same sector stands from a card, edge to edge, to count as beyond its
+ * neighbourhood (PP-745): more than the width of a view at near zoom on a laptop, so it is never in sight with it.
+ */
+export const STUB_FAR = 1600;
+/** The lines that make a way there: every line a card has for good, not a message's for half an hour, nor a note's. */
+const STUB_KINDS = new Set(["route", "subagent", "fork", "task", "run", "started"]);
+
+/**
+ * Each card's ways to the cards it is linked to out of sight (PP-745), ported from Kurowire ef20b2c `cards/stubs.tsx`
+ * `stubsOf` (MIT, (c) 2026 Aleksandr Pasevin; third_party/kurowire), which names the agents and cells in other sectors:
+ * here the grid's sectors are frames on one map, so also a card hidden on the grid and one in the same sector farther
+ * than `far` (edge to edge). `lines`: `linesOf`'s over every card, hidden ones too; `sectorOf`: a card's sector, if any;
+ * `hidden`: whether a card does not show; `boxOf`: a card's box. By card, only those with some, in the lines' order:
+ * `{ id, why, sector }`, `why` `hidden` (a tap shows it), `sector` (another sector, or none while it is in one) or
+ * `far`, and `sector` the other card's sector or null. No ways from a card that does not show.
+ */
+export function stubsOf(lines, { sectorOf, hidden, boxOf, far = STUB_FAR }) {
+    const found = new Map();
+    const gap = (a, b) => Math.hypot(Math.max(0, b.x - (a.x + a.w), a.x - (b.x + b.w)), Math.max(0, b.y - (a.y + a.h), a.y - (b.y + b.h)));
+    const add = (from, to) => {
+        if (hidden(from) || found.get(from)?.some((each) => each.id === to)) {
+            return;
+        }
+
+        const [mine, theirs] = [sectorOf(from) ?? null, sectorOf(to) ?? null];
+        const [a, b] = [boxOf(from), boxOf(to)];
+        const why = hidden(to) ? "hidden" : mine !== theirs ? "sector" : a !== undefined && b !== undefined && gap(a, b) > far ? "far" : undefined;
+
+        if (why !== undefined) {
+            found.set(from, [...(found.get(from) ?? []), { id: to, why, sector: theirs }]);
+        }
+    };
+
+    for (const line of lines) {
+        if (STUB_KINDS.has(line.kind)) {
+            add(line.from, line.to);
+            add(line.to, line.from);
+        }
+    }
+
+    return found;
+}
+
 /**
  * The cards hidden on grid `place` (PP-718: the person keeps them there, with their places, but does not see them or
  * their lines; `hidden` theirs, by grid): those still on it.

@@ -8,6 +8,8 @@ export const ZOOM_MIN = 0.1;
 export const ZOOM_MAX = 2;
 /** Below this zoom a card shows its glance from far away: Kuro and its title, in letters still large enough to read. */
 export const FAR = 0.5;
+/** From this zoom up a card shows its ways to the cards it is linked to out of sight (PP-745). */
+export const STUBS_ZOOM = 0.4;
 /**
  * From this zoom up an open card shows its conversation and its message box (PP-712, Kurowire's large cards); below it,
  * down to `FAR`, the compact card (PP-701's) in letters as large as at 100 %. A phone needs more: its cards fill the screen.

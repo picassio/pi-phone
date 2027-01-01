@@ -96,7 +96,9 @@ Each line links to its part of [docs/features.md](docs/features.md), which has t
   has Undo. Tidy goes by the lines that stay (not a message of the last minutes or a note's), from the main card and the
   boards' main sessions, each sector on its own inside its frame, the frames side by side. A session made from a card (a fork, one it starts, a task it runs, a task session of its board) joins that grid by the card
   by itself (three to its right, three to its left, centred on it, then a column farther out; never above or below), with Undo (More › New sessions join turns it off per grid); a card's "+N" lists its linked
-  sessions not on the grid, to put by it; Hide keeps a card on the grid without showing it or its lines ("N hidden" on
+  sessions not on the grid, to put by it; under a card, a chip for each card it is linked to out of sight (in another
+  sector, hidden, or far off), four named and "+N" for the rest, as Kurowire 0.18's: a press flies there (a hidden one
+  shows, with Undo); Hide keeps a card on the grid without showing it or its lines ("N hidden" on
   top, with Show; More › Show hidden cards shows them faded). The main session stands out (larger, a ring and a
   "Main" badge; its board's main session, the one most hang from, or a card's Make main), finished ones step back
   (More › Dim finished cards), far out each card says its short ref (PP-712, #993), and More › Hide finished sessions

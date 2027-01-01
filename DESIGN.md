@@ -1665,6 +1665,18 @@ so Pi changes them through the settings tools; "the last session" is the one the
     and their cells (`hiddenOn`, `isHidden`), so their lines go; they are not counted on top, and "N hidden" marks
     one that needs the person. Show hidden cards (this device) draws them faded, with their lines. A card taken off a
     grid leaves its hidden list there. Pi's `grid_hide` hides and shows (kept with Undo) and sets `join`.
+  - **Ways to linked cards out of sight** (PP-745; the owner, 2026-12-31, #993, Kurowire 0.18's teaser; ported from
+    Kurowire ef20b2c `cards/stubs.tsx`, `cards/stubs.module.css`, `grid/view.ts` `show`). Kurowire's sectors are views
+    of their own, so its stubs name the agents in other sectors; here the sectors are frames on one plane, so
+    `model.js` `stubsOf` also counts a hidden card and one in the same sector more than `STUB_FAR` (1600) away, edge to
+    edge, over `linesOf` of every card (hidden ones too), the lines that stay only (not a message's of the last half
+    hour, nor a note's). It is worked out with the model; the page names them (`stubsShown`, with the sector's name,
+    "hidden" or "far off", and Kurowire's `open` while a message is on its way between the two) under a key that is
+    the same while they are, so a card draws them again only as they change (`useStubs` keeps the element; counted as
+    `stubs`). Only from `STUBS_ZOOM` (40 %) up, by the stage's `data-stubs`, so a zoom draws nothing. A press flies
+    there (`goTo`) and picks it; a hidden one (or the cell of a hidden session) is shown first with `hideCards`' Undo.
+    Not Kurowire's Escape for the list: Escape closes the page, as everywhere in the app; a press elsewhere closes it.
+    Each chip is pressed as 44 high, drawn as 28 (a phone's main card near, at 0.9, keeps 40 on the screen).
   - **The main card, finished ones, many at once** (PP-719; the owner, 2026-12-30, #993: "how do I hide those, how do
     I tell the main session"). `model.js` `hubOf(cards, main)`: the person's mark (`settings[grid].main`, set by
     `POST look`, view access) first, as a choice the person makes must win, then the board's main session, then the card

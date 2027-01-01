@@ -11,7 +11,7 @@
 // `Named`: its face and the sign of its pill), and that a card says whether it leads (`cards/shell.tsx` `data-operator`).
 import { HUB_SCALE } from "./geometry.js";
 import { kuroOf } from "./kuro.js";
-import { planStep } from "./model.js";
+import { planStep, STUBS_NAMED } from "./model.js";
 import { sight } from "./sight.js";
 import { countWork } from "./work.js";
 
@@ -68,7 +68,7 @@ const PARTS = 12;
 const refLength = (ref) => (ref.length > 8 ? "l" : ref.length > 6 ? "m" : undefined);
 
 export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
-    const { html, Icon, Markdown, Spinner, useLayoutEffect, useRef, useState } = pocket;
+    const { html, Icon, Markdown, Spinner, useEffect, useLayoutEffect, useRef, useState } = pocket;
 
     /**
      * What card `id` has on it (PP-739, `sight.js`; Kurowire's `useLookOf`, `cards/shell.tsx`): near all of it, from afar
@@ -316,6 +316,79 @@ export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
     const LinkedCount = ({ linked }) => linked > 0 && html`<span class="grid-linked-count" aria-hidden="true">+${linked}</span>`;
 
     /**
+     * Under a card, a way to each card it is linked to out of sight (PP-745), ported from Kurowire ef20b2c
+     * `cards/stubs.tsx` `Ways`, `StubView`, `useLeaving` (MIT, (c) 2026 Aleksandr Pasevin; third_party/kurowire): the first
+     * `STUBS_NAMED` named (the link's mark, its name, where it is), a "+N" for the rest, which shows them all over what is
+     * below (nothing moves) until one presses elsewhere. A press on one flies there (`onStub`), and the list goes with it.
+     * Each draw counted (`stubs`): a card draws them again only as they change.
+     */
+    function Stubs({ stubs, onStub }) {
+        const [all, setAll] = useState(false);
+        const element = useRef(null);
+        const first = stubs.slice(0, STUBS_NAMED);
+        const more = stubs.length - first.length;
+        const open = all && more > 0;
+
+        countWork("stubs");
+
+        useEffect(() => {
+            if (!open) {
+                return;
+            }
+
+            const onDown = ({ target }) => !(target instanceof Node && element.current?.contains(target)) && setAll(false);
+
+            // Before the press does what it is for: the grid may keep it to itself. Not Kurowire's Escape: here it closes
+            // the page, as everywhere in the app (the grid's menus too).
+            document.addEventListener("pointerdown", onDown, true);
+
+            return () => document.removeEventListener("pointerdown", onDown, true);
+        }, [open]);
+
+        const view = (stub) => html`<button
+            key=${stub.id}
+            class="grid-stub"
+            data-part="grid-stub"
+            data-stub=${stub.id}
+            data-why=${stub.why}
+            data-open=${stub.open ? "" : undefined}
+            title=${t("Go to {title}", { title: stub.name })}
+            aria-label=${t("Go to {title}, {where}", { title: stub.name, where: stub.at })}
+            onClick=${() => (setAll(false), onStub(stub.id))}
+        >
+            <${Glyph} name="link" size=${14} /><strong>${stub.name}</strong><span>${stub.at}</span>
+        </button>`;
+
+        return html`<div class="grid-stubs" data-part="grid-stubs" data-all=${open ? "" : undefined} ref=${element}>
+            ${open ? html`<div class="grid-stubs-list">${stubs.map(view)}</div>` : first.map(view)}
+            ${
+                more > 0 &&
+                html`<button
+                    class="grid-stub"
+                    data-part="grid-stubs-more"
+                    aria-expanded=${open}
+                    title=${open ? t("Show fewer") : tn(more, "Show {n} more", "Show {n} more")}
+                    aria-label=${open ? t("Show fewer ways to linked cards") : tn(more, "Show {n} more way to a linked card", "Show {n} more ways to linked cards")}
+                    onClick=${() => setAll(!open)}
+                >
+                    ${open ? t("Show fewer") : `+${more}`}
+                </button>`
+            }
+        </div>`;
+    }
+
+    /** A card's ways elsewhere, made again only as they change (`key`): the same element tells Preact to leave them be. */
+    const useStubs = (stubs, key, onStub) => {
+        const made = useRef({ key: "", onStub: undefined, node: null });
+
+        if (made.current.key !== key || made.current.onStub !== onStub) {
+            made.current = { key, onStub, node: key === "" || stubs === undefined || onStub === undefined ? null : html`<${Stubs} stubs=${stubs} onStub=${onStub} />` };
+        }
+
+        return made.current.node;
+    };
+
+    /**
      * How it does, in one word and its colour, with its sign (Kurowire's `PillView`, `glance/pill.tsx`); `brief`: its sign
      * alone. An answer not seen yet has a dot on its corner. The ring of one that runs turns on the app's clock
      * (`motion.js` turns), not a looping CSS animation.
@@ -442,6 +515,8 @@ export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
             asks,
             faded,
             linked,
+            stubs,
+            stubsKey,
             hub,
             finished,
             picked,
@@ -452,6 +527,7 @@ export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
             onMore,
             onFold,
             onLinked,
+            onStub,
             onAnswer,
             onCollapse,
             onSend,
@@ -483,6 +559,8 @@ export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
         // Near all of it; from afar its face, state and name; furthest out or out of sight its colour (PP-739).
         const seen = useSight(id);
         const plain = seen === "mark" || seen === "bare";
+        // Its ways to the cards it is linked to out of sight (PP-745): near, and from afar while it says who it is.
+        const ways = useStubs(stubs, stubsKey, onStub);
 
         // A card with something on it is a draw; one with nothing, its colour alone, a cheap one (PP-739).
         countWork(plain ? "card.plain" : "card");
@@ -580,6 +658,7 @@ export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
                     <${LinkedCount} linked=${onLinked === undefined ? 0 : linked} />
                 </div>`
             }
+            ${!plain && ways}
             ${hub && html`<span class="grid-hub-badge" data-part="grid-hub" aria-hidden="true">${t("Main")}</span>`}
             ${picked && html`<span class="grid-picked-mark" data-part="grid-picked" aria-hidden="true"><${Icon} name="check" size=${16} /></span>`}
             ${steers && !lifted && seen === "near" && html`<${Ports} title=${title} />`}
@@ -669,9 +748,10 @@ export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
      * Sessions given one goal as one card (PP-723, Kurowire's cells): the goal, how many and who leads them, a row for each
      * (Kuro, title, model, what it does, its state and time; a press opens its menu; the lead marked), and Tell everyone.
      */
-    function GroupCard({ id, goal, leadTitle, x, y, w, h, mood, label, pill, rows, more, selected, lifted, finished, steers, onRow, onMore, onTell }) {
+    function GroupCard({ id, goal, leadTitle, x, y, w, h, mood, label, pill, rows, more, selected, lifted, finished, steers, stubs, stubsKey, onRow, onMore, onTell, onStub }) {
         const count = rows.length + more;
         const seen = useSight(id);
+        const ways = useStubs(stubs, stubsKey, onStub);
 
         countWork(seen === "near" || seen === "name" ? "card" : "card.plain");
 
@@ -736,6 +816,7 @@ export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
                     <strong>${tn(count, "Cell of {n}", "Cell of {n}")}</strong>
                 </div>`
             }
+            ${(seen === "near" || seen === "name") && ways}
         </div>`;
     }
 
