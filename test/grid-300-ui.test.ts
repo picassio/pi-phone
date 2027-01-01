@@ -3,7 +3,8 @@
 // and on the server (`src/server/work.ts`), which do not depend on the machine: a pan frame's work grows with the cards in
 // sight, not with the cards on the grid; far out a card is its face, state and name, furthest out its colour; looking at
 // the grid reads no session's conversation from afar, and opens at most 3 (a phone 1) near. Frame times are reported,
-// never gated (PP-721): `GRID_300_SHOTS=<folder>` saves a picture of each view for the ticket.
+// never gated (PP-721): `GRID_300_SHOTS=<folder>` saves a picture of each view for the ticket, `GRID_300_CPU=<rate>` runs it
+// on a processor that many times slower.
 import { type App, cleanUp, cleanUpAll, lastText, openApp, owner, root, scriptedModel, until, work } from "./helpers.ts";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
@@ -23,6 +24,7 @@ import { resetWork, workCounts } from "../src/server/work.ts";
 const chromium = findBrowser();
 const real = { skip: chromium === undefined ? "no Chromium-based browser on this machine" : false } as const;
 const shots = process.env.GRID_300_SHOTS;
+const cpu = process.env.GRID_300_CPU;
 /** How many cards, in how many columns, how far apart (grid units). */
 const CARDS = 300;
 const COLUMNS = 20;
@@ -99,6 +101,13 @@ before(async () => {
 
     browsers = new Browsers({ dataDir: mkdtempSync(join(root, "grid-300-")), load: async () => undefined, save: () => {} });
     page = await browsers.open(1);
+
+    // A slower processor, as a busy CI runner's (`GRID_300_CPU=4`: 4 times slower), where the grid opened with
+    // conversations (PP-749).
+    if (cpu !== undefined) {
+        await page.cdp("Emulation.setCPUThrottlingRate", { rate: Number(cpu) });
+    }
+
     await page.setViewport(VIEWPORTS.mobile);
     await page.navigate(`${base}/login?token=${encodeURIComponent(app.config.ownerToken)}`);
     await see(`return JSON.stringify((await import("/store.js")).store.state.me?.role === "owner")`, "signed in");
@@ -216,10 +225,15 @@ async function measure(viewport: Viewport, label: string): Promise<Phase[]> {
         return done;
     };
 
+    // The page before (the other width's, near a card) is left before the view changes, and the counting starts once the
+    // server has let it go: made wider, its view brings more cards near, and it opens their conversations (a laptop 3 for a
+    // phone's 1: CI's "talk.open 2" in "1280 open", PP-749), as it is to; that is not the grid opening far out.
+    await page.evaluate(`localStorage.removeItem("pi-phone.grid.camera.loose"); localStorage.setItem("pi-phone.grid.place", "loose"); return "true";`);
+    await page.navigate("about:blank");
+    await until(() => !app.people(owner(app)).some((each) => each.id === owner(app).id && each.online), "the page before let go");
     await page.setViewport(viewport);
     resetWork();
     await phase("open, every card far out", async () => {
-        await page.evaluate(`localStorage.removeItem("pi-phone.grid.camera.loose"); localStorage.setItem("pi-phone.grid.place", "loose"); return "true";`);
         await page.navigate(`${base}/?page=grid:main`);
         await see(`return JSON.stringify(document.querySelectorAll(".grid-world > [data-card]").length >= ${CARDS})`, `${CARDS} cards`, 30_000);
     }, 2500, true);
