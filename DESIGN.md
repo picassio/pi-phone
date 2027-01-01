@@ -5806,7 +5806,12 @@ so Pi changes them through the settings tools; "the last session" is the one the
   coarse pointer) reach back Today (this device's midnight), 7 days, 30 days, or All (`pocket.recentSpan`, default All);
   a session at work shows in every span. A search filters the same rows in the same order. A row's time says
   `updatedWhen` ("5m", "3h" today, "yesterday 21:30", a date) where the others say `timeAgo`. A span shares the
-  section's key, so the rows it keeps are the same elements. Not taken:
+  section's key, so the rows it keeps are the same elements. A session whose subagents work (PP-753; the owner saw
+  two such rows on top saying "22m" with no ring) shows at work: the working ring as a busy one has, in every view,
+  and its time and place by `activeAt`, the later of its `updatedAt` and `subagents.at`. The server gives `at` in the
+  list's entry only while one of its subagents works (`#subagentActivity`: the newest `askedAt`, `answeredAt`,
+  `step.at` and the stall watch's `stall.since`, kept each minute while it works), from the records it holds, with no
+  read and no extra list update. Not taken:
   pocket's "Show N more" cut of Needs you, the call opening in place with keyboard focus, and the theme-surface parts.
 - **The composer's menu** (PP-383, GitHub #6; the owner merged Places and the / button into it): `ComposerMenu`
   (`.composer-menu-button`, icon `more`, left of Attach, on every width) opens a `.pop-menu` above it, fixed in the

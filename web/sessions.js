@@ -525,7 +525,7 @@ function priorityGroups(shown, state, collabs, held, linked) {
     slots.ready.sort((a, b) => (b.endedAt ?? b.updatedAt) - (a.endedAt ?? a.updatedAt));
 
     for (const slot of ["working", "quiet"]) {
-        slots[slot].sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
+        slots[slot].sort(byActive);
     }
 
     return [
@@ -736,6 +736,15 @@ function atWork(session) {
 }
 
 /**
+ * When a session was last at work (PP-753): its own update, or the newest activity of its subagents at work
+ * (`subagents.at`, which the server gives only while one works), whichever is later. Its row's time, and its place.
+ */
+export const activeAt = (session) => Math.max(session.updatedAt ?? 0, session.subagents?.at ?? 0);
+
+/** Newest first by `activeAt`. */
+const byActive = (a, b) => activeAt(b) - activeAt(a);
+
+/**
  * The sessions whose linked sessions, at any depth, are at work (PP-337, from pi-pocket 0.28.0): one that started them
  * waits for their reports, so it is at work too, though nothing runs in it until they answer.
  */
@@ -790,8 +799,8 @@ const whenOf = (session, recent = false) =>
           : session.busy && session.busySince
             ? workingFor(session.busySince)
             : recent
-              ? updatedWhen(session.updatedAt)
-              : timeAgo(session.updatedAt);
+              ? updatedWhen(activeAt(session))
+              : timeAgo(activeAt(session));
 
 /** A session's square, as its row in the list draws it (the home screen's Jump back in too). */
 export function sessionMark(session) {
@@ -972,7 +981,7 @@ function SessionRow({
                           ? html`<span class="status-need" role="img" aria-label=${steers ? t("Needs you") : t("Waiting")} title=${session.asks !== undefined ? t("Pi asks you: {title}", { title: session.asks }) : steers ? t("Needs you") : t("Waiting for approval")}></span>`
                           : session.limited !== undefined
                             ? html`<span class="status-limit" role="img" aria-label=${t("Waiting for a limit")} title=${t("Waiting for a limit: next try at {time}", { time: clockAt(session.limited) })}></span>`
-                            : session.busy || linkedWork
+                            : session.busy || live > 0 || linkedWork
                             ? html`<span class="status-work" role="img" aria-label=${mark.label} title=${mark.label}></span>`
                             : session.failed
                               ? html`<span class="status-fail" role="img" aria-label=${t("Failed")} title=${t("Its last run failed")}></span>`
@@ -1195,8 +1204,8 @@ function spanStart(span, now) {
 const recentWorking = (session) => session.waiting === true || atWork(session);
 
 /**
- * Recent's one flat list (PP-613): the sessions at work first, then every other one, each part by its last update,
- * newest first. Pins, folder groups, links and settling do not shape it. A session at work shows whatever the span;
+ * Recent's one flat list (PP-613): the sessions at work first, then every other one, each part by its last update
+ * (its subagents' at work too, `activeAt`), newest first. Pins, folder groups, links and settling do not shape it. A session at work shows whatever the span;
  * the others only when updated within it. A search keeps this order.
  */
 function recentRows(shown, span, now) {
@@ -1212,7 +1221,7 @@ function recentRows(shown, span, now) {
         }
     }
 
-    const newest = (a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0) || b.id - a.id;
+    const newest = (a, b) => byActive(a, b) || b.id - a.id;
 
     return [...working.sort(newest), ...rest.sort(newest)];
 }
@@ -1267,7 +1276,7 @@ function groupsOf(shown, { scope, needle, pinned, now, mine, showEmpty, fresh })
     const folders = mine.groups
         .map((group) => {
             const rows = filed.get(group.id);
-            const live = rows.filter((session) => settledOf(session, now) === null).sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
+            const live = rows.filter((session) => settledOf(session, now) === null).sort(byActive);
             const done = rows.filter((session) => settledOf(session, now) !== null).sort((a, b) => settledAt(b) - settledAt(a));
 
             return { key: `g:${group.id}`, label: group.name, folder: group, under: !group.pinned, rows: [...live, ...done], team: new Set() };
@@ -1282,7 +1291,7 @@ function groupsOf(shown, { scope, needle, pinned, now, mine, showEmpty, fresh })
     const live = shown.filter((session) => settledOf(session, now) === null);
     const settled = shown.filter((session) => settledOf(session, now) !== null).sort((a, b) => settledAt(b) - settledAt(a));
     const pins = live.filter((session) => pinned.includes(session.id));
-    const active = live.filter((session) => !pinned.includes(session.id)).sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
+    const active = live.filter((session) => !pinned.includes(session.id)).sort(byActive);
     const leads = new Set(active.filter((session) => session.group?.role === "lead").map((session) => session.group.id));
     const team = new Set();
     const ordered = [];
