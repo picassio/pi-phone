@@ -3226,7 +3226,8 @@
 
 /* The guardrails' sheet and the one behind "N running" are taller than a phone: they scroll. */
 .grid-dialog[data-part="grid-guard"],
-.grid-dialog[data-part="grid-running-sheet"] {
+.grid-dialog[data-part="grid-running-sheet"],
+.grid-dialog[data-part="grid-merge"] {
     overflow-y: auto;
     overscroll-behavior: contain;
 }
@@ -3234,8 +3235,10 @@
 /* Their rows keep their height and the sheet scrolls, rather than squeezing the rows over each other. */
 .grid-dialog[data-part="grid-guard"] > *,
 .grid-dialog[data-part="grid-running-sheet"] > *,
+.grid-dialog[data-part="grid-merge"] > *,
 .grid-dialog[data-part="grid-guard"] > .grid-panel-body > *,
-.grid-dialog[data-part="grid-running-sheet"] > .grid-panel-body > * {
+.grid-dialog[data-part="grid-running-sheet"] > .grid-panel-body > *,
+.grid-dialog[data-part="grid-merge"] > .grid-panel-body > * {
     flex-shrink: 0;
 }
 

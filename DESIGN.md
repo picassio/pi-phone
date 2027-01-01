@@ -1722,6 +1722,26 @@ so Pi changes them through the settings tools; "the last session" is the one the
       ref, as task runs keep theirs), and its sessions go back to the root. The page draws each sector as a frame
       around its sessions' cards (`model.js` `sectorFrames`, worked out with the model: a pan does no work for it), its
       label at a fixed size on screen (`--grid-label`) above the frame.
+    - **The sectors' list, git and Merge** (PP-724, Kurowire `ef20b2c` `rail/`, `git.ts`, `merged.ts`, `grid/git.ts`,
+      `dialogs/merge.tsx`). Git runs at the project's place through `place-worktrees.ts`: `worktreeState` is one shell
+      script whose output has `@@name` sections (a look on the phone spawns one process, two only while a squash by
+      hand is being found), `mergePlaceWorktree` checks the same state first and refuses, changing nothing, naming up
+      to 5 files; `host.worktrees.state`/`merge` are the owner's, as `make`/`close`. Merged is read from git, as
+      Kurowire does: noted in `branch.<name>.pi-merged` when we merge, else found from the commits made in the
+      worktree (its HEAD's reflog) being in the project's branch, or merge-tree's clean tree being the project's (a
+      squash by hand). A new worktree gets only the git-ignored files the owner lists (`settings[grid].copy`, `.env*`
+      at first), not Kurowire's "all but build outputs": copying a phone's `node_modules` would take minutes and
+      space; with `carry`, `git stash create` applied there and the untracked files. Kurowire's agents report their
+      state (`report_status`); here a session's board task stands for it (`SessionEntry.task`, the worker task:
+      Blocked, Review as "Ready to review" while nobody there works, the bar from its checklist), so the boards'
+      `onChange` now schedules a session list beat. The page reads git as the grid opens, when sectors change, 600 ms
+      after one of their sessions stops working and every 20 s in sight (3 s while a merge's sheet is open, whose
+      button waits for a read); the list (`rail.js`, `story.js`) is drawn from one text of all it says, so the same
+      element is kept while that text is the same: a pan draws none of it (`rail` counter). A desktop's column is
+      an overlay at the stage's left, not a column beside it: the stage keeps its size (the camera, the sheets and
+      the thumb measure it), and a fit keeps clear of it (`room`). A card dropped with its middle in another sector's
+      frame moves into it (asked first while it works). Closing after a merge keeps the branch (PP-723's rule), and
+      its sessions are archived unless switched off, those at work stopped first.
     - **Tidy and placement** (PP-737, Kurowire `ef20b2c` `geometry.ts` `tidied`, `board/arranging.ts` `tidiedUp`,
       `board/spots.ts` `crewSpot`): `arrange.js` `tidiedBy` is the one tidy of the page and of `grid_arrange`. It goes by
       `TIDY_LINES` (route, fork, started, task, run, subagent; not `send`, which a message of the last 30 minutes draws,
