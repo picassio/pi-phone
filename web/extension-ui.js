@@ -1255,6 +1255,12 @@ function pocketFor(record) {
         useDictation: (box, onText) => useDictation(box, onText),
         MicButton: (props) =>
             store.state.me?.appearance?.micButton === true || props.dictation?.listening === true ? h(MicButton, props) : null,
+        /**
+         * A layer of its own over its page for as long as `open` is true (PP-740, the Grid's card opened over the whole
+         * screen): back (a phone's back, a swipe from its edge, the browser's) calls `close`, which must make `open`
+         * false, before it closes the page; a layer closed by a tap takes its step back off. A hook: uncounted.
+         */
+        useBack: (open, close) => useBack(open === true, close),
         /** Who uses this tab. */
         me: () => {
             tick(record);

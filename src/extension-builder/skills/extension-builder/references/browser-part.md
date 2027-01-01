@@ -73,6 +73,9 @@ newest loaded wins, and `extension_inspect` says whose shows. Setting `--o-*` re
   keep an item's element by the item (a `WeakMap`) and it is not drawn again.
 - `pocket.useDictation(boxRef, onText)` and `pocket.MicButton({ dictation })`: dictation into your own textarea, as the
   message box's mic does it; the button shows only where the browser can dictate and Menu › Dictation shows the mic.
+- `pocket.useBack(open, close)`: a hook; a layer of your own over your page (a card opened over the whole screen) for
+  as long as `open` is true: back (the phone's back, a swipe from its edge, the browser's) calls `close` before it
+  closes the page, and `close` must make `open` false.
 - `pocket.serverNow()`: the server's clock now, in milliseconds: times from `host.sessions` are the server's.
 - `pocket.onConnect(listener)`: runs each time the tab's link to the server came back after it dropped, once its page
   is held again: what the server part sent meanwhile was lost (and its `web.follow` work stopped), so read again what

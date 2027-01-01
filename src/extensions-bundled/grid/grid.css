@@ -3286,3 +3286,217 @@
     align-items: center;
     gap: 8px;
 }
+
+/*
+ * PP-740: a card opened over the whole screen on a phone, ported from Kurowire ef20b2c (MIT, (c) 2026 Aleksandr Pasevin;
+ * `phone/inside.module.css` `.layer`, `.whole`, `.line`, `.pager`, `.pages`, `.page`; `phone/bar.module.css` `.title`):
+ * the bar with the way back and the names, which lie beside each other and go along with the finger (`inside.js`
+ * `follow`), and the pages in the browser's own scroller with a stop at each, 14 px apart, each as wide as the phone.
+ * While it grows the map's chips and tools go; once it has grown the map is not drawn under it.
+ */
+.grid-page {
+    position: relative;
+}
+
+.grid-inside {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    overflow: hidden;
+}
+
+.grid-inside-whole {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    background: var(--bg);
+    transform-origin: 0 0;
+}
+
+.grid-inside-bar {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 56px;
+    padding: env(safe-area-inset-top) 4px 0;
+    border-bottom: 1px solid var(--hair);
+}
+
+.grid-inside-bar .icon-button {
+    flex: none;
+    width: 44px;
+    height: 44px;
+}
+
+.grid-inside-names {
+    position: relative;
+    flex: 1;
+    align-self: stretch;
+    min-width: 0;
+    overflow: hidden;
+}
+
+.grid-inside-names > span {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    padding: 0 12px 0 4px;
+}
+
+.grid-inside-names > [data-place="-1"] {
+    transform: translateX(-100%);
+}
+
+.grid-inside-names > [data-place="1"] {
+    transform: translateX(100%);
+}
+
+.grid-inside-names strong,
+.grid-inside-names small {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.grid-inside-names strong {
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 24px;
+    color: var(--text);
+}
+
+.grid-inside-names small {
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--muted);
+}
+
+.grid-inside-names small:is([data-mood="works"], [data-mood="waits"]) {
+    color: var(--grid-run-ink);
+}
+
+.grid-inside-names small[data-mood="calls"] {
+    color: var(--warn);
+}
+
+.grid-inside-names small[data-mood="hurt"] {
+    color: var(--grid-fail);
+}
+
+.grid-inside-names small[data-mood="glad"] {
+    color: var(--grid-done);
+}
+
+.grid-inside-pager {
+    flex: 1;
+    min-height: 0;
+    container-type: size;
+    overflow: auto hidden;
+    overscroll-behavior: contain;
+    scroll-snap-type: x mandatory;
+    scrollbar-width: none;
+}
+
+.grid-inside-pager::-webkit-scrollbar {
+    display: none;
+}
+
+.grid-inside-pages {
+    position: relative;
+    height: 100%;
+}
+
+.grid-inside-page {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    display: flex;
+    flex-direction: column;
+    width: 100cqi;
+    contain: strict;
+    scroll-snap-align: start;
+    scroll-snap-stop: always;
+    background: var(--bg);
+}
+
+.grid-inside-session {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+}
+
+/*
+ * The conversation scrolls itself up and down (on the map the Grid's gestures scroll it), and a finger going sideways goes on
+ * to the pages: it holds the page's ends only up and down.
+ */
+.grid-inside .grid-talk {
+    font-size: 15px;
+    line-height: 22px;
+    overscroll-behavior: auto contain;
+    touch-action: pan-x pan-y;
+}
+
+.grid-inside-still {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 16px;
+    font-size: 15px;
+    line-height: 22px;
+    color: var(--body);
+}
+
+.grid-inside-still p,
+.grid-inside-note h3,
+.grid-inside-note p {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.grid-inside-asks {
+    flex: none;
+    padding: 0 12px 8px;
+}
+
+.grid-inside .grid-card-composer {
+    margin: 0 12px calc(12px + env(safe-area-inset-bottom));
+}
+
+.grid-inside-note {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-height: 0;
+    padding: 16px;
+    overflow-y: auto;
+    overscroll-behavior: auto contain;
+    color: var(--text);
+}
+
+.grid-inside-note h3 {
+    font-size: 18px;
+    font-weight: 600;
+    line-height: 24px;
+}
+
+.grid-inside-note p {
+    font-size: 15px;
+    line-height: 22px;
+    white-space: pre-wrap;
+}
+
+.grid-stage[data-inside] > :is(.grid-top, .grid-tools, .grid-toolbar, .grid-welcome, .grid-connect) {
+    visibility: hidden;
+}
+
+.grid-stage[data-inside="under"] > :is(.grid-world, .grid-dots) {
+    display: none;
+}

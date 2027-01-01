@@ -12,6 +12,8 @@ import { crosses, elbow, facing, MARGIN, portsOf, rounded, routed, Router } from
 import { blinks, breathes, flows, hops, MOVERS, reads, turns } from "../src/extensions-bundled/grid/motion.js";
 // @ts-expect-error: a browser module, without types.
 import { createGestures, LONG_PRESS_MS, SLOP } from "../src/extensions-bundled/grid/gestures.js";
+// @ts-expect-error: a browser module, without types.
+import { orderOf, placeIn } from "../src/extensions-bundled/grid/inside.js";
 
 type Point = { x: number; y: number };
 type Camera = Point & { zoom: number };
@@ -560,6 +562,34 @@ test("from a card's dot a drag draws a line to where it is let go; a tap on a do
     two.move({ id: 1, x: 60, y: 10, t: 5 });
     assert.deepEqual(two.down({ id: 2, x: 200, y: 10, t: 10 }), [{ kind: "unlink", card: "s1" }]);
     assert.equal(two.mode, "pinch");
+});
+
+test("a phone swipes from card to card in the grid's order: by rows from the left, a cell's members in its place, the notes last (PP-740)", () => {
+    const order: { kind: string; id: string; card: string }[] = orderOf({
+        // Within 200 grid units of each other a row: s2 (y 10) stands beside s1 (y 0), left of it.
+        cards: [
+            { id: "s1", x: 500, y: 0 },
+            { id: "s2", x: 0, y: 10 },
+            { id: "s3", x: 0, y: 600 },
+        ],
+        cells: [{ id: "c1", x: 300, y: 50, members: ["a7", "a8"] }],
+        // A note on the first row still comes after every card.
+        notes: [{ id: "n1", x: 0, y: 0 }],
+    });
+
+    assert.deepEqual(
+        order.map((page) => `${page.id}@${page.card}`),
+        ["s2@s2", "a7@c1", "a8@c1", "s1@s1", "s3@s3", "n1@n1"],
+    );
+    assert.deepEqual(
+        order.map((page) => page.kind),
+        ["session", "session", "session", "session", "session", "note"],
+    );
+    assert.equal(placeIn(order, "s1"), 3, "a card's own page");
+    assert.equal(placeIn(order, "c1"), 1, "a cell opens at its first member");
+    assert.equal(placeIn(order, "a8"), 2);
+    assert.equal(placeIn(order, "s9"), -1, "a card with no page");
+    assert.deepEqual(orderOf({}), []);
 });
 
 test("a small card or a cell placed by a large one stands clear of it (PP-712)", () => {

@@ -80,7 +80,10 @@ Each line links to its part of [docs/features.md](docs/features.md), which has t
   cards, the lines of a side side by side, corners rounded, thicker far out, a ring at the end of who leads; in Kurowire's
   colours and states, ported from its code: a card's edge, sights and pill lit by its state (at work and waiting cyan, done green, failed red), the main card
   tinted, a line carrying work lit and glowing with its task's title on it, then "Answered: …" in green; a toolbar (select, pan, + Agent,
-  note, line, tidy); pan, pinch, drag to place, tap to bring a card near (zoomed out it is the compact card). Hold on the empty grid for a new
+  note, line, tidy); pan, pinch, drag to place, tap to bring a card near (zoomed out it is the compact card). On a phone, as
+  Kurowire 0.18's, a tap opens a card over the whole screen (it grows out of its card), a swipe goes to the next card in
+  the grid's order (rows from the left, a cell's members in its place, notes last), the phone's back leads to the map
+  where it was, and what you typed stays with each card. Hold on the empty grid for a new
   session or a note (a page in Documents); Connect to… draws a line along which a session's messages go and their
   answers come back once (blue out, green answered; cut it, take a message back); Stop, Archive and Take off name what
   ends first; the Activity, schedules and Pi's questions on the cards. Ask Pi to arrange it: put a session on it with

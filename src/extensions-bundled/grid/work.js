@@ -9,7 +9,9 @@ const counts = new Map();
  * Count `n` of a piece of work: `page`, `model`, `face`, `box`, `cull`, `cull.cards`, `card`, `talk`, `talk.item`, `markdown`,
  * `glide` (PP-705); the lines' `route`, `route.search`, `route.kept`, `route.straight` (PP-736, `routing.js`); what is on
  * the cards (PP-739, `sight.js`): `sight` (a look where they are), `sight.cards` (the cards it looked at), `sight.fill` (a
- * card's look changed), and `card.plain` (a card drawn with nothing on it, its colour alone; `card` is one with).
+ * card's look changed), and `card.plain` (a card drawn with nothing on it, its colour alone; `card` is one with); a card
+ * open over the whole screen on a phone (PP-740, `inside.js`): `inside` (its layer drawn), `inside.page` (a page drawn),
+ * `inside.swipe` (a swipe came to rest on another page).
  */
 export function countWork(name, n = 1) {
     counts.set(name, (counts.get(name) ?? 0) + n);

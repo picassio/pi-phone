@@ -694,5 +694,6 @@ export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
         </div>`;
     }
 
-    return { AgentCard, CellCard, GroupCard, Toolbar, Glyph };
+    // A card opened over the whole screen on a phone (PP-740, `inside.js`) draws its conversation, box and pill as the card does.
+    return { AgentCard, CellCard, GroupCard, Toolbar, Glyph, Talk, CardComposer, Pill };
 }
