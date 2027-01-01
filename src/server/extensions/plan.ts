@@ -26,7 +26,7 @@ import { MAX_STEPS, planAfter, planWords } from "../step-plans.ts";
 export const PLAN_STEPS_TOOL = "plan_steps";
 
 /** While plan mode is off: when to suggest it (only a person turns it on). */
-export const SUGGEST_PLAN = `Plan mode: before a large or risky change (many files, a migration or refactor, deleting data, rewriting history, publishing or deploying), suggest that the person turn on plan mode with the Plan button by the message box, and wait for their answer. You cannot turn it on yourself. Small, clear tasks need no plan mode.\nSteps: for work of 3 steps or more, call plan_steps with them before your first command or change that is not a look (tests and builds included), then with done as each step ends.`;
+export const SUGGEST_PLAN = `Plan mode: before a large or risky change (many files, a migration or refactor, deleting data, rewriting history, publishing or deploying), suggest that the person turn on plan mode with the Plan button by the message box, and wait for their answer. You cannot turn it on yourself. Small, clear tasks need no plan mode.`;
 const PLANNING = `Plan mode is on. Read and explore, then propose a plan; change nothing yet. You can use read, artifact, screenshot, and bash for simple read-only commands such as ls, cat, grep, find, and git status/log/diff/show, without redirects, globs, variables, or command substitution, and tools marked read-only. Pi's browser works in full (open, click, type, choose, scroll, run): use it to look at the live app or any site; still ask before anything that pays, sends, books, or deletes there. The wiki tools work too: record decisions, findings and open questions as you plan. Writing, editing, other commands, and subagents are blocked until a person approves the plan. End your answer with the plan as a short numbered list. For a long plan (many steps, parts, or files), also publish it as an HTML artifact, following the html-plan skill (read its SKILL.md first): it keeps every commitment and is easier to review on a phone; the numbered list stays in your answer.`;
 
 /** Tools that change nothing, or whose own calls are checked one by one (codemode). */
@@ -379,8 +379,9 @@ export default function createPlan(host: PocketHost) {
     const planSteps = Object.assign(defineTool({
         name: PLAN_STEPS_TOOL,
         description:
-            "Your plan, shown to the person as you work: steps once, before the work, then done (how many are done) as each step " +
-            "ends, with your next call. New steps are a new plan; steps [] clears it. Not for small tasks. It wakes no one: carry on.",
+            "Your plan, shown to the person as you work: for work of 3 steps or more, steps once, before your first change, then " +
+            "done (how many are done) as each step ends, with your next call. New steps are a new plan; steps [] clears it. Not for " +
+            "small tasks. It wakes no one: carry on.",
         parameters: obj({
             steps: opt(arr(str(), { description: `Your plan, in order, a few words each; ${MAX_STEPS} at most` })),
             done: opt(num({ minimum: 0, description: "How many steps are done" })),
