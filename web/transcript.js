@@ -169,17 +169,33 @@ function parseAttachments(block) {
 }
 
 /** A message's images; `machines` names the machine each is kept on (PP-587), said when it cannot load. */
-function EntryImages({ entryId, count, label, machines }) {
+function EntryImages({ entryId, count, label, machines, file }) {
     return html`<div class="thumbs">
         ${Array.from(
             { length: count },
             (_, index) => html`<${Thumb}
                 src=${entryImageUrl(entryId, index)}
-                alt=${`${label} ${index + 1}`}
+                alt=${file ? fileImageName(file, index) : `${label} ${index + 1}`}
                 machine=${machines?.[index] || undefined}
             />`,
         )}
     </div>`;
+}
+
+/**
+ * A picture of a file is called by it, as its lightbox and its download (PP-754): "/tmp/shots/b1.png" → "b1.png", its
+ * second "b1 2.png".
+ */
+function fileImageName(path, index) {
+    const name = path.split("/").pop() || path;
+
+    if (index === 0) {
+        return name;
+    }
+
+    const dot = name.lastIndexOf(".");
+
+    return dot > 0 ? `${name.slice(0, dot)} ${index + 1}${name.slice(dot)}` : `${name} ${index + 1}`;
 }
 
 function authorName(entryId, view, users) {
@@ -1147,6 +1163,8 @@ function ToolStep({
     // when the call is opened (PP-341). A picture another call made (screenshot, browser_screenshot, phone_screenshot,
     // computer_screenshot, a codemode image) is new: it shows under the line.
     const imagesInside = call.name === "read";
+    // A read's pictures are its file's; another tool's are "<tool> image N".
+    const imageFile = call.name === "read" && typeof args.path === "string" && args.path !== "" ? args.path : undefined;
     let body = null;
 
     if (open) {
@@ -1172,7 +1190,7 @@ function ToolStep({
 
         if (imagesInside && result?.images > 0) {
             parts.push(
-                html`<${EntryImages} entryId=${result.id} count=${result.images} label=${`${call.name} image`} machines=${result.imageMachines} />`,
+                html`<${EntryImages} entryId=${result.id} count=${result.images} label=${`${call.name} image`} file=${imageFile} machines=${result.imageMachines} />`,
             );
         }
 
@@ -1387,6 +1405,7 @@ function ToolStep({
                         entryId=${result.id}
                         count=${result.images}
                         label=${`${call.name} image`}
+                        file=${imageFile}
                         machines=${result.imageMachines}
                     />`
                 }
