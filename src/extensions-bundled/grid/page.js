@@ -28,6 +28,9 @@
 // what needs you, what is ready and how far, with how each branch stands (`rail.js`, `story.js`), read from git when the
 // grid opens, when a session there is done, and now and then; Merge… with what it would bring; a card dropped into
 // another sector's frame moves there (asked first while it works).
+// PP-745, from Kurowire ef20b2c (`cards/stubs.tsx`, `cards/stubs.module.css`, `grid/view.ts` `show`): under a card, a
+// way to each card it is linked to out of sight (another sector, hidden, far off), four named and "+N" for the rest; a
+// press flies there (a hidden one shows first, with Undo). Drawn from 40 % up.
 import {
     allWithin,
     boundsOf,
@@ -53,6 +56,7 @@ import {
     SMALL,
     snapped,
     spotNear,
+    STUBS_ZOOM,
     toGrid,
     toView,
     viewOf,
@@ -103,6 +107,7 @@ import {
     sessionCard,
     shortModel,
     stepOf,
+    stubsOf,
 } from "./model.js";
 import { railPartsOf, useFresh } from "./rail.js";
 import { gitFacts, storyOf } from "./story.js";
@@ -796,6 +801,14 @@ function GridPage({ close, place: wanted, focus }) {
         const sectorOf = sectorOfCards(sectorsAll, place, (session) => grouped.get(session) ?? sessionCard(session));
         // Each session's linked sessions not on this grid: its card's "+N linked" (PP-718).
         const offGrid = linkedOff(list, all, place, sends, at);
+        // PP-745: each card's ways to the cards it is linked to out of sight, over every card's lines, hidden ones' too.
+        const everyCell = new Map(allCells.map((cell) => [cell.id, cell]));
+        const notShown = (id) => !showHidden && (hidden.has(id) || (id.startsWith("c") && hidden.has(everyCell.get(id)?.parent)));
+        const stubs = stubsOf(linesOf(allCards, [], at, routes.lines, [], allCells, grouped), {
+            sectorOf: (id) => sectorOf.get(id),
+            hidden: notShown,
+            boxOf: (id) => (spots.has(id) ? { ...spots.get(id), ...sizeOf(id) } : undefined),
+        });
 
         return {
             cards,
@@ -806,6 +819,7 @@ function GridPage({ close, place: wanted, focus }) {
             hiddenCards,
             faded,
             offGrid,
+            stubs,
             cellIds,
             sizeOf,
             own,
@@ -1938,6 +1952,8 @@ function GridPage({ close, place: wanted, focus }) {
     }, [inside?.at, order]);
     // Its "+N linked" (PP-718): the list of its linked sessions not on this grid, to put by it.
     const [onLinked] = useState(() => (id) => (setMenu(null), setPopup(null), setLinkedFor(id)));
+    // A way to a linked card out of sight (PP-745): the camera flies there.
+    const [onStub] = useState(() => (id) => geometry.current.showStub(id));
     const [onNewAgent] = useState(() => (lead) => setDialog({ kind: "subagent", id: lead }));
     const [onMessage] = useState(() => (lead) => setDialog({ kind: "send", id: lead }));
     const [onFold] = useState(() => (id) => {
@@ -1986,6 +2002,8 @@ function GridPage({ close, place: wanted, focus }) {
 
         element.toggleAttribute("data-far", far);
         element.toggleAttribute("data-mid", mid);
+        // A card's ways to the cards it is linked to out of sight, from 40 % up (PP-745): they stay drawn, in or out of sight.
+        element.toggleAttribute("data-stubs", cam.zoom >= STUBS_ZOOM);
         // The main card, drawn larger (PP-719), shows its conversation from a zoom as much farther out.
         element.toggleAttribute("data-hub-near", mid && cam.zoom >= nearZoom() / HUB_SCALE);
 
@@ -2207,7 +2225,7 @@ function GridPage({ close, place: wanted, focus }) {
     const cardNode = (props) => {
         const was = cards.current.get(props.id);
 
-        if (was !== undefined && Object.keys(props).every((key) => key === "folds" || key === "rows" || key === "badges" || key === "plan" || Object.is(was.props[key], props[key]))) {
+        if (was !== undefined && Object.keys(props).every((key) => key === "folds" || key === "rows" || key === "badges" || key === "plan" || key === "stubs" || Object.is(was.props[key], props[key]))) {
             return was.node;
         }
 
@@ -2727,7 +2745,7 @@ function GridPage({ close, place: wanted, focus }) {
             // its rows, a link in its conversation.
             if (
                 event.target.closest?.(
-                    ".grid-tools, .grid-toolbar, .grid-top, .grid-thumb, .grid-sheet, .grid-panel, .grid-find, .grid-menu, .grid-toast, .grid-welcome, .grid-card-more, .grid-head-button, .grid-head-fold, .grid-linked, .grid-card-left, .grid-fold, .grid-answer, .grid-note-edit, .grid-line-label, .grid-sector-label, .grid-connect, .grid-card-composer, .grid-cell-row, .grid-cell-foot, .grid-talk a, .grid-talk button, .grid-talk [data-path], .grid-plan-line",
+                    ".grid-tools, .grid-toolbar, .grid-top, .grid-thumb, .grid-sheet, .grid-panel, .grid-find, .grid-menu, .grid-toast, .grid-welcome, .grid-card-more, .grid-head-button, .grid-head-fold, .grid-linked, .grid-stubs, .grid-card-left, .grid-fold, .grid-answer, .grid-note-edit, .grid-line-label, .grid-sector-label, .grid-connect, .grid-card-composer, .grid-cell-row, .grid-cell-foot, .grid-talk a, .grid-talk button, .grid-talk [data-path], .grid-plan-line",
                 )
             ) {
                 return;
@@ -2902,6 +2920,24 @@ function GridPage({ close, place: wanted, focus }) {
         };
     }, [place]);
 
+    /**
+     * Fly to card `id`, one a way under another card leads to (PP-745, Kurowire's `show`, `grid/view.ts`): near enough to
+     * read it, picked; a hidden one (or the cell of a hidden session) shows first, with Undo.
+     */
+    geometry.current.showStub = (id) => {
+        const { model: now } = geometry.current;
+        const owner = id.startsWith("c") ? now.allCells.find((cell) => cell.id === id)?.parent : id;
+
+        setMenu(null);
+        setPopup(null);
+
+        if (!showHidden && owner !== undefined && now.hidden.has(owner)) {
+            hideCards([owner], false);
+        }
+
+        setSelected(id);
+        goTo(id);
+    };
     geometry.current.undo = undoLast;
     geometry.current.togglePick = togglePick;
     geometry.current.connectTo = connectTo;
@@ -2976,6 +3012,37 @@ function GridPage({ close, place: wanted, focus }) {
     }
 
     // ─── What shows ───
+    /**
+     * Each card's ways to the cards it is linked to out of sight (PP-745), as its chips say them: the other card's name and
+     * where it is (its sector, hidden, far off), and whether a message goes between the two now (Kurowire's `open`). With
+     * a key that is the same while they are, so a card draws them again only as they change; worked out only as the
+     * model, the sectors, the titles or the messages change.
+     */
+    const stubsShown = useMemo(() => {
+        const cardOf = (session) => model.grouped.get(session) ?? sessionCard(session);
+        const talking = new Set(
+            routes.messages
+                .filter((message) => message.state === "waiting" || message.state === "delivering" || message.state === "delivered")
+                .flatMap((message) => [`${cardOf(message.from)}|${cardOf(message.to)}`, `${cardOf(message.to)}|${cardOf(message.from)}`]),
+        );
+        const groups = new Map(model.groups.map((group) => [group.id, group]));
+        const nameOf = (id) =>
+            id.startsWith("s")
+                ? (entries.get(Number(id.slice(1)))?.title ?? `#${id.slice(1)}`)
+                : id.startsWith("g")
+                  ? (entries.get(Number(groups.get(id)?.lead))?.title ?? t("Cell"))
+                  : t("Subagents");
+        const whereOf = (stub) =>
+            stub.why === "hidden" ? t("hidden") : stub.why === "far" ? t("far off") : stub.sector === null ? t("no sector") : (sectorsAll[stub.sector]?.name ?? t("no sector"));
+
+        return new Map(
+            [...model.stubs].map(([id, list]) => {
+                const stubs = list.map((stub) => ({ id: stub.id, why: stub.why, name: nameOf(stub.id), at: whereOf(stub), open: talking.has(`${id}|${stub.id}`) }));
+
+                return [id, { stubs, key: JSON.stringify(stubs) }];
+            }),
+        );
+    }, [model, sectorsAll, entries, routes.messages]);
     const now = Date.now();
     const counts = { calls: 0, works: 0 };
     // The soonest a plan shown goes (PP-742): one draw then.
@@ -3460,10 +3527,13 @@ function GridPage({ close, place: wanted, focus }) {
                         planKey: card.plan === null ? "" : `${card.plan.look}\0${card.plan.done}\0${card.plan.ago}\0${card.plan.steps.join("\0")}`,
                         planOpen: plansOpen.has(card.id),
                         onPlan: togglePlan,
+                        stubs: stubsShown.get(card.id)?.stubs,
+                        stubsKey: stubsShown.get(card.id)?.key ?? "",
                         open,
                         onMore,
                         onFold,
                         onLinked,
+                        onStub,
                         onAnswer: answer,
                         onCollapse: toggleCard,
                         onSend,
@@ -3526,9 +3596,12 @@ function GridPage({ close, place: wanted, focus }) {
                         lifted: drag?.card === group.id,
                         finished: group.done,
                         steers,
+                        stubs: stubsShown.get(group.id)?.stubs,
+                        stubsKey: stubsShown.get(group.id)?.key ?? "",
                         onRow: onMore,
                         onMore,
                         onTell,
+                        onStub,
                     });
                 })}
                 ${model.noteIds.map((id) => {

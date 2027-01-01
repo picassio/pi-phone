@@ -77,6 +77,18 @@ export declare function linkedOff(
     sends?: readonly { from: number; to: number; at: number }[],
     now?: number,
 ): Map<number, Linked[]>;
+export declare const STUBS_NAMED: number;
+export declare const STUB_FAR: number;
+export type Stub = { id: string; why: "hidden" | "sector" | "far"; sector: string | null };
+export declare function stubsOf(
+    lines: readonly Line[],
+    options: {
+        sectorOf: (id: string) => string | undefined;
+        hidden: (id: string) => boolean;
+        boxOf: (id: string) => ({ x: number; y: number; w: number; h: number } | undefined);
+        far?: number;
+    },
+): Map<string, Stub[]>;
 export declare function hiddenOn(hidden: Record<string, string[]> | undefined, all: Spots, place: string): Set<string>;
 export declare function isHidden(hidden: Set<string>, card: { id: string; parent?: string }): boolean;
 export declare function addOps(all: Spots, place: string, adds: readonly ({ id: string } & Spot)[]): { ops: Op[]; undo: Op[] };
