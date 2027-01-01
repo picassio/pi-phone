@@ -11,6 +11,7 @@
 // `Named`: its face and the sign of its pill), and that a card says whether it leads (`cards/shell.tsx` `data-operator`).
 import { HUB_SCALE } from "./geometry.js";
 import { kuroOf } from "./kuro.js";
+import { planStep } from "./model.js";
 import { sight } from "./sight.js";
 import { countWork } from "./work.js";
 
@@ -31,6 +32,11 @@ const GLYPHS = {
     "pill-clock": { stroke: "M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17ZM12 7.5V12l3 2" },
     "pill-warning": { stroke: "M12 3.5 2.5 20h19ZM12 9.5v4.5M12 17h.01" },
     "pill-check": { stroke: "M5 12.5l4.5 4.5L19 7" },
+    // Answered, with more of its plan to do (PP-742, Kurowire's ForumIcon): words said, not all done.
+    "pill-said": { stroke: "M4.5 5.5h15v10h-9l-4.5 3.5v-3.5h-1.5Z" },
+    // A plan's line, folded and open (PP-742, Kurowire's ExpandMore, ExpandLess).
+    "plan-more": { stroke: "M7 10l5 5 5-5" },
+    "plan-less": { stroke: "M7 14l5-5 5 5" },
     // An eye shut: the cards one hides on a grid (PP-718).
     hidden: { stroke: "M3 3l18 18M10.6 6.1A9.6 9.6 0 0 1 12 6c5 0 8.5 4.5 9.5 6-.5.8-1.6 2.2-3.1 3.5M6.3 7.8C4.5 9 3.2 10.8 2.5 12c1 1.5 4.5 6 9.5 6 1.6 0 3-.4 4.2-1.1M9.9 9.9a3 3 0 0 0 4.2 4.2" },
 };
@@ -54,6 +60,10 @@ const LOOKS = {
     glad: ["done", "pill-check"],
     asleep: ["done", "pill-check"],
 };
+/** Answered with more of its plan to do (PP-742, Kurowire's `ANSWERED`): its own look, the quiet one, and its sign. */
+const SAID = ["answered", "pill-said"];
+/** The most steps a bar draws as parts of their own (Kurowire's `PARTS`, `parts/steps-bar.tsx`): more read as one. */
+const PARTS = 12;
 /** A far ref's length, as the sheet sizes it: a longer one a little smaller, so it stays whole. */
 const refLength = (ref) => (ref.length > 8 ? "l" : ref.length > 6 ? "m" : undefined);
 
@@ -264,8 +274,8 @@ export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
         html`<button class="grid-head-button" data-part=${part} title=${label} aria-label=${label} aria-pressed=${pressed} onClick=${onClick}>${children}</button>`;
 
     /** Its state in a word, with its model and how long it works or rests, and what its commands left running. */
-    const StateRow = ({ mood, label, pill, model, time, stuck, left, leftLabel, showModel, extra }) => html`<div class="grid-card-state">
-        <${Pill} mood=${mood} word=${pill} title=${label} />
+    const StateRow = ({ mood, label, pill, model, time, stuck, left, leftLabel, showModel, extra, partly }) => html`<div class="grid-card-state">
+        <${Pill} mood=${mood} word=${pill} title=${label} partly=${partly} />
         ${extra}
         ${
             left !== undefined &&
@@ -310,11 +320,67 @@ export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
      * alone. An answer not seen yet has a dot on its corner. The ring of one that runs turns on the app's clock
      * (`motion.js` turns), not a looping CSS animation.
      */
-    const Pill = ({ mood, word, title, brief = false }) => {
-        const [look, sign] = LOOKS[mood] ?? LOOKS.awake;
+    const Pill = ({ mood, word, title, brief = false, partly = false }) => {
+        // Through, and its plan says there is more to do: Answered (PP-742, Kurowire's `pillOf` `partly`), its answer seen
+        // or not: a session with a plan has answered, as Kurowire's idle `answered`.
+        const [look, sign] = partly && (mood === "glad" || mood === "asleep" || mood === "awake") ? SAID : (LOOKS[mood] ?? LOOKS.awake);
 
         return html`<span class="grid-pill" data-mood=${mood} data-look=${look} data-new=${mood === "glad" ? "" : undefined} data-brief=${brief ? "" : undefined} title=${title}
             >${sign === null ? html`<span class="grid-spinner"></span>` : html`<${Glyph} name=${sign} size=${14} />`}<span class="grid-pill-word">${word}</span></span
+        >`;
+    };
+
+    /**
+     * How far a plan is, in as many parts as it has steps (PP-742, Kurowire's `StepsBar`, `parts/steps-bar.tsx`): past
+     * `PARTS`, one part filled as far as it is.
+     */
+    const StepsBar = ({ done, of }) =>
+        html`<span class="grid-steps" aria-hidden="true"
+            >${of > PARTS
+                ? html`<span class="grid-steps-part" style=${`--grid-share:${Math.round((done / of) * 1000) / 1000}`}></span>`
+                : Array.from({ length: of }, (_, at) => html`<span key=${at} class="grid-steps-part" data-done=${at < done ? "" : undefined}></span>`)}</span
+        >`;
+
+    /** A plan's steps, each ticked, the one it is at, or to come (Kurowire's `Steps`, `glance/plan.tsx`). */
+    const PlanSteps = ({ plan }) =>
+        html`<ol class="grid-plan-steps" data-part="grid-plan-steps">
+            ${plan.steps.map(
+                (step, at) => html`<li key=${at} data-step=${at < plan.done ? "done" : at === plan.done ? "next" : "later"} aria-current=${at === plan.done ? "step" : undefined}>
+                    <span class="grid-plan-sign" aria-hidden="true">${at < plan.done ? html`<${Glyph} name="pill-check" size=${14} />` : html`<i></i>`}</span>
+                    <span>${step}</span>
+                </li>`,
+            )}
+        </ol>`;
+
+    /**
+     * A session's plan under its card's head (PP-742, Kurowire's `PlanLine`, `glance/plan.tsx`): the step it is at (or
+     * Plan, open), how long ago it said so once it is through (`plan.ago`), the bar, "3 of 7", and a press opens all its
+     * steps. Grey when it is old (`data-plan`), green all done. `open`: its steps show; `onPlan(id)` opens or folds them.
+     */
+    const PlanLine = ({ id, title, plan, open, onPlan }) => {
+        const of = plan.steps.length;
+
+        return html`<section class="grid-plan" data-part="grid-plan" data-plan=${plan.look} aria-label=${t("{title}'s plan", { title })}>
+            <button class="grid-plan-line" data-part="grid-plan-line" aria-expanded=${open} title=${plan.steps.map((step, at) => `${at < plan.done ? "\u2713" : "\u00b7"} ${step}`).join("\n")} onClick=${() => onPlan?.(id)}>
+                <span class="grid-plan-at">${open ? t("Plan") : (planStep(plan) ?? t("All done"))}</span>
+                ${plan.look === "old" && plan.ago !== "" && html`<span class="grid-plan-count" data-part="grid-plan-ago">${plan.ago}</span>`}
+                <span class="grid-plan-bar"><${StepsBar} done=${plan.done} of=${of} /></span>
+                <span class="grid-plan-count" data-part="grid-plan-count">${t("{done} of {of}", { done: plan.done, of })}</span>
+                <${Glyph} name=${open ? "plan-less" : "plan-more"} size=${16} />
+            </button>
+            ${open && html`<${PlanSteps} plan=${plan} />`}
+        </section>`;
+    };
+
+    /**
+     * Where there is room for no more (Kurowire's `PlanBar`): the bar, and with `counts` "3 of 7" too; its steps for those
+     * who point at it.
+     */
+    const PlanBar = ({ plan, counts = false }) => {
+        const said = t("{done} of {of}", { done: plan.done, of: plan.steps.length });
+
+        return html`<span class="grid-plan-small" data-part="grid-plan-bar" data-plan=${plan.look} role="img" aria-label=${t("Plan: {said} done", { said })} title=${plan.steps.map((step, at) => `${at < plan.done ? "\u2713" : "\u00b7"} ${step}`).join("\n")}
+            ><${StepsBar} done=${plan.done} of=${plan.steps.length} />${counts && html`<span class="grid-plan-count">${said}</span>`}</span
         >`;
     };
 
@@ -392,7 +458,12 @@ export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
             onAdd,
             onFocus,
             drafts,
+            plan,
+            planOpen,
+            onPlan,
         } = props;
+        // Through with a part of its plan only (PP-742): Answered, not Done.
+        const partly = plan !== null && plan !== undefined && plan.done < plan.steps.length;
         // Under its name: its model, or whom it waits on while it waits (Kurowire's `detailOf`, "Waiting on Iris").
         const doing = waitsOn ?? model;
         // Its part (Kurowire's `roleOf`): the grid's main card's, a board's, a subagent's, else an agent's.
@@ -402,10 +473,11 @@ export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
         const leads = hub || role === "lead";
         const chip = html`<${LinkedChip} id=${id} title=${title} linked=${linked} onLinked=${onLinked} />`;
         // Collapsed, its "+N" is in its state's line; open, in its head's tags (never in the glance, where nothing is pressed).
-        const state = html`<${StateRow} mood=${mood} label=${label} pill=${pill} model=${model} time=${time} stuck=${stuck} left=${left} leftLabel=${leftLabel} showModel=${!collapsed} extra=${collapsed ? chip : null} />`;
+        const state = html`<${StateRow} mood=${mood} label=${label} pill=${pill} model=${model} time=${time} stuck=${stuck} left=${left} leftLabel=${leftLabel} showModel=${!collapsed} extra=${collapsed ? chip : null} partly=${partly} />`;
         const compact = html`<${Who} mood=${mood} title=${title} maker=${maker} role=${part} badges=${parts} leads=${leads} tags=${collapsed ? doing : where} />
             ${state}
-            <div class="grid-card-last">${collapsed ? (step ?? job) : last}</div>
+            ${plan && html`<${PlanBar} plan=${plan} counts=${true} />`}
+            <div class="grid-card-last">${collapsed ? (plan ? (planStep(plan) ?? step ?? job) : (step ?? job)) : last}</div>
             <${Foot} id=${id} schedule=${schedule} asks=${asks} onAnswer=${onAnswer} />`;
 
         // Near all of it; from afar its face, state and name; furthest out or out of sight its colour (PP-739).
@@ -459,7 +531,7 @@ export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
                                           ${chip}
                                       </span>
                                   </div>
-                                  <${Pill} mood=${mood} word=${pill} title=${waitsOn ?? label} />
+                                  <${Pill} mood=${mood} word=${pill} title=${waitsOn ?? label} partly=${partly} />
                               </div>
                               ${
                                   fold !== undefined &&
@@ -481,6 +553,7 @@ export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
                               ${onCollapse !== undefined && html`<${HeadButton} part="grid-card-collapse" label=${t("Collapse {title}'s card", { title })} onClick=${() => onCollapse(id)}><${Glyph} name="collapse" size=${16} /></${HeadButton}>`}
                               ${onMore !== undefined && html`<${HeadButton} part="grid-card-more" label=${t("{title}: what can be done", { title })} onClick=${(event) => onMore(id, event.currentTarget)}><${Glyph} name="more" size=${16} /></${HeadButton}>`}
                           </header>
+                          ${plan && html`<${PlanLine} id=${id} title=${title} plan=${plan} open=${planOpen} onPlan=${onPlan} />`}
                           <div class="grid-card-body">
                               ${
                                   talking
@@ -503,6 +576,7 @@ export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
                     <span class="grid-far-sign"><${Kuro} mood=${mood} /><span class="grid-far-mark" data-look=${(LOOKS[mood] ?? LOOKS.awake)[0]}></span></span>
                     <strong class="grid-far-ref" data-part="grid-far-ref">${short}</strong>
                     ${words !== "" && html`<span class="grid-far-words">${words}</span>`}
+                    ${plan && html`<${PlanBar} plan=${plan} />`}
                     <${LinkedCount} linked=${onLinked === undefined ? 0 : linked} />
                 </div>`
             }
@@ -555,6 +629,7 @@ export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
                                     <span class="grid-cell-task" title=${row.task || undefined}>${row.task || t("No task yet")}</span>
                                 </span>
                                 <span class="grid-cell-state" data-mood=${row.mood} title=${row.label}>
+                                    ${row.plan && html`<${PlanBar} plan=${row.plan} counts=${true} />`}
                                     <span class="grid-cell-dot"></span>
                                     <span class=${`grid-card-time ${row.stuck ? "stuck" : ""}`}>${row.time}</span>
                                 </span>
@@ -630,6 +705,7 @@ export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
                                     <span class="grid-cell-task" title=${row.task || undefined}>${row.task || t("No task yet")}</span>
                                 </span>
                                 <span class="grid-cell-state" data-mood=${row.mood} title=${row.label}>
+                                    ${row.plan && html`<${PlanBar} plan=${row.plan} counts=${true} />`}
                                     <span class="grid-cell-dot"></span>
                                     <span class=${`grid-card-time ${row.stuck ? "stuck" : ""}`}>${row.time}</span>
                                 </span>
@@ -695,5 +771,5 @@ export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
     }
 
     // A card opened over the whole screen on a phone (PP-740, `inside.js`) draws its conversation, box and pill as the card does.
-    return { AgentCard, CellCard, GroupCard, Toolbar, Glyph, Talk, CardComposer, Pill };
+    return { AgentCard, CellCard, GroupCard, Toolbar, Glyph, Talk, CardComposer, Pill, PlanLine };
 }

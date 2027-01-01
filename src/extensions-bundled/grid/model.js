@@ -623,6 +623,46 @@ export function stepOf(entry, now, toLocal = (ms) => ms) {
     return { text: entry.step.text, since, stuck: since !== undefined && now - since > STUCK_MS };
 }
 
+/** How long a plan all done shows once its session is through (PP-742, Kurowire's `LINGERS`, `glance/plans.ts`). */
+export const PLAN_LINGERS = 6000;
+/** The moods of one still on its work: it works, waits on another, or asks the person. */
+const ON_IT = new Set(["works", "waits", "calls"]);
+
+/**
+ * Whether a session said that there is more to do than it did, and nothing since (PP-742, Kurowire's `isPartly`): its
+ * pill says Answered, not Done, once it has answered.
+ */
+export const isPartly = (plan) => plan !== null && plan !== undefined && plan.done < plan.steps.length;
+
+/**
+ * How a session's plan stands (PP-742, ported from Kurowire ef20b2c's `standingOf`, `glance/plans.ts`; MIT, (c) 2026
+ * Aleksandr Pasevin): never more than Pi said of it. `entry.plan` as the server keeps it (`{ steps, done, at }`, server
+ * times), `mood` its card's (`moodOf`). Answers null without a plan, else `{ steps, done, at, until, look }`: `look`
+ * `goes` (it is at the next step), `waits` (on another, or on the person), `done` (all are), `old` (so it was when it
+ * last said, and it is through: grey, with how long ago); `until` when it goes (Infinity: nothing says so), a plan all
+ * done `PLAN_LINGERS` after its session is through. `toLocal` makes a server time this device's.
+ */
+export function planOf(entry, mood, toLocal = (ms) => ms) {
+    const plan = entry.plan;
+
+    if (plan === undefined || plan === null || !Array.isArray(plan.steps) || plan.steps.length === 0) {
+        return null;
+    }
+
+    const busy = ON_IT.has(mood);
+    const done = Math.min(plan.done, plan.steps.length);
+    const isDone = done >= plan.steps.length;
+    const at = toLocal(plan.at);
+    const answeredAt = entry.endedAt ?? entry.answeredAt;
+    const until = isDone && !busy ? Math.max(at, answeredAt === undefined ? 0 : toLocal(answeredAt)) + PLAN_LINGERS : Number.POSITIVE_INFINITY;
+    const look = isDone ? "done" : !busy ? "old" : mood === "works" ? "goes" : "waits";
+
+    return { steps: plan.steps, done, at, until, look };
+}
+
+/** The step a plan is at, as its line says it (Kurowire's `stepOf`): all done, or the next one. */
+export const planStep = (plan) => (plan.look === "done" ? null : (plan.steps[plan.done] ?? ""));
+
 /** Who makes a model, by its id: its mark beside a card's name (Kurowire shows the maker of each agent's model). */
 export function makerOf(model) {
     const id = String(model ?? "").toLowerCase();

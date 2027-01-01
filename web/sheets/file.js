@@ -48,9 +48,11 @@ function useLines(file, path) {
 /**
  * A file of the session, read-only: text with line numbers and colors (Markdown shows rendered too), an image, or a
  * folder to browse, under a bar with its path and the viewer's buttons (copy, mention, preview). `line` scrolls to and
- * marks that line. `onOpen` opens an entry of a folder.
+ * marks that line. `onOpen` opens an entry of a folder. `conversationId`: another session's file (PP-742, a card's on
+ * the Grid), read through it; left out, the session open here.
  */
-export function FileView({ path, line, refresh, onOpen = openFile, onLoad }) {
+export function FileView({ path, line, refresh, onOpen = (entry) => openFile(entry, conversationId), onLoad, conversationId }) {
+    const session = conversationId ?? store.state.conversationId;
     const [file, setFile] = useState(null);
     const [error, setError] = useState(null);
     const markdown = isMarkdown(path);
@@ -81,7 +83,7 @@ export function FileView({ path, line, refresh, onOpen = openFile, onLoad }) {
         }
 
         setError(null);
-        actions.view(path).then(
+        actions.view(path, session).then(
             (each) => {
                 if (live) {
                     setFile(each);
@@ -99,7 +101,7 @@ export function FileView({ path, line, refresh, onOpen = openFile, onLoad }) {
         return () => {
             live = false;
         };
-    }, [path, refresh]);
+    }, [path, refresh, session]);
     useEffect(() => {
         setPreview(markdown && line === undefined);
         setRunning(false);
@@ -125,6 +127,7 @@ export function FileView({ path, line, refresh, onOpen = openFile, onLoad }) {
                 file=${file}
                 shown=${shown}
                 previewable=${markdown || page}
+                mentions=${session === store.state.conversationId}
                 preview=${preview}
                 onPreview=${setPreview}
                 running=${page && preview ? running : null}
@@ -135,7 +138,7 @@ export function FileView({ path, line, refresh, onOpen = openFile, onLoad }) {
         ${!file && !error && html`<${Loader} label=${t("Opening")} />`}
         ${
             file?.kind === "image" &&
-            html`<img class="file-image" src=${fileUrl(file.path)} alt=${name} />`
+            html`<img class="file-image" src=${conversationId === undefined ? fileUrl(file.path) : fileUrl(file.path, conversationId)} alt=${name} />`
         }
         ${
             file?.kind === "binary" &&
@@ -143,7 +146,7 @@ export function FileView({ path, line, refresh, onOpen = openFile, onLoad }) {
             html`<iframe
                 class="file-office"
                 title=${name}
-                src=${`a/office/${store.state.conversationId}?path=${encodeURIComponent(file.path)}`}
+                src=${`a/office/${session}?path=${encodeURIComponent(file.path)}`}
                 sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox allow-downloads"
             ></iframe>`
         }
@@ -152,7 +155,7 @@ export function FileView({ path, line, refresh, onOpen = openFile, onLoad }) {
             !office &&
             html`<div class="file-binary">
                 <p class="muted">${t("A binary file: nothing to show as text.")}</p>
-                <button class="button primary" onClick=${() => downloadSessionFile(file.path, name)}>
+                <button class="button primary" onClick=${() => downloadSessionFile(file.path, name, session)}>
                     <${Icon} name="download" size=${16} /> ${t("Download {name}", { name })}
                 </button>
             </div>`
@@ -190,6 +193,7 @@ export function FileView({ path, line, refresh, onOpen = openFile, onLoad }) {
                 text=${file.text}
                 base=${file.path.replace(/[^/]*$/, "")}
                 breaks=${false}
+                conversationId=${conversationId}
             />`
         }
         ${
@@ -250,9 +254,9 @@ function FileLines({ lines, colored, all, line }) {
 
 /**
  * The viewer's buttons: Preview or Source for Markdown and pages, Run for a previewed page (`running` is null where it
- * does not apply), Copy, and @ Mention.
+ * does not apply), Copy, and @ Mention (`mentions`: the file is of the session open here, whose box it goes in).
  */
-function FileActions({ file, shown, previewable, preview, onPreview, running, onRun }) {
+function FileActions({ file, shown, previewable, preview, onPreview, running, onRun, mentions }) {
     return html`${
         file?.kind === "text" &&
         running !== null &&
@@ -284,6 +288,7 @@ function FileActions({ file, shown, previewable, preview, onPreview, running, on
     }
     ${
         file &&
+        mentions &&
         canSteer() &&
         html`<button
             class="button small"
@@ -299,11 +304,11 @@ function FileActions({ file, shown, previewable, preview, onPreview, running, on
  * Save a file of the session's to this device: in the app, to the phone's Downloads; in a browser elsewhere (the laptop),
  * as that browser's download. Here or on the session's machine, as the Files panel's Download does.
  */
-export const downloadSessionFile = (path, name) =>
-    attempt(() => downloadFile(`api/c/${store.state.conversationId}/download?path=${encodeURIComponent(path)}`, name));
+export const downloadSessionFile = (path, name, conversationId = store.state.conversationId) =>
+    attempt(() => downloadFile(`api/c/${conversationId}/download?path=${encodeURIComponent(path)}`, name));
 
 /** The viewer as a sheet: opened from a path in a reply, a tool card, a mention, or Changes. */
-export function FileSheet({ path, line, refresh }) {
+export function FileSheet({ path, line, refresh, conversationId }) {
     const [name, setName] = useState(path.replace(/\/$/, "").split("/").pop() || path);
     const [file, setFile] = useState(null);
     // Any file Pi made or named can be saved: in the app to Downloads, in a browser elsewhere as its download.
@@ -315,7 +320,7 @@ export function FileSheet({ path, line, refresh }) {
             type="button"
             aria-label=${t("Download {name}", { name })}
             title=${t("Download (to Downloads on the phone)")}
-            onClick=${() => downloadSessionFile(file.path, name)}
+            onClick=${() => downloadSessionFile(file.path, name, conversationId)}
         >
             <${Icon} name="download" size=${16} />
         </button>`;
@@ -325,6 +330,7 @@ export function FileSheet({ path, line, refresh }) {
             path=${path}
             line=${line}
             refresh=${refresh}
+            conversationId=${conversationId}
             onLoad=${(loaded) => {
                 setFile(loaded);
                 setName((loaded.display ?? path).replace(/\/$/, "").split("/").pop() || path);

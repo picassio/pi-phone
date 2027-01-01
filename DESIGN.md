@@ -1742,6 +1742,25 @@ so Pi changes them through the settings tools; "the last session" is the one the
       the thumb measure it), and a fit keeps clear of it (`room`). A card dropped with its middle in another sector's
       frame moves into it (asked first while it works). Closing after a merge keeps the branch (PP-723's rule), and
       its sessions are archived unless switched off, those at work stopped first.
+    - **Plans and files over the grid** (PP-742, Kurowire `ef20b2c` `glance/plans.ts`, `glance/plan.tsx`,
+      `board/plans.ts`, `grid/large.tsx`). Pi reports a plan with `plan_steps` (Plan mode's module, `extensions/plan.ts`;
+      allowed in plan mode, as it changes nothing in the work; `subagents: "always"`; deferred for now: in every
+      prompt, with or without a sentence saying when, it took other behaviour down in prompt-eval, interview-end-audit
+      10/10 → 3 to 7/10, and no wording tried made Pi call it by itself at least 8 times in 10; PP-752): its steps once, then `done`;
+      steps anew are another plan, `[]` none (`step-plans.ts` `planAfter`, 1 to 12 steps of 120 characters). Kurowire's
+      `report_status` also carries a state and a line for the sector; here the session's state and its board task say
+      those, so the tool has only the plan. It is kept with the session (`SessionMeta.plan`, the catalogue: every list
+      beat has it, no read of a document per session) or with the subagent in its parent's record
+      (`SubagentRecord.plan`), and comes in `SessionEntry.plan`. The page works out how it stands at each draw
+      (`model.js` `planOf`, Kurowire's `standingOf`): `goes`/`waits` while the session is on it, `old` once it is
+      through with steps left (grey, "12m ago", the pill Answered), `done` and gone `PLAN_LINGERS` (6 s) after it
+      answered; the card's element changes only with `planKey` (look, done, the ago, the steps), so a pan draws none.
+      No `over` as Kurowire's ("it has begun something else"): a new run makes an old plan go on until Pi says another.
+      A path in a card's words opens the app's file viewer in a sheet read through that card's session: `Markdown`
+      marks its root with `data-conversation`, `openFile(path, id)` opens `{ type: "file", conversationId }` when it is
+      not the session open here (the Files tile is that one's), and the sheet, `actions.view`, downloads and Office
+      previews take its id; @ Mention only for the session open here. The grid stays under the sheet, so Esc or back
+      leave it as it was, drafts included.
     - **Tidy and placement** (PP-737, Kurowire `ef20b2c` `geometry.ts` `tidied`, `board/arranging.ts` `tidiedUp`,
       `board/spots.ts` `crewSpot`): `arrange.js` `tidiedBy` is the one tidy of the page and of `grid_arrange`. It goes by
       `TIDY_LINES` (route, fork, started, task, run, subagent; not `send`, which a message of the last 30 minutes draws,

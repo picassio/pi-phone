@@ -10,6 +10,7 @@ import { join } from "node:path";
 import type { ConversationId } from "@earendil-works/pi-durable";
 import type { PocketApp, SubagentEntry } from "./app.ts";
 import type { User } from "./config.ts";
+import type { StepPlan } from "./docs.ts";
 import { parsePlace } from "./places.ts";
 import type { RouteEvent } from "./session-routes.ts";
 import { countWork } from "./work.ts";
@@ -72,6 +73,8 @@ export type SessionEntry = {
      * items ticked (`done`) of all (`of`).
      */
     task?: { ref: string; title: string; state: string; blocked?: string; done: number; of: number };
+    /** The plan Pi reported there (PP-742): its steps, how many are done, and when it said so (the Grid's plan line). */
+    plan?: StepPlan;
     /** A subagent's name (its title), what it was asked, when it answered, and whether its report is on its way. */
     asked?: string;
     answeredAt?: number;
@@ -370,6 +373,7 @@ export class SessionFeed {
                     : { subagents: { working: counts.working ?? 0, waiting: counts.waiting ?? 0, failed: counts.failed ?? 0, done: (counts.done ?? 0) + (counts.stopped ?? 0) } }),
                 ...(item.processes === undefined ? {} : { processes: item.processes }),
                 ...(tasks.has(item.id) ? { task: tasks.get(item.id)! } : {}),
+                ...(item.plan === undefined ? {} : { plan: item.plan }),
             };
         });
 
@@ -397,6 +401,7 @@ export class SessionFeed {
                 ...(agent.waiting === true && agent.approval !== undefined ? { waitingFor: `${agent.approval.tool} ${agent.approval.subject}`.trim() } : {}),
                 ...(agent.error === undefined ? {} : { failure: agent.error }),
                 ...(agent.step === undefined ? {} : { step: agent.step }),
+                ...(agent.plan === undefined ? {} : { plan: agent.plan }),
                 ...(agent.askedAt === undefined ? {} : { createdAt: agent.askedAt }),
                 lastActivityAt: agent.answeredAt ?? agent.askedAt ?? parent.updatedAt,
                 ...(agent.asked === undefined ? {} : { asked: agent.asked }),

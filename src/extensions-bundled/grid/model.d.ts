@@ -18,9 +18,13 @@ export type Entry = {
     subagents?: { working: number; waiting: number; failed: number; done: number };
     step?: { text: string; at: number; eta?: number };
     processes?: { count: number; ports: number[] };
+    plan?: { steps: string[]; done: number; at: number };
+    endedAt?: number;
+    answeredAt?: number;
     createdAt?: number;
     lastActivityAt: number;
 };
+export type PlanStanding = { steps: string[]; done: number; at: number; until: number; look: "goes" | "waits" | "done" | "old" };
 export type Card = { id: string; entry: Entry; parent?: string };
 export type Line = { id: string; kind: "route" | "subagent" | "fork" | "task" | "run" | "started" | "send" | "note"; from: string; to: string; line?: string; replies?: boolean; session?: number };
 
@@ -34,6 +38,10 @@ export declare function gridOf(all: Spots, sessionId: number): string | undefine
 export declare function placesOf(entries: readonly Entry[], all?: Spots): { id: string; title: string | null; count: number }[];
 export declare function linkedAtWork(entries: readonly Entry[]): Set<number>;
 export declare function moodOf(entry: Entry, options?: { unseen?: boolean; linkedWork?: boolean }): string;
+export declare const PLAN_LINGERS: number;
+export declare function isPartly(plan: { steps: readonly string[]; done: number } | null | undefined): boolean;
+export declare function planOf(entry: Entry, mood: string, toLocal?: (ms: number) => number): PlanStanding | null;
+export declare function planStep(plan: PlanStanding): string | null;
 export type Cell = { id: string; lead: number; parent: string; members: Entry[] };
 export declare function cardsOf(entries: readonly Entry[], members: Set<number>): Card[];
 export declare function cellsOf(entries: readonly Entry[], members: Set<number>, options: { now: number; folded?: Set<number> }): Cell[];
