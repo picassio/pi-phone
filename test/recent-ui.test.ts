@@ -1,6 +1,7 @@
 // The session list's Recent view in a real Chromium (PP-613): one flat list, sessions at work first (running, or waiting
 // for an approval), then the rest by last update; Today, 7 days, 30 days, All, kept after a reload; a search in the same
-// order; pins and folder groups shaping nothing; archived ones out; and `sessions.listOpens: recent`. At phone size; with
+// order; pins and folder groups shaping nothing; archived ones out; `sessions.listOpens: recent`; and a session whose
+// subagent works shown at work, by its subagent's time (PP-753). At phone size; with
 // PHONE_SHOTS, screenshots at 390 and 1280 px go there.
 import { type App, cleanUp, cleanUpAll, context, lastText, newSession, openApp, owner, root, scriptedModel, until } from "./helpers.ts";
 import assert from "node:assert/strict";
@@ -9,25 +10,40 @@ import { createServer, type Server } from "node:http";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import type { FauxResponseStep } from "@earendil-works/pi-ai";
-import { fauxAssistantMessage, fauxText } from "@earendil-works/pi-ai/providers/faux";
+import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import type { ConversationId } from "@earendil-works/pi-durable";
 import { Browsers } from "./support/browser.ts";
 import { findBrowser } from "./support/browser/discovery.ts";
 import type { BrowserPage } from "./support/browser/page.ts";
 import { VIEWPORTS } from "./support/browser/viewport.ts";
 import { createHandler } from "../src/server/http.ts";
-import { SessionsDoc } from "../src/server/docs.ts";
+import { SessionsDoc, SubagentsDoc } from "../src/server/docs.ts";
 
 const chromium = findBrowser();
 const real = { skip: chromium === undefined ? "no Chromium-based browser on this machine" : false } as const;
 const SHOTS = process.env.PHONE_SHOTS;
 const DAY = 86_400_000;
 
-/** "hold on" keeps its run going until `release`; the rest is echoed. */
+/**
+ * "hold on" keeps its run going until `release`; "start a helper" starts the subagent "helper", whose run goes on until
+ * `releaseHelper` (PP-753); the rest is echoed.
+ */
 let release: () => void = () => {};
 const held = new Promise<void>((resolve) => (release = resolve));
+let releaseHelper: () => void = () => {};
+const helperHeld = new Promise<void>((resolve) => (releaseHelper = resolve));
 const route: FauxResponseStep = async (request) => {
-    const { text } = lastText(request as never);
+    const { role, text } = lastText(request as never);
+
+    if (/You are the subagent \\"helper\\"/.test(JSON.stringify((request as { messages: unknown[] }).messages))) {
+        await helperHeld;
+
+        return fauxAssistantMessage([fauxText("helped")]);
+    }
+
+    if (role === "user" && text.endsWith("start a helper")) {
+        return fauxAssistantMessage([fauxToolCall("subagent", { action: "spawn", name: "helper", message: "look around" })], { stopReason: "toolUse" });
+    }
 
     if (text.endsWith("hold on")) {
         await held;
@@ -138,6 +154,7 @@ before(async () => {
 after(() =>
     cleanUpAll(
         () => release(),
+        () => releaseHelper(),
         () => browsers?.closeAll({ final: true }),
         () => server?.closeAllConnections(),
         () => server?.close(),
@@ -255,4 +272,85 @@ test("the list opens on Recent when the person chose it, and Appearance names it
     await inPage(`[...document.querySelectorAll(".setting-row")].find((row) => row.textContent.includes("Session list opens on")).scrollIntoView({ block: "center" }); return "null";`);
     await shot("recent-setting-390.jpg");
     app.setListOpens(owner(app), "last");
+});
+
+test("a session idle long ago whose subagent works shows at work: on top, the ring, the subagent's time; then its own place again (PP-753)", real, async () => {
+    await page.navigate(`${base}/`);
+    await until(async () => await exists(`${LIST} .session-row`), "the session list again");
+
+    if ((await scopeLabel()) !== "Recent") {
+        await chooseScope("Recent");
+    }
+
+    await span("all");
+    const parent = await newSession(app);
+
+    await app.commands.updateSession(parent, owner(app), { title: "parent narwhal" });
+    await app.commands.submit(parent, owner(app), { text: "please start a helper", requestId: "recent-helper-1" });
+    const helper = async () => (await app.harness.snapshot(SubagentsDoc, parent, context))?.agents.helper;
+
+    await until(async () => {
+        const record = await helper();
+
+        return record !== undefined && app.isBusy(record.conversationId) && !app.isBusy(parent);
+    }, "the helper at work, its parent idle", 20_000);
+
+    // The parent last updated 22 minutes ago; its subagent last active a minute ago (asked, and the stall watch's mark of
+    // its progress). Written again if the watch's look lands after it.
+    const now = Date.now();
+    const agentAt = now - 60_000;
+
+    await until(async () => {
+        const record = (await helper())!;
+
+        if (record.askedAt !== agentAt || record.stall?.since !== agentAt || record.step !== undefined) {
+            await app.harness.commit(async (tx) => {
+                const kept = (await tx.doc(SubagentsDoc, parent)).agents.helper!;
+
+                kept.askedAt = agentAt;
+                kept.stall = { since: agentAt };
+                delete kept.step;
+            }, context);
+            await app.harness.commit(async (tx) => {
+                (await tx.doc(SessionsDoc)).items[String(parent)]!.updatedAt = now - 22 * 60_000;
+            }, context);
+        }
+
+        return (await inPage<string>(`return JSON.stringify(document.querySelector('${LIST} .session-row[data-id="${n(parent)}"] .session-time')?.textContent.trim() ?? "")`)) === "1m";
+    }, "the parent's time from its subagent", 20_000);
+
+    const row = `${LIST} .session-row[data-id="${n(parent)}"]`;
+    const top = await order();
+
+    await shot("recent-subagent-390.jpg");
+    await page.setViewport(VIEWPORTS.desktop);
+    await shot("recent-subagent-1280.jpg");
+    await page.setViewport(VIEWPORTS.mobile);
+
+    assert.equal(await exists(`${row} .status-work`), true, "the working ring, as on a busy row");
+    assert.equal(await inPage<string>(`return JSON.stringify(document.querySelector('${row} .session-fork')?.textContent.trim() ?? "")`), "1", "the ⑂ 1 badge stays");
+    assert.deepEqual(new Set(top.slice(0, 3)), new Set([n(ids.running), n(parent), n(ids.asking)]), `at work on top: ${top}`);
+    assert.ok(top.indexOf(n(parent)) < top.indexOf(n(ids.asking)), "by its subagent's time, above the one waiting since 50 days");
+
+    // The subagent answers; its report runs in the parent, which then rests. Set 22 minutes back, it drops to its own
+    // place, below the fresh one, with its own time and no ring.
+    releaseHelper();
+    await until(async () => {
+        const record = await helper();
+
+        return record?.answeredAt !== undefined && !app.isBusy(record.conversationId) && !app.isBusy(parent);
+    }, "the helper done, its report read", 20_000);
+    await until(() => {
+        const agents = app.sessions(owner(app)).find((each) => each.id === n(parent))?.subagents;
+
+        return agents !== undefined && (agents.working ?? 0) + (agents.waiting ?? 0) === 0 && !("at" in agents);
+    }, "no subagent at work, and no time of theirs");
+    await app.harness.commit(async (tx) => {
+        (await tx.doc(SessionsDoc)).items[String(parent)]!.updatedAt = Date.now() - 22 * 60_000;
+    }, context);
+    await until(async () => (await inPage<string>(`return JSON.stringify(document.querySelector('${row} .session-time')?.textContent.trim() ?? "")`)) === "22m", "its own time again");
+    const after = await order();
+
+    assert.equal(await exists(`${row} .status-work`), false, "no ring");
+    assert.ok(after.indexOf(n(ids.fresh)) < after.indexOf(n(parent)) && after.indexOf(n(parent)) < after.indexOf(n(ids.week)), `by its own update: ${after}`);
 });

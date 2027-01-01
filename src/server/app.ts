@@ -5180,6 +5180,33 @@ export class PocketApp {
     }
 
     /**
+     * The newest activity of each session's subagents at work (PP-753), by session: when it was last asked, answered, said
+     * a step, or made progress (the stall watch's `stall.since`, kept each minute while it works). All from the records the
+     * app holds: no read. The list shows a session whose subagents work by that, not by its own old update.
+     */
+    #subagentActivity(): Map<string, number> {
+        const newest = new Map<string, number>();
+
+        for (const [parent, { agents }] of this.#subagents) {
+            const session = String(this.rootOf(parent));
+
+            for (const record of Object.values(agents)) {
+                if (!this.#busy.has(record.conversationId)) {
+                    continue;
+                }
+
+                const at = Math.max(record.askedAt ?? 0, record.answeredAt ?? 0, record.step?.at ?? 0, record.stall?.since ?? 0);
+
+                if (at > (newest.get(session) ?? 0)) {
+                    newest.set(session, at);
+                }
+            }
+        }
+
+        return newest;
+    }
+
+    /**
      * Every subagent in the sessions this person can see, for the subagents board, but a session's oldest finished ones
      * past `BOARD_FINISHED`. Archived sessions are left out, unless one of their subagents works or waits there.
      */
@@ -7879,6 +7906,7 @@ export class PocketApp {
 
         const people = new Map<string, Map<string, string>>();
         const subagents = this.#subagentsBySession();
+        const agentsAt = this.#subagentActivity();
         const oldest = this.#oldestAsks();
         // What each session's commands left running (PP-704): how many, and the ports they listen on.
         const left = this.background.counts();
@@ -7931,6 +7959,7 @@ export class PocketApp {
                 const chat = this.#lastChat.get(id);
                 const endedAt = this.#endedAt.get(Number(id) as unknown as ConversationId);
                 const counts = countSubagents(subagents.get(id) ?? []);
+                const agentsAtHere = agentsAt.get(id);
                 const failure = this.#failed.get(Number(id) as unknown as ConversationId);
                 const failedAgents = failedSubagents(subagents.get(id) ?? []);
                 const ask = oldest.get(id);
@@ -7972,7 +8001,8 @@ export class PocketApp {
                     ...(model === undefined ? {} : { model: model.modelId }),
                     ...(here.length === 0 ? {} : { people: here }),
                     ...(chat === undefined ? {} : { chatAt: chat.at, chatBy: chat.userId }),
-                    ...(counts === undefined ? {} : { subagents: counts }),
+                    // With `at`, the newest activity of its subagents at work (PP-753), which the row shows as its time.
+                    ...(counts === undefined ? {} : { subagents: agentsAtHere === undefined ? counts : { ...counts, at: agentsAtHere } }),
                     ...(left.has(Number(id)) ? { processes: left.get(Number(id))! } : {}),
                 };
             })

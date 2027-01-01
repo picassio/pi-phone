@@ -3,7 +3,7 @@
 import { t, tn } from "./i18n.js";
 import { folderColor } from "./avatar.js";
 import { useEffect, useRef } from "preact/hooks";
-import { sessionMark } from "./sessions.js";
+import { activeAt, sessionMark } from "./sessions.js";
 import { canSteer, navigate, openSheet, scoped, store, workspaceOrder } from "./store.js";
 import { lookLabel, prefs } from "./theme.js";
 import { html, Icon, Keys, shortPath, timeAgo } from "./ui.js";
@@ -164,7 +164,7 @@ export function Splash() {
                         <span class="splash-title">${session.title ?? "New session"}</span>
                         <span class="splash-meta">
                             ${session.waiting ? html`<span class="session-needs">${canSteer() ? "needs you" : "waiting"}</span>` : session.busy ? "working · " : ""}
-                            ${!session.waiting && timeAgo(session.updatedAt)}
+                            ${!session.waiting && timeAgo(activeAt(session))}
                         </span>
                     </button>`,
                 )}
