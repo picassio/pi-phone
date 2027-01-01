@@ -3,7 +3,7 @@
 // "Answered" green on the way back, each with a dot of light; a tap on the words opens the line's history, where it is
 // cut (Undo draws it again); a stop asks first, naming what ends, with Cancel the default; the Activity lists the tasks;
 // Pi's questions are answered from the card; a card shows its next schedule; and nothing spills at 390, 1280, 1920 px.
-import { type App, cleanUp, cleanUpAll, context, GRID_FILLED, lastText, newSession, openApp, owner, root, scriptedModel, until } from "./helpers.ts";
+import { type App, cleanUp, cleanUpAll, context, GRID_FILLED, GRID_STATE, lastText, newSession, openApp, owner, root, scriptedModel, until } from "./helpers.ts";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
@@ -158,7 +158,10 @@ after(() =>
 async function openGrid(): Promise<void> {
     await page.evaluate(`localStorage.setItem("pi-phone.grid.place", "loose"); localStorage.setItem("pi-phone.grid.collapsed", "false"); return "true";`);
     await page.navigate(`${base}/?page=grid:main`);
-    await see(exists(`[data-card="s${worker}"]`), "the grid with its cards", 20_000);
+    await see(exists(`[data-card="s${worker}"]`), "the grid with its cards", 20_000).catch(async (error: unknown) => {
+        console.log("openGrid:", await page.evaluate(GRID_STATE).catch(String), JSON.stringify(page.logs().slice(-12)));
+        throw error;
+    });
     await see(GRID_FILLED, "the cards in sight filled");
     // Buzzes are counted, as the phone would feel them.
     await page.evaluate(`window.__buzz = []; navigator.vibrate = (ms) => (window.__buzz.push(ms), true); return "true";`);

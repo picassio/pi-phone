@@ -306,6 +306,11 @@ export class Browsers {
             });
             await page.init();
 
+            // A slower processor, as a busy CI runner's (`PI_TEST_CPU=4`: 4 times slower), for any UI test (PP-751).
+            if (process.env.PI_TEST_CPU !== undefined) {
+                await page.cdp("Emulation.setCPUThrottlingRate", { rate: Number(process.env.PI_TEST_CPU) });
+            }
+
             if (stale()) {
                 page.close();
 

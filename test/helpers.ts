@@ -151,6 +151,27 @@ export const GRID_FILLED = `
 `;
 
 /**
+ * What a grid page shows, for a failure that waited for it (PP-751): where it is, its history, the cards, sectors and
+ * sheets, what the page says, and the Grid's own state.
+ */
+export const GRID_STATE = `
+    const count = (selector) => document.querySelectorAll(selector).length;
+    return JSON.stringify({
+        at: location.pathname + location.search,
+        ready: document.readyState,
+        history: { length: history.length, state: history.state },
+        page: document.querySelector('[data-part="grid-page"]') !== null,
+        stage: document.querySelector(".grid-stage") !== null,
+        cards: [...document.querySelectorAll("[data-card]")].map((card) => card.dataset.card + ":" + (card.dataset.sight ?? "")).slice(0, 20),
+        sectors: count("[data-sector]"),
+        sheets: [...document.querySelectorAll('[data-part="grid-sheet"] [role="dialog"], .sheet, [role="dialog"]')].map((each) => (each.dataset.part ?? each.className) + ":" + each.getAnimations({ subtree: true }).length),
+        inside: document.querySelector('[data-part="grid-inside"]') !== null,
+        sight: window.piGridSight?.() ?? null,
+        text: document.body.innerText.slice(0, 400),
+    });
+`;
+
+/**
  * Whether frame times gate the build here (PP-721): not on GitHub's runners (`GITHUB_ACTIONS=true`: 2 vCPUs, frames come
  * in whole vsyncs, 16.7/33/50/67 ms, and a test went red without a regression), nor with `PI_FRAME_GATE=0`. There they
  * are only reported; the work counters (`window.piGridWork()`), which do not depend on the machine, gate the build.

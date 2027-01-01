@@ -3,7 +3,7 @@
 // over them works out no box, face or card (as PP-715's counters); "N running" opens Freeze and the kill switch, which
 // names what it stops; Freeze shows on the chip and Undo takes it back; Tell everyone reaches each of a cell's sessions;
 // the guardrails' sheet says what is enforced and what is only said; nothing spills at 390, 1280 and 1920 pixels.
-import { type App, cleanUp, cleanUpAll, GRID_FILLED, lastText, newSession, openApp, owner, root, scriptedModel, until } from "./helpers.ts";
+import { type App, cleanUp, cleanUpAll, GRID_FILLED, GRID_STATE, lastText, newSession, openApp, owner, root, scriptedModel, until } from "./helpers.ts";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
@@ -73,7 +73,10 @@ const userTexts = async (id: ConversationId) => (await app.transcripts.allEntrie
 async function openGrid(): Promise<void> {
     await page.evaluate(`localStorage.setItem("pi-phone.grid.place", "loose"); return "true";`);
     await page.navigate(`${base}/?page=grid:main`);
-    await see(`return JSON.stringify(document.querySelectorAll("[data-sector]").length === 2 && document.querySelector('[data-card="${cell}"]') !== null)`, "two sectors and a cell", 20_000);
+    await see(`return JSON.stringify(document.querySelectorAll("[data-sector]").length === 2 && document.querySelector('[data-card="${cell}"]') !== null)`, "two sectors and a cell", 20_000).catch(async (error: unknown) => {
+        console.log("openGrid:", await page.evaluate(GRID_STATE).catch(String), JSON.stringify(page.logs().slice(-12)));
+        throw error;
+    });
     await see(GRID_FILLED, "the cards in sight filled");
 }
 

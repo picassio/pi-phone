@@ -34,9 +34,15 @@ export function onRoute(listener) {
 
 /** History's changes, in order: a traversal finishes before the next push, which would otherwise be undone by it. */
 let chain = Promise.resolve();
+/** How many of them are queued and not done yet. */
+let owed = 0;
 
 function queue(step) {
-    chain = chain.then(step).catch((error) => console.error("back stack:", error));
+    owed++;
+    chain = chain
+        .then(step)
+        .catch((error) => console.error("back stack:", error))
+        .finally(() => owed--);
 
     return chain;
 }
@@ -133,11 +139,40 @@ function entry(count) {
 }
 
 let timer = 0;
+/** A reconcile is waiting for layers that open and close together. */
+let settling = false;
 
 function settle() {
     clearTimeout(timer);
-    timer = setTimeout(() => queue(reconcile), SETTLE_MS);
+    settling = true;
+    timer = setTimeout(() => {
+        settling = false;
+        queue(reconcile);
+    }, SETTLE_MS);
 }
+
+/**
+ * Once history has caught up with the layers: no step waiting to be written, none on its way (PP-751). For what loads
+ * another address into this tab (the UI tests' `navigate`): a step still owed would be taken there, on the new page
+ * (`history.go` goes from whatever entry the tab is on when it runs), back to the entry before it. Read only, as
+ * `window.piTicker()`: a test waits on it, nothing in the app does. First the effects of what was just drawn: a layer
+ * that stays drawn closes in one (`useBack`), which Preact runs after the next frame, or after 100 ms without frames.
+ */
+globalThis.piBackQuiet = async () => {
+    await new Promise((done) => {
+        const go = () => {
+            clearTimeout(late);
+            setTimeout(done);
+        };
+        const late = setTimeout(go, 100);
+
+        requestAnimationFrame(go);
+    });
+
+    while (settling || owed > 0) {
+        await (owed > 0 ? chain : new Promise((done) => setTimeout(done, SETTLE_MS)));
+    }
+};
 
 addEventListener("popstate", (event) => {
     if (expected) {

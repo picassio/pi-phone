@@ -49,6 +49,8 @@ const NETWORK_CHANGED = "net::ERR_NETWORK_CHANGED";
 /** How long the network stays unchanged before a load it broke is asked for again, and how many loads at most. */
 const NETWORK_QUIET_MS = 2500;
 const LOAD_ATTEMPTS = 6;
+/** How long the app's back stack may take to catch history up before another address loads (PP-751). */
+const BACK_QUIET_MS = 5000;
 /** Frame numbers, for every page: a page opened again goes on from where the last one was. */
 let frameCount = 0;
 /** At most one screencast frame per this many milliseconds. */
@@ -968,6 +970,7 @@ export class BrowserPage {
         const mark = this.#mark();
         const within = this.#withinDocument;
 
+        await this.#backQuiet(url);
         this.#committed.clear();
         const budget = options.wait === false ? 3000 : (options.timeoutMs ?? 30_000);
         // The browser answers once the page starts to arrive: a server that never responds keeps it waiting, while the
@@ -1025,6 +1028,35 @@ export class BrowserPage {
             ...(typeof status === "number" && status > 0 ? { status } : {}),
             ...(loaded ? {} : { slow: true }),
         };
+    }
+
+    /**
+     * Until the app on the page owes history nothing (`window.piBackQuiet`, back.js): a sheet closed a moment ago takes
+     * its entry back off with `history.go`, which runs on whatever entry the tab is on by then. Had this load come first,
+     * it would take the new page back to the entry before it, which is the app's list once its `?page=` was read (PP-751:
+     * CI's grid tests, "Timed out waiting for the grid with its cards", the page at `/`). A page without the app, or one
+     * whose document is already on its way out, owes nothing.
+     */
+    async #backQuiet(url: string): Promise<void> {
+        const answer = await this.#send(
+            "Runtime.evaluate",
+            {
+                expression: `globalThis.piBackQuiet === undefined ? "none" : Promise.race([globalThis.piBackQuiet().then(() => "quiet"), new Promise((done) => setTimeout(() => done("late"), ${BACK_QUIET_MS}))])`,
+                awaitPromise: true,
+                returnByValue: true,
+            },
+            BACK_QUIET_MS + 5000,
+        ).catch((error: unknown) => {
+            if (error instanceof BrowserError && /context was destroyed|Cannot find context|navigated or closed/i.test(error.message)) {
+                return { result: { value: "gone" } };
+            }
+
+            throw error;
+        });
+
+        if (evaluated(answer) === "late") {
+            throw new BrowserError(`The app's back stack still owed history a step ${BACK_QUIET_MS} ms after ${url} was asked for.`);
+        }
     }
 
     async go(
