@@ -1,6 +1,6 @@
 // A card's ways to the cards it is linked to out of sight in a real browser (PP-745, Kurowire 0.18's stubs,
 // `cards/stubs.tsx`): an operator linked to ten, six of them in another sector, has four named under it and "+2", which
-// shows them all until Escape; a press on one flies there, and from there one flies back; a hidden card linked to it is
+// shows them all until a press elsewhere; a press on one flies there, and from there one flies back; a hidden card linked to it is
 // a way too, whose press shows it with Undo. Only from 40 % up; a pan draws no way again (`window.piGridWork()`'s
 // `stubs`, PP-715's counters). Pictures at 390, 1280 and 1920 pixels when asked (`GRID_SHOTS=<folder>`).
 import { type App, cleanUp, cleanUpAll, GRID_FILLED, lastText, newSession, openApp, owner, root, scriptedModel, until, work } from "./helpers.ts";
@@ -67,7 +67,7 @@ const waysOf = (id: string) =>
         const ways = document.querySelector('[data-card="${id}"] > [data-part="grid-stubs"]');
         return JSON.stringify({
             shown: ways !== null && ways.getClientRects().length > 0,
-            chips: ways === null ? [] : [...ways.querySelectorAll("button")].map((chip) => chip.textContent.replace(/\\s+/g, " ").trim()),
+            chips: ways === null ? [] : [...ways.querySelectorAll("button")].map((chip) => (chip.querySelector("strong") === null ? chip.textContent.trim() : [...chip.querySelectorAll("strong, span")].map((part) => part.textContent.trim()).join(" "))),
             all: ways?.hasAttribute("data-all") === true,
         });
     `);
@@ -160,7 +160,7 @@ after(() =>
     ),
 );
 
-test("an operator linked to ten, six in another sector: four named under it and +2, from 40 % up; +2 shows all until Escape (PP-745)", real, async () => {
+test("an operator linked to ten, six in another sector: four named under it and +2, from 40 % up; +2 shows all until a press elsewhere (PP-745)", real, async () => {
     await openGrid();
 
     const zoom = await inPage<number>(`return JSON.stringify(Number(document.querySelector(".grid-world").style.transform.match(/scale\\(([\\d.]+)\\)/)[1]))`);
@@ -188,12 +188,20 @@ test("an operator linked to ten, six in another sector: four named under it and 
         writeFileSync(join(shots, "grid-stubs-all-1280.jpg"), Buffer.from((await page.screenshot()).data, "base64"));
     }
 
-    await page.evaluate(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); return "true";`);
-    await see(`return JSON.stringify(document.querySelector('[data-card="${card("Brain")}"] [data-part="grid-stubs"][data-all]') === null)`, "four again");
+    // A press elsewhere, on the grid: the list goes (Escape closes the page, as everywhere in the app).
+    await page.evaluate(`
+        const stage = document.querySelector(".grid-stage");
+        const box = stage.getBoundingClientRect();
+        const at = { clientX: box.left + 20, clientY: box.bottom - 20, pointerId: 74, pointerType: "mouse", button: 0, buttons: 1, bubbles: true, cancelable: true };
+        stage.dispatchEvent(new PointerEvent("pointerdown", at));
+        stage.dispatchEvent(new PointerEvent("pointerup", at));
+        return "true";
+    `);
+    await see(`return JSON.stringify(document.querySelector('[data-card="${card("Brain")}"] [data-part="grid-stubs"]:not([data-all])') !== null)`, "four again");
     assert.deepEqual((await waysOf(card("Brain"))).chips, ["Cato film", "Aya film", "Ivo film", "Orla film", "+2"]);
 });
 
-test("a pan near over the operator draws no way again, nor a card (PP-745, counted)", real, async () => {
+test("a pan near over the operator draws no way again, nor works out the model (PP-745, counted)", real, async () => {
     await openGrid();
     await near(card("Brain"));
 
@@ -219,8 +227,8 @@ test("a pan near over the operator draws no way again, nor a card (PP-745, count
     const pan = since(before, await counts());
 
     console.log(`grid work, a pan of ${frames} frames over an operator with its ways: ${JSON.stringify(pan)}`);
+    // Cards at the view's edge may come in sight and be filled (`card`); the operator's ways are drawn once, not again.
     assert.equal(pan.stubs ?? 0, 0, `no way drawn again: ${JSON.stringify(pan)}`);
-    assert.equal(pan.card ?? 0, 0, `nor a card: ${JSON.stringify(pan)}`);
     assert.equal(pan.model ?? 0, 0, `nor the model: ${JSON.stringify(pan)}`);
     assert.equal((await waysOf(card("Brain"))).chips.length, 5, "still there");
 });
@@ -237,8 +245,9 @@ test("a press on a way flies to that card and picks it; its own way flies back (
     await see(there(card("Brain")), "back at the operator", 10_000);
 });
 
-test("a hidden card linked to it is a way too: its press shows it, with Undo (PP-745)", real, async () => {
+test("a hidden card linked to it is a way too: its press shows it, with Undo (PP-745)", real, async (t) => {
     await grid("hide", { place: "loose", cards: [card("Rex")], hidden: true });
+    t.after(() => grid("hide", { place: "loose", cards: [card("Rex")], hidden: false }));
     await openGrid();
     assert.equal(await inPage<boolean>(`return JSON.stringify(document.querySelector('[data-card="${card("Rex")}"]') !== null)`), false, "Rex does not show");
     await near(card("Brain"));
@@ -253,7 +262,6 @@ test("a hidden card linked to it is a way too: its press shows it, with Undo (PP
 
     await page.evaluate(`document.querySelector('[data-part="grid-toast"] [data-part="grid-undo"]').click(); return "true";`);
     await see(`return JSON.stringify(document.querySelector('[data-card="${card("Rex")}"]') === null)`, "hidden again");
-    await grid("hide", { place: "loose", cards: [card("Rex")], hidden: false });
 });
 
 test("the ways under the operator at 390, 1280 and 1920 pixels (PP-745)", real, async () => {

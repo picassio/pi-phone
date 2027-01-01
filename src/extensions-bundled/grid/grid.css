@@ -2814,10 +2814,11 @@
 
 /*
  * PP-745. Under a card, a way to each card it is linked to out of sight (another sector, hidden, far off), ported from
- * Kurowire ef20b2c `cards/stubs.module.css` (MIT, (c) 2026 Aleksandr Pasevin; third_party/kurowire): 10 below it, 6
- * apart, each the link's mark, its name and where it is, in a dashed edge on the card's ground; solid in the accent while
+ * Kurowire ef20b2c `cards/stubs.module.css` (MIT, (c) 2026 Aleksandr Pasevin; third_party/kurowire): 10 below it, 8
+ * apart (Kurowire's 6, on the 4 px grid), each the link's mark, its name and where it is, in a dashed edge on the card's ground; solid in the accent while
  * a message goes between the two. "+N" shows them all over what is below (nothing moves), a list that ends in the middle
- * of a row. Only from 40 % up (`data-stubs`, the page's `STUBS_ZOOM`).
+ * of a row. Only from 40 % up (`data-stubs`, the page's `STUBS_ZOOM`). Each is pressed as 44 high, drawn as 28: the
+ * room above and below it, without moving the rows (a phone's main card near, at 0.9, still has 40 on the screen).
  */
 .grid-stubs {
     position: absolute;
@@ -2826,7 +2827,7 @@
     right: 0;
     display: flex;
     flex-wrap: wrap;
-    gap: 6px;
+    gap: 8px;
 }
 
 .grid-stage:not([data-stubs]) .grid-stubs {
@@ -2839,11 +2840,14 @@
     align-items: flex-start;
 }
 
+/* Room for what is pressed above the first row and below the last, inside what scrolls. */
 .grid-stubs-list {
     display: flex;
     flex-wrap: wrap;
-    gap: 6px;
+    gap: 8px;
     max-height: 236px;
+    margin: -8px 0;
+    padding: 8px 0;
     overflow-y: auto;
 }
 
@@ -2852,21 +2856,36 @@
 }
 
 .grid-stub {
+    position: relative;
     display: inline-flex;
     align-items: center;
-    gap: 5px;
+    gap: 4px;
     box-sizing: border-box;
     max-width: 100%;
-    height: 28px;
-    padding: 4px 10px;
-    border: 1px dashed color-mix(in srgb, var(--muted) 60%, transparent);
-    border-radius: var(--r-tag);
-    background: var(--card);
+    min-width: 44px;
+    height: 44px;
+    margin: -8px 0;
+    padding: 0 12px;
+    isolation: isolate;
+    justify-content: center;
+    border: 0;
+    background: none;
     color: var(--text);
     cursor: pointer;
     font-size: 12px;
     line-height: 16px;
     white-space: nowrap;
+}
+
+/* Its pill: 28 high in the middle of what is pressed. */
+.grid-stub::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: 8px 0;
+    border: 1px dashed color-mix(in srgb, var(--muted) 60%, transparent);
+    border-radius: var(--r-tag);
+    background: var(--card);
 }
 
 .grid-stub svg {
@@ -2885,20 +2904,26 @@
 }
 
 .grid-stub:focus-visible {
-    outline: 2px solid var(--focus-ring);
-    outline-offset: 1px;
+    outline: none;
+}
+
+.grid-stub:focus-visible::before {
+    box-shadow: 0 0 0 2px var(--focus-ring);
 }
 
 @media (hover: hover) {
-    .grid-stub:hover {
+    .grid-stub:hover::before {
         border-color: var(--accent);
     }
 }
 
 .grid-stub[data-open] {
+    color: var(--accent);
+}
+
+.grid-stub[data-open]::before {
     border-style: solid;
     border-color: var(--accent);
-    color: var(--accent);
 }
 
 .grid-card-glance .grid-linked-count {

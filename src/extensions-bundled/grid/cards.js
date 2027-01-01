@@ -319,8 +319,8 @@ export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
      * Under a card, a way to each card it is linked to out of sight (PP-745), ported from Kurowire ef20b2c
      * `cards/stubs.tsx` `Ways`, `StubView`, `useLeaving` (MIT, (c) 2026 Aleksandr Pasevin; third_party/kurowire): the first
      * `STUBS_NAMED` named (the link's mark, its name, where it is), a "+N" for the rest, which shows them all over what is
-     * below (nothing moves) until one presses elsewhere or Escape. A press on one flies there (`onStub`). Each draw counted
-     * (`stubs`): a card draws them again only as they change.
+     * below (nothing moves) until one presses elsewhere. A press on one flies there (`onStub`), and the list goes with it.
+     * Each draw counted (`stubs`): a card draws them again only as they change.
      */
     function Stubs({ stubs, onStub }) {
         const [all, setAll] = useState(false);
@@ -336,31 +336,13 @@ export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
                 return;
             }
 
-            const leave = () => setAll(false);
-            const onDown = ({ target }) => !(target instanceof Node && element.current?.contains(target)) && leave();
-            const onKey = (event) => {
-                if (event.key !== "Escape") {
-                    return;
-                }
+            const onDown = ({ target }) => !(target instanceof Node && element.current?.contains(target)) && setAll(false);
 
-                // It does this alone: what is selected stays so, and the button keeps the keys.
-                event.stopPropagation();
-
-                if (element.current?.contains(document.activeElement)) {
-                    element.current.querySelector("[data-part='grid-stubs-more']")?.focus();
-                }
-
-                leave();
-            };
-
-            // Before the press does what it is for: the grid may keep it to itself.
+            // Before the press does what it is for: the grid may keep it to itself. Not Kurowire's Escape: here it closes
+            // the page, as everywhere in the app (the grid's menus too).
             document.addEventListener("pointerdown", onDown, true);
-            document.addEventListener("keydown", onKey, true);
 
-            return () => {
-                document.removeEventListener("pointerdown", onDown, true);
-                document.removeEventListener("keydown", onKey, true);
-            };
+            return () => document.removeEventListener("pointerdown", onDown, true);
         }, [open]);
 
         const view = (stub) => html`<button
@@ -372,7 +354,7 @@ export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
             data-open=${stub.open ? "" : undefined}
             title=${t("Go to {title}", { title: stub.name })}
             aria-label=${t("Go to {title}, {where}", { title: stub.name, where: stub.at })}
-            onClick=${() => onStub(stub.id)}
+            onClick=${() => (setAll(false), onStub(stub.id))}
         >
             <${Glyph} name="link" size=${14} /><strong>${stub.name}</strong><span>${stub.at}</span>
         </button>`;
