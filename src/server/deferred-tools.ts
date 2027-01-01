@@ -65,6 +65,8 @@ export const DEFERRED_TOOLS: readonly string[] = [
     "background_processes",
     // pi-phone's background jobs (PP-733): Running now shows the running and cut-off ones.
     "jobs",
+    // Pi's plan on its card (PP-742): waits until Pi calls it by itself without other behaviour dropping (PP-752).
+    "plan_steps",
     // The Grid, a drop-in that comes with pi-phone (PP-701): only while it is on; Pi arranging it (PP-705), hiding cards (PP-718),
     // its sectors, cells, guardrails, Freeze and Kill (PP-723).
     "grid_view",

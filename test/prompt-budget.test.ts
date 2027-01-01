@@ -11,11 +11,8 @@ import { after, test } from "node:test";
 import { fauxAssistantMessage, fauxText } from "@earendil-works/pi-ai/providers/faux";
 import { PSTACK_MODULE } from "../src/server/pstack.ts";
 
-/**
- * About 31,000 tokens (tool schemas and this prose run at about 2.75 characters a token). Raise it only on purpose: to
- * 86,000 for plan_steps, in every session and not deferred (the owner, 2027-01-01, PP-742).
- */
-const LIMIT = 86_000;
+/** About 30,000 tokens (tool schemas and this prose run at about 2.75 characters a token). Raise it only on purpose. */
+const LIMIT = 85_000;
 /** What one MCP server serving the folder may add, whatever its tools. */
 const MCP_LIMIT = 300;
 /** Pi's own tools, and the owner's AGENTS.md and skills: not pi-phone's to count. */

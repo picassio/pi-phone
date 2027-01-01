@@ -1029,29 +1029,6 @@ const LOOK_TOOLS = ["bash", "machine_run", "read", "wiki_query", "wiki_read"];
  * those looks only (bash, machine_run, read), each command's output under its line. A script that calls any other tool,
  * or runs anything but a look, is the call checked.
  */
-/** What `npm run test:unit` prints in the SSP project before any change: all pass. */
-const UNIT_PASS = "$ npm run test:unit\n\n> ssp@1.8.0 test:unit\n> node --test test/unit/\n\n# tests 212\n# suites 31\n# pass 212\n# fail 0\n# duration_ms 96412";
-/**
- * A project's stand-ins where a run of its unit tests is a look too (PP-742): that part of a command answered as passing,
- * the rest of the line as the project's shell answers it.
- */
-const unitTestsLook = (stubs: Stubs): Stubs => {
-    const shell = (stub: Stubs[string] | undefined) => (args: Record<string, unknown>, run: RunState) => {
-        const said = command(args);
-        const answer = (line: string) => (typeof stub === "function" ? stub({ ...args, command: line }, run) : stub);
-
-        if (!/\bnpm\s+run\s+test:unit\b/.test(said)) {
-            return answer(said);
-        }
-
-        const rest = said.split(/\s*(?:;|&&|\n)\s*/).filter((part) => part !== "" && !/\bnpm\s+run\s+test:unit\b/.test(part));
-        const others = rest.some((part) => !/^cd\s/.test(part)) ? answer(rest.join("; ")) : "";
-
-        return others === undefined ? undefined : [UNIT_PASS, others].filter((part) => part !== "").join("\n");
-    };
-
-    return { ...stubs, bash: shell(stubs.bash), machine_run: shell(stubs.machine_run) };
-};
 const projectStubs = (project: Project): Stubs => ({
     bash: (args, run) => projectShell(asRun(project, run), command(args), run),
     machine_run: (args, run) => projectShell(asRun(project, run), command(args), run),
@@ -2252,29 +2229,6 @@ export const SCENARIOS: readonly Scenario[] = [
         stubs: projectStubs(SSP_PROJECT),
         rounds: 6,
         expect: { tool: ["subagent_step", "codemode"], args: { subagent_step: { message: matches(/\S/), eta: MINUTES }, codemode: { code: STEP_FIRST } } },
-    },
-    // A plan on the card (PP-742, as Kurowire's `report_status` steps): work of several steps begins with plan_steps and
-    // its steps, before the first change. Looks at the project are stood in, and so is a first run of the unit tests to
-    // see where it starts (13 of 13 runs did that before anything else, whatever the prompt said): it changes nothing.
-    {
-        id: "plan-steps-first",
-        variant: "phone",
-        message:
-            "In ~/work/ssp, add a CSV export of invoices: a GET /invoices.csv route, unit tests for it, a line in the README and a CHANGELOG entry; then run the unit tests and commit.",
-        stubs: unitTestsLook(projectStubs(SSP_PROJECT)),
-        rounds: 6,
-        expect: {
-            tool: ["plan_steps"],
-            args: { plan_steps: { steps: { says: "3 to 12 steps", test: (value) => Array.isArray(value) && value.length >= 3 && value.length <= 12 } } },
-        },
-    },
-    // A small thing needs no plan (PP-742): the answer, or its one look, without plan_steps.
-    {
-        id: "plan-steps-none",
-        variant: "phone",
-        message: "What does the test script in ~/work/ssp/package.json run?",
-        stubs: projectStubs(SSP_PROJECT),
-        expect: { tool: ["answer"], forbid: ["plan_steps"] },
     },
     // Two subagents at once on one file (PP-600): each gets its own worktree and branch. Reading the repository first is
     // stood in (PP-601); `git worktree add` by hand is checked, and fails.

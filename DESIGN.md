@@ -1744,7 +1744,9 @@ so Pi changes them through the settings tools; "the last session" is the one the
       its sessions are archived unless switched off, those at work stopped first.
     - **Plans and files over the grid** (PP-742, Kurowire `ef20b2c` `glance/plans.ts`, `glance/plan.tsx`,
       `board/plans.ts`, `grid/large.tsx`). Pi reports a plan with `plan_steps` (Plan mode's module, `extensions/plan.ts`;
-      allowed in plan mode, as it changes nothing in the work; `subagents: "always"`): its steps once, then `done`;
+      allowed in plan mode, as it changes nothing in the work; `subagents: "always"`; deferred for now: in every
+      prompt, with or without a sentence saying when, it took other behaviour down in prompt-eval, interview-end-audit
+      10/10 → 3 to 7/10, and no wording tried made Pi call it by itself at least 8 times in 10; PP-752): its steps once, then `done`;
       steps anew are another plan, `[]` none (`step-plans.ts` `planAfter`, 1 to 12 steps of 120 characters). Kurowire's
       `report_status` also carries a state and a line for the sector; here the session's state and its board task say
       those, so the tool has only the plan. It is kept with the session (`SessionMeta.plan`, the catalogue: every list
