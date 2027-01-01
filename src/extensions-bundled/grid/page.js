@@ -323,8 +323,11 @@ function planFor(entry, mood, now) {
     return { ...plan, ago: now - plan.at < 60_000 ? "" : pocket.formatAgo(plan.at) };
 }
 
-/** Its pill's word and its state's, Answered where its plan has more to do (PP-742, Kurowire's `pillOf` `partly`). */
-const saidOf = (mood, plan, face) => (plan !== null && isPartly(plan) && (mood === "glad" || mood === "asleep") ? { pill: t("Answered"), label: t("Answered, with more of its plan to do") } : { pill: face.pill, label: face.label });
+/**
+ * Its pill's word and its state's, Answered where its plan has more to do (PP-742, Kurowire's `pillOf` `partly`): through,
+ * its answer seen (Ready) or not (Done, new), as Kurowire's idle `answered`.
+ */
+const saidOf = (mood, plan, face) => (plan !== null && isPartly(plan) && (mood === "glad" || mood === "asleep" || mood === "awake") ? { pill: t("Answered"), label: t("Answered, with more of its plan to do") } : { pill: face.pill, label: face.label });
 
 /** What a card says: its title, where it works, its model and last line; at a glance its job. */
 function faceOf(entry, { mood, line, parent }) {

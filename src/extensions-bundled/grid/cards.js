@@ -321,8 +321,9 @@ export function cardPartsOf(pocket, say, sayN, { MakerMark }) {
      * (`motion.js` turns), not a looping CSS animation.
      */
     const Pill = ({ mood, word, title, brief = false, partly = false }) => {
-        // Through, and its plan says there is more to do: Answered (PP-742, Kurowire's `pillOf` `partly`).
-        const [look, sign] = partly && (mood === "glad" || mood === "asleep") ? SAID : (LOOKS[mood] ?? LOOKS.awake);
+        // Through, and its plan says there is more to do: Answered (PP-742, Kurowire's `pillOf` `partly`), its answer seen
+        // or not: a session with a plan has answered, as Kurowire's idle `answered`.
+        const [look, sign] = partly && (mood === "glad" || mood === "asleep" || mood === "awake") ? SAID : (LOOKS[mood] ?? LOOKS.awake);
 
         return html`<span class="grid-pill" data-mood=${mood} data-look=${look} data-new=${mood === "glad" ? "" : undefined} data-brief=${brief ? "" : undefined} title=${title}
             >${sign === null ? html`<span class="grid-spinner"></span>` : html`<${Glyph} name=${sign} size=${14} />`}<span class="grid-pill-word">${word}</span></span
