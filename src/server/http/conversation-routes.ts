@@ -352,13 +352,19 @@ export async function conversationRoutes(
     }
 
     // Stop watching a GitHub Actions run (`extensions/ci-watch.ts`): its task sees it gone at its next look, and a report
-    // of it still in the queue is withdrawn.
+    // of it still in the queue is withdrawn. `{ all: true }` stops every watch here (the CI list's Stop watching all).
     if (third === "ci-watch" && fourth === "stop" && method === "POST") {
         app.requireSteer(user);
-        const body = await readJson<{ repo?: unknown; runId?: unknown }>(request);
+        const body = await readJson<{ repo?: unknown; runId?: unknown; all?: unknown }>(request);
+
+        if (body.all === true) {
+            await app.commitAs(user, id, "steer", (tx) => stopWatches(tx, id, () => true));
+
+            return json(response, 200, { ok: true });
+        }
 
         if (typeof body.repo !== "string" || typeof body.runId !== "number") {
-            throw new HttpError(400, "repo and runId are required");
+            throw new HttpError(400, "repo and runId, or all, are required");
         }
 
         const repo = body.repo;

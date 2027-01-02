@@ -1886,6 +1886,8 @@ export const actions = {
     resend: (entryId, change = {}) => api(`c/${current()}/resend`, { entryId, ...change }),
     setPlan: (on) => api(`c/${current()}/plan`, { on }),
     stopCiWatch: (watch) => api(`c/${current()}/ci-watch/stop`, { repo: watch.repo, runId: watch.runId }),
+    /** Stop every watch here: the CI list's Stop watching all (PP-760), as `watch_ci` stop without a run. */
+    stopAllCiWatches: () => api(`c/${current()}/ci-watch/stop`, { all: true }),
     /**
      * The answers to cards take the card as it showed (`approval`): each names its step (PP-729), so an answer to a card
      * answered in another tab, asked again, or stopped is refused with why, never taken for the card that waits now.
