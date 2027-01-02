@@ -344,14 +344,17 @@ test("it ends after Pi's run unless another starts, on Stop on the machine, and 
 test("a restart ends the session (its hold on the driver and its window went with the server); the Never list and setup lines stay", async () => {
     const first = make();
 
-    first.control.setPrepare("m1", ". ~/env.sh");
+    // A line that fails stops the driver from starting, said with the shell's words.
+    first.control.setPrepare("m1", ". ~/no-such-env.sh");
+    await assert.rejects(start(first.control), /^Error: The computer-use driver did not start on sandbox-01: .*no-such-env\.sh/);
+    first.control.setPrepare("m1", "export PP694=1");
     await first.control.addNever("Outlook");
     await start(first.control);
     const again = make({ dataDir: first.dataDir });
 
     assert.equal(again.control.sessions().length, 0);
     assert.match(again.control.noSession("m1"), /pi-phone restarted/);
-    assert.equal(again.control.prepareOf("m1"), ". ~/env.sh");
+    assert.equal(again.control.prepareOf("m1"), "export PP694=1");
     assert.deepEqual(again.control.neverList().own, [{ label: "Outlook" }]);
     await first.control.end("m1", "test over");
 });
