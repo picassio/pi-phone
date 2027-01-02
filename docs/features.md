@@ -1562,7 +1562,9 @@ You watch it live in the Browser panel (beside the conversation on wide screens,
 - **CI in the loop.** The agent's `watch_ci` tool watches GitHub Actions runs in the background and reports when
   they finish, so it pushes, ends its turn, and is woken by the result. In a session on a machine it finds the
   repository and its HEAD there. A run rerun just before it is watched reports when the new attempt ends, not the old
-  one's result.
+  one's result. Above the message box each watched run has a row with ×; more than two fold to one line (how many, the
+  newest), and so does a queue of more than two messages: a tap opens the rows in a list that scrolls, with Stop
+  watching all for the runs, and the session remembers it open or folded.
 - **In English, Chinese or Vietnamese.** Appearance › Language: *Auto* follows the phone or browser, or pick English,
   简体中文 (Simplified Chinese) or Tiếng Việt (Vietnamese). The choice is kept with you, so every device of yours follows
   it, and Pi, told your app's language, answers in it until you write in another language. Pi also writes to the

@@ -20588,6 +20588,137 @@ pre.gallery-code {
     height: 32px;
 }
 
+/*
+ * The dock's folding lists (`dock-fold.js`, PP-760): the queue and the CI runs, past two rows, fold to one line in a card
+ * like the subagents bar: how many, the newest cut short, a chevron. Open, the rows sit under it in a list that scrolls
+ * inside (`dock.js` shares the open lists' heights), so the conversation stays in sight.
+ */
+.fold-bar {
+    background: var(--card);
+    border: 1px solid var(--hair);
+    border-radius: var(--r-card);
+    margin-bottom: 6px;
+    font-size: 13px;
+    overflow: hidden;
+}
+
+.fold-head {
+    width: 100%;
+    min-height: 40px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 12px;
+    background: none;
+    border: 0;
+    color: var(--text);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.fold-count {
+    flex: none;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.fold-lead {
+    flex: 1;
+    min-width: 0;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.fold-head .ci-time {
+    margin-left: 0;
+}
+
+.fold-chevron {
+    display: inline-flex;
+    flex: none;
+    color: var(--muted);
+    transform: rotate(-90deg);
+    transition: transform var(--t-in) var(--ease-out);
+}
+
+.fold-bar.open .fold-chevron {
+    transform: rotate(90deg);
+}
+
+.fold-list {
+    max-height: min(40vh, 22rem);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border-top: 1px solid var(--hair);
+}
+
+/* In the folded queue's list the messages are rows of the card, not cards of their own. */
+.queue-list > .queued {
+    border: 0;
+    border-radius: 0;
+    background: none;
+}
+
+.queue-list > .queued + .queued {
+    border-top: 1px solid var(--hair);
+}
+
+/* The row's height is its words' button's, under the hairline: 40 px on the grid. */
+.queue-list > .queued > .queued-text {
+    min-height: 40px;
+}
+
+.fold-foot {
+    display: flex;
+    padding: 0 4px;
+    border-top: 1px solid var(--hair);
+}
+
+.fold-foot-button {
+    min-height: 40px;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 8px;
+    background: none;
+    border: 0;
+    border-radius: var(--r-row);
+    color: var(--muted);
+    font: inherit;
+    cursor: pointer;
+    transition: background-color var(--t-hover) var(--ease-out);
+}
+
+@media (hover: hover) {
+    .fold-head:hover .fold-count {
+        color: var(--accent);
+    }
+
+    .fold-foot-button:hover {
+        background: var(--hover);
+    }
+}
+
+/* A thumb's room on a phone: the line and Stop watching all 44 px, a row's × and Edit 40 px. */
+@media (pointer: coarse), (max-width: 699px) {
+    .fold-head,
+    .fold-foot-button {
+        min-height: 44px;
+    }
+
+    .ci-stop {
+        width: 40px;
+        height: 40px;
+    }
+
+    .queued .queued-edit {
+        min-width: 40px;
+    }
+}
+
 /* ─── /better (pi-phone, PP-506) ─────────────────────────────── */
 
 /*

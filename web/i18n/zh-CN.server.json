@@ -14,7 +14,7 @@
     "text and requestId are required": "需要 text 和 requestId",
     "attachments must be a list": "attachments 必须是列表",
     "text and rev are required": "需要 text 和 rev",
-    "repo and runId are required": "需要 repo 和 runId",
+    "repo and runId, or all, are required": "需要 repo 和 runId，或 all",
     "Say which interview and question": "请指明是哪个问卷、哪道问题",
     "action is more, review, use-review, or ask (with option and prompt)": "action 只能是 more、review、use-review 或 ask（需带 option 和 prompt）",
     "Only removing a worktree is asked for here": "这里只能请求删除工作树",

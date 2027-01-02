@@ -31,6 +31,7 @@ import {
     uid,
 } from "./store.js";
 import { useDock } from "./dock.js";
+import { FoldHead, useFold } from "./dock-fold.js";
 import { ExtensionDocks } from "./extension-ui.js";
 import { SubagentsBar } from "./subagents.js";
 import { BetterBar, useBetterResult } from "./better.js";
@@ -402,11 +403,13 @@ function elapsed(since) {
 /**
  * The GitHub Actions runs Pi watches here (`extensions/ci-watch.ts`), in a card like the subagents bar: a row each with
  * a pulsing dot, the workflow, its run number and branch, and how long it has been watched. The row opens the run on
- * GitHub; × stops watching it.
+ * GitHub; × stops watching it. More than two fold to one line (`dock-fold.js`, PP-760): how many, the newest, and a
+ * chevron that opens the rows, with Stop all under them.
  */
 function CiWatchBar() {
     const watches = store.state.view.ciWatches ?? [];
     const [, tick] = useState(0);
+    const fold = useFold("ci", watches.length);
 
     useEffect(() => {
         if (watches.length === 0) {
@@ -420,35 +423,69 @@ function CiWatchBar() {
         return null;
     }
 
-    return html`<div class="ci-bar" data-part="ci-watch-bar">
-        ${watches.map(
-            (watch) => html`<div class="ci-row" key=${`${watch.repo}#${watch.runId}`}>
-                <a
-                    class="ci-run"
-                    href=${watch.url}
-                    target="_blank"
-                    rel="noopener"
-                    title=${`${watch.label} · ${watch.repo} · open on GitHub`}
+    const rows = watches.map(
+        (watch) => html`<div class="ci-row" key=${`${watch.repo}#${watch.runId}`}>
+            <a
+                class="ci-run"
+                href=${watch.url}
+                target="_blank"
+                rel="noopener"
+                title=${`${watch.label} · ${watch.repo} · open on GitHub`}
+            >
+                <span class="ci-dot" aria-hidden="true"></span>
+                <span class="ci-name">${watch.workflow}</span>
+                <span class="ci-meta">#${watch.number}</span>
+                <span class="ci-branch"><${Icon} name="fork" size=${16} />${watch.branch}</span>
+                <span class="ci-time" aria-label=${t("watched for")}>${elapsed(watch.startedAt)}</span>
+            </a>
+            ${
+                canSteer() &&
+                html`<button
+                    class="icon-button ci-stop"
+                    aria-label=${t("Stop watching {name}", { name: watch.label })}
+                    title=${t("Stop watching")}
+                    onClick=${() => attempt(() => actions.stopCiWatch(watch))}
                 >
-                    <span class="ci-dot" aria-hidden="true"></span>
-                    <span class="ci-name">${watch.workflow}</span>
-                    <span class="ci-meta">#${watch.number}</span>
-                    <span class="ci-branch"><${Icon} name="fork" size=${16} />${watch.branch}</span>
-                    <span class="ci-time" aria-label=${t("watched for")}>${elapsed(watch.startedAt)}</span>
-                </a>
-                ${
-                    canSteer() &&
-                    html`<button
-                        class="icon-button ci-stop"
-                        aria-label=${t("Stop watching {name}", { name: watch.label })}
-                        title=${t("Stop watching")}
-                        onClick=${() => attempt(() => actions.stopCiWatch(watch))}
-                    >
-                        <${Icon} name="close" size=${16} />
-                    </button>`
-                }
-            </div>`,
-        )}
+                    <${Icon} name="close" size=${16} />
+                </button>`
+            }
+        </div>`,
+    );
+
+    if (!fold) {
+        return html`<div class="ci-bar" data-part="ci-watch-bar">${rows}</div>`;
+    }
+
+    const newest = watches.reduce((last, watch) => (watch.startedAt > last.startedAt ? watch : last));
+    const count = tn(watches.length, "{n} run watched", "{n} runs watched");
+
+    return html`<div class=${`ci-bar fold-bar ${fold.open ? "open" : ""}`} data-part="ci-watch-bar">
+        <${FoldHead}
+            fold=${fold}
+            part="ci-fold"
+            label=${t("CI: {count}, newest {label}, watched for {time}", { count, label: newest.label, time: elapsed(newest.startedAt) })}
+        >
+            <span class="ci-dot" aria-hidden="true"></span>
+            <span class="fold-count">${t("CI · {count}", { count })}</span>
+            <span class="fold-lead">${t("newest #{number} {branch}", { number: newest.number, branch: newest.branch })}</span>
+            <span class="ci-time">${elapsed(newest.startedAt)}</span>
+        <//>
+        ${fold.open && html`<div class="fold-list" data-part="ci-list">${rows}</div>`}
+        ${
+            // Under the list, not in it: in sight however far the list scrolls.
+            fold.open &&
+            canSteer() &&
+            html`<div class="fold-foot">
+                <button
+                    class="fold-foot-button"
+                    data-part="ci-stop-all"
+                    onClick=${() => attempt(() => actions.stopAllCiWatches())}
+                >
+                    <${Icon} name="close" size=${16} />
+                    <span>${t("Stop watching all")}</span>
+                </button>
+            </div>`
+        }
     </div>`;
 }
 
@@ -1490,6 +1527,8 @@ export function Composer() {
                 : t("Queue a message for after this run…")
           : t("Ask Pi anything…");
     const inbox = view.inbox ?? [];
+    // More than two waiting fold to one line (`dock-fold.js`, PP-760).
+    const queueFold = useFold("queue", inbox.length);
     const { me, users } = store.state;
     const queuedBy = (item) =>
         item.by === undefined
@@ -1531,62 +1570,74 @@ export function Composer() {
         agent?.thinkingLevel && agent.thinkingLevel !== "off" && agent.reasoning
             ? agent.thinkingLevel
             : null;
+    // The messages waiting for Pi: in the queue, or in its list once it folds.
+    const queuedRows = inbox.map(
+        (item) => html`<div class="queued" key=${item.id}>
+            <span class="queued-mode">
+                ${queuedMode(item)}
+                <span class="muted">${queuedBy(item)}</span>
+            </span>
+            <button
+                class=${`queued-text ${reading === item.id ? "open" : ""}`}
+                aria-expanded=${reading === item.id}
+                onClick=${() => setReading(reading === item.id ? null : item.id)}
+            >
+                ${queuedText(item)}
+            </button>
+            ${
+                canSteer() &&
+                !blocked &&
+                item.by === me?.id &&
+                !queuedReports(item) &&
+                (item.mode === "steer" || item.mode === "followUp") &&
+                html`<button
+                    class="link small queued-edit"
+                    data-part="queued-edit"
+                    title=${t("Take it back into the message box to change it")}
+                    onClick=${() => editQueued(item)}
+                >
+                    ${t("Edit")}
+                </button>`
+            }
+            ${
+                canSteer() &&
+                (!blocked || item.by === me?.id) &&
+                html`<button
+                    class="icon-button small queued-remove"
+                    aria-label=${queuedReports(item) ? t("Discard these reports") : t("Withdraw")}
+                    title=${queuedReports(item) ? t("Discard these reports: Pi will not get them") : t("Withdraw")}
+                    onClick=${() => attempt(() => actions.withdraw(item.id))}
+                >
+                    <${Icon} name="close" size=${16} />
+                </button>`
+            }
+        </div>`,
+    );
+    const waiting = tn(inbox.length, "{n} message waiting for Pi", "{n} messages waiting for Pi");
+    const newestQueued = inbox.at(-1);
 
     return html`<footer class="composer-wrap" data-part="composer">
         <div class="dock" data-part="dock" ref=${dock}>
             <${TypingLine} where="pi" />
             ${
                 // How many wait: shown when the queue does not show them all (`dock.js`).
-                inbox.length > 0 &&
-                html`<div class="inbox-count">
-                    ${tn(inbox.length, "{n} message waiting for Pi", "{n} messages waiting for Pi")}
-                </div>`
+                inbox.length > 0 && !queueFold && html`<div class="inbox-count">${waiting}</div>`
             }
+            ${inbox.length > 0 && !queueFold && html`<div class="inbox">${queuedRows}</div>`}
             ${
-                inbox.length > 0 &&
-                html`<div class="inbox">
-                    ${inbox.map(
-                        (item) => html`<div class="queued">
-                            <span class="queued-mode">
-                                ${queuedMode(item)}
-                                <span class="muted">${queuedBy(item)}</span>
-                            </span>
-                            <button
-                                class=${`queued-text ${reading === item.id ? "open" : ""}`}
-                                aria-expanded=${reading === item.id}
-                                onClick=${() => setReading(reading === item.id ? null : item.id)}
-                            >
-                                ${queuedText(item)}
-                            </button>
-                            ${
-                                canSteer() &&
-                                !blocked &&
-                                item.by === me?.id &&
-                                !queuedReports(item) &&
-                                (item.mode === "steer" || item.mode === "followUp") &&
-                                html`<button
-                                    class="link small queued-edit"
-                                    data-part="queued-edit"
-                                    title=${t("Take it back into the message box to change it")}
-                                    onClick=${() => editQueued(item)}
-                                >
-                                    ${t("Edit")}
-                                </button>`
-                            }
-                            ${
-                                canSteer() &&
-                                (!blocked || item.by === me?.id) &&
-                                html`<button
-                                    class="icon-button small queued-remove"
-                                    aria-label=${queuedReports(item) ? t("Discard these reports") : t("Withdraw")}
-                                    title=${queuedReports(item) ? t("Discard these reports: Pi will not get them") : t("Withdraw")}
-                                    onClick=${() => attempt(() => actions.withdraw(item.id))}
-                                >
-                                    <${Icon} name="close" size=${16} />
-                                </button>`
-                            }
-                        </div>`,
-                    )}
+                queueFold &&
+                html`<div class=${`queue-bar fold-bar ${queueFold.open ? "open" : ""}`} data-part="queue-bar">
+                    <${FoldHead}
+                        fold=${queueFold}
+                        part="queue-fold"
+                        label=${t("{waiting}, newest: {mode} {text}", { waiting, mode: queuedMode(newestQueued), text: queuedText(newestQueued) })}
+                    >
+                        <span class="fold-count">${waiting}</span>
+                        <span class="fold-lead">
+                            ${t("newest:")} <span class="queued-mode">${queuedMode(newestQueued)}</span> ${queuedText(newestQueued)}
+                        </span>
+                    <//>
+                    ${queueFold.open && html`<div class="fold-list queue-list" data-part="queue-list">${queuedRows}</div>`}
                 </div>`
             }
             <${HeldBar} blocked=${blocked} />

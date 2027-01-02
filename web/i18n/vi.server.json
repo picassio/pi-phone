@@ -359,7 +359,7 @@
     "text and requestId are required": "Cần text và requestId",
     "attachments must be a list": "attachments phải là danh sách",
     "text and rev are required": "Cần text và rev",
-    "repo and runId are required": "Cần repo và runId",
+    "repo and runId, or all, are required": "Cần repo và runId, hoặc all",
     "Say which interview and question": "Nêu biểu mẫu và câu hỏi nào",
     "action is more, review, use-review, or ask (with option and prompt)": "action là more, review, use-review, hoặc ask (kèm option và prompt)",
     "Only removing a worktree is asked for here": "Ở đây chỉ hỏi việc gỡ worktree",

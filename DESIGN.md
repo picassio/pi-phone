@@ -443,6 +443,12 @@ so Pi changes them through the settings tools; "the last session" is the one the
   still let it through. Survives restarts. A rerun (PP-720): the watch keeps the run's attempt from its start and takes
   a completed status only of that attempt or a newer one, confirmed by a second look 10 s later; right after `gh run
   rerun`, GitHub can answer the previous attempt's completed status for a few seconds.
+- **The dock's folding lists** (PP-760, `web/dock-fold.js`): past two rows, the queue and the CI bar fold to one line
+  each (how many, the newest, a chevron; at most 48 px, 44 px to tap on a phone), which opens the rows in a list that
+  scrolls inside; the open ones share 40% of the window (`dock.js` `shareFolds`), so eight runs and eight messages no
+  longer take half a phone's screen. Folded by default; the choice is kept per session in the browser
+  (`pocket.dockFold.<id>`). Two rows or fewer show as before. Open, the CI list has Stop watching all
+  (`ci-watch/stop` with `all`, as `watch_ci` stop without a run).
 - **SSH keys** (`src/server/ssh-keys.ts`, `ssh-agent.ts`, `web/sheets/ssh-keys.js`): the app's keys for machines,
   one per purpose, never as private key files.
   - **Storage:** private keys are in the app's own database (`app.sqlite`, table `pocket_ssh_keys`, `app-database.ts`;

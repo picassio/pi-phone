@@ -8,6 +8,9 @@
 // - Unfolded, the list takes it, one whole row at least: the queue keeps two rows if it can, else one, else it folds
 //   away to how many wait.
 // - The count of waiting messages shows whenever the queue does not show them all.
+// - Past two rows the queue and the CI runs fold to one line each (`dock-fold.js`); those opened share 40% of the
+//   window (at most 22 rem, and the dock's share), the shorter one whole first, one row each at least, and scroll inside.
+//   To the rest they are bars.
 // - When the bars would leave the conversation too little (a short screen with several of them), the plan, goal, and
 //   trust bars keep one line each: their words cut short, their buttons whole. Who drives keeps its own, for the people
 //   to hand over to. Bars that still need more than the share show whole: the dock grows past it.
@@ -73,6 +76,24 @@ function shared(dock) {
     return Math.max(0, room);
 }
 
+/**
+ * The open folding lists' heights: together `budget` at most, a short list whole and the rest shared evenly, one row
+ * each at least.
+ */
+function shareFolds(lists, budget) {
+    let left = budget;
+    let count = lists.length;
+
+    for (const list of [...lists].sort((a, b) => a.scrollHeight - b.scrollHeight)) {
+        const row = height(list.firstElementChild) + 1;
+        const size = Math.min(list.scrollHeight, Math.max(row, left / count));
+
+        list.style.maxHeight = `${Math.floor(size)}px`;
+        left -= size;
+        count -= 1;
+    }
+}
+
 /** Share the dock's room: set the queue's and the list's heights, and whether the queue folds and its count shows. */
 export function fitDock(dock) {
     if (!dock?.isConnected) {
@@ -85,6 +106,11 @@ export function fitDock(dock) {
     const list = bar?.querySelector(".agents-list");
     const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
     const together = shared(dock);
+
+    shareFolds(
+        [...dock.querySelectorAll(":scope > .fold-bar > .fold-list")],
+        Math.min(innerHeight * 0.4, 22 * rem, together * SHARE),
+    );
 
     // What the queue and the list are: their rows' own heights, whatever room they have now. A small button's tap area
     // reaches past its row, and does not count.
