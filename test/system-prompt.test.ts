@@ -107,7 +107,7 @@ test("every section a new session renders is kept or replaced by name, and the k
     }
 
     assert.deepEqual([...KEPT_SECTIONS.safety], ["safety", "secrets", "web", "mcp_servers", "browsing", "phone", "computer", "sessions", "app-settings", "plan_mode", "role-policy"]);
-    assert.deepEqual([...KEPT_SECTIONS.tools], ["codemode", "tool_search", "artifacts", "environment"]);
+    assert.deepEqual([...KEPT_SECTIONS.tools], ["codemode", "tool_search", "artifacts", "environment", "total_recall"]);
     assert.deepEqual([...KEPT_SECTIONS.project], ["project_context", "skills"]);
     assert.ok(keeps("base", "instructions") && keeps("full", "instructions"));
 });
