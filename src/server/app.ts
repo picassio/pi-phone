@@ -100,6 +100,7 @@ import { Commands } from "./commands.ts";
 import { compactionReader, type ReserveModel } from "./compaction.ts";
 import { CompactionTail } from "./compaction-tail.ts";
 import { QUIET_CHOICES, withQuietLimit } from "./deadline.ts";
+import { DELIVERY_KINDS, DELIVERY_MODES, type DeliveryKind, type DeliveryMode } from "./deliver.ts";
 import { readAvatar, removeAvatar, saveAvatar } from "./avatars.ts";
 import { APP_ROOT, APPEARANCE_DEFAULTS, type AppearanceOptions, ConfigStore, type ModelChoice, type MuseSettings, type User, type WelcomeState } from "./config.ts";
 import { upgradedModel, upgradedSpec } from "./model-upgrade.ts";
@@ -2164,6 +2165,7 @@ export class PocketApp {
             designSystem: () => this.designSystemPrompt(),
             contextPolicy: (id) => this.contextPolicy(id),
             codemodeOnly: () => this.config.codemodeMode === "only",
+            delivery: (kind) => this.config.delivery(kind),
             toolNames: () =>
                 registry
                     .snapshot()
@@ -7574,6 +7576,8 @@ export class PocketApp {
                 selfCompact: this.config.selfCompact,
                 // Total Recall (PP-651): its module on or off, and whether it reads what another provider saw.
                 totalRecall: { on: this.totalRecall.enabled(), crossProvider: this.config.crossProviderRecall },
+                // How a CI watch's report and an async interview's answers go while Pi works: steer or queue (PP-761).
+                delivery: Object.fromEntries(DELIVERY_KINDS.map((kind) => [kind, this.config.delivery(kind)])),
                 // How long every session's prompt cache lasts: short or long (PP-475, `cache-retention.ts`).
                 cacheRetention: this.config.cacheRetention,
                 // Whether the cache keeper warms a 5-minute cache while a tool runs (PP-209, `cache-keeper.ts`).
@@ -10909,6 +10913,28 @@ export class PocketApp {
         }
 
         this.config.crossProviderRecall = value;
+        await this.#refreshClients();
+    }
+
+    /**
+     * How a CI watch's report or an async interview's answers go while Pi works (PP-761, `deliver.ts`): steer, into the
+     * running turn at its next step (the default), or queue, after the run. The owner's. A report on its way keeps how it
+     * was sent; the next send goes the new way.
+     */
+    async setDelivery(user: User, kind: unknown, mode: unknown): Promise<void> {
+        if (user.role !== "owner") {
+            throw new HttpError(403, "Only the owner can do that");
+        }
+
+        if (!DELIVERY_KINDS.includes(kind as DeliveryKind)) {
+            throw new HttpError(400, "What is delivered is ciWatch or interview.");
+        }
+
+        if (!DELIVERY_MODES.includes(mode as DeliveryMode)) {
+            throw new HttpError(400, "A delivery is steer or queue.");
+        }
+
+        this.config.setDelivery(kind as DeliveryKind, mode as DeliveryMode);
         await this.#refreshClients();
     }
 

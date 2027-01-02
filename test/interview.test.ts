@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 import type { FauxResponseStep } from "@earendil-works/pi-ai";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
+import { InboxDoc } from "@earendil-works/pi-durable";
 import { blockedInPlanMode } from "../src/server/extensions/plan.ts";
 import { formatAnswers, InterviewsDoc, outcomeText, prefillOf, validateQuestions } from "../src/server/interviews.ts";
 
@@ -23,8 +24,43 @@ const QUESTIONS = {
 };
 const file = join(work, "questions.json");
 
+type Message = { role: string; content: unknown };
+const textOf = (message: Message) => lastText({ messages: [message] }).text;
+
+/**
+ * "ask later, then work in steps": an async interview, then a long run of four steps (a second of bash each), then an
+ * answer that says whether the interview's answers came into it (PP-761); answers after the run are heard back as ever.
+ */
+function askThenWork(messages: Message[]) {
+    const start = messages.findLastIndex((each) => each.role === "user" && textOf(each) === "ask later, then work in steps");
+
+    if (start < 0) {
+        return undefined;
+    }
+
+    const since = messages.slice(start + 1);
+    const steps = since.filter((each) => each.role === "toolResult").length;
+    const seen = since.some((each) => each.role === "user" && /Interview \w+ finished\./.test(textOf(each)));
+    const last = messages.at(-1)!;
+
+    if (steps === 0) {
+        return fauxAssistantMessage([fauxToolCall("interview", { questions: JSON.stringify(QUESTIONS), async: true })], { stopReason: "toolUse" });
+    }
+
+    if (steps < 5) {
+        return fauxAssistantMessage([fauxToolCall("bash", { command: "sleep 1" })], { stopReason: "toolUse" });
+    }
+
+    return fauxAssistantMessage([fauxText(last.role === "user" ? `heard back: ${textOf(last)}` : `done working, answers seen: ${seen ? "yes" : "no"}`)]);
+}
+
 const route: FauxResponseStep = (request) => {
     const { role, text } = lastText(request as never);
+    const working = askThenWork((request as { messages: Message[] }).messages);
+
+    if (working !== undefined) {
+        return working;
+    }
 
     if (role === "user" && text.endsWith("ask me")) {
         return fauxAssistantMessage([fauxToolCall("interview", { questions: JSON.stringify(QUESTIONS) })], { stopReason: "toolUse" });
@@ -258,6 +294,72 @@ test("async: the call returns at once, Pi keeps going, and the answers come late
     await (await ask(id, "ask later, briefly")).done();
     await until(async () => (await modelTexts(app, id)).filter((text) => text.includes("heard back:")).length === 2, "the timeout's message");
     assert.match((await modelTexts(app, id)).filter((text) => text.includes("heard back:"))[1]!, /timed out after 1 seconds, without answers/);
+});
+
+test("steer is the default: an async interview's answers come to Pi while it works", () => {
+    assert.equal(app.config.delivery("interview"), "steer");
+});
+
+for (const mode of ["steer", "queue"] as const) {
+    test(`async answers given during a long run, ${mode}: ${mode === "steer" ? "in the run, and Pi's next step sees them" : "after the run"} (PP-761)`, async () => {
+        app.config.setDelivery("interview", mode);
+
+        try {
+            const id = await newSession(app);
+            const { submissionId } = await app.commands.submit(id, owner(app), { text: "ask later, then work in steps", requestId: crypto.randomUUID() });
+
+            await until(() => waiting(id) !== undefined, "the interview");
+            const request = waiting(id)!;
+            const callId = request.form?.type === "interview" ? request.form.callId : "";
+
+            assert.ok(app.isBusy(id), "Pi works on");
+            await app.answerInterview(id, callId, owner(app), { draft: [{ id: "framework", value: { option: "Vue" } }], action: "submit" });
+            await (await app.harness.submission(submissionId, context))!.wait(context);
+            await app.harness.waitForIdle(context);
+            // The answers' message itself: not the tool's result, which names how it will start, nor Pi's words on it.
+            const isAnswers = (text: string) => /Interview \w+ finished\./.test(text) && text.includes("User completed the interview form") && !text.includes("heard back");
+
+            await until(async () => (await modelTexts(app, id)).some(isAnswers), "the answers");
+
+            const texts = await modelTexts(app, id);
+            const answers = texts.findIndex(isAnswers);
+            const done = texts.findIndex((text) => text.includes("done working"));
+
+            assert.ok(answers >= 0 && done >= 0, texts.join("\n"));
+            assert.equal(texts.filter(isAnswers).length, 1, "once");
+
+            if (mode === "steer") {
+                assert.ok(answers < done, "in the transcript before the run's answer");
+                assert.match(texts[done]!, /answers seen: yes/);
+            } else {
+                assert.match(texts[done]!, /answers seen: no/);
+                assert.ok(answers > done, "after the run's answer");
+                await until(async () => (await modelTexts(app, id)).at(-1)!.includes("heard back"), "Pi's turn on them");
+            }
+        } finally {
+            app.config.setDelivery("interview", "steer");
+        }
+    });
+}
+
+test("async answers steered into a run that is stopped are sent again, and reach Pi once (PP-761)", async () => {
+    const id = await newSession(app);
+    const { submissionId } = await app.commands.submit(id, owner(app), { text: "ask later, then work in steps", requestId: crypto.randomUUID() });
+    const isAnswers = (text: string) => text.includes("User completed the interview form") && !text.includes("heard back");
+
+    await until(() => waiting(id) !== undefined, "the interview");
+    const request = waiting(id)!;
+    const callId = request.form?.type === "interview" ? request.form.callId : "";
+
+    await app.answerInterview(id, callId, owner(app), { draft: [{ id: "framework", value: { option: "Vue" } }], action: "submit" });
+    await until(async () => ((await app.harness.snapshot(InboxDoc, id, context))?.items ?? []).some((each) => each.mode === "steer"), "the answers, waiting on the run's next step");
+    // Stopping the run withdraws what waits on it, the answers too.
+    await app.commands.abort(id, owner(app));
+    await (await app.harness.submission(submissionId, context))!.wait(context);
+
+    await until(async () => (await modelTexts(app, id)).some(isAnswers), "the answers, sent again", 15_000);
+    await app.harness.waitForIdle(context);
+    assert.equal((await modelTexts(app, id)).filter(isAnswers).length, 1);
 });
 
 test("Pi withdraws its open questions: the form closes saying why, and no message about them comes (PP-702)", async () => {

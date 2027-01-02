@@ -4497,5 +4497,14 @@
     "Summary": "摘要",
     "Output": "输出",
     "Earlier history · e#{id}": "更早的记录 · e#{id}",
-    "Compacting kept this message: Pi reads it with transcript_read. These are the messages around it.": "压缩保留了这条消息：Pi 用 transcript_read 读取它。下面是它前后的消息。"
+    "Compacting kept this message: Pi reads it with transcript_read. These are the messages around it.": "压缩保留了这条消息：Pi 用 transcript_read 读取它。下面是它前后的消息。",
+    "Reports while Pi works": "Pi 工作时收到的报告",
+    "CI watch reports": "CI 监视报告",
+    "Async interview answers": "异步问卷的回答",
+    "at Pi's next step": "在 Pi 的下一步",
+    "after the run ends": "运行结束之后",
+    "steer, into the running turn": "引导，进入正在运行的回合",
+    "queue, after the run": "排队，运行结束之后",
+    "CI: {ci} · interview: {interview}": "CI：{ci} · 问卷：{interview}",
+    "A CI watch's report and the answers of an interview Pi asked without waiting can come while Pi is still working. Steer puts them into the running turn, so Pi sees them at its next step and does not work on with old facts. Queue keeps them until the run ends. When Pi is idle, they start a turn either way. Steer is the default.": "CI 监视的报告，以及 Pi 不等待而发出的问卷的回答，可能在 Pi 仍在工作时到达。引导会把它们放进正在运行的回合，Pi 在下一步就能看到，不会带着过时的信息继续工作。排队则把它们留到运行结束。Pi 空闲时，两种方式都会开始一个新回合。默认是引导。"
 }

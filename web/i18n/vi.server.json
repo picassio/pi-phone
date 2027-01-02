@@ -1007,5 +1007,7 @@
     "Your access changed meanwhile: nothing was changed.": "Quyền của bạn vừa thay đổi: không có gì được thay đổi.",
     "You can no longer open {1}.": "Bạn không còn mở được {1}.",
     "crossProviderRecall is true or false": "crossProviderRecall là true hoặc false",
-    "That message is not in this session's history.": "Tin nhắn đó không có trong lịch sử của phiên này."
+    "That message is not in this session's history.": "Tin nhắn đó không có trong lịch sử của phiên này.",
+    "What is delivered is ciWatch or interview.": "Thứ được gửi là ciWatch hoặc interview.",
+    "A delivery is steer or queue.": "Cách gửi là steer hoặc queue."
 }

@@ -8,6 +8,7 @@ import type { PermissionMode, PopupMode } from "./browser/pi-browser.ts";
 import type { CacheRetentionChoice } from "./cache-retention.ts";
 import { type CodemodeMode, type ContextPart, type ContextPolicy, DEFAULT_CONTEXT_POLICY } from "./context-policy.ts";
 import { DEFAULT_QUIET_MINUTES } from "./deadline.ts";
+import { DEFAULT_DELIVERY, type DeliveryKind, type DeliveryMode } from "./deliver.ts";
 import { type HookId, hookInfo } from "./hooks.ts";
 import { type SubagentDefaults, type SubagentPart, withPart } from "./subagent-defaults.ts";
 import { DEFAULT_RETIRE_DAYS, RETIRE_DAYS } from "./subagent-retire.ts";
@@ -354,6 +355,11 @@ interface PocketConfig {
     artifactPages?: boolean;
     /** Total Recall (PP-651, `total-recall.ts`): false, entries recorded under another provider are withheld. Absent: on. */
     crossProviderRecall?: false;
+    /**
+     * How a background task's message goes while Pi works (PP-761, `deliver.ts`), by kind: only what differs from the
+     * default, steer. Absent: steer.
+     */
+    delivery?: Partial<Record<DeliveryKind, DeliveryMode>>;
     /** The design system Pi designs with unless asked otherwise (`design-systems.ts`), by its id. Absent: none. */
     designSystem?: string;
     /** The model that describes images in documents (PP-49), provider/modelId; none when unset. */
@@ -1025,6 +1031,29 @@ export class ConfigStore {
             delete this.#config.crossProviderRecall;
         } else {
             this.#config.crossProviderRecall = false;
+        }
+
+        this.save();
+    }
+
+    /** How a CI watch's report or an async interview's answers go while Pi works (PP-761): steer (the default) or queue. */
+    delivery(kind: DeliveryKind): DeliveryMode {
+        return this.#config.delivery?.[kind] ?? DEFAULT_DELIVERY;
+    }
+
+    setDelivery(kind: DeliveryKind, mode: DeliveryMode): void {
+        const delivery = { ...this.#config.delivery };
+
+        if (mode === DEFAULT_DELIVERY) {
+            delete delivery[kind];
+        } else {
+            delivery[kind] = mode;
+        }
+
+        if (Object.keys(delivery).length === 0) {
+            delete this.#config.delivery;
+        } else {
+            this.#config.delivery = delivery;
         }
 
         this.save();

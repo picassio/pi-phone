@@ -65,8 +65,9 @@ Each line links to its part of [docs/features.md](docs/features.md), which has t
 
 ### Planning and other sessions
 - Plan mode, interview forms, schedules (time windows, pauses; work due while the phone slept goes out when it wakes)
-  and GitHub Actions watches; past two, the watched runs and the queued messages fold to one line each above the
-  message box. [Plan mode and schedules](docs/features.md#plan-mode-schedules-and-other-sessions)
+  and GitHub Actions watches; their results and later answers join Pi's running turn, or wait until it ends (Menu ›
+  Reports while Pi works); past two, the watched runs and the queued messages fold to one line each above the message
+  box. [Plan mode and schedules](docs/features.md#plan-mode-schedules-and-other-sessions)
 - Pi reads, starts and messages other sessions (one it started, or whose task it ran, answers it by itself), and
   searches every old session through a word index.
   [Other sessions](docs/features.md#plan-mode-schedules-and-other-sessions)

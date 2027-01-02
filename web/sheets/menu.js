@@ -20,6 +20,7 @@ import { setArchived } from "../sessions.js";
 import { isRemotePlace, splitPlace } from "../place.js";
 import { openSubagent, ordered, stateOf, unresolved } from "../subagents.js";
 import { subagentSummary } from "./subagent-settings.js";
+import { reportsSummary } from "./reports.js";
 import { imageModelTitle } from "./images.js";
 import { StorageUseHint } from "./storage-use.js";
 import { pushId, pushSupport } from "../push.js";
@@ -647,6 +648,7 @@ export function MenuSheet({ places = true }) {
                 me?.role === "owner" && item("System prompts", () => openSheet({ type: "system-prompts" }), "saved, to use in sessions")
             }
             ${me?.role === "owner" && item("Subagents", () => openSheet({ type: "subagent-settings" }), subagentSummary(undefined))}
+            ${me?.role === "owner" && item("Reports while Pi works", () => openSheet({ type: "reports" }), reportsSummary(server?.delivery))}
             ${me?.role === "owner" && !["app", "space"].includes(pushSupport()) && item("Notifications", () => openSheet({ type: "notifications" }), pushId() === null ? "off on this device" : "on on this device")}
             ${voiceAvailable() && item("Dictation", () => openSheet({ type: "dictation" }), dictationLanguage())}
             ${

@@ -43,6 +43,7 @@ import { MenuSheet, PlacesSheet } from "./sheets/menu.js";
 import { MessageSheet } from "./sheets/message.js";
 import { AroundSheet } from "./sheets/around.js";
 import { SubagentSettingsSheet } from "./sheets/subagent-settings.js";
+import { ReportsSheet } from "./sheets/reports.js";
 import { ModelPicker } from "./sheets/model.js";
 import { InviteSheet, MyPhoto, PeopleSheet } from "./sheets/people.js";
 import { AuthDialog, ProvidersSheet } from "./sheets/providers.js";
@@ -272,6 +273,10 @@ function sheetBody(sheet) {
         // The subagents' model and thinking (PP-281): every session's, or this session's own.
         case "subagent-settings":
             body = store.state.me?.role === "owner" ? html`<${SubagentSettingsSheet} own=${sheet.own === true} />` : null;
+            break;
+        // How CI reports and async interview answers reach Pi while it works (PP-761): the owner's.
+        case "reports":
+            body = store.state.me?.role === "owner" ? html`<${ReportsSheet} />` : null;
             break;
         case "secrets":
             body = html`<${SecretsSheet} />`;

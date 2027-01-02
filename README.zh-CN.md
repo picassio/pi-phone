@@ -61,7 +61,8 @@ pi-phone 把 [Pi](https://github.com/earendil-works/pi) 编程智能体装进一
 - 自己的技能和斜杠命令存在库里，可固定到一个会话、一个看板或所有会话。[技能与命令](docs/features.md#skills-and-slash-commands)
 
 ### 计划和其他会话
-- 计划模式、问答表单、定时消息（时间窗口、暂停；手机休眠期间到期的任务在唤醒后立即发出）和 GitHub Actions 监视；超过两项时，监视中的运行和排队的消息在输入框上方各折叠为一行。
+- 计划模式、问答表单、定时消息（时间窗口、暂停；手机休眠期间到期的任务在唤醒后立即发出）和 GitHub Actions 监视；它们的结果和稍后的回答会进入 Pi
+  正在运行的回合，或等到回合结束（菜单 › Pi 工作时收到的报告）；超过两项时，监视中的运行和排队的消息在输入框上方各折叠为一行。
   [计划模式与定时](docs/features.md#plan-mode-schedules-and-other-sessions)
 - Pi 能读取、启动其他会话并给它们发消息（它启动的会话、或它交了任务的任务会话会自动把回答发回给它），还能通过词索引搜索所有旧会话。
   [其他会话](docs/features.md#plan-mode-schedules-and-other-sessions)

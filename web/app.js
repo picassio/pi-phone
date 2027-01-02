@@ -984,6 +984,8 @@ const LINKED_SHEETS = new Set([
     "secrets",
     // `/?sheet=mcp-servers`: Settings › MCP servers (PP-528).
     "mcp-servers",
+    // `/?sheet=reports`: Menu › Reports while Pi works (PP-761).
+    "reports",
     "shortcuts",
     "spend",
     "ssh-keys",
