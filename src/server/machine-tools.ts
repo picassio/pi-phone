@@ -31,6 +31,7 @@ import { FORMAL_MODULE } from "./formal-checks.ts";
 import type { Job, JobRecord, Jobs } from "./jobs.ts";
 import type { Machine } from "./machines.ts";
 import type { Places } from "./places.ts";
+import { encodePowerShell } from "./powershell.ts";
 
 /** Where the tools live on a machine, under its home. */
 export const TOOLS_DIR = ".pi/mobile/tools";
@@ -72,8 +73,10 @@ export type ToolSpec = {
     skills?: string;
     /** The whole archive (a .zip) is unpacked into its folder, and `member` is the program in it (Chrome's many files). */
     whole?: boolean;
-    /** It works in the machine's desktop: on Linux it needs a signed-in (or virtual) desktop session (ocu). */
+    /** It works in the machine's desktop: on Linux it needs a signed-in (or virtual) desktop session (the computer-use driver). */
     desktop?: boolean;
+    /** A retired tool's removal runs these sh lines too, after its wrappers and folder go (`RETIRED_TOOLS`). */
+    removeAlso?: readonly string[];
     /** What makes it say its version, when not `--version` (ffmpeg: `-version`). */
     versionArg?: string;
     /** Not ticked in the lists until the owner ticks it (a big one: ffmpeg, HyperFrames). */
@@ -184,30 +187,40 @@ export const CHROME_TOOL: ToolSpec = {
     },
 };
 
-const OCU = "https://github.com/picassio/open-computer-use/releases/download/v1.1.2-pp.3";
+/**
+ * On Windows, what pi-phone's old computer control left there (PP-179) goes with the retired tool: the scheduled task
+ * "pi-phone ocu", its bridge if it runs, and the folder ~/.pi/mobile/computer (bridge.ps1, bridge.json, bridge.log).
+ */
+const OLD_WINDOWS_TASK = [
+    "$ErrorActionPreference = 'Stop'",
+    "$ProgressPreference = 'SilentlyContinue'",
+    "$dir = $env:PI_COMPUTER",
+    "if ($dir -notlike '*\\.pi\\mobile\\computer') { throw ('not the old bridge folder: ' + $dir) }",
+    "if (Get-ScheduledTask -TaskName 'pi-phone ocu' -ErrorAction SilentlyContinue) { Stop-ScheduledTask -TaskName 'pi-phone ocu' -ErrorAction SilentlyContinue; Unregister-ScheduledTask -TaskName 'pi-phone ocu' -Confirm:$false; Write-Output 'its scheduled task removed' }",
+    "foreach ($each in @(Get-CimInstance Win32_Process -Filter \"Name='powershell.exe'\")) { if ([string]$each.CommandLine -like '*\\.pi\\mobile\\computer\\bridge.ps1*') { Stop-Process -Id $each.ProcessId -Force -ErrorAction SilentlyContinue; Write-Output 'its bridge stopped' } }",
+    "Start-Sleep -Milliseconds 500",
+    "if (Test-Path -LiteralPath $dir) { Remove-Item -LiteralPath $dir -Recurse -Force; Write-Output 'its folder removed' }",
+].join("\n");
 
 /**
- * Computer use (PP-177): open-computer-use ("ocu", MIT) in our fork's build, whose outline marks password fields and
- * refuses typing into them unless a call says `allow_password_input` (1.1.2-pp.2: the owner typing on a taken-over
- * window, a saved secret by name). 1.1.2-pp.3 (PP-270) adds snapshot ids and stale_ref, element states, covered window
- * parts blacked out, `headed` for coordinate input and an `Error:` line. `computer-control.ts` runs `ocu mcp` on the
- * machine for a control session.
+ * Tools pi-phone no longer offers, installs or updates (PP-694): machine_tools remove still takes one off a machine
+ * where it was installed (its wrappers and folder, and what `removeAlso` names). ocu, open-computer-use (PP-177): computer
+ * control ran on it until the computer-use drivers replaced it (PP-688).
  */
-export const OCU_TOOL: ToolSpec = {
-    id: "ocu",
-    name: "Computer use (ocu)",
-    command: "ocu",
-    version: "1.1.2-pp.3",
-    description: "Pi reads and operates desktop apps here, in a session you approve on a card. pi-phone's build of open-computer-use (MIT).",
-    size: "about 2.5 MB",
-    desktop: true,
-    // The release's own SHA256SUMS.
-    assets: {
-        "linux-x64": { url: `${OCU}/open-computer-use-linux-x64`, sha256: "fcadd7212dab95dab3f825ad5a78cc4b2caf328dee6468dfd60095d91410c0bf" },
-        "linux-arm64": { url: `${OCU}/open-computer-use-linux-arm64`, sha256: "a385a5d38586a73f4a0d53a825b9eefedfa0cb7830c493ff2887b7a388891370" },
-        "windows-x64": { url: `${OCU}/open-computer-use-windows-x64.exe`, sha256: "d36fe1017a79ed2226ddf5bdf09ab51a91e31f1398933eb44f3a3be5a6ecf42f" },
+export const RETIRED_TOOLS: readonly ToolSpec[] = [
+    {
+        id: "ocu",
+        name: "Computer use (ocu, retired)",
+        command: "ocu",
+        version: "retired",
+        description: "Retired: computer control runs on the Computer use driver. Removing it also removes pi-phone's old computer-control task on Windows.",
+        size: "about 2.5 MB",
+        assets: {},
+        removeAlso: [
+            `if command -v powershell.exe >/dev/null 2>&1 && command -v cygpath >/dev/null 2>&1; then PI_COMPUTER="$(cygpath -w "$HOME/.pi/mobile/computer")" powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ${encodePowerShell(OLD_WINDOWS_TASK)}; fi`,
+        ],
     },
-};
+];
 
 const CU = "https://github.com/picassio/pi-roam-computer-use/releases/download";
 const CU_WINDOWS = "driver-windows-v2-pp.1";
@@ -223,9 +236,9 @@ const CU_LINUX = "driver-linux-v1";
  * (`docs/protocol.md` there) over the machine's connection. Each OS has its driver's own release tag (`says`); `version`
  * names the set pi-phone takes, raised whenever either changes. The wrapper checks the sha256 before every start; on
  * Windows the driver, started over SSH, brings itself into the signed-in desktop by a scheduled task of its own that runs
- * once and is deleted (no task or bridge of pi-phone's stays). Computer control on Windows and macOS runs on it (PP-692);
- * Linux's computer control stays on ocu until it moves to this driver. Opt-in: the lists offer it before a machine's
- * system is known; computer control names it, and where to install it, when a Windows or Mac machine lacks it.
+ * once and is deleted (no task or bridge of pi-phone's stays). Computer control runs on it on every system (PP-692,
+ * PP-694). Opt-in: the lists offer it before a machine's system is known; computer control names it, and where to
+ * install it, when a machine lacks it.
  */
 export const CU_DRIVER_TOOL: ToolSpec = {
     id: "cu-driver",
@@ -507,7 +520,6 @@ export const TOOLS: readonly ToolSpec[] = [
         },
     },
     CHROME_TOOL,
-    OCU_TOOL,
     CU_DRIVER_TOOL,
     // After Chrome and ffmpeg, which it needs.
     FFMPEG_TOOL,
@@ -524,7 +536,7 @@ export type ToolStatus = {
     version: string;
     description: string;
     size: string;
-    /** It needs a desktop session on Linux (ocu). */
+    /** It needs a desktop session on Linux (the computer-use driver). */
     desktop: boolean;
     /** Not ticked until the owner ticks it (`ToolSpec.optIn`). */
     optIn: boolean;
@@ -699,10 +711,11 @@ function pinnedPowerShell(tool: ToolSpec, binary: string, sha256: string): strin
  * How pi-phone starts the computer-use driver on a machine (PP-691's driver client, over pi-env's processes): the
  * command, which checks the driver's sha256 before it starts it, as its wrapper does. On Windows the PowerShell itself
  * (a process starts no sh script there); elsewhere sh with the wrapper. Its arguments, if any, go in
- * `PI_PHONE_TOOL_ARGS` on Windows. A machine without the driver at the current version is refused, naming where to
- * install it.
+ * `PI_PHONE_TOOL_ARGS` on Windows. On Linux the machine's desktop setup line (`prepare`, Menu › Computer control: a
+ * virtual desktop's DISPLAY and session bus) runs first, in the same shell. A machine without the driver at the current
+ * version is refused, naming where to install it.
  */
-export function cuDriverStart(machine: Pick<Machine, "name" | "remote" | "tools">): readonly string[] {
+export function cuDriverStart(machine: Pick<Machine, "name" | "remote" | "tools">, prepare = ""): readonly string[] {
     const tool = CU_DRIVER_TOOL;
     const target = targetOf(machine as Machine);
     const asset = target === undefined ? undefined : tool.assets[target];
@@ -720,10 +733,15 @@ export function cuDriverStart(machine: Pick<Machine, "name" | "remote" | "tools"
     }
 
     const base = `${machine.remote!.home}/${TOOLS_DIR}`;
+    const platform = machine.remote!.platform;
 
-    return machine.remote!.platform === "windows"
-        ? pinnedPowerShell(tool, `${base}/${tool.id}/${tool.version}/${tool.command}.exe`, asset.sha256)
-        : ["/bin/sh", `${base}/bin/${tool.command}`];
+    if (platform === "windows") {
+        return pinnedPowerShell(tool, `${base}/${tool.id}/${tool.version}/${tool.command}.exe`, asset.sha256);
+    }
+
+    const wrapper = `${base}/bin/${tool.command}`;
+
+    return platform === "linux" && prepare.trim() !== "" ? ["/bin/sh", "-c", `${prepare.trim()}\nexec /bin/sh "$0"`, wrapper] : ["/bin/sh", wrapper];
 }
 
 /** How a downloaded archive unpacks, by its url: tar's flag for a .tar.gz or .tar.xz, "zip", or none (the program). */
@@ -957,6 +975,7 @@ export function removeScript(tool: ToolSpec): string {
         `  if [ -f "$T/bin/$c" ] && grep -q ${q(`^# pi-phone-tool ${tool.id} `)} "$T/bin/$c"; then rm -f "$T/bin/$c"; fi`,
         "done",
         `rm -rf "$T/${tool.id}"`,
+        ...(tool.removeAlso ?? []),
         `echo ${q(`${tool.id} removed`)}`,
     ].join("\n");
 }
@@ -1243,10 +1262,11 @@ export class MachineTools {
      */
     async remove(id: string, ids: readonly string[]): Promise<{ results: InstallResult[]; tools: ToolStatus[] }> {
         const machine = this.#connected(id);
-        const unknown = ids.find((toolId) => !this.catalog.some((each) => each.id === toolId));
+        const known = [...this.catalog, ...RETIRED_TOOLS];
+        const unknown = ids.find((toolId) => !known.some((each) => each.id === toolId));
 
         if (unknown !== undefined) {
-            throw new HttpError(400, `No tool "${unknown}". The tools are ${this.catalog.map((each) => each.id).join(", ")}.`);
+            throw new HttpError(400, `No tool "${unknown}". The tools are ${known.map((each) => each.id).join(", ")}.`);
         }
 
         const job = this.#jobs.start("machine-tools.remove", { label: `Remove ${ids.join(", ")} from ${machine.name}`, args: { machine: id, tools: [...ids] } });
@@ -1262,7 +1282,7 @@ export class MachineTools {
         const results: InstallResult[] = [];
 
         for (const toolId of ids) {
-            const tool = this.catalog.find((each) => each.id === toolId)!;
+            const tool = [...this.catalog, ...RETIRED_TOOLS].find((each) => each.id === toolId)!;
 
             job.say(`removing ${tool.name}`);
 
@@ -1403,10 +1423,10 @@ export function installOrder(ids: readonly string[], statuses: readonly ToolStat
  * which, at which versions, and how to use those that need it (OfficeCLI never updates itself; how HyperFrames renders).
  */
 export function toolsNote(tools: Readonly<Record<string, string>>): string | undefined {
-    // Chrome Remote Desktop is Google's host, a service, not a command on the PATH.
-    const onPath = Object.entries(tools).filter(([tool]) => tool !== CRD_TOOL.id);
+    // Chrome Remote Desktop is Google's host, a service, not a command on the PATH; a retired tool is not said (PP-694).
+    const onPath = Object.entries(tools).filter(([tool]) => tool !== CRD_TOOL.id && !RETIRED_TOOLS.some((each) => each.id === tool));
 
-    if (Object.keys(tools).length === 0) {
+    if (onPath.length === 0 && tools[CRD_TOOL.id] === undefined) {
         return undefined;
     }
 

@@ -1,5 +1,5 @@
 /**
- * What computer_* tools talk to (PP-691): "a driver" of one machine, not ocu. `ComputerBackend` is the requests of the
+ * What computer_* tools talk to (PP-691): "a driver" of one machine. `ComputerBackend` is the requests of the
  * driver's protocol (`docs/protocol.md`, "Requests") with typed answers; `driverBackend` gives one over a machine's
  * running driver (`DriverClients`). pi-phone's own rules (the card, the app list, the Never list, the password guard,
  * asking before paying or sending) stay above it, in the tools (PP-692): a backend does what it is asked.

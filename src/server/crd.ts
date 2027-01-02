@@ -1,7 +1,7 @@
 /**
  * Chrome Remote Desktop as a machine tool (PP-263), Windows first: Google's host, so the owner can unlock a locked
- * Windows machine from their phone. Pi's computer use cannot pass the Windows lock screen (the secure desktop: ocu reads
- * windows there, but clicks and keys do not reach them); CRD's host is a service that can.
+ * Windows machine from their phone. Pi's computer use cannot pass the Windows lock screen (the secure desktop: the
+ * computer-use driver reads windows there, but refuses clicks and keys); CRD's host is a service that can.
  *
  * - Install: the machine downloads Google's MSI itself (pi-phone never passes it on) into `~/.pi/mobile/crd`, checks its
  *   Authenticode signature (Status Valid, signer "CN=Google LLC, …"), and installs it with msiexec, silently, with its log
@@ -18,8 +18,8 @@
  * - Status: not installed, installed but not connected, connected (the `chromoting` service runs and a host config exists).
  * - Remove: the host stopped, the MSI removed by its product code (`msiexec /x`), and its host config deleted.
  *
- * Linux and macOS come later. Scripts run with Git Bash through pi-env's daemon, which starts Windows PowerShell (as
- * `computer-windows.ts` does: Windows' sshd's own shell may be cmd.exe).
+ * Linux and macOS come later. Scripts run with Git Bash through pi-env's daemon, which starts Windows PowerShell
+ * (Windows' sshd's own shell may be cmd.exe).
  */
 import type { Machine } from "./machines.ts";
 
@@ -60,17 +60,32 @@ export function crdWord(state: CrdState): CrdWord {
     return !state.installed ? "not installed" : crdConnected(state) ? "connected" : "installed, not connected";
 }
 
-/** The PowerShell lines that find the host: `$crdProduct`, `$crdService`, `$crdConfig`. Shared with `computer-windows.ts`. */
-export const CRD_LOOK = [
+/**
+ * What Pi is told when a Windows screen is locked (PP-263): computer use cannot pass the lock screen; Chrome Remote
+ * Desktop's host, a service, can, from the owner's phone.
+ */
+export function lockedNote(name: string, crd: CrdWord): string {
+    return `its screen is locked: Pi reads windows, but clicks and keys do not reach them until the owner unlocks it. ${unlockAdvice(name, crd)}`;
+}
+
+/** How the owner unlocks a locked Windows screen from their phone (Chrome Remote Desktop, PP-263), as Pi is told. */
+export function unlockAdvice(name: string, crd: CrdWord): string {
+    if (crd === "connected") {
+        return `Ask the owner to unlock it with Chrome Remote Desktop from their phone (it is connected on ${name}: the Chrome Remote Desktop app or remotedesktop.google.com/access, with their PIN)`;
+    }
+
+    return `Offer to set up Chrome Remote Desktop, so the owner can unlock it from their phone: ${
+        crd === "not installed" ? 'computer_control setup with crd: "install", then crd: "connect"' : 'it is installed but not connected: computer_control setup with crd: "connect"'
+    }, each on a card`;
+}
+
+/** The PowerShell lines that find the host: `$crdProduct`, `$crdService`, `$crdConfig`. */
+const CRD_LOOK = [
     "$crdKeys = @('HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*', 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*')",
     `$crdProduct = @(Get-ItemProperty -Path $crdKeys -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -eq '${CRD_PRODUCT}' -and $_.Publisher -eq 'Google LLC' }) | Select-Object -First 1`,
     "$crdService = Get-Service -Name chromoting -ErrorAction SilentlyContinue",
     "$crdConfig = Test-Path -LiteralPath (Join-Path $env:ProgramData 'Google\\Chrome Remote Desktop\\host.json')",
 ];
-
-/** The state's word in PowerShell, from `CRD_LOOK`'s variables (for `computer-windows.ts`'s state line). */
-export const CRD_WORD_PS =
-    "$(if (-not $crdProduct) { 'not installed' } elseif ($crdService -and [string]$crdService.Status -eq 'Running' -and $crdConfig) { 'connected' } else { 'installed, not connected' })";
 
 /** The line a script ends with: `crd {json}` (`parseCrdState`). The look is done afresh first. */
 const STATE = [

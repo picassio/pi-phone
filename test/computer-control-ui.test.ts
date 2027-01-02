@@ -1,19 +1,27 @@
-// Computer control in a real browser (PP-178), with a stand-in machine and ocu (`test/support/fake-ocu.ts`): the
-// computer_control card shows the machine, the apps and the minutes Pi asked for, fits a phone, and Approve and start
-// starts the session; the top bar's monitor button opens Pi's computer, the browser panel's parts: the windows as tabs,
-// the picture with the box on what Pi clicked, the minutes left and Stop; Take over makes a tap a click and refuses Pi;
-// Menu › Computer control lists the machine, keeps the Never list and stops the session. With PHONE_SHOTS set to a
-// folder, screenshots at 390 and 1280 px go there.
+// Computer control in a real browser (PP-178), with stand-in machines whose computer-use drivers are the stand-in driver
+// (`test/support/fake-driver.ts`, run by pi-env's daemon: the Linux driver on sandbox-01, PP-694, the Windows one on
+// laptop-01, PP-692) and the stand-in window on the machine (`fake-sign.ts`): the computer_control card shows the
+// machine and its driver, the apps and the minutes Pi asked for, fits a phone, and Approve and start starts the session;
+// the top bar's monitor button opens Pi's computer, the browser panel's parts: the windows as tabs, the picture with the
+// box on what Pi pressed, the minutes left and Stop, and a line when Pi's last action changed what is around it; Take
+// over makes a tap a click and refuses Pi; Menu › Computer control lists each machine by its driver (installed,
+// missing, or not the version pi-phone takes), Linux's desktop setup line, Check (what the driver reads), keeps the
+// Never list and stops the session. With PHONE_SHOTS set to a folder, screenshots at 390 and 1280 px go there.
 import { type App, cleanUp, cleanUpAll, context, lastText, modelTexts, newSession, openApp, owner, root, scriptedModel } from "./helpers.ts";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import type { FauxResponseStep } from "@earendil-works/pi-ai";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
+import { Connection, localDaemon } from "@earendil-works/pi-env";
+import type { ComputerMachine } from "../src/server/computer-control.ts";
+import { driverBackend } from "../src/server/computer/backend.ts";
+import { DriverClients } from "../src/server/computer/driver-client.ts";
 import { createHandler } from "../src/server/http.ts";
+import { CU_DRIVER_TOOL } from "../src/server/machine-tools.ts";
 import { Browsers } from "./support/browser.ts";
 import { findBrowser } from "./support/browser/discovery.ts";
 import type { BrowserPage } from "./support/browser/page.ts";
@@ -22,20 +30,29 @@ import { NO_ASK } from "./no-card.ts";
 
 const skip = findBrowser() === undefined ? "no Chromium-based browser on this machine" : false;
 const SHOTS = process.env.PHONE_SHOTS;
-const FAKE = join(import.meta.dirname, "support", "fake-ocu.ts");
+const FAKE = join(import.meta.dirname, "support", "fake-driver.ts");
+const SIGN = join(import.meta.dirname, "support", "fake-sign.ts");
+const VERSION = CU_DRIVER_TOOL.version;
 
 const route: FauxResponseStep = (request) => {
     const { role, text } = lastText(request as never);
 
-    if (role === "user" && text.endsWith("greet me on the sandbox")) {
+    if (role === "user" && text.endsWith("write a note on the sandbox")) {
         return fauxAssistantMessage(
-            [fauxToolCall("computer_control", { action: "start", machine: "sandbox-01", apps: ["Pi OCU Demo", "Text Editor"], minutes: 15, follow: true, reason: "Fill in the name in Pi OCU Demo and press Greet." } as never)],
+            [fauxToolCall("computer_control", { action: "start", machine: "sandbox-01", apps: ["Notepad", "Calculator"], minutes: 15, follow: true, reason: "Write today's note in Notepad and save it." } as never)],
+            { stopReason: "toolUse" },
+        );
+    }
+
+    if (role === "user" && text.endsWith("write a note on the laptop")) {
+        return fauxAssistantMessage(
+            [fauxToolCall("computer_control", { action: "start", machine: "laptop-01", apps: ["Notepad"], minutes: 10, real_mouse: true, reason: "Write today's note in Notepad." } as never)],
             { stopReason: "toolUse" },
         );
     }
 
     if (role === "user" && text.endsWith("sign me in on the sandbox")) {
-        return fauxAssistantMessage([fauxToolCall("computer_sign_in", { username: 2, password: 3 } as never)], { stopReason: "toolUse" });
+        return fauxAssistantMessage([fauxToolCall("computer_sign_in", { username: 1, password: 4 } as never)], { stopReason: "toolUse" });
     }
 
     return fauxAssistantMessage([fauxText(role === "toolResult" ? `told: ${text.slice(0, 200)}` : "ok")]);
@@ -45,10 +62,16 @@ let server: Server;
 let browsers: Browsers;
 let page: BrowserPage;
 let base = "";
-/** Every call the stand-in ocu got, one JSON line each (`FAKE_OCU_LOG`). */
-let ocuLog = "";
-const ocuCalls = (): { tool: string; args: Record<string, unknown> }[] =>
-    existsSync(ocuLog) ? readFileSync(ocuLog, "utf8").trim().split("\n").filter(Boolean).map((line) => JSON.parse(line) as { tool: string; args: Record<string, unknown> }) : [];
+let clients: DriverClients;
+const connection = new Connection({ command: [localDaemon()] });
+/** Every request the sandbox's stand-in driver got, one JSON line each (`FAKE_DRIVER_LOG`). */
+let driverLog = "";
+const driverCalls = (): Record<string, unknown>[] =>
+    readFileSync(driverLog, "utf8")
+        .split("\n")
+        .filter((line) => line !== "")
+        .map((line) => JSON.parse(line) as Record<string, unknown> | string)
+        .filter((each): each is Record<string, unknown> => typeof each === "object" && each.do !== "ping");
 
 async function until(check: () => Promise<boolean> | boolean, what: string, timeoutMs = 20_000): Promise<void> {
     const started = Date.now();
@@ -69,12 +92,29 @@ before(async () => {
         return;
     }
 
-    ocuLog = join(mkdtempSync(join(root, "computer-ui-ocu-")), "calls.jsonl");
-    process.env.FAKE_OCU_LOG = ocuLog;
+    const folder = mkdtempSync(join(root, "computer-ui-"));
+    const machines: ComputerMachine[] = [
+        { id: "m1", name: "sandbox-01", platform: "linux", connected: true, tools: { "cu-driver": VERSION } },
+        { id: "w1", name: "laptop-01", platform: "windows", connected: true, tools: { "cu-driver": VERSION }, user: "Picassio" },
+        { id: "w2", name: "office-pc", platform: "windows", connected: true, tools: {} },
+        { id: "d1", name: "macbook", platform: "darwin", connected: true, tools: { "cu-driver": "pp.0" } },
+    ];
+
+    driverLog = join(folder, "driver.jsonl");
+    writeFileSync(driverLog, "");
+    clients = new DriverClients({
+        connection: () => connection,
+        command: async (machine) => ({
+            cwd: folder,
+            argv: [process.execPath, FAKE],
+            env: { FAKE_DRIVER_PICTURE: "real", ...(machine === "m1" ? { FAKE_DRIVER_SYSTEM: "linux", FAKE_DRIVER_LOG: driverLog } : {}) },
+        }),
+    });
     app = await openApp(scriptedModel(route), join(root, "computer-ui-data"), undefined, {
         computer: {
-            machines: () => [{ id: "m1", name: "sandbox-01", platform: "linux", connected: true, tools: { ocu: "1.1.2-pp.1" } }],
-            launch: (_machine, script) => spawn(process.execPath, [FAKE, script.includes("python3 -c") ? "sign" : "mcp"], { stdio: ["pipe", "pipe", "pipe"] }),
+            machines: () => machines,
+            driver: (machine) => driverBackend(clients, machine),
+            open: async () => spawn(process.execPath, [SIGN], { stdio: ["pipe", "pipe", "pipe"] }),
             idleEndMs: 600_000,
             refreshMs: 3000,
         },
@@ -82,7 +122,7 @@ before(async () => {
     server = createServer(createHandler({ app, listen: { host: "127.0.0.1", port: 0 }, restart: () => {} }));
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
-    browsers = new Browsers({ dataDir: mkdtempSync(join(root, "computer-ui-")), load: async () => undefined, save: () => {} });
+    browsers = new Browsers({ dataDir: mkdtempSync(join(root, "computer-ui-browser-")), load: async () => undefined, save: () => {} });
     page = await browsers.open(1);
     await page.navigate(`${base}/login?token=${encodeURIComponent(app.config.ownerToken)}`);
 });
@@ -90,6 +130,8 @@ before(async () => {
 after(() =>
     cleanUpAll(
         () => app?.computerControl.close(),
+        () => clients?.close(),
+        () => connection.close(),
         () => browsers?.closeAll({ final: true }),
         () => server?.closeAllConnections(),
         () => server?.close(),
@@ -100,6 +142,14 @@ after(() =>
 
 const inPage = async <T>(script: string): Promise<T> => JSON.parse(await page.evaluate(script)) as T;
 const text = (selector: string) => inPage<string>(`return JSON.stringify(document.querySelector(${JSON.stringify(selector)})?.innerText ?? "")`);
+const rows = () => inPage<string[]>(`return JSON.stringify([...document.querySelectorAll(".computer-control-sheet [data-part=computer-machine]")].map((each) => each.innerText))`);
+/** A point of the panel's picture, by the window's own points (the picture is 800 x 600 of them). */
+const pictureAt = (x: number, y: number) =>
+    inPage<{ x: number; y: number }>(`
+        const box = document.querySelector("[data-part=computer-panel] .pb-frame img").getBoundingClientRect();
+
+        return JSON.stringify({ x: box.left + box.width * (${x} / 800), y: box.top + box.height * (${y} / 600) });
+    `);
 
 async function shot(name: string): Promise<void> {
     if (SHOTS === undefined) {
@@ -111,22 +161,45 @@ async function shot(name: string): Promise<void> {
     writeFileSync(join(SHOTS, `${name}.jpg`), Buffer.from((await page.screenshot()).data, "base64"));
 }
 
-test("the card, the panel with its picture and box, take over, and Menu › Computer control", { skip }, async () => {
+test("Menu › Computer control: each machine by its driver, Linux's setup line; Check says what the driver reads", { skip }, async () => {
+    await page.setViewport(VIEWPORTS.mobile);
+    await page.evaluate(`(await import("/store.js")).openSheet({ type: "computer-control" })`);
+    await until(async () => (await rows()).length === 4, "the machines");
+    const [sandbox, laptop, office, mac] = await rows();
+
+    assert.match(sandbox!, new RegExp(`sandbox-01\\s+Linux · computer-use driver ${VERSION.replace(".", "\\.")}`));
+    assert.match(laptop!, new RegExp(`laptop-01\\s+Windows · computer-use driver ${VERSION.replace(".", "\\.")}`));
+    assert.match(office!, /office-pc\s+Windows · computer-use driver not installed/);
+    assert.match(mac!, /macbook\s+macOS · computer-use driver pp\.0: install it again/);
+    assert.doesNotMatch((await rows()).join("\n"), /\bocu\b|Set up|pi-phone's task/, "no ocu, no task to set up");
+    assert.match(await text(".computer-control-sheet"), /the Computer use driver, about 2 MB, on Linux, Windows and macOS/);
+    // The setup line is Linux's alone.
+    assert.equal(await inPage<number>(`return JSON.stringify(document.querySelectorAll(".computer-control-sheet [data-part=computer-machine] input.mono").length)`), 1);
+    assert.match(sandbox!, /Before the driver starts \(one shell line, for its desktop\)/);
+
+    await page.evaluate(`[...document.querySelectorAll(".computer-control-sheet [data-part=computer-machine]")][1].querySelector(".button").click()`);
+    await until(async () => (await text("[data-part=computer-check]")) !== "", "what the driver reads");
+    assert.equal(await text("[data-part=computer-check]"), "The driver reads: Untitled - Notepad, Calculator (in front), 1Password (never), Registry Editor (never)");
+    await shot("computer-menu-390");
+    await page.evaluate(`(await import("/store.js")).closeSheet()`);
+});
+
+test("the card, the panel with its picture and box, take over, and Menu › Computer control's Never list and Stop", { skip }, async () => {
     const id = Number(await newSession(app));
 
-    await app.commands.submit(id as never, owner(app), { text: "greet me on the sandbox", requestId: crypto.randomUUID() });
+    await app.commands.submit(id as never, owner(app), { text: "write a note on the sandbox", requestId: crypto.randomUUID() });
     await until(() => app.approvals.forConversation(id as never).length > 0, "the card", 30_000);
 
-    // The card on a phone: the machine, the apps with their names, the minutes Pi asked for, no picker.
+    // The card on a phone: the machine and its driver, the apps with their names, the minutes Pi asked for, no picker.
     await page.setViewport(VIEWPORTS.mobile);
     await page.navigate(`${base}/s/${id}`);
     await until(async () => (await text(".phone-control-card")) !== "", "the card on a phone");
     const card = await text(".phone-control-card");
 
     assert.match(card, /Let Pi use sandbox-01 for 15 minutes\?/);
-    assert.match(card, /Fill in the name in Pi OCU Demo and press Greet\./);
-    assert.match(card, /Pi OCU Demo\s+demo_app\.py/);
-    assert.match(card, /Text Editor\s+gedit/);
+    assert.match(card, /Write today's note in Notepad and save it\./);
+    assert.match(card, new RegExp(`sandbox-01\\s+Linux · computer-use driver ${VERSION.replace(".", "\\.")}`));
+    assert.match(card, /Untitled - Notepad\s+Notepad/);
     assert.match(card, /and the windows these open while Pi works in them/);
     assert.match(card, /15 minutes, from when you approve\s+as Pi asked; for more, Pi asks again/);
     assert.equal(await inPage<number>(`return JSON.stringify(document.querySelectorAll(".phone-control-card input, .phone-control-card select").length)`), 0, "no minutes picker");
@@ -142,12 +215,12 @@ test("the card, the panel with its picture and box, take over, and Menu › Comp
     await page.evaluate(`document.querySelector(".phone-control-card .button.primary").click()`);
     await until(() => app.computerControl.view().length === 1, "the session started");
 
-    // Pi reads the window and clicks Greet: the panel's picture shows the box on it.
+    // Pi reads the window and presses Save: the panel's picture shows the box on it.
     const session = app.computerControl.sessionOfConversation(id)!;
 
-    await app.computerControl.screen(session, "Pi OCU Demo");
-    await app.computerControl.act(session, undefined, { op: "type", index: 2, text: "Tuan", replace: true }, NO_ASK);
-    await app.computerControl.act(session, undefined, { op: "press", index: 5 }, NO_ASK);
+    await app.computerControl.screen(session, "Notepad");
+    await app.computerControl.act(session, undefined, { op: "type", index: 1, text: "Tuan", replace: true }, NO_ASK);
+    await app.computerControl.act(session, undefined, { op: "press", index: 2 }, NO_ASK);
 
     // On a desktop: the top bar's monitor button opens the panel beside the conversation.
     await page.setViewport(VIEWPORTS.desktop);
@@ -160,21 +233,22 @@ test("the card, the panel with its picture and box, take over, and Menu › Comp
     const panel = await text("[data-part=computer-panel]");
 
     assert.match(panel, /Pi's computer/);
-    assert.match(panel, /sandbox-01 · Pi OCU Demo/);
-    assert.match(panel, /Pi OCU Demo\s+Text Editor/, "the windows as tabs");
+    assert.match(panel, /sandbox-01 · Untitled - Notepad/);
+    assert.match(panel, /Untitled - Notepad\s+Calculator/, "the windows as tabs");
     assert.match(panel, /This session · 1[45] min left/);
-    assert.match(await text("[data-part=computer-panel] .cu-hit-tag"), /press \[5\]/);
+    await until(async () => /press \[2\]/.test(await text("[data-part=computer-panel] .cu-hit-tag")), "the box on Save");
     await shot("computer-panel-1280");
 
     // Take over: Pi waits; a tap is a click at that point of the picture.
     await page.evaluate(`[...document.querySelectorAll("[data-part=computer-panel] .button")].find((each) => each.innerText === "Take over").click()`);
     await until(async () => (await text("[data-part=computer-panel] .pb-status")).includes("You have the window"), "taken over");
-    await assert.rejects(app.computerControl.screen(session, "Pi OCU Demo"), /The owner took the computer over/);
+    await assert.rejects(app.computerControl.screen(session, "Notepad"), /The owner took the computer over/);
+    const middle = await pictureAt(400, 290);
+
     await page.evaluate(`
         const image = document.querySelector("[data-part=computer-panel] .pb-frame img");
-        const box = image.getBoundingClientRect();
 
-        image.dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: box.left + box.width * 0.5, clientY: box.top + box.height * 0.64 }));
+        image.dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: ${middle.x}, clientY: ${middle.y} }));
     `);
     await until(async () => (await text("[data-part=computer-panel] .pb-takeover")).includes("a password field too: what you type there is never shown to Pi"), "the take-over bar");
     await shot("computer-takeover-1280");
@@ -188,9 +262,9 @@ test("the card, the panel with its picture and box, take over, and Menu › Comp
     await shot("computer-panel-390");
 
     // Taken over on a phone, with a finger: a tap on the picture brings the keyboard up (the hidden field takes the focus),
-    // and it stays up through the taps that follow (the name field, after a tap elsewhere) and while pictures and the
-    // panel's status come, so what the phone's keyboard types gets there. A press on the picture never takes the focus
-    // from the field, not even for a moment: on a phone, the keyboard goes when the focus leaves a text field.
+    // and it stays up through the taps that follow and while pictures and the panel's status come, so what the phone's
+    // keyboard types gets there. A press on the picture never takes the focus from the field, not even for a moment: on
+    // a phone, the keyboard goes when the focus leaves a text field.
     // Where the button is once the panel has come in: it slides over the conversation, so a point read during that moves.
     const takeOverAt = () => inPage<{ x: number; y: number }>(`const b = [...document.querySelectorAll("[data-part=computer-panel] .button")].find((each) => each.innerText === "Take over").getBoundingClientRect(); return JSON.stringify({ x: b.x + b.width / 2, y: b.y + b.height / 2 })`);
     let at = await takeOverAt();
@@ -205,12 +279,7 @@ test("the card, the panel with its picture and box, take over, and Menu › Comp
 
     await page.tap(at);
     await until(async () => inPage<boolean>(`return JSON.stringify(document.querySelector("[data-part=computer-panel] .pb-capture") !== null && document.querySelector("[data-part=computer-panel] .pb-frame img") !== null)`), "taken over on a phone");
-    const name = await inPage<{ x: number; y: number }>(`
-        const box = document.querySelector("[data-part=computer-panel] .pb-frame img").getBoundingClientRect();
-
-        return JSON.stringify({ x: box.left + box.width * 0.4, y: box.top + box.height * (29 / 220) });
-    `);
-    const clicks = () => ocuCalls().filter((each) => each.tool === "click").length;
+    const clicks = () => driverCalls().filter((each) => each.do === "click").length;
     const focused = () => inPage<string>(`return JSON.stringify(document.activeElement?.className ?? "")`);
     const before = clicks();
 
@@ -218,40 +287,39 @@ test("the card, the panel with its picture and box, take over, and Menu › Comp
         window.__left = [];
         document.addEventListener("focusout", (event) => event.target.matches(".pb-capture") && __left.push(event.relatedTarget?.className ?? null), true);
     `);
-    // Elsewhere first (the label), then the name field.
-    await page.tap({ x: name.x, y: name.y + (await inPage<number>(`return JSON.stringify(document.querySelector("[data-part=computer-panel] .pb-frame img").getBoundingClientRect().height * (150 / 220))`)) });
-    await until(() => clicks() > before, "the first tap as ocu's click");
+    // Elsewhere first (the Save button), then the text.
+    await page.tap(await pictureAt(740, 15));
+    await until(() => clicks() > before, "the first tap as the driver's click");
     assert.equal(await focused(), "pb-capture", "the keyboard's field has the focus after a tap");
-    await page.tap(name);
-    await until(() => clicks() > before + 1, "the tap on the name field as ocu's click");
+    await page.tap(await pictureAt(400, 290));
+    await until(() => clicks() > before + 1, "the tap on the text as the driver's click");
     assert.equal(await focused(), "pb-capture", "the keyboard's field has the focus after the next tap");
-    // A new picture, and the panel's status (another read of the window shown).
-    const reads = ocuCalls().filter((each) => each.tool === "get_app_state").length;
+    // A new picture, and the panel's status.
+    const pictures = driverCalls().filter((each) => each.do === "screenshot").length;
 
-    await app.computerControl.setTab(session.session, "demo_app.py");
-    await until(() => ocuCalls().filter((each) => each.tool === "get_app_state").length > reads, "a new picture");
+    await app.computerControl.setTab(session.session, "Notepad");
+    await until(() => driverCalls().filter((each) => each.do === "screenshot").length > pictures, "a new picture");
     await new Promise((resolve) => setTimeout(resolve, 300));
     assert.equal(await focused(), "pb-capture", "the keyboard's field keeps the focus as pictures and status come");
     assert.deepEqual(await inPage<unknown[]>(`return JSON.stringify(__left)`), [], "the field never lost the focus");
     await page.input([{ type: "text", text: "abc" }]);
-    await until(() => ocuCalls().some((each) => each.tool === "type_text" && each.args.text === "abc"), "what the keyboard typed as ocu's type_text");
+    await until(() => driverCalls().some((each) => each.do === "type" && each.text === "abc"), "what the keyboard typed as the driver's type");
     const capture = () => inPage<{ type: string; autocomplete: string }>(`const field = document.querySelector("[data-part=computer-panel] .pb-capture"); return JSON.stringify({ type: field.type, autocomplete: field.autocomplete })`);
 
     assert.deepEqual(await capture(), { type: "text", autocomplete: "off" });
     // The password field (the owner may type their own there): the keyboard stays, in password mode, and what they type
-    // reaches ocu with this call's opt-out of its guard.
-    const passwordAt = { x: name.x, y: name.y + (await inPage<number>(`return JSON.stringify(document.querySelector("[data-part=computer-panel] .pb-frame img").getBoundingClientRect().height * (42 / 220))`)) };
+    // reaches the driver.
     const tapped = clicks();
 
-    await page.tap(passwordAt);
-    await until(() => clicks() > tapped, "the tap on the password field as ocu's click");
+    await page.tap(await pictureAt(150, 575));
+    await until(() => clicks() > tapped, "the tap on the password field as the driver's click");
     await until(async () => (await capture()).type === "password", "the keyboard's field in password mode");
     assert.deepEqual(await capture(), { type: "password", autocomplete: "new-password" });
     assert.equal(await focused(), "pb-capture", "the keyboard's field keeps the focus over a password field");
     assert.deepEqual(await inPage<unknown[]>(`return JSON.stringify(__left)`), [], "the field never lost the focus over a password field");
     await page.input([{ type: "text", text: "owner-pw-9" }]);
-    await until(() => ocuCalls().some((each) => each.tool === "type_text" && each.args.text === "owner-pw-9"), "the password as ocu's type_text");
-    assert.equal(ocuCalls().find((each) => each.tool === "type_text" && each.args.text === "owner-pw-9")?.args.allow_password_input, true);
+    await until(() => driverCalls().some((each) => each.do === "type" && each.text === "owner-pw-9"), "the password as the driver's type");
+    assert.equal(driverCalls().find((each) => each.do === "type" && each.text === "owner-pw-9")?.mayDisturb, true);
     assert.ok(!(await inPage<string>(`return JSON.stringify(document.body.innerText + document.querySelector("[data-part=computer-panel] .pb-capture").value)`)).includes("owner-pw-9"), "nothing typed stays on the page");
     await page.evaluate(`[...document.querySelectorAll("[data-part=computer-panel] .button")].find((each) => each.innerText === "Hand back").click()`);
     await until(async () => !(await text("[data-part=computer-panel] .pb-status")).includes("You have the window"), "handed back on a phone");
@@ -266,7 +334,7 @@ test("the card, the panel with its picture and box, take over, and Menu › Comp
     const sheet = await text(".computer-control-sheet");
 
     // Its end in clockTime's form: the time, after the date when it falls on another day (a run near midnight).
-    assert.match(sheet, /sandbox-01\s+Linux · ocu 1\.1\.2-pp\.1 · in use by session #\d+ until (?:[A-Z][a-z]{2} \d{1,2} )?\d{1,2}:\d\d/);
+    assert.match(sheet, new RegExp(`sandbox-01\\s+Linux · computer-use driver ${VERSION.replace(".", "\\.")} · in use by session #\\d+ until (?:[A-Z][a-z]{2} \\d{1,2} )?\\d{1,2}:\\d\\d`));
     assert.match(sheet, /Banking and payment apps/);
     assert.match(sheet, /Password managers and authenticators/);
     await page.evaluate(`[...document.querySelectorAll(".computer-control-sheet button.chip")].find((each) => each.innerText.includes("Add")).click()`);
@@ -284,15 +352,15 @@ test("the card, the panel with its picture and box, take over, and Menu › Comp
     await shot("computer-sheet-390");
     await page.evaluate(`[...document.querySelectorAll(".computer-control-sheet [data-part=computer-machine] .button")].find((each) => each.innerText === "Stop").click()`);
     await until(() => app.computerControl.view().length === 0, "stopped");
+    await page.evaluate(`(await import("/store.js")).closeSheet()`);
 });
 
 // computer_sign_in's card (PP-183): the app and the machine, the fields in the app's own words, Remember; what the owner
-// types goes into the window through ocu (set_value with allow_password_input) and stays nowhere on the page or in what
-// Pi was told.
-test("computer_sign_in's card on a phone: fixed labels, the values into the window through ocu, none of them on the page", { skip }, async () => {
+// types goes into the window, typed by the driver, and stays nowhere on the page or in what Pi was told.
+test("computer_sign_in's card on a phone: fixed labels, the values into the window through the driver, none of them on the page", { skip }, async () => {
     await app.computerControl.end("m1", "the test before");
     const id = Number(await newSession(app));
-    const start = await app.commands.submit(id as never, owner(app), { text: "greet me on the sandbox", requestId: crypto.randomUUID() });
+    const start = await app.commands.submit(id as never, owner(app), { text: "write a note on the sandbox", requestId: crypto.randomUUID() });
 
     await until(() => app.approvals.forConversation(id as never).length > 0, "the control card", 30_000);
     await app.answerApproval(app.approvals.forConversation(id as never)[0]!.id, true, owner(app));
@@ -300,7 +368,7 @@ test("computer_sign_in's card on a phone: fixed labels, the values into the wind
     const session = app.computerControl.sessionOfConversation(id)!;
 
     // Pi read the window (its numbers), then asks.
-    await app.computerControl.screen(session, "Pi OCU Demo");
+    await app.computerControl.screen(session, "Notepad");
     const asked = await app.commands.submit(id as never, owner(app), { text: "sign me in on the sandbox", requestId: crypto.randomUUID() });
 
     await until(() => app.approvals.forConversation(id as never).length > 0, "the sign-in card", 30_000);
@@ -309,7 +377,7 @@ test("computer_sign_in's card on a phone: fixed labels, the values into the wind
     await until(async () => (await text(".computer-sign-in-card")) !== "", "the card on a phone");
     const card = await text(".computer-sign-in-card");
 
-    assert.match(card, /Sign in to Pi OCU Demo on sandbox-01/);
+    assert.match(card, /Sign in to Untitled - Notepad on sandbox-01/);
     assert.match(card, /What you type goes into the window on the computer; Pi never sees it\./);
     assert.match(card, /Remember in Secrets for next time/);
     assert.match(card, /Not now/);
@@ -344,9 +412,9 @@ test("computer_sign_in's card on a phone: fixed labels, the values into the wind
     await page.evaluate(`document.querySelector(".computer-sign-in-card .button.primary").click()`);
     await until(
         () =>
-            ocuCalls().some((each) => each.tool === "set_value" && each.args.value === "ui-user@example.test" && each.args.allow_password_input === true) &&
-            ocuCalls().some((each) => each.tool === "set_value" && each.args.value === "ui-pass-31337" && each.args.allow_password_input === true),
-        "both values as ocu's set_value",
+            driverCalls().some((each) => each.do === "type" && each.ref === "e1" && each.text === "ui-user@example.test" && each.replace === true) &&
+            driverCalls().some((each) => each.do === "type" && each.ref === "e4" && each.text === "ui-pass-31337" && each.replace === true),
+        "both values as the driver's type",
     );
     await (await app.harness.submission(asked.submissionId, context))!.wait(context);
     await until(async () => (await text(".computer-sign-in-card")) === "", "the card answered");
@@ -358,60 +426,61 @@ test("computer_sign_in's card on a phone: fixed labels, the values into the wind
         assert.ok(!told.includes(value), `${value} reached Pi`);
     }
 
-    assert.match(told, /\[username for Pi OCU Demo\]/);
+    assert.match(told, /\[username for Untitled - Notepad\]/);
     await app.computerControl.end("m1", "the test is done");
 });
 
-// ocu 1.1.2-pp.3 (PP-270): another window over part of the one shown: a line under the panel's status says so, and goes
-// when the panel shows a window nothing covers.
-test("Pi's computer says when the window shown is partly covered by another window", { skip }, async () => {
-    await app.computerControl.end("m1", "the test before");
-    // The stand-in machine starts its next ocu with Viewer (covered) on its desktop.
-    process.env.FAKE_OCU_COVER = "1";
+test("on Windows, the card names the driver and the real-mouse mode; the panel says what Pi's last action changed around it", { skip }, async () => {
+    const id = Number(await newSession(app));
 
-    try {
-        const id = Number(await newSession(app));
-        const session = await app.computerControl.start({
-            machine: "m1",
-            machineName: "sandbox-01",
-            conversationId: id,
-            session: id,
-            approvedBy: "owner",
-            apps: [{ label: "Viewer", name: "viewer" }, { label: "Pi OCU Demo", name: "demo_app.py" }],
-            follow: false,
-            reason: "look",
-            minutes: 15,
-        });
+    await app.commands.submit(id as never, owner(app), { text: "write a note on the laptop", requestId: crypto.randomUUID() });
+    await until(() => app.approvals.forConversation(id as never).length > 0, "the card", 30_000);
+    await page.setViewport(VIEWPORTS.mobile);
+    await page.navigate(`${base}/s/${id}`);
+    await until(async () => (await text(".phone-control-card")) !== "", "the card on a phone");
+    const card = await text(".phone-control-card");
 
-        await app.computerControl.screen(session, "Viewer");
-        await page.setViewport(VIEWPORTS.desktop);
-        await page.navigate(`${base}/s/${id}`);
-        await until(async () => inPage<boolean>(`return JSON.stringify(document.querySelector(".topbar button[title=\\"Pi's computer\\"]") !== null)`), "the monitor button");
-        await page.evaluate(`document.querySelector("[data-part=computer-panel]") || document.querySelector(".topbar button[title=\\"Pi's computer\\"]").click()`);
-        await until(async () => (await text("[data-part=computer-cover]")).includes("Partly covered by another window: those parts show black."), "the covered note");
-        await shot("computer-covered-1280");
-        await app.computerControl.screen(session, "Pi OCU Demo");
-        await until(async () => (await text("[data-part=computer-cover]")) === "", "no note for a window nothing covers");
-        await app.computerControl.end("m1", "the test is done");
-    } finally {
-        delete process.env.FAKE_OCU_COVER;
-    }
+    assert.match(card, /Let Pi use laptop-01 for 10 minutes\?/);
+    assert.match(card, new RegExp(`laptop-01\\s+Windows · computer-use driver ${VERSION.replace(".", "\\.")}`));
+    assert.match(card, /Untitled - Notepad\s+Notepad/);
+    assert.match(await text("[data-part=computer-real-mouse]"), /^Pi also asks to click, which you may notice: a window may come to the front, the pointer may move\.$/);
+    assert.match(card, /Pi reads these windows and presses, types and scrolls only in them/);
+    await shot("computer-driver-card-390");
+    await page.evaluate(`document.querySelector(".phone-control-card .button.primary").click()`);
+    await until(() => app.computerControl.view().length === 1, "the session started");
+
+    const session = app.computerControl.sessionOfConversation(id)!;
+
+    assert.equal(session.realMouse, true);
+    await app.computerControl.screen(session, "Notepad");
+    // Raise is done, but it brings the window above others: the panel says so.
+    await app.computerControl.act(session, undefined, { op: "press", label: "Raise" }, NO_ASK).catch(() => undefined);
+    await page.setViewport(VIEWPORTS.desktop);
+    await page.navigate(`${base}/s/${id}`);
+    await page.evaluate(`document.querySelector("[data-part=computer-panel]") || document.querySelector(".topbar button[title=\\"Pi's computer\\"]").click()`);
+    await until(async () => (await text("[data-part=computer-moved]")) !== "", "the panel's note");
+    assert.equal(await text("[data-part=computer-moved]"), "Pi's last action changed what is around it: the windows' order changed.");
+    await shot("computer-driver-panel-1280");
+    // An action that changes nothing around it takes the note away.
+    await app.computerControl.act(session, undefined, { op: "press", label: "Save", role: "Button" }, NO_ASK);
+    await until(async () => (await text("[data-part=computer-moved]")) === "", "the note gone");
+    await app.computerControl.end("w1", "test over");
 });
 
 test("a panel the tab already has newer is kept: an answer made before a push, arriving after it, does not take it back (PP-278)", { skip }, async () => {
-    const kept = await inPage<{ tab: string; cover: string | null }>(`
+    const kept = await inPage<{ tab: string; moved: string | null }>(`
         const { setComputer, store } = await import("/store.js");
         const panel = { session: 9901, conversationId: 9901, machine: "m9", machineName: "box", apps: [], doing: null, takenOver: false, until: 0, open: true };
 
-        // The push: the window Pi reads now, nothing over it.
-        setComputer({ ...panel, tab: "Pi OCU Demo", cover: null, seq: 7 });
-        // The answer to the tab's watch, made before that push: the window before, covered.
-        setComputer({ ...panel, tab: "Viewer", cover: "partial", seq: 5 });
+        // The push: the window Pi reads now, nothing changed around it.
+        setComputer({ ...panel, tab: "Notepad", moved: null, seq: 7 });
+        // The answer to the tab's watch, made before that push: the window before, with a change around it.
+        setComputer({ ...panel, tab: "Calculator", moved: "the windows' order changed", seq: 5 });
 
         const now = store.state.computers[9901];
 
-        return JSON.stringify({ tab: now.tab, cover: now.cover });
+        return JSON.stringify({ tab: now.tab, moved: now.moved });
     `);
 
-    assert.deepEqual(kept, { tab: "Pi OCU Demo", cover: null });
+    assert.deepEqual(kept, { tab: "Notepad", moved: null });
 });

@@ -165,7 +165,7 @@ test("Approve adds it, trusts the host key, deploys pi-env and connects, ready f
     assert.ok(app.machines.sshHosts().some(({ machine }) => machine.id === added!.id));
 });
 
-test("the card offers the machine tools, ticked, Computer use (ocu) with them; a tool it did not offer is refused; none ticked installs none", { skip }, async () => {
+test("the card offers the machine tools, ticked, the Computer use driver unticked with them; a tool it did not offer is refused; none ticked installs none", { skip }, async () => {
     const key = await app.sshKeys.generate("tools-key");
 
     writeFileSync(authorized, `${key.publicKey}\n`, { mode: 0o600 });
@@ -177,12 +177,14 @@ test("the card offers the machine tools, ticked, Computer use (ocu) with them; a
     const card = app.approvals.forConversation(id as never)[0]!;
     const tools = (card.form as { tools: { id: string; desktop: boolean; optIn: boolean }[] }).tools;
 
-    assert.deepEqual(tools.map((tool) => tool.id), ["officecli", "rg", "fd", "chrome", "ocu", "cu-driver", "ffmpeg", "hyperframes", "tlc", "crd"]);
-    assert.equal(tools.find((tool) => tool.id === "ocu")?.desktop, true);
+    // ocu is retired (PP-694): not offered.
+    assert.deepEqual(tools.map((tool) => tool.id), ["officecli", "rg", "fd", "chrome", "cu-driver", "ffmpeg", "hyperframes", "tlc", "crd"]);
+    assert.equal(tools.find((tool) => tool.id === "cu-driver")?.desktop, true);
     // ffmpeg, HyperFrames (PP-246), TLC (PP-316) and Chrome Remote Desktop (PP-263, Windows only) are offered but not
-    // ticked: the card leaves them to the owner; the computer-use driver (PP-690) neither: Linux has no build of it yet.
+    // ticked: the card leaves them to the owner; the computer-use driver (PP-690) neither: the lists offer it before the
+    // machine's system is known.
     assert.deepEqual(tools.filter((tool) => tool.optIn).map((tool) => tool.id), ["cu-driver", "ffmpeg", "hyperframes", "tlc", "crd"]);
-    await assert.rejects(app.answerApproval(card.id, true, owner(app), false, { tools: "ocu,nope" }), /The card offers no tool nope/);
+    await assert.rejects(app.answerApproval(card.id, true, owner(app), false, { tools: "cu-driver,nope" }), /The card offers no tool nope/);
     await app.answerApproval(card.id, true, owner(app), false, { tools: "" });
     await (await app.harness.submission(submissionId, context))!.wait(context);
     await app.harness.waitForIdle(context);

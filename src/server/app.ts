@@ -7,10 +7,9 @@
  * `alerts.ts`, provider sign-ins in `providers.ts`, and each conversation's shared live view in `room.ts`.
  */
 import { randomUUID } from "node:crypto";
-import { execFile, spawn } from "node:child_process";
+import { execFile } from "node:child_process";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { promisify } from "node:util";
-import { sshArguments } from "@earendil-works/pi-env";
 import { ACCOUNT_PROVIDERS, type AccountChoice, Accounts, baseProvider, isAccountOf, isTeamAccount } from "./accounts.ts";
 import { AGY_PROVIDER, type AgyOptions, antigravity } from "./antigravity.ts";
 import { AgyMedia, type AgyMediaOptions } from "./antigravity-media.ts";
@@ -243,7 +242,7 @@ import { type BrowserEngine, type BrowserFrame, type FrameSize, PERMISSION_MODES
 import { PhoneRequests } from "./phone-requests.ts";
 import { requestPerson } from "./requests.ts";
 import { PhoneControl } from "./phone-control.ts";
-import { ComputerControl, type ComputerControlOptions, shellWord } from "./computer-control.ts";
+import { ComputerControl, type ComputerControlOptions } from "./computer-control.ts";
 import { driverBackend } from "./computer/backend.ts";
 import { DriverClients } from "./computer/driver-client.ts";
 import { openProgram } from "./computer/sign.ts";
@@ -614,8 +613,8 @@ export interface OpenOptions {
     browserMachines?: { list(): BrowserMachineInfo[]; access(id: string): MachineAccess };
     /** Where the release notes are (`whatsnew/<version>.md`, PP-235); tests give their own. Default: the app's. */
     whatsNewDir?: string;
-    /** Computer control's machines, how it runs a script on one (PP-178) and opens a port of one (PP-179): the app's machines, ssh and forwards, unless a test gives its own. */
-    computer?: Pick<ComputerControlOptions, "machines" | "launch" | "forward" | "run" | "writeFile" | "idleEndMs" | "refreshMs" | "driver" | "open">;
+    /** Computer control's machines, their drivers and how a program starts on one (PP-178, PP-692): the app's, unless a test gives its own. */
+    computer?: Pick<ComputerControlOptions, "machines" | "idleEndMs" | "refreshMs" | "driver" | "open">;
     /** How Chrome Remote Desktop's scripts run on a machine (PP-263): its pi-env daemon, unless a test stands in a machine. */
     crdRun?: CrdRun;
     /** The owner token to have (`ConfigStore`): the server edition's gateway gives each person's container its own. */
@@ -1579,13 +1578,14 @@ export class PocketApp {
             command: async (id) => {
                 const machine = this.machines.ready(id);
 
-                return { cwd: machine.remote!.home, argv: cuDriverStart(machine) };
+                // On Linux the desktop setup line first (Menu › Computer control): a virtual desktop's DISPLAY and bus.
+                return { cwd: machine.remote!.home, argv: cuDriverStart(machine, this.computerControl.prepareOf(id)) };
             },
             name: (id) => this.machines.list().find((machine) => machine.id === id)?.name ?? id,
             log: (line) => this.log(line),
         });
-        // Pi controls computers (PP-178): one `ocu mcp` (Linux) or the machine's computer-use driver (Windows, macOS;
-        // PP-692), and the window that says so, per session.
+        // Pi controls computers (PP-178): the machine's computer-use driver (PP-692, PP-694), and the window that says so,
+        // per session.
         this.computerControl = new ComputerControl({
             dataDir: options.dataDir,
             gateway: this.gateway,
@@ -1600,56 +1600,10 @@ export class PocketApp {
                     ...(machine.tools === undefined ? {} : { tools: machine.tools }),
                     user: machine.user,
                 })),
-            launch: (id, script) =>
-                spawn("ssh", [...sshArguments(this.machines.target(this.machines.ready(id))), `sh -c ${shellWord(script)}`], { stdio: ["pipe", "pipe", "pipe"] }),
             driver: (id) => driverBackend(this.#drivers, id),
             open: (id, argv) => openProgram(this.places.processConnection(id), this.machines.ready(id).remote!.home, argv),
             refreshTools: async (id) => {
                 await this.machineTools.status(id);
-            },
-            // Windows (PP-179): its scripts run with Git Bash through pi-env's daemon (as the machine tools' do: Windows'
-            // sshd's own shell may be cmd.exe), and the bridge in the desktop session listens on 127.0.0.1 alone, as
-            // Chrome's DevTools does.
-            run: async (id, script, timeout) => {
-                const machine = this.machines.ready(id);
-                const remote = machine.remote!;
-                let out = "";
-                const result = await this.places
-                    .env(`machine:${id}:${remote.home}`)
-                    .exec(remote.platform === "windows" ? script : ["sh", "-c", script], { cwd: remote.home, timeout, onOutput: (chunk) => (out += chunk) }, context);
-
-                if (!result.ok) {
-                    throw new Error(`${machine.name}: ${result.error.message}`);
-                }
-
-                return { code: result.value.exitCode, out };
-            },
-            writeFile: async (id, path, text) => {
-                const machine = this.machines.ready(id);
-                const remote = machine.remote!;
-                const env = this.places.env(`machine:${id}:${remote.home}`);
-                const absolute = `${remote.home}/${path}`;
-                const folder = absolute.slice(0, absolute.lastIndexOf("/"));
-                const made = await env.exec(remote.platform === "windows" ? `mkdir -p '${folder}'` : ["mkdir", "-p", folder], { cwd: remote.home, timeout: 30 }, context);
-                const written = made.ok ? await env.writeFile(absolute, Buffer.from(text), context) : made;
-
-                if (!written.ok) {
-                    throw new Error(`Could not write ${path} on ${machine.name}: ${written.error.message}`);
-                }
-            },
-            forward: async (id, port) => {
-                const forward = await this.forwards.open(id, port, "127.0.0.1");
-
-                return {
-                    port: forward.localPort,
-                    close: () => {
-                        try {
-                            this.forwards.close(forward.id);
-                        } catch {
-                            // Closed already (its ssh ended).
-                        }
-                    },
-                };
             },
             ...options.computer,
         });
@@ -8546,7 +8500,7 @@ export class PocketApp {
 
     /**
      * Answer a computer_sign_in card (PP-183): what the owner typed (or a sign-in kept in Secrets) goes into the window's
-     * elements through ocu (`ComputerControl.fill`), never into the conversation, and the call goes on. Only while the
+     * elements through the computer-use driver (`ComputerControl.fill`), never into the conversation, and the call goes on. Only while the
      * session that asked still controls the machine, in its apps. A sign-in kept with Remember is saved in Secrets,
      * asking before any use. The owner's.
      */

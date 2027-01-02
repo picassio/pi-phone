@@ -24,7 +24,7 @@ import { defineExtension, defineTool } from "@earendil-works/pi-durable";
 import type { MachineToolChange, PocketHost } from "../host.ts";
 import { machinePaths } from "../machine-paths.ts";
 import { hostKeyChanged } from "../machines.ts";
-import { installOrder, type InstallResult, type ToolStatus, toolOffer, toolsToInstall } from "../machine-tools.ts";
+import { installOrder, type InstallResult, RETIRED_TOOLS, type ToolStatus, toolOffer, toolsToInstall } from "../machine-tools.ts";
 import { namesIn } from "../secrets.ts";
 import { MAX_SAVE_COMMAND } from "./secrets.ts";
 
@@ -496,14 +496,15 @@ export default function createMachines(host: PocketHost) {
     const tools = defineTool({
         name: "machine_tools",
         description:
-            "The tools pi-phone installs on the owner's machines (OfficeCLI, rg, fd, Chrome headless, ocu, ffmpeg, HyperFrames, TLC, Chrome Remote Desktop), as Settings › Machines › Install tools shows them. " +
+            "The tools pi-phone installs on the owner's machines (OfficeCLI, rg, fd, Chrome headless, ffmpeg, HyperFrames, TLC, the Computer use driver, Chrome Remote Desktop), as Settings › Machines › Install tools shows them. " +
             "status: each tool on a machine (or on every connected machine): installed and at which version, the current version, its size, or the machine's own. " +
             "install, update, remove: the owner approves one card first (the machine, the tools, versions from and to, sizes); Approve runs what Settings › Machines runs (pinned versions, each download checked by its sha256), and the result says each tool's version line, or the step that failed. " +
+            `remove also takes a retired tool (${RETIRED_TOOLS.map((each) => each.id).join(", ")}) off a machine. ` +
             "update without tools updates every tool there with a newer version. When status shows an update, offer it to the owner. Owner only.",
         parameters: obj({
             action: union([literal("status"), literal("install"), literal("update"), literal("remove")], { description: "status, install, update, or remove" }),
             machine: opt(str({ description: "The machine's name, alias or id; status without it: every connected machine" })),
-            tools: opt(arr(str(), { description: "Tool ids (officecli, rg, fd, chrome, ocu, ffmpeg, hyperframes, tlc, crd); update without them: every tool with an update" })),
+            tools: opt(arr(str(), { description: "Tool ids (officecli, rg, fd, chrome, ffmpeg, hyperframes, tlc, cu-driver, crd); update without them: every tool with an update" })),
             reason: opt(str({ description: "Why, in a sentence: shown on the card" })),
         }, { open: true }),
         execute: async (args, api, context) => {
@@ -578,13 +579,21 @@ export default function createMachines(host: PocketHost) {
 
                 const statuses = await machineTools.status(machine.id);
                 const byId = new Map(statuses.map((each) => [each.id, each]));
-                const unknown = (args.tools ?? []).filter((id) => !byId.has(id));
+                const removing = args.action === "remove";
+                // A retired tool (PP-694): only removed, and whether it is there is not read first (its removal is harmless where it is not).
+                const retired = new Map(RETIRED_TOOLS.map((each) => [each.id, each]));
+                const stale = (args.tools ?? []).filter((id) => retired.has(id));
+
+                if (!removing && stale.length > 0) {
+                    return failed(`${stale.map((id) => retired.get(id)!.name).join(", ")}: retired, pi-phone no longer installs or updates it; remove takes it off a machine.`);
+                }
+
+                const unknown = (args.tools ?? []).filter((id) => !byId.has(id) && !retired.has(id));
 
                 if (unknown.length > 0) {
                     return failed(`No tool ${unknown.join(", ")}. The tools are ${statuses.map((each) => each.id).join(", ")}.`);
                 }
 
-                const removing = args.action === "remove";
                 const named = [...new Set(args.tools ?? [])];
                 const outdated = statuses.filter((each) => each.supported && each.installed !== undefined && each.crd === undefined && each.installed !== each.version);
                 const wanted = args.action === "update" && named.length === 0 ? outdated.map((each) => each.id) : named;
@@ -600,6 +609,11 @@ export default function createMachines(host: PocketHost) {
                 const now: string[] = [];
 
                 for (const id of wanted) {
+                    if (retired.has(id)) {
+                        now.push(id);
+                        continue;
+                    }
+
                     const tool = byId.get(id)!;
 
                     if (removing) {
@@ -632,6 +646,12 @@ export default function createMachines(host: PocketHost) {
                 // What installs, in order: each tool's needs first, unless current there (as Settings › Machines does).
                 const order = removing ? now : installOrder(now, statuses, machineTools.catalog);
                 const changes: MachineToolChange[] = order.map((id) => {
+                    const gone = retired.get(id);
+
+                    if (gone !== undefined) {
+                        return { id, name: gone.name, from: "retired", size: gone.size, note: gone.description };
+                    }
+
                     const tool = byId.get(id)!;
                     const neededBy = removing ? statuses.filter((each) => each.installed !== undefined && !now.includes(each.id) && (machineTools.catalog.find((spec) => spec.id === each.id)?.needs ?? []).includes(id)) : [];
 
@@ -674,7 +694,7 @@ export default function createMachines(host: PocketHost) {
                 const shown = done.tools.filter((each) => order.includes(each.id)).map((each) => `${each.id}: ${stateOf(each)}`);
 
                 return {
-                    output: [text([`On ${found.alias}:`, ...lines, ...left, `Settings › Machines now shows: ${shown.join("; ")}.`].join("\n"))],
+                    output: [text([`On ${found.alias}:`, ...lines, ...left, ...(shown.length === 0 ? [] : [`Settings › Machines now shows: ${shown.join("; ")}.`])].join("\n"))],
                     details: { machine: found.alias, results: done.results.map((result) => ({ id: result.id, ok: result.ok, version: result.version ?? null, said: result.said })) } as JsonValue,
                     ...(bad ? { isError: true } : {}),
                 };

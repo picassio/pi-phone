@@ -111,8 +111,7 @@ export interface ApprovalRequest {
               machine: string;
               machineName: string;
               platform: string;
-              /** ocu's version on Linux, the computer-use driver's on Windows and macOS (PP-692); empty for the other. */
-              ocu: string;
+              /** The computer-use driver's version there. */
               driver: string;
               apps: ComputerApp[];
               minutes: number;
@@ -123,8 +122,8 @@ export interface ApprovalRequest {
         /**
          * Pi asks the owner to sign in in a window of its computer control session (`computer_sign_in`, PP-183): the
          * machine, the app, and the elements (by Pi's numbers) the username, password or code go into, named in the
-         * app's own words (`label`), never the window's. What the owner types goes into the window through ocu, never to
-         * Pi; a sign-in may be kept in Secrets as `secret` and used again from there.
+         * app's own words (`label`), never the window's. What the owner types goes into the window through the driver,
+         * never to Pi; a sign-in may be kept in Secrets as `secret` and used again from there.
          */
         | {
               type: "computer-sign-in";
@@ -1285,7 +1284,7 @@ export interface PocketHost {
     readonly jobs: Jobs;
     /** Pi controls phones (`phone-control.ts`, PP-141): control sessions, the Never list, the phone's service. */
     readonly phone: PhoneControl;
-    /** Pi controls computers (`computer-control.ts`, PP-178): sessions on machines through ocu, the Never list, the panel. */
+    /** Pi controls computers (`computer-control.ts`, PP-178): sessions on machines through their computer-use drivers, the Never list, the panel. */
     readonly computer: ComputerControl;
     /** The session a conversation belongs to: itself, or a subagent's session. */
     rootOf(conversationId: number): number;

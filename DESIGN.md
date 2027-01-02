@@ -3717,15 +3717,13 @@ so Pi changes them through the settings tools; "the last session" is the one the
     are offered only when the machine has none of its own. **Windows** (2026-10-19): the projects' own Windows builds
     (OfficeCLI's `.exe`, rg's and fd's `.zip`s, x64 and arm64), installed by the same script in Git Bash (curl, sha256sum,
     `unzip -p` for a zip); a program keeps its `.exe`, and the wrapper execs it by its drive path (`C:/Users/…`).
-    **Computer use (ocu)** (PP-177, `OCU_TOOL`): our fork's release v1.1.2-pp.3 of open-computer-use
-    (picassio/open-computer-use: password fields marked `[password]` and typing into them refused unless the call says
-    `allow_password_input: true`, which pi-phone sends only for the owner's take-over input and a saved secret by name;
-    since pp.3 (PP-270) snapshot ids and stale_ref, element states, covered parts of a window blacked out, `headed` for
-    input at a point, and an `Error:` line, used as **ocu 1.1.2-pp.3** below), linux-x64,
-    linux-arm64 and windows-x64, pinned to the release's SHA256SUMS; command `ocu`; `desktop: true` puts "needs a
-    desktop session on Linux" beside it in every list. Computer control (`computer-control.ts`) runs `ocu mcp`.
-    **Computer use driver** (PP-690, `CU_DRIVER_TOOL`, `cu-driver`, `optIn`, `desktop`; computer control on Windows and
-    macOS runs on it since PP-692 and names it when missing; Linux's stays on ocu until it moves):
+    **Retired tools** (`RETIRED_TOOLS`, PP-694): Computer use (ocu), open-computer-use (PP-177), which computer control
+    ran on until the drivers below replaced it, is neither offered, installed, updated nor listed, and the environment
+    section leaves it out; `machine_tools remove` still takes it off a machine on a card (its wrappers and folder, and
+    `removeAlso`: on Windows pi-phone's old scheduled task "pi-phone ocu", its bridge and `~/.pi/mobile/computer`).
+    Whether it is there is not read first: its removal does nothing where it is not.
+    **Computer use driver** (PP-690, `CU_DRIVER_TOOL`, `cu-driver`, `optIn`, `desktop`; computer control runs on it on
+    every system since PP-692 (Windows, macOS) and PP-694 (Linux), and names it when missing):
     badlogic's pi-roam-computer-use drivers (MIT), built and released by our fork's GitHub Actions
     (picassio/pi-roam-computer-use, a GitHub fork of badlogic's: our changes reach `main` by small pull requests and
     upstream is merged, never rebased on; PI-PHONE.md there lists each patch with its commits, why, and whether it went
@@ -3737,8 +3735,9 @@ so Pi changes them through the settings tools; "the last session" is the one the
     released; it never merges). The macOS build holds up nothing: CI builds it only when run by hand, and it and the
     macOS release are `continue-on-error`, as GitHub's macOS runners may never come for the fork and there is no Mac yet. windows-x64 (and arm64, the x64 build emulated), darwin (one universal file),
     and linux-x64 and linux-arm64 (`driver-linux-v1`, PP-693: our Rust driver, static musl, AT-SPI over D-Bus and X11;
-    started over SSH it finds the user's desktop by the newest process of the same user with a DISPLAY, so ocu's Xvfb
-    sandboxes work as they are; Wayland is refused, saying so), each asset with its own tag in `says`; `version`
+    started over SSH it finds the user's desktop by the newest process of the same user with a DISPLAY; a virtual desktop
+    with private buses gets its environment from the machine's desktop setup line, which `cuDriverStart` runs first in
+    the same `sh -c`; Wayland is refused, saying so), each asset with its own tag in `says`; `version`
     (`pp.2` since the Linux builds) names the set and rises when any changes, so every machine installs it again. Fork patch: the
     Windows driver answers `apps`, `tree` and `screenshot` while locked, marked `locked: true`, and refuses acting (the
     owner's decision of 2026-12-27; upstream refuses all but status). `pinnedStart`: the wrapper checks the sha256
@@ -3792,12 +3791,12 @@ so Pi changes them through the settings tools; "the last session" is the one the
     administrator's session one; a non-administrator or a UAC-filtered token is refused, saying so) and msiexec's codes
     named (1603, 1618, 1625, 1925, 740, …). Installed at any version counts as installed (`offered` only when absent).
     Windows x64 and the owner's own machines only (`ChromeRemoteDesktop.supports`); Linux and macOS later. Its scripts
-    run with Git Bash through pi-env's daemon and Windows PowerShell by `-EncodedCommand`, as `computer-windows.ts`'s.
+    run with Git Bash through pi-env's daemon and Windows PowerShell by `-EncodedCommand` (`powershell.ts`).
     - **Status** (`statusScript`, `parseCrdState`): the product in the Uninstall keys (`Chrome Remote Desktop Host`,
       publisher Google LLC; its version and product code), the `chromoting` service, and
       `%ProgramData%\Google\Chrome Remote Desktop\host.json`. Connected = installed, service Running, config present;
       else installed, not connected; or not installed. Shown on the machine's row (Settings › Machines) and in the
-      Install tools list; `computer-windows.ts`'s status line carries it too (`WindowsState.crd`).
+      Install tools list; `computer_control status` says it for each Windows machine.
     - **Connect** (Google's headless flow): the owner opens https://remotedesktop.google.com/headless (Begin, Next,
       Authorize) and pastes the "Windows (PowerShell)" command into a hidden field, with a PIN typed twice. The server
       takes only `--code` (Google's `4/…`) and `--redirect-url` (https on remotedesktop.google.com alone, a plain
@@ -4311,15 +4310,15 @@ so Pi changes them through the settings tools; "the last session" is the one the
   or the form goes to an address with pay, payment, checkout, order, purchase or transfer in its path or query
   (`page.submitOf`, `page.focusedControl`: a button's formaction, the form's action, or the page's own address). Look-
   alikes stay out ("Payment history", "Booking.com"); some safe ones ask ("Send feedback", "Delete filter"): a tap,
-  the safe side. The check runs inside the same browser queue slot as the click (`PiBrowser.#mayAct`), or before ocu
-  is called (`ComputerControl.act`), and the action's element is still checked to be the one read; `approve` is a
+  the safe side. The check runs inside the same browser queue slot as the click (`PiBrowser.#mayAct`), or before the
+  computer-use driver is asked (`ComputerControl.act`), and the action's element is still checked to be the one read; `approve` is a
   required parameter of every clicking method, so no path clicks without it. A Deny, nobody answering within 5 minutes
   (`RISKY_WAIT_MS`), or a session that does not work for the owner throws `RiskyRefused`: nothing is done, and a run
   stops `blocked` with that detail. Each action has a card of its own (`risky-<task>-<call>-<n>`); only the owner
   approves (`answerApproval`), anyone who can steer may deny. The run models are told such a step goes to the owner
   (`RISKY_RUN_NOTE` on CLICK). Always on, listed in Settings › Hooks' built-ins with no switch: a switch would be a
   way to pay without asking. Not covered: a frame Pi cannot read that has the focus (Enter there is not checked), a
-  computer app whose focus ocu does not name, and phone control (banking and payment apps are refused there already).
+  computer app whose focus the driver does not name, and phone control (banking and payment apps are refused there already).
 - **Key chords in Pi's browser** (`chordOf`, PP-376): `browser_press` takes a key (the named ones, now with Home,
   End, Delete and Space, or one character) after modifiers joined by `+` (Ctrl/Control, Alt/Option, Shift,
   Meta/Cmd/Command/Super/Win; `Ctrl++` is the plus key), sent as DevTools' `modifiers` bits on both events. A letter in
@@ -5321,94 +5320,46 @@ so Pi changes them through the settings tools; "the last session" is the one the
   - **Routes:** `POST /api/c/:id/voice` (mode), `POST /api/c/:id/voice/call` (start), `GET /api/voice`,
     `POST /api/voice/check`, `POST /api/voice/calls/:call/{sdp,joined,end}`, `POST /api/voice/dictation[/:id/end]`,
     `POST /api/settings {voice}`. Tests: a fake OpenAI (`test/support/fake-openai.ts`).
-- **Computer control** (PP-178, epic PP-175; owner's decisions of 2026-10-26, mockup v3; wiki:
-  `resources/open-computer-use-for-pi-phone`): Pi reads and operates desktop apps on the owner's machines, through
-  Computer use (ocu, the machine tool of PP-177), as phone control does Android apps.
-  - **Transport:** one `ocu mcp` per control session, from its start to its end (ocu keeps each app's element numbers in
-    its own memory), as `ssh <pi-env's sshArguments> sh -c '<script>'` with the machine's key: JSON-RPC lines over its
-    stdin and stdout (`ocu-client.ts`, calls one at a time). The script checks the ocu wrapper
-    (`~/.pi/mobile/tools/bin/ocu`), runs the machine's **desktop setup line** (Menu › Computer control, or Pi's
-    `computer_control setup`, whose new line waits for the owner's card, PP-230; kept in `computer-control.json`: the
-    owner never edits a file) and execs `ocu mcp`. ocu
-    finds the desktop's display and buses itself; a virtual desktop's environment script goes in the setup line.
-  - **Windows** (PP-179, `computer-windows.ts`; sessions there run on the computer-use driver since PP-692, below, so
-    what follows is only kept until PP-694 removes it: the status, the task's removal on a card, the menu's API): Windows'
-    sshd runs what pi-phone starts in session 0, where UI Automation sees no window. So ocu ran in the owner's signed-in
-    desktop session behind pi-phone's **bridge**:
-    - **The task:** "pi-phone ocu", a per-user scheduled task registered with `Register-ScheduledTask` as the user ssh
-      signs in as, `LogonType Interactive` ("run only when the user is logged on": no password is stored or asked) and
-      `RunLevel Limited` (never SYSTEM, never elevated); triggers at that user's logon, and pi-phone starts it on demand
-      (`Start-ScheduledTask`) when a connection finds no bridge. Settings: on battery too (a `schtasks` task stays Queued
-      on battery: wiki `resources/1password-cli-windows-laptop`), no time limit, `IgnoreNew`. The action is
-      `conhost.exe --headless powershell.exe -File bridge.ps1 -Tools <machine tools>`: Windows PowerShell 5.1, on every
-      Windows, so no new runtime; a console without a window, which ocu and the PowerShell it starts per call share.
-    - **The bridge** (`BRIDGE`, ASCII, as PowerShell 5.1 reads a file without a BOM as ANSI): a TcpListener on
-      127.0.0.1 alone, on a port the system picks; at each start a new 32-byte random token, written with the port and
-      its pid to `bridge.json`, whose ACL is the user's alone (no inherited entries). A connection's first line is JSON
-      with the token (compared in constant time; a wrong one is refused and logged without it). `run: "mcp"` starts
-      `tools\ocu\<version>\ocu.exe mcp` (the version checked to be only a version) with its own window-less console and
-      passes bytes both ways until either end closes: the same MCP as over ssh's stdio, one ocu per connection, so
-      `OcuClient` is unchanged. `run: "sign"` shows the sign: a Windows Forms window (C# through `Add-Type`), topmost,
-      `ShowWithoutActivation` and `WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW` (it never takes the focus from the app Pi
-      works in), titled `pi-phone` (so never controlled), with Stop; it speaks the GTK window's `ready`/`stop` and goes
-      when the connection closes. Each connection runs in a runspace of an STA pool; a mutex keeps one bridge per
-      session. Its log (`bridge.log`) never has the token.
-    - **The connection:** `connectScript` (Git Bash, then PowerShell by `-EncodedCommand`, so no quoting) reads how the
-      machine stands and the bridge's port and token, starting the task first when the user is signed in; it exits 20
-      (not set up) or 21 (nobody signed in: explorer.exe of that user in a session other than 0), else prints `bridge
-      <port> <token>`. pi-phone opens the port through `forwards.ts` (to 127.0.0.1, as for Chrome's DevTools; one
-      forward per bridge port, closed after its last connection) and `connectBridge` makes the connection a process
-      (`OcuProcess`) for `OcuClient` and the sign. The token is only in memory and that connection: never logged, in an
-      error, or in what Pi reads. Every check above is the same; Linux is unchanged.
-    - **Status:** ready, not set up, or not logged on (`windowsState`: the task, explorer of the user in a desktop
-      session, LogonUI there for a locked screen, the bridge's pid alive); `computer_control status` and Menu ›
-      Computer control show it. A locked screen is ready, said so: UI Automation reads, input does not arrive.
-    - **Setup:** `computer_control setup` with `task: install | remove` asks the owner on a card whose subject is
-      `taskPlan` (what is made, for whom, and the registration's PowerShell whole); only then the install script writes
-      `bridge.ps1` from its input and registers and starts the task, or the remove script unregisters it, stops the
-      bridge by its command line and deletes `~/.pi/mobile/computer`. The owner's tap on Set up or Remove in Menu ›
-      Computer control is their yes (`POST /api/computer-control/windows`). A desktop setup line is refused on Windows.
+- **Computer control** (PP-178, epic PP-175; owner's decisions of 2026-10-26, mockup v3): Pi reads and operates desktop
+  apps on the owner's machines, through each machine's computer-use driver (the `cu-driver` machine tool: badlogic's
+  pi-roam-computer-use drivers on Windows and macOS, pi-phone's own on Linux, below), as phone control does Android
+  apps. Until PP-694 (2027-01-02) Linux ran on open-computer-use (ocu, PP-177) over ssh, and Windows on ocu behind a
+  bridge in a scheduled task (PP-179); both are gone, and `machine_tools remove` takes ocu and that task off a machine.
+  - **Linux desktops:** the driver finds the user's X11 desktop itself over SSH; a virtual one (Xvfb with private session
+    and accessibility buses, as on the sandboxes) needs its environment: the machine's **desktop setup line** (Menu ›
+    Computer control, or Pi's `computer_control setup`, whose new line waits for the owner's card, PP-230; kept in
+    `computer-control.json`: the owner never edits a file) runs first in the same `sh -c` before the driver
+    (`cuDriverStart`) and before the window on the machine (`signCommand`). Setting it ends the machine's driver, so the
+    next call starts it with the line. Wayland is refused by the driver's `status` (`problem`), said as it is. Pi's
+    browser on the machine and opening a folder there use the same line.
   - **Server** (`computer-control.ts`): sessions per machine (one at a time), kept in memory; a restart ends them (their
-    ocu and window went with the server; `ended` says so) while the Never list and setup lines stay. Every call is
-    checked before ocu gets it: the session's apps by name or window title (and, with `follow`, apps that appear in
-    ocu's list right after Pi acted in a named one: one step, never the Never list); never pi-phone itself (its window's
-    app name), the phone's two groups as desktop names (`NEVER_GROUPS`, matched in an app's name, id and window title)
-    or the owner's own list (Menu only; adding one ends a session using it); no `set_value` into a `[password]`
-    element, no `type_text` or character key while the focused element is one (ocu's outline, `computer-outline.ts`;
-    pi-phone's ocu build refuses too); an element number only while ocu's newest read still has the same element there
-    (the panel's reads renumber: Pi reads again when it moved); and nothing while the owner has taken it over.
-  - **ocu 1.1.2-pp.3** (PP-270): `computer-outline.ts` reads `Snapshot:`, `Window id:`, `Other windows:`, `Covered:`,
-    `Screenshot omitted:` and the `Error: <code> retry=… suggestion=…` line, and an element's ` States: …` (checked,
-    focused, disabled, …) apart from what it is, so a focus or a tick never makes "no longer what you read". Every action
-    names the newest read of its app (`snapshot_id`, from `live.outlines`, the panel's reads included, after pi-phone's
-    own check between Pi's read and that one) and, when the app's name matches more windows, its `window_id`; ocu then
-    checks the element against the live window and refuses a stale one with `stale_ref`, which Pi is told plainly ("read
-    it again", nothing was done). Only the owner's Take over tap sends `headed: true` (a real click at a point); Pi's
-    click at a point is refused here until the real-mouse mode (PP-267). Parts other windows cover come black in the
-    pictures, `computer_screenshot` lists them, the panel says so in a line under its status (`cover`), and a window
-    minimised or wholly covered gives ocu's reason instead of a picture.
-  - **The window on the machine** (`SIGN`; on Windows the bridge's, above): a GTK 3 window through python3-gi (which ocu needs on Linux anyway), on
-    top, never taking the focus, "Pi is using this computer until HH:MM" and Stop, its app named `pi-phone` (so never
-    controlled). It is a second ssh process: `ready` when shown (the session starts only then, else nothing starts),
-    `stop` when pressed; it goes when its input closes. Stop pressed while ocu still starts ends the session at once.
+    hold on the driver and window went with the server; `ended` says so) while the Never list and setup lines stay.
+    Every call is checked before the driver gets it: the session's apps by name or window title (and, with `follow`,
+    apps that appear in the driver's list right after Pi acted in a named one: one step, never the Never list); never
+    pi-phone itself (its window's app name), the phone's two groups as desktop names (`NEVER_GROUPS`, matched in an
+    app's name, id and window title), administrators' apps, or the owner's own list (Menu only; adding one ends a
+    session using it); no text or character key into a `[password]` element or while the focused element is one; and
+    nothing while the owner has taken it over.
+  - **The window on the machine** (`computer/sign.ts`, by pi-env's daemon): Linux: a GTK 3 window through python3-gi
+    (`LINUX_SIGN`), after the desktop setup line; on top, never taking the focus, "Pi is using this computer until
+    HH:MM" and Stop, its app named `pi-phone` (so never controlled). `ready` when shown (the session starts only then,
+    else nothing starts), `stop` when pressed; it goes when its input closes. Windows and macOS below.
   - **Ends:** at its time, on Stop (the machine's window, the panel's foot, Menu › Computer control), `computer_control
-    stop`, 20 s after Pi's run ends unless another starts (`runEnded`/`runStarted`, as phone control), a Never-list
-    change, or ocu ending.
+    stop`, 20 s after Pi's run ends unless another starts (`runEnded`/`runStarted`, as phone control), or a Never-list
+    change. A driver that ends by itself does not end it: the next call starts it again, and old numbers name nothing.
   - **Tools** (`extensions/computer.ts`, permission `computer.control`, not in the gateway's catalogue: owner only, not on
     the team server; plan mode blocks them): `computer_control` (start = a card, `form.type: "computer"`, machine, apps,
-    the minutes Pi asks for, 5 to 60, required; stop; status, with a machine its apps; setup), `computer_screen` (ocu's
-    outline and the time left), `computer_act` (click, double or right click by element (a point of the window's
-    picture waits for the real-mouse mode, PP-267), set_value, type_text, press_key, scroll, secondary_action, wait; answers with the window after it;
-    set_value and type_text take `secret: "NAME"` instead of value or text, as `browser_type` does: the secrets
+    the minutes Pi asks for, 5 to 60, required; stop; status, with a machine its apps; setup), `computer_screen` (the
+    driver's read, numbered, and the time left), `computer_act` (press, type, key, scroll, click, wait, below; answers
+    with the window after it; type takes `secret: "NAME"` instead of text, as `browser_type` does: the secrets
     module's hook checks the folder, machines and ask-first (`browserSecretNames` covers `computer_act`), the value goes
-    to ocu alone with `allow_password_input: true`, and what Pi reads, the panel's status and the card say
-    `[secret NAME]`. A password field takes only that: plain text or a character key there is refused before ocu,
-    pointing to `secret` or `computer_sign_in`), `computer_run` (PP-180, `computer-run.ts`: browser_run's loop for a
-    window: each step reads ocu's outline through `ComputerControl` (so every computer_act check holds), offers CLICK on
-    elements that are not containers, SET_VALUE on fields (roles by ocu's AT-SPI and UI Automation names; Linux's
-    `text` with a value or action, never Windows' label `text`; disabled and readonly left out), PRESS_ENTER, TAB,
+    to the driver alone, and what Pi reads, the panel's status and the card say `[secret NAME]`. A password field takes
+    only that: plain text or a character key there is refused before the driver is asked, pointing to `secret` or
+    `computer_sign_in`), `computer_run` (PP-180, `computer-run.ts`: browser_run's loop for a window: each step reads
+    the window through `ComputerControl` (so every computer_act check holds), offers CLICK on elements that are not
+    containers, SET_VALUE on fields (by the drivers' role names; disabled and readonly left out), PRESS_ENTER, TAB,
     ESCAPE, SCROLL on the largest list or document, WAIT, DONE, BLOCKED; asks the same run model with the same answer
-    checks (`readAnswers`, `concealSecrets`: a `{ secret }` value goes to ocu by name and reaches the run model as
+    checks (`readAnswers`, `concealSecrets`: a `{ secret }` value goes to the driver by name and reaches the run model as
     `[secret NAME]`); a window changed under a step is read again up to 3 times; stops on needs_value, stuck_loop (3
     unchanged), unverified_done, budget (steps, 10 min); its report is `report()` fenced with `fencedScreen`; charged
     like browser_run; its secrets go through `browserSecretNames`),
@@ -5419,37 +5370,37 @@ so Pi changes them through the settings tools; "the last session" is the one the
     app, fields with fixed labels Username, Password, Code: never the window's words; for a sign-in, not a code alone,
     the Secrets name `LOGIN_<MACHINE>_<APP>` and whether one is kept). The owner answers it at
     `POST /api/computer/asks/<id>` (`answerComputerSignIn`, owner only; a plain Allow is refused): typed values or
-    the kept sign-in go through `ComputerControl.fill`, ocu's set_value with `allow_password_input: true` per element,
+    the kept sign-in go through `ComputerControl.fill`, the driver's `type` with `replace` per element,
     only while the asking conversation's session controls the machine; Remember saves the username and password as
     JSON in Secrets with ask-first. Not now fills nothing. The values never reach Pi, the transcript, the model or the
-    log: `computer-typed.ts` keeps each (with the element it went into) for the session, and every ocu text Pi gets
+    log: `computer-typed.ts` keeps each (with the element it went into) for the session, and every read Pi gets
     afterwards (`screen`, `act`, `picture`, errors) reads it as `[username for <app>]`, `[password for <app>]`,
     `[code for <app>]`; `computer_screenshot` blacks out that field and every element whose name or value shows a
     value; a value under 3 characters in a field that shows it withholds the window (text and picture) while it shows,
     as PP-228 does in Pi's browser. The panel's pictures are the owner's own view and are not masked, as the browser
-    panel's are not. ocu cannot start apps: Pi asks the owner to open one.
+    panel's are not. Pi cannot start apps: it asks the owner to open one.
   - **The panel** (`web/computer-panel.js`), built from the browser panel's parts and classes (`pb-*`): the top bar's
     monitor button, docked where Files and the browser go (one panel at a time; `computerOpen`), covering the screen on
     phones with the small preview above the message box while Pi acts. Tabs are the session's windows; the status line
-    is what Pi does; the picture is ocu's screenshot (`computer-frame` events to tabs that watch,
+    is what Pi does; the picture is the driver's screenshot (`computer-frame` events to tabs that watch,
     `POST /api/computer/watch`), after each action and every 3 s while watched and Pi is not acting, with the box on
     the element Pi last acted on (`.cu-hit`, in fractions of the window); the foot has the session, minutes left and
-    Stop. **Take over** (owner's choice B): Pi's calls are refused until Hand back; a tap on the picture is ocu's click
-    at that point, text and keys (Enter, Backspace, Tab, Escape, arrows) go to the field in focus, a password field too
-    (owner's decision 2026-10-27: the owner may type passwords there; Pi never types one as text). Only these calls
-    send ocu `allow_password_input: true` (ocu 1.1.2-pp.2's per-call opt-out), so ocu's own guard stays for every
-    other call. Each answer says whether the focus is in a password field; the panel's hidden field is then
+    Stop. **Take over** (owner's choice B): Pi's calls are refused until Hand back; a tap on the picture is the
+    driver's click at that point (`mayDisturb`), text and keys (Enter, Backspace, Tab, Escape, arrows) go to the field
+    in focus, a password field too (owner's decision 2026-10-27: the owner may type passwords there; Pi never types one
+    as text). Each answer says whether the focus is in a password field; the panel's hidden field is then
     `type=password` (`autocomplete=new-password`), as the browser panel's. What the owner types is never logged, put
     on the panel's status or box, or kept. Routes: `GET /api/computer?session=`, `watch`, `tab`, `take-over`, `input`, `stop`.
   - **Menu › Computer control** (`web/sheets/computer-control.js`, phone control's parts): the setup steps, each machine
-    (state: ocu's or the computer-use driver's version, or not installed or not current; Linux's setup line with Save;
-    Check, which lists what ocu or the driver reads, the app in front and those never touched marked; Stop), the Never
-    list, how cards work.
+    (state: the computer-use driver's version, or not installed or not current; Linux's setup line with Save; Check,
+    which lists what the driver reads, the app in front and those never touched marked; Stop), the Never list, how
+    cards work.
     `GET /api/computer-control`, `never`, `prepare`, `check`, `stop`.
-  - **Tests:** `test/support/fake-ocu.ts` answers ocu's MCP for a few apps (a demo window with a password field, an
-    editor, 1Password, a ticker whose numbers move, a help viewer opened from the demo) and plays the window on the
-    machine; `computer-control.test.ts` and `computer-tools.test.ts` (the tools through the app);
-    `computer-control-ui.test.ts` (Chromium: the card, the panel, take over, the sheet).
+  - **Tests:** `test/support/fake-driver.ts` (below) stands in for every system's driver (`FAKE_DRIVER_SYSTEM`) and
+    `test/support/fake-sign.ts` for the window on the machine; `computer-control.test.ts` (Linux: the desktop setup
+    line before the driver and the window, Wayland refused, the retired Windows endpoints gone) and
+    `computer-tools.test.ts` (the tools through the app); `computer-control-ui.test.ts` (Chromium: the card, the panel,
+    take over, the sheet).
   - **Computer-use drivers** (epic PP-688, owner's decision 2026-12-27: ocu goes; badlogic's Windows and macOS drivers
     and our own Linux one, all on pi-roam-computer-use's protocol 2). `src/server/computer/` (PP-691), after its
     `protocol.ts`, `driver-process.ts` and `drivers.ts` (MIT, `third_party/pi-roam-computer-use/`):
@@ -5472,33 +5423,30 @@ so Pi changes them through the settings tools; "the last session" is the one the
     - Tests: `test/support/fake-driver.ts` speaks the protocol with frame code of its own (Notepad and Calculator,
       a slow, a hung and a dying button, a locked screen, pictures in pieces), run by pi-env's local daemon in
       `test/driver-client.test.ts`: no Windows in CI.
-    - **Computer control on the driver** (PP-692): Windows and macOS machines (`engineOf`: `windows`, `darwin`) run
-      their sessions on the driver; Linux stays on ocu (the owner's decision of 2026-12-29) though `cu-driver` has its
-      Linux builds since PP-693, until its sessions move to it and PP-694 removes ocu. A Windows or Mac machine needs `cu-driver`
-      at `CU_DRIVER_TOOL.version` (no fallback to ocu: the error names Install tools). `app.ts` makes one
-      `DriverClients` (connection `places.processConnection`, command `cuDriverStart`); `ComputerControlOptions.driver`
-      gives a machine's `driverBackend`, `open` starts the sign by pi-env (`openProgram`). A session starts the driver
-      first (`status`: `problem`, missing permissions refuse it), then the sign, then `keep()`s it (pings) until it
-      ends.
-    - **Reads** (`computer/driver-view.ts`): `apps` (pid, in front, other windows) and `tree` become ocu's outline
-      text, so Pi reads as it did and `parseOutline`, `computer-run.ts` and `computer-typed.ts` work unchanged: `[n]`
+    - **Computer control on the driver** (PP-692 for Windows and macOS, PP-694 for Linux): every machine computer
+      control runs on (`controlled`: `linux`, `windows`, `darwin`) needs `cu-driver` at `CU_DRIVER_TOOL.version` (the
+      error names Install tools). `app.ts` makes one `DriverClients` (connection `places.processConnection`, command
+      `cuDriverStart` with the machine's desktop setup line); `ComputerControlOptions.driver` gives a machine's
+      `driverBackend`, `open` starts the sign by pi-env (`openProgram`). A session starts the driver first (`status`:
+      its `problem`, a Wayland desktop on Linux for one, refuses it; so do macOS' missing permissions, while Linux's
+      one, accessibility for apps that ask first, is only said in status), then the sign, then `keep()`s it (pings)
+      until it ends.
+    - **Reads** (`computer/driver-view.ts`): `apps` (pid, in front, other windows) and `tree` become the outline text
+      Pi reads, which `parseOutline`, `computer-run.ts` and `computer-typed.ts` read back: `[n]`
       numbers are pi-phone's (`RefNumbers`): a ref keeps its number while its driver runs (a number never names another
       element; the driver says `gone` for a dead ref), new refs get the next. Every element a read, an answer or a
       candidate list showed is kept with the window it was in (`known`), so an action by number names its ref and
       window. A driver that ended clears them (`onEnd`): old numbers name nothing until the window is read again.
       Toggles' `0`/`1` read as the state `checked`; `password` as `[password]`, its value never shown; values on one
       line, 500 characters (20,000 with `full`); `Screen locked:`, `In front:`, `More:`, `Scrolled out:` lines.
-    - **Actions** (one vocabulary for both engines, `ComputerAction`, the driver's verbs): `press` (element, or
+    - **Actions** (`ComputerAction`, the driver's verbs): `press` (element, or
       `menu` "File > Save"; `choose`; `contextMenu`), `type` (`replace`; into the field in focus without an element),
       `key` (`count`), `scroll` (pages of the element's or window's height, as `dy`/`dx`), `click` (element or a
       point of the picture, divided by its `pixelsPerPoint`). An element by `index` or by `label`/`role`: pi-phone
       finds it (the driver's `tree` with that label and role, then the same label over one that starts with it over
-      one that holds it), so the risk card sees the real element; several that fit are refused, numbered. On ocu the
-      same verbs map onto its tools (press = click, type with `replace` = set_value, type without an element =
-      type_text, key = press_key); what ocu cannot do (`menu`, `choose`, `window`, a key or text into a named element
-      without `replace`, `count`) is refused before it is asked. The real-mouse mode (`ComputerSession.realMouse`,
-      `real_mouse` on start, shown on the card) is the driver's `mayDisturb` on every action, and needed for any click
-      on the driver and a point click on ocu (`headed`). Risk cards: the element, the menu path's last item and the
+      one that holds it), so the risk card sees the real element; several that fit are refused, numbered. The
+      real-mouse mode (`ComputerSession.realMouse`, `real_mouse` on start, shown on the card) is the driver's
+      `mayDisturb` on every action, and needed for any click. Risk cards: the element, the menu path's last item and the
       choice; Enter or Space the focused element.
     - **Answers:** what it did, the driver's notes (`chose`, a menu's items closed again, `arrived`, `note`,
       `raised`), `Surroundings: unchanged (…)` or `changed: in front A → B; keyboard …; pointer …; the windows' order`,
@@ -5518,12 +5466,14 @@ so Pi changes them through the settings tools; "the last session" is the one the
       trigger) running it in `conhost --headless` in the signed-in desktop, connects to the named pipe of a random name
       the window serves with an ACL of the user alone (a stronger client may open a weaker server's pipe), deletes task
       and file once connected (20 s, else "is someone signed in?"), then passes `ready`/`stop` on; the window is the
-      bridge's Windows Forms one. macOS (untested: no Mac yet): osascript's dialog with Stop, refused when it ends at
-      once. Live check of the sign and the actions waits for PP-689 (the owner's laptop unlocked).
+      old bridge's Windows Forms one. macOS (untested: no Mac yet): osascript's dialog with Stop, refused when it ends
+      at once. Linux: GTK 3 (`LINUX_SIGN`) as `sh -c '<setup line>\nexec python3 -c "$0" "$1"'` with the script and
+      the text as its arguments, so nothing is quoted into the line. Checked live on tualh-laptop (PP-689) and
+      tuanlh-sandbox-01 (PP-694).
     - Tests: `computer-driver.test.ts` (the control on the fake driver: reads, numbers, labels, typing and passwords,
       menus and risk, clicks and the mode, refusals, lock, apps and follow, Take over and sign-in, a dying driver),
-      `computer-windows-tools.test.ts` and `crd-app.test.ts` (the tools in the app), `computer-windows-ui.test.ts`
-      (Chromium: the menu's rows, the card, the panel's note).
+      `computer-control.test.ts` (Linux), `computer-tools.test.ts`, `computer-sign-in.test.ts` and `crd-app.test.ts`
+      (the tools in the app), `computer-control-ui.test.ts` (Chromium: the menu's rows, the cards, the panel).
 - **Terminal** (`src/server/terminal.ts`, `web/terminal.js`): a shell in a pseudo-terminal through pi-env's
   `openTerminal`, on a machine over its connection or on the phone through a local daemon (pi-env's Android build;
   PiService sets `SHELL` to the bundled bash). Owner only, and only from the app's own page (`Origin`), at

@@ -19,7 +19,7 @@
  * when) and in the extension's popup. The host lives only while pi-phone holds it: it ends with pi-phone's connection
  * (Disconnect, detaching, the server stopping), and its token and port with it.
  */
-import { encodePowerShell } from "../computer-windows.ts";
+import { encodePowerShell } from "../powershell.ts";
 import { TOOLS_BIN, TOOLS_DIR } from "../machine-tools.ts";
 import { AttachedEngine, type AttachedOptions } from "./attached-engine.ts";
 import { Cdp } from "./cdp.ts";

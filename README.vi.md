@@ -152,8 +152,8 @@ Mỗi dòng dẫn tới mục tương ứng trong [docs/features.md](docs/featur
 ### Máy khác và điều khiển
 - Phiên chạy trên máy khác qua SSH (Linux, macOS, Termux, Windows), cài công cụ từ ứng dụng, và tiếp tục phiên Pi hay
   Claude Code có sẵn trên máy đó. [Máy khác](docs/features.md#other-machines)
-- Pi thao tác ứng dụng trên điện thoại này, và ứng dụng desktop trên máy Linux, Windows, macOS (chạy nền trên Windows và
-  macOS, theo số hoặc nhãn của phần tử), trong phiên điều khiển được duyệt
+- Pi thao tác ứng dụng trên điện thoại này, và ứng dụng desktop trên máy Linux (X11 hoặc màn hình ảo), Windows, macOS
+  (chạy nền, theo số hoặc nhãn của phần tử), trong phiên điều khiển được duyệt
   trên thẻ. [Ứng dụng điện thoại](docs/features.md#this-phones-apps), [ứng dụng desktop](docs/features.md#your-machines-apps)
 
 ### Người dùng và ứng dụng
@@ -264,7 +264,6 @@ pi-phone phần lớn là công sức của người khác, được ghép lại
 - **[FFmpeg](https://ffmpeg.org)** (các bản dựng này theo GPL): cài lên các máy, mỗi máy tự tải về từ [FFmpeg-Builds của BtbN](https://github.com/BtbN/FFmpeg-Builds) (Linux, Windows; GPLv3) và [bản dựng của Martin Riedl](https://ffmpeg.martin-riedl.de) (macOS; GPL, dựng với `--enable-nonfree`, nên chỉ để máy đó tự dùng). pi-phone không mang theo hay phân phối lại các bản này.
 - **[HyperFrames](https://github.com/heygen-com/hyperframes)** của HeyGen (Apache-2.0): dựng HTML thành video, cài lên các máy từ npm theo lockfile đã ghim trong `third_party/hyperframes/`, chạy bằng **[Node.js](https://nodejs.org)** (MIT) từ nodejs.org.
 - **[libheif-js](https://github.com/catdad-experiments/libheif-js)** của Kiril Vatev (LGPL-3.0; libheif của Dirk Farin và struktur AG, LGPL-3.0): giải mã ảnh HEIC và HEIF thành JPEG, bằng WebAssembly. Gói này không theo MIT: đi kèm như một gói npm riêng (`node_modules/libheif-js`, giấy phép nằm bên cạnh), được nạp từ đó và không bị sửa, nên có thể thay bằng một bản dựng khác; mã nguồn ở đường dẫn trên. Cùng với **[heic-convert](https://github.com/catdad-experiments/heic-convert)** và heic-decode của Kiril Vatev (ISC), **[jpeg-js](https://github.com/jpeg-js/jpeg-js)** (BSD-3-Clause) và **[pngjs](https://github.com/pngjs/pngjs)** (MIT).
-- **[open-computer-use](https://github.com/iFurySt/open-computer-use)** của Leo (iFurySt) (MIT, Copyright (c) 2026 Leo): computer use trên các máy (ocu), dựng trong bản fork [picassio/open-computer-use](https://github.com/picassio/open-computer-use) (ô mật khẩu được đánh dấu và từ chối) và cài dưới dạng công cụ trên máy; giấy phép và các thông báo trong `third_party/open-computer-use/`.
 - **agent-board** và **ACS (agent-crew)** của Picassio (MIT): các loại tác vụ, trạng thái và giao thức tác vụ của Dự án, cùng thiết kế bảng.
 - **[pi-web-access](https://github.com/nicobailon/pi-web-access)** của Nico Bailon (MIT): `web_search` và `fetch_content`, cùng 37 nhà cung cấp tìm kiếm chuyển từ đó sang `src/server/web/providers/`.
 - **[markit](https://github.com/shift-labs-ai/markit)** của Shift Labs (MIT): chuyển tài liệu sang Markdown, qua bản fork [picassio/markit](https://github.com/picassio/markit) (npm `markit-engine`), thêm bản dựng cho Android.

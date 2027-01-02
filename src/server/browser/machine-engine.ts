@@ -27,7 +27,7 @@
  * Pi's browser there stops.
  */
 import http from "node:http";
-import { encodePowerShell } from "../computer-windows.ts";
+import { encodePowerShell } from "../powershell.ts";
 import { Cdp } from "./cdp.ts";
 import type { BrowserPage, PictureOptions, StealthOptions } from "./page.ts";
 import { HEADLESS_STEALTH_FLAGS, shellFlags, STEALTH_FLAGS, STEALTH_MARK } from "./stealth/flags.ts";

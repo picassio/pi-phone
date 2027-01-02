@@ -107,6 +107,11 @@ test("the driver client's command: the checking PowerShell itself on Windows, sh
     const box = { name: "box", remote: { platform: "linux" as const, arch: "arm64" as const, home: "/home/me" }, tools: { "cu-driver": "pp.2" } };
 
     assert.deepEqual(cuDriverStart(box), ["/bin/sh", "/home/me/.pi/mobile/tools/bin/cu-driver"]);
+    // A Linux desktop's setup line runs first in the same shell (PP-694); the wrapper is its $0, never quoted into it.
+    assert.deepEqual(cuDriverStart(box, " . ~/tmp/ocu/env.sh "), ["/bin/sh", "-c", '. ~/tmp/ocu/env.sh\nexec /bin/sh "$0"', "/home/me/.pi/mobile/tools/bin/cu-driver"]);
+    assert.deepEqual(cuDriverStart(box, "  "), ["/bin/sh", "/home/me/.pi/mobile/tools/bin/cu-driver"]);
+    // Elsewhere it has none.
+    assert.deepEqual(cuDriverStart(mac, "export DISPLAY=:1"), ["/bin/sh", "/Users/me/.pi/mobile/tools/bin/cu-driver"]);
     assert.throws(() => cuDriverStart({ ...laptop, tools: {} }), /^Error: Computer use driver is not installed on laptop: install it in Settings › Machines › laptop › Install tools \(or machine_tools\)\.$/);
     assert.throws(() => cuDriverStart({ ...laptop, tools: { "cu-driver": "pp.1" } }), /Computer use driver pp\.1 on laptop is not pp\.2: install it in Settings › Machines/);
     assert.throws(() => cuDriverStart({ name: "phone", remote: { platform: "android", arch: "arm64", home: "/data/me" }, tools: {} }), /has no build for phone \(android arm64\)/);

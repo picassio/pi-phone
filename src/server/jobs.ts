@@ -5,7 +5,7 @@
  * - **Intent:** `start` writes the job's record (`running`, its arguments, when) before any of its work begins, in a file
  *   of its own (`<data>/jobs/<id>.json`), so a crash at any later moment finds it.
  * - **Run:** the work's output goes into a bounded tail (`OutputBuffer` of `chord/output`: the last lines, at most
- *   `maxBytes`), and its status (a few words: "installing ocu", "pending") beside it. Each change is a mark; commits are
+ *   `maxBytes`), and its status (a few words: "installing ffmpeg", "pending") beside it. Each change is a mark; commits are
  *   paced by Chord's `Progress` (the first at once, then at most one each `paceMs` and by size at 100 KiB/s; changes
  *   meanwhile fold into the next): each commit writes the record and tells the owner's tabs once.
  * - **Finish:** `finish` (a result) or `fail` (an error in words) ends it, its output kept; the last commit waits for the

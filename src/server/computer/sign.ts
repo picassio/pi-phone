@@ -1,13 +1,14 @@
 /**
- * The window that says Pi is using a computer, with Stop (PP-692), on Windows and macOS, where the computer-use driver
- * has none of its own. It runs as a program of its own by pi-env's daemon over the machine's connection, as the driver
- * does: it writes `ready` once it shows and `stop` when Stop is pressed, and it goes when its input ends (the session
- * ended) or it is ended.
+ * The window that says Pi is using a computer, with Stop (PP-692, PP-694), where the computer-use drivers have none of
+ * their own. It runs as a program of its own by pi-env's daemon over the machine's connection, as the driver does: it
+ * writes `ready` once it shows and `stop` when Stop is pressed, and it goes when its input ends (the session ended) or it
+ * is ended.
+ *
+ * Linux: a small GTK 3 window through python3-gi, after the machine's desktop setup line (a virtual desktop's DISPLAY).
  *
  * Windows: a program started over SSH has no desktop, so a launcher asks the Task Scheduler to start the window in the
  * desktop of the user it runs as, once: a task with no trigger, run only while that user is signed in, with the user's
- * ordinary rights, deleted as soon as the window answered (the way badlogic's driver starts itself, and no task stays,
- * unlike pi-phone's old ocu bridge). The window waits on a named pipe of a random name that only that user may open; the
+ * ordinary rights, deleted as soon as the window answered (the way badlogic's driver starts itself: no task stays). The window waits on a named pipe of a random name that only that user may open; the
  * launcher connects to it (it may run with an administrator's rights over SSH, and a stronger process may open a weaker
  * one's pipe, not the other way round) and passes its lines on. The window is pi-phone's small topmost Windows Forms one,
  * never taking the focus, titled "pi-phone", so the driver's lists show it as pi-phone's and Pi never acts in it.
@@ -16,13 +17,20 @@
  */
 import { randomBytes } from "node:crypto";
 import { EventEmitter } from "node:events";
-import { PassThrough, Writable } from "node:stream";
+import { PassThrough, type Readable, Writable } from "node:stream";
 import type { Connection } from "@earendil-works/pi-env";
-import type { OcuProcess } from "../ocu-client.ts";
+import { encodePowerShell as encoded } from "../powershell.ts";
 import { remoteProgram } from "./driver-client.ts";
 
-/** A PowerShell script as `-EncodedCommand` takes it: UTF-16LE, base64. */
-const encoded = (script: string) => Buffer.from(script, "utf16le").toString("base64");
+/** The window's program, as a child process looks: a program by pi-env's daemon, or a stand-in in tests. */
+export type SignProcess = {
+    stdin: Writable;
+    stdout: Readable;
+    stderr: Readable;
+    kill(signal?: NodeJS.Signals): boolean;
+    once(event: "exit", listener: (code: number | null, signal: NodeJS.Signals | null) => void): unknown;
+    once(event: "error", listener: (error: Error) => void): unknown;
+};
 
 /** A text as a single-quoted PowerShell string. */
 const ps = (text: string) => `'${text.replaceAll("'", "''")}'`;
@@ -176,7 +184,7 @@ export const MACOS_SIGN = [
  * A program started by pi-env's daemon behind `connection` (`argv`, no shell), as a child process looks: its input, its
  * output and errors as streams, kill, and `exit` once it ended (its code, when it gave one).
  */
-export async function openProgram(connection: Connection, cwd: string, argv: readonly string[]): Promise<OcuProcess> {
+export async function openProgram(connection: Connection, cwd: string, argv: readonly string[]): Promise<SignProcess> {
     const stdout = new PassThrough();
     const stderr = new PassThrough();
     const events = new EventEmitter();
@@ -215,10 +223,61 @@ export async function openProgram(connection: Connection, cwd: string, argv: rea
     };
 }
 
-/** How a machine of `platform` shows the window saying `text`: the program and its arguments (no shell between). */
-export function signCommand(platform: "windows" | "darwin", text: string): string[] {
+/**
+ * Linux: a small GTK 3 window (python3-gi), always on top, never taking the focus, with Stop. It prints `ready` once it
+ * shows and `stop` when Stop is pressed; it goes when its input closes (the session ended). Its name is pi-phone's, so
+ * the driver's lists show it as pi-phone's and Pi never acts in it.
+ */
+export const LINUX_SIGN = String.raw`import sys, gi
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
+from gi.repository import Gtk, Gdk, GLib
+GLib.set_prgname("pi-phone")
+GLib.set_application_name("pi-phone")
+window = Gtk.Window(title="pi-phone")
+window.set_keep_above(True)
+window.set_decorated(False)
+window.set_skip_taskbar_hint(True)
+window.set_skip_pager_hint(True)
+window.set_accept_focus(False)
+window.set_focus_on_map(False)
+window.set_type_hint(Gdk.WindowTypeHint.UTILITY)
+box = Gtk.Box(spacing=10, margin=8)
+label = Gtk.Label(label=sys.argv[1])
+button = Gtk.Button(label="Stop")
+def stop(_):
+    print("stop", flush=True)
+    Gtk.main_quit()
+button.connect("clicked", stop)
+box.pack_start(label, False, False, 0)
+box.pack_start(button, False, False, 0)
+window.add(box)
+window.show_all()
+screen = Gdk.Screen.get_default()
+width, _ = window.get_size()
+window.move(max(0, screen.get_width() - width - 16), 16)
+def heard(source, condition):
+    line = sys.stdin.readline()
+    if not line:
+        Gtk.main_quit()
+        return False
+    return True
+GLib.io_add_watch(sys.stdin, GLib.IO_IN | GLib.IO_HUP, heard)
+print("ready", flush=True)
+Gtk.main()
+`;
+
+/**
+ * How a machine of `platform` shows the window saying `text`: the program and its arguments (no shell between). On Linux
+ * the machine's desktop setup line (`prepare`, Menu › Computer control) runs first, as before the driver.
+ */
+export function signCommand(platform: "windows" | "darwin" | "linux", text: string, prepare = ""): string[] {
     if (platform === "darwin") {
         return ["/bin/sh", "-c", MACOS_SIGN, "pi-phone-sign", text];
+    }
+
+    if (platform === "linux") {
+        return ["/bin/sh", "-c", `${prepare === "" ? "" : `${prepare}\n`}exec python3 -c "$0" "$1"`, LINUX_SIGN, text];
     }
 
     const pipe = `pi-phone-sign-${randomBytes(12).toString("hex")}`;

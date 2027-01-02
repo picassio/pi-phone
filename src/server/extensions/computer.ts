@@ -1,18 +1,18 @@
 /**
- * Pi controls computers (PP-178): desktop apps on the owner's machines, through open-computer-use (`computer-control.ts`),
- * as phone control does Android apps (`extensions/phone.ts`).
+ * Pi controls computers (PP-178): desktop apps on the owner's machines, through each machine's computer-use driver
+ * (`computer-control.ts`), as phone control does Android apps (`extensions/phone.ts`).
  * - `computer_control`: start a session (one card the owner approves: the machine, the apps, the minutes Pi asks for),
- *   stop it, say how the machines stand, or set a machine's desktop setup line.
- * - `computer_screen`: an app's window as numbered elements (ocu's outline).
+ *   stop it, say how the machines stand, or set a Linux machine's desktop setup line.
+ * - `computer_screen`: an app's window as numbered elements (`computer/driver-view.ts`).
  * - `computer_act`: click (an element or a point of the window's picture), set a value, type, press a key, scroll, an
  *   element's other action, wait; answers with the window after it. A password field only by a saved secret's name
  *   (`secret`, as Pi's browser's `browser_type`): the secrets module checks the folder and asks first when the secret
- *   says so (`extensions/secrets.ts`), and its value reaches ocu alone, never Pi.
+ *   says so (`extensions/secrets.ts`), and its value reaches the driver alone, never Pi.
  * - `computer_screenshot`: a picture of the window, with marks; what the owner typed on a sign-in card blacked out.
  * - `computer_sign_in`: the owner types a username, a password or a one-time code on a card (PP-183), each straight into
- *   the element Pi named through ocu; Pi never sees them, and reads `[password for <app>]` and the like in their place.
+ *   the element Pi named through the driver; Pi never sees them, and reads `[password for <app>]` and the like in their place.
  * - `computer_control setup` with crd (PP-263): Chrome Remote Desktop on a Windows machine, so the owner unlocks its locked
- *   screen from their phone (ocu cannot pass the lock screen): install, connect, remove, each on a card. Connect's card
+ *   screen from their phone (computer use cannot pass the lock screen): install, connect, remove, each on a card. Connect's card
  *   takes Google's command and a PIN, which go to the machine through the server (`answerCrdConnect`), never to Pi.
  * The owner's alone; never on the team server, never in plan mode.
  */
@@ -20,14 +20,13 @@ import { arr, bool, int, num, obj, opt, str, union } from "@earendil-works/pi-sc
 import { literal, record } from "../tool-schema.ts";
 import { defineExtension, defineTool, section } from "@earendil-works/pi-durable";
 import type { ComputerAction, ComputerApp, ComputerSession } from "../computer-control.ts";
-import { ComputerLocked, engineOf, MINUTES } from "../computer-control.ts";
+import { ComputerLocked, MINUTES } from "../computer-control.ts";
 import { runOnComputer } from "../computer-run.ts";
 import { approveFor } from "../risky.ts";
 import { runModelFor } from "../run-model-card.ts";
-import { lockedNote, unlockAdvice } from "../computer-windows.ts";
 import { CU_DRIVER_TOOL } from "../machine-tools.ts";
 import { report, runDecider } from "../browser/run.ts";
-import { ChromeRemoteDesktop, CRD_HEADLESS, crdConnected, crdWord, installPlan, removePlan } from "../crd.ts";
+import { ChromeRemoteDesktop, CRD_HEADLESS, crdConnected, crdWord, installPlan, lockedNote, removePlan, unlockAdvice } from "../crd.ts";
 import type { DesktopApp } from "../computer-outline.ts";
 import { COMPUTER_TOOLS } from "../deferred-tools.ts";
 import { fencedScreen } from "../fence.ts";
@@ -213,11 +212,11 @@ export default function createComputer(host: PocketHost) {
     const controlTool = defineTool({
         name: "computer_control",
         description:
-            "Start, stop, or check a computer control session: Pi reads and operates desktop apps on one of the owner's machines, through machine tools: ocu on Linux, the computer-use driver on Windows and macOS. " +
+            "Start, stop, or check a computer control session: Pi reads and operates desktop apps on one of the owner's machines (Linux with X11 or a virtual desktop, Windows, macOS), through its Computer use driver (a machine tool). " +
             "start shows the owner one card with the machine, the apps (their window titles or names, as status lists them) and the minutes you need (5 to 60; for more, ask again); on Approve, a window on the machine says Pi is using it, with Stop. " +
             "real_mouse: true also asks for clicks, which the person there may notice. " +
             "Only those apps may be read or touched; another needs a new card, unless you ask with follow: true, which lets an app the named ones open while you act in them join (one step). pi-phone itself, banking and payment apps, password managers, administrators' apps and the owner's Never list are refused either way. " +
-            "status: each machine's state and its apps (with machine). setup: the shell line run on a Linux machine before ocu starts, for its desktop (e.g. a virtual desktop's environment script), as the owner may set it in Menu › Computer control; a new line waits for the owner to approve it on a card. task: remove takes pi-phone's old ocu task off a Windows machine, on a card. " +
+            "status: each machine's state and its apps (with machine). setup: the shell line run on a Linux machine before its driver starts, for its desktop (e.g. a virtual desktop's environment script), as the owner may set it in Menu › Computer control; a new line waits for the owner to approve it on a card. " +
             "A locked Windows screen is read but not acted on; Chrome Remote Desktop (Google's host) unlocks it from the owner's phone: setup with crd: install installs it, crd: connect shows the owner a card where they paste Google's code and choose a PIN (you never see either), crd: remove removes it, each on a card. " +
             "It ends at its time, on Stop (on the machine, in the panel or the menu), with stop, or shortly after your turn ends. Owner only.",
         parameters: obj({
@@ -228,8 +227,7 @@ export default function createComputer(host: PocketHost) {
             follow: opt(bool({ description: "start: also the apps the named ones open while you act in them (default false)" })),
             real_mouse: opt(bool({ description: "start: also clicks the person at the computer may notice (default false)" })),
             reason: opt(str({ description: "start and setup: what you will do, in a sentence: shown on the card" })),
-            prepare: opt(str({ description: "setup: one shell line run before ocu starts (empty: none)" })),
-            task: opt(literal("remove", { description: "setup on Windows: remove pi-phone's old ocu task there" })),
+            prepare: opt(str({ description: "setup: one shell line run before the driver starts on Linux (empty: none)" })),
             crd: opt(union([literal("install"), literal("connect"), literal("remove")], { description: "setup on Windows: install, connect (to the owner's Google account) or remove Chrome Remote Desktop there" })),
         }, { open: true }),
         execute: async (args, api, context) => {
@@ -246,20 +244,17 @@ export default function createComputer(host: PocketHost) {
                     const lines = await Promise.all(
                         control.machinesView().map(async (each) => {
                             const crd = each.platform === "windows" ? `; Chrome Remote Desktop: ${await crdLine(each.id)}` : "";
+                            const setup = each.prepare === "" ? "" : `; desktop setup: ${each.prepare}`;
                             const state = !each.connected
                                 ? "not connected"
-                                : each.engine === null
+                                : !each.supported
                                   ? `${each.platform ?? "unknown system"}: not yet`
-                                  : each.engine === "ocu"
-                                    ? each.ocu === null
-                                        ? "ocu not installed (Settings › Machines › Install tools)"
-                                        : `ocu ${each.ocu}${each.prepare === "" ? "" : `, desktop setup: ${each.prepare}`}`
-                                    : !each.ready
-                                      ? `${each.driver === null ? "computer-use driver not installed" : `computer-use driver ${each.driver}, not ${CU_DRIVER_TOOL.version}`} (Settings › Machines › Install tools)${crd}`
-                                      : await control.driverState(each.id).then(
-                                            async (found) => `${found.line}${crd}${found.locked ? `. ${await unlocking(each.id, each.name, false)}` : ""}`,
-                                            (error: unknown) => `its state unknown: ${message(error)}${crd}`,
-                                        );
+                                  : !each.ready
+                                    ? `${each.driver === null ? "computer-use driver not installed" : `computer-use driver ${each.driver}, not ${CU_DRIVER_TOOL.version}`} (Settings › Machines › Install tools)${crd}`
+                                    : await control.driverState(each.id).then(
+                                          async (found) => `${found.line}${setup}${crd}${found.locked ? `. ${await unlocking(each.id, each.name, false)}` : ""}`,
+                                          (error: unknown) => `its state unknown: ${message(error)}${setup}${crd}`,
+                                      );
                             const session = each.session === null ? "" : `; session #${each.session.session} controls it until ${clockText(each.session.until)}`;
 
                             return `- ${each.name}: ${state}${session}`;
@@ -291,14 +286,6 @@ export default function createComputer(host: PocketHost) {
                     return await crdSetup(args.machine, args.crd, args.reason ?? "", api, context);
                 }
 
-                if (args.action === "setup" && args.task !== undefined) {
-                    if (args.machine === undefined) {
-                        return reply("setup with task needs machine (a Windows machine).", true);
-                    }
-
-                    return reply(await control.setupTask(args.machine, args.task, args.reason ?? "", (request) => host.approvals.request({ ...request, id: `computer_setup-${String(api.conversationId)}-${String(api.callId)}`, conversationId: Number(api.conversationId) as never, taskId: api.taskId as never, ...(api.callId === undefined ? {} : { callId: api.callId }), createdAt: Date.now() }, context as never)));
-                }
-
                 if (args.action === "setup") {
                     if (args.machine === undefined || args.prepare === undefined) {
                         return reply("setup needs machine and prepare (one shell line, or empty for none).", true);
@@ -311,8 +298,8 @@ export default function createComputer(host: PocketHost) {
                         return reply("Give the desktop's setup as one shell line of at most 500 characters.", true);
                     }
 
-                    // A shell line Pi chose, kept and run on the machine before every ocu start: the owner reads it on a
-                    // card first (PP-230, rule G17). Clearing it, or setting what is set, runs nothing new.
+                    // A shell line Pi chose, kept and run on the machine before every start of its driver: the owner reads
+                    // it on a card first (PP-230, rule G17). Clearing it, or setting what is set, runs nothing new.
                     if (line !== "" && line !== control.prepareOf(found.id)) {
                         const answer = await host.approvals.request(
                             {
@@ -321,7 +308,7 @@ export default function createComputer(host: PocketHost) {
                                 taskId: api.taskId as never,
                                 ...(api.callId === undefined ? {} : { callId: api.callId }),
                                 tool: "computer_control",
-                                subject: `On ${found.name}, run this before ocu starts, each time: ${line}`,
+                                subject: `On ${found.name}, run this before computer control's driver starts, each time: ${line}`,
                                 reason: args.reason ?? `The desktop setup line for computer control on ${found.name}`,
                                 createdAt: Date.now(),
                             },
@@ -336,7 +323,7 @@ export default function createComputer(host: PocketHost) {
                     control.setPrepare(found.id, args.prepare);
                     const apps = await control.apps(found.id);
 
-                    return reply(`${found.name}'s desktop setup is ${args.prepare.trim() === "" ? "none" : JSON.stringify(args.prepare.trim())}. ocu reads its desktop: ${listed(apps)}.`);
+                    return reply(`${found.name}'s desktop setup is ${args.prepare.trim() === "" ? "none" : JSON.stringify(args.prepare.trim())}. Its driver reads its desktop: ${listed(apps)}.`);
                 }
 
                 if (args.action === "stop") {
@@ -376,9 +363,11 @@ export default function createComputer(host: PocketHost) {
                     available = await control.apps(found.id);
                 } catch (error) {
                     return reply(
-                        engineOf(found.platform) === "driver"
-                            ? `The computer-use driver could not read ${found.name}'s desktop: ${message(error)}`
-                            : `ocu could not read ${found.name}'s desktop: ${message(error)}\nIt needs a signed-in (or virtual) desktop session there. If its desktop needs its environment set first, the owner sets that line in Menu › Computer control (or you, with computer_control setup).`,
+                        `The computer-use driver could not read ${found.name}'s desktop: ${message(error)}${
+                            found.platform === "linux"
+                                ? "\nIt needs a signed-in X11 (or virtual) desktop session there. If its desktop needs its environment set first, the owner sets that line in Menu › Computer control (or you, with computer_control setup)."
+                                : ""
+                        }`,
                         true,
                     );
                 }
@@ -411,7 +400,6 @@ export default function createComputer(host: PocketHost) {
 
                 const follow = args.follow === true;
                 const realMouse = args.real_mouse === true;
-                const engine = engineOf(found.platform);
                 const answer = await host.approvals.request(
                     {
                         id: `computer_control-${String(api.conversationId)}-${String(api.callId)}`,
@@ -426,8 +414,7 @@ export default function createComputer(host: PocketHost) {
                             machine: found.id,
                             machineName: found.name,
                             platform: found.platform ?? "",
-                            ocu: engine === "ocu" ? (found.tools?.ocu ?? "") : "",
-                            driver: engine === "driver" ? (found.tools?.[CU_DRIVER_TOOL.id] ?? "") : "",
+                            driver: found.tools?.[CU_DRIVER_TOOL.id] ?? "",
                             apps,
                             minutes,
                             follow,
@@ -456,7 +443,7 @@ export default function createComputer(host: PocketHost) {
                 });
 
                 // A locked screen takes no clicks or keys (PP-263): Pi hears how the owner can unlock it.
-                const locked = engine === "driver" && (await control.locked(found.id)) ? await lockedLine(found.id, found.name) : "";
+                const locked = (await control.locked(found.id)) ? await lockedLine(found.id, found.name) : "";
 
                 // Its screen tools, offered from Pi's next call when they load with tool_search (PP-276).
                 return {
@@ -471,14 +458,14 @@ export default function createComputer(host: PocketHost) {
         },
     });
 
-    const windowParam = opt(str({ description: "Windows and macOS: one of the app's windows, by its number or part of its title (Other windows: lists them); default its main window" }));
+    const windowParam = opt(str({ description: "One of the app's windows, by its number or part of its title (Other windows: lists them); default its main window" }));
 
     const screenTool = defineTool({
         name: "computer_screen",
         description:
-            "Read an app's window in a computer control session: its elements numbered ([5] Button Greet, or push button Greet on Linux; Frame: {x, y, width, height} in the window), values, password fields marked [password], their states (States: checked, selected, expanded, collapsed, focused, disabled, readonly, secure), the element in focus, and the session's time left. " +
-            "A number names the same element for the session (Windows, macOS) or until the next read (Linux). Other windows: lists the app's other windows; Screen locked and In front say why actions wait. " +
-            "Covered: [{x, y, width, height}] lists the parts other windows cover (black in its picture); Screenshot omitted says why it has none. Apps outside the session are not read. full: the whole text of long fields.",
+            "Read an app's window in a computer control session: its elements numbered ([5] Button Greet; Frame: {x, y, width, height} in the window), values, password fields marked [password], their states (States: checked, selected, expanded, collapsed, focused, disabled, readonly, secure), the element in focus, and the session's time left. " +
+            "A number names the same element for the session. Other windows: lists the app's other windows; Screen locked and In front say why actions wait. " +
+            "Apps outside the session are not read. full: the whole text of long fields.",
         parameters: obj({ machine, app: appParam, window: windowParam, full: opt(bool({ description: "The whole text of long fields (default: 500 characters each), and more elements" })) }, { open: true }),
         execute: async (args, api) => {
             let session: ComputerSession | undefined;
@@ -498,9 +485,9 @@ export default function createComputer(host: PocketHost) {
     const actTool = defineTool({
         name: "computer_act",
         description:
-            "Act in an app's window in a computer control session, then answer with the window after it (use its numbers next); on Windows and macOS also with what changed around it (the app in front, the keyboard, the pointer). " +
+            "Act in an app's window in a computer control session, then answer with the window after it (use its numbers next) and what changed around it (the app in front, the keyboard, the pointer). " +
             "Name the element by index (from the newest computer_screen) or by label and role (the same label wins over one that starts with it, over one that holds it; several that fit come back numbered, nothing done). " +
-            'press: the element (a button, link, check box, tab, row, menu item), in the background; menu: a menu bar\'s item by its path ("File > Save"); choose: the item to take of the menu the press opens; context_menu: its context menu (menu and choose on Windows and macOS). ' +
+            'press: the element (a button, link, check box, tab, row, menu item), in the background; menu: a menu bar\'s item by its path ("File > Save"); choose: the item to take of the menu the press opens; context_menu: its context menu. ' +
             'type: text into the element (replace: true puts it in place of what is there) or the field in focus; secret: "NAME" (one of the owner\'s saved secrets, secrets_list) instead of text: its value goes into the field and never to you; a password field takes only that. ' +
             "key: a key or chord (return, tab, escape, ctrl+a, down), count times. scroll: the element (or the window) up, down, left or right, pages. " +
             "click: an element, or a point x, y in the window's picture; button, count (2: a double click). Only with the real-mouse mode: prefer press. wait: seconds (default 2, at most 10). " +
@@ -512,7 +499,7 @@ export default function createComputer(host: PocketHost) {
             window: windowParam,
             index: opt(int({ minimum: 0, description: "An element's number from the newest computer_screen" })),
             label: opt(str({ description: "An element by the label it shows, instead of index" })),
-            role: opt(str({ description: "With label: its role as computer_screen shows it (Button, TextField, MenuItem; push button, entry on Linux)" })),
+            role: opt(str({ description: "With label: its role as computer_screen shows it (Button, TextField, MenuItem)" })),
             menu: opt(str({ description: 'press: a menu bar\'s item by its path, "File > Save", instead of an element' })),
             choose: opt(str({ description: 'press: the item to take of the menu it opens, "Green" or "Font > Bold"' })),
             context_menu: opt(bool({ description: "press: open the element's context menu instead of pressing it" })),
@@ -694,7 +681,7 @@ export default function createComputer(host: PocketHost) {
                 host.secrets.used([given.secret]);
             }
 
-            // The values' names stand for the secrets' own names when the window or ocu says them back.
+            // The values' names stand for the secrets' own names when the window or the driver says them back.
             const secretName = (name: string) => {
                 const given = args.values?.[name];
 
@@ -737,7 +724,7 @@ export default function createComputer(host: PocketHost) {
 
     const shotTool = defineTool({
         name: "computer_screenshot",
-        description: `See an app's window as a picture in a computer control session; on Linux parts other windows cover are black (and listed), and a minimised or wholly covered window has no picture (ocu says why). With path, also save it (.png) where this session works. ${MARKS_NOTE} Each mark is on an element (index, from the newest computer_screen) or an area in the picture's pixels.`,
+        description: `See an app's window as a picture in a computer control session, also while other windows cover it. With path, also save it (.png) where this session works. ${MARKS_NOTE} Each mark is on an element (index, from the newest computer_screen) or an area in the picture's pixels.`,
         parameters: obj({
             machine,
             app: appParam,
@@ -811,7 +798,7 @@ export default function createComputer(host: PocketHost) {
                     output: [
                         {
                             type: "text" as const,
-                            text: `${shot.app.label} on ${session.machineName} (${shot.width}x${shot.height} px; points and marks in these pixels).${shot.covered.length > 0 ? ` Other windows cover part of it, black in the picture: ${shot.covered.map((each) => `${each.x},${each.y} ${each.width}x${each.height}`).join("; ")} (window points).` : ""}${saved} ${footer(session)}`,
+                            text: `${shot.app.label} on ${session.machineName} (${shot.width}x${shot.height} px; points and marks in these pixels).${saved} ${footer(session)}`,
                         },
                         { type: "image" as const, data: Buffer.from(bytes).toString("base64"), mimeType: "image/png" },
                     ],

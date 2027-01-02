@@ -160,8 +160,8 @@ Each line links to its part of [docs/features.md](docs/features.md), which has t
 ### Machines and control
 - Sessions on other machines over SSH (Linux, macOS, Termux, Windows), with tools installed from the app, and Pi and
   Claude Code sessions continued from them. [Other machines](docs/features.md#other-machines)
-- Pi operates apps on this phone, and desktop apps on your Linux, Windows and macOS machines (in the background on
-  Windows and macOS, by an element's number or its label), in sessions you approve on a card.
+- Pi operates apps on this phone, and desktop apps on your Linux (X11 or a virtual desktop), Windows and macOS machines
+  (in the background, by an element's number or its label), in sessions you approve on a card.
   [Phone apps](docs/features.md#this-phones-apps), [desktop apps](docs/features.md#your-machines-apps)
 
 ### People and the app
@@ -271,7 +271,6 @@ pi-phone is mostly other people's work, put together for a phone. Thank you to e
 - **[FFmpeg](https://ffmpeg.org)** (these builds GPL): installed on machines, downloaded by each machine from [BtbN's FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds) (Linux, Windows; GPLv3) and [Martin Riedl's builds](https://ffmpeg.martin-riedl.de) (macOS; GPL, built with `--enable-nonfree`, so for the machine's own use only). pi-phone does not carry or pass them on.
 - **[HyperFrames](https://github.com/heygen-com/hyperframes)** by HeyGen (Apache-2.0): rendering HTML to video, installed on machines from npm with its pinned lockfile in `third_party/hyperframes/`, run by **[Node.js](https://nodejs.org)** (MIT) from nodejs.org.
 - **[libheif-js](https://github.com/catdad-experiments/libheif-js)** by Kiril Vatev (LGPL-3.0; libheif by Dirk Farin and struktur AG, LGPL-3.0): HEIC and HEIF photos decoded to JPEG, as WebAssembly. It is not MIT: it ships as its own npm package (`node_modules/libheif-js`, its license beside it), loaded from there and not changed, so it can be replaced with another build of it; its source is at the link. With **[heic-convert](https://github.com/catdad-experiments/heic-convert)** and heic-decode by Kiril Vatev (ISC), **[jpeg-js](https://github.com/jpeg-js/jpeg-js)** (BSD-3-Clause) and **[pngjs](https://github.com/pngjs/pngjs)** (MIT).
-- **[open-computer-use](https://github.com/iFurySt/open-computer-use)** by Leo (iFurySt) (MIT, Copyright (c) 2026 Leo): computer use on machines (ocu), built in our fork [picassio/open-computer-use](https://github.com/picassio/open-computer-use) (password fields marked and refused) and installed as a machine tool; its license and notices in `third_party/open-computer-use/`.
 - **agent-board** and **ACS (agent-crew)** by Picassio (MIT): the task types, states, and task protocol of Projects, and the board's design.
 - **[pi-web-access](https://github.com/nicobailon/pi-web-access)** by Nico Bailon (MIT): `web_search` and `fetch_content`, and the 37 search providers ported from it to `src/server/web/providers/`.
 - **[markit](https://github.com/shift-labs-ai/markit)** by Shift Labs (MIT): documents to Markdown, through our fork [picassio/markit](https://github.com/picassio/markit) (npm `markit-engine`), which adds the Android build.
