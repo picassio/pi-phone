@@ -1,8 +1,8 @@
 // Menu › Computer control (PP-178): Pi operating desktop apps on the owner's machines (src/server/computer-control.ts),
 // built as Menu › Phone control is (phone-control.js): how a machine is set up for it, each machine and where it stands
-// (with its desktop's setup line, what ocu or the computer-use driver reads there now, and Stop), the apps Pi never
-// touches, and how cards work. Linux runs on ocu; Windows and macOS on the computer-use driver (PP-692), which needs no
-// setup there beyond its machine tool. Only the owner changes the Never list, here: no tool changes it.
+// (with a Linux desktop's setup line, what its computer-use driver reads there now, and Stop), the apps Pi never
+// touches, and how cards work. Every system runs on the computer-use driver (PP-692, PP-694), a machine tool; a Linux
+// desktop may need its environment set first. Only the owner changes the Never list, here: no tool changes it.
 import { useEffect, useState } from "preact/hooks";
 import { t } from "../i18n.js";
 import { api, attempt, closeSheet, openSheet } from "../store.js";
@@ -28,23 +28,19 @@ function machineState(machine) {
         return t("not connected");
     }
 
-    if (machine.engine === "driver") {
-        const system = machine.platform === "darwin" ? "macOS" : "Windows";
-
-        if (machine.driver === null) {
-            return t("{system} · computer-use driver not installed", { system });
-        }
-
-        return machine.ready
-            ? t("{system} · computer-use driver {version}", { system, version: machine.driver })
-            : t("{system} · computer-use driver {version}: install it again", { system, version: machine.driver });
-    }
-
-    if (machine.engine !== "ocu") {
+    if (!machine.supported) {
         return t("{system} · not yet", { system: machine.platform ?? t("unknown system") });
     }
 
-    return machine.ocu === null ? t("Linux · ocu not installed") : t("Linux · ocu {version}", { version: machine.ocu });
+    const system = { darwin: "macOS", windows: "Windows", linux: "Linux" }[machine.platform];
+
+    if (machine.driver === null) {
+        return t("{system} · computer-use driver not installed", { system });
+    }
+
+    return machine.ready
+        ? t("{system} · computer-use driver {version}", { system, version: machine.driver })
+        : t("{system} · computer-use driver {version}: install it again", { system, version: machine.driver });
 }
 
 /** What Check found on a machine's desktop, in a line: the apps with a window, those Pi never touches marked. */
@@ -55,17 +51,16 @@ function readWords(machine, checked) {
             .map((app) => (app.never ? `${app.window || app.name} (${t("never")})` : app.inFront ? `${app.window || app.name} (${t("in front")})` : app.window || app.name))
             .join(", ") || t("no windows");
 
-    return machine.engine === "driver" ? t("The driver reads: {apps}", { apps }) : t("ocu reads: {apps}", { apps });
+    return t("The driver reads: {apps}", { apps });
 }
 
-/** One machine: its state, its desktop's setup line (Linux with ocu), what ocu or the driver reads there, and its session's Stop. */
+/** One machine: its state, its desktop's setup line (Linux), what its driver reads there, and its session's Stop. */
 function MachineRow({ machine, onChanged }) {
     const [prepare, setPrepare] = useState(machine.prepare);
     const [checked, setChecked] = useState(null);
     const [busy, setBusy] = useState(false);
-    const linux = machine.connected && machine.engine === "ocu" && machine.ready;
-    const driver = machine.connected && machine.engine === "driver" && machine.ready;
-    const ready = linux || driver;
+    const ready = machine.connected && machine.ready;
+    const linux = ready && machine.platform === "linux";
     const check = () =>
         attempt(async () => {
             setBusy(true);
@@ -87,7 +82,7 @@ function MachineRow({ machine, onChanged }) {
             ${
                 linux &&
                 html`<label class="field">
-                    <span class="label">${t("Before ocu starts (one shell line, for its desktop)")}</span>
+                    <span class="label">${t("Before the driver starts (one shell line, for its desktop)")}</span>
                     <input class="mono" value=${prepare} placeholder=${PREPARE_EXAMPLE} spellcheck="false" onInput=${(event) => setPrepare(event.currentTarget.value)} />
                 </label>`
             }
@@ -100,7 +95,7 @@ function MachineRow({ machine, onChanged }) {
         ${
             (ready || machine.session) &&
             html`<div class="provider-actions">
-                ${driver && html`<button class="button small" disabled=${busy} onClick=${check}>${busy ? t("Checking…") : t("Check")}</button>`}
+                ${ready && !linux && html`<button class="button small" disabled=${busy} onClick=${check}>${busy ? t("Checking…") : t("Check")}</button>`}
                 ${
                     linux &&
                     html`<button
@@ -168,14 +163,14 @@ export function ComputerControlSheet() {
                 number="1"
                 done=${installed}
                 title=${t("Install computer use")}
-                text=${t("Settings › Machines › Install tools: Computer use (ocu) on Linux, about 2.5 MB; the Computer use driver on Windows and macOS, about 1 MB. Each is checked against its sha256 before it runs.")}
+                text=${t("Settings › Machines › Install tools: the Computer use driver, about 2 MB, on Linux, Windows and macOS. It is checked against its sha256 before every start.")}
                 open=${() => openSheet({ type: "machines" })}
             />
             <${Step}
                 number="2"
                 done=${false}
                 title=${t("A desktop to work in")}
-                text=${t("Linux: a signed-in desktop session, or a virtual one; if its environment must be set first, give that line below (Check shows what ocu reads). Windows and macOS: someone signed in at the screen. A locked screen is read, but Pi acts only once it is unlocked.")}
+                text=${t("Linux: a signed-in X11 desktop session, or a virtual one (not Wayland); if its environment must be set first, give that line below (Check shows what the driver reads). Windows and macOS: someone signed in at the screen. A locked screen is read, but Pi acts only once it is unlocked.")}
             />
         </ol>
 

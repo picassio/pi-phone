@@ -1,5 +1,5 @@
 // computer_run (PP-180): one goal in an app's window, a decision a step, with browser_run's run models. The window's
-// elements become the run's targets by role (Linux's AT-SPI names and Windows' UI Automation names), a run fills a
+// elements become the run's targets by role (the computer-use drivers' names, on every system), a run fills a
 // field with a supplied value, presses keys, scrolls, waits, and ends done only when the goal shows; a secret goes in
 // by name and the run model never gets its value; a window that changed under a step is read again; it stops on a
 // missing value, three steps that change nothing, an unverified done. The tool is a control session's, blocked in plan
@@ -19,54 +19,33 @@ import { BUILT_IN_TOOLS } from "../src/server/reload.ts";
 
 after(() => cleanUp());
 
-/** A Linux app's window (AT-SPI roles), with a name field, a password field, a button, a disabled one and a list. */
+/** A Linux app's window as the driver reads it, with a name field, a password field, a button, a disabled one and a list. */
 const linux = (name = "", greeting = "") =>
     [
-        "App=demo_app.py (pid 27702)",
-        'Window: "Pi OCU Demo", App: demo_app.py.',
-        "\t0 frame Pi OCU Demo Frame: {x: 0, y: 0, width: 420, height: 320}",
-        "\t\t1 label Name Frame: {x: 12, y: 10, width: 80, height: 20}",
-        `\t\t2 text ${name === "" ? "" : ` Value: ${name}`} Secondary Actions: activate Frame: {x: 12, y: 30, width: 396, height: 24}`,
-        "\t\t3 password text [password] Secondary Actions: activate Frame: {x: 12, y: 60, width: 396, height: 24}",
-        "\t\t4 push button Greet Secondary Actions: click Frame: {x: 12, y: 90, width: 80, height: 30}",
-        "\t\t5 push button Delete States: disabled Frame: {x: 100, y: 90, width: 80, height: 30}",
-        "\t\t6 list Frame: {x: 12, y: 130, width: 396, height: 150}",
-        "\t\t\t7 list item First Frame: {x: 12, y: 130, width: 396, height: 20}",
-        ...(greeting === "" ? [] : [`\t\t8 label ${greeting} Frame: {x: 12, y: 290, width: 300, height: 20}`]),
+        "App=gedit (pid 27702)",
+        'Window: "Greeter", App: gedit.',
+        "Window id: 3",
+        "\t1 StaticText Name Frame: {x: 12, y: 10, width: 80, height: 20}",
+        `\t2 TextField Name${name === "" ? "" : ` Value: ${name}`} Frame: {x: 12, y: 30, width: 396, height: 24}`,
+        "\t3 TextField Password [password] Frame: {x: 12, y: 60, width: 396, height: 24}",
+        "\t4 Button Greet Frame: {x: 12, y: 90, width: 80, height: 30}",
+        "\t5 Button Delete States: disabled Frame: {x: 100, y: 90, width: 80, height: 30}",
+        "\t6 List Frame: {x: 12, y: 130, width: 396, height: 150}",
+        "\t7 Cell First Frame: {x: 12, y: 130, width: 396, height: 20}",
+        ...(greeting === "" ? [] : [`\t8 StaticText ${greeting} Frame: {x: 12, y: 290, width: 300, height: 20}`]),
     ].join("\n");
 
-test("the window's elements become targets by role, on Linux and on Windows (PP-180)", () => {
+test("the window's elements become targets by the drivers' roles (PP-180, PP-692)", () => {
     const space = computerSpace(parseOutline(linux("Ada")));
 
-    assert.deepEqual(Object.keys(space.targets.SET_VALUE), ["2", "3"], "the text field holding a value, and the password field");
+    assert.deepEqual(Object.keys(space.targets.SET_VALUE), ["2", "3"], "the text field, and the password field");
     // Containers do nothing when clicked; a disabled button is left out.
     assert.deepEqual(Object.keys(space.targets.CLICK), ["1", "2", "3", "4", "7"]);
     assert.equal(space.scroller, 6, "the list scrolls");
     // A password field's value never goes to the run model.
-    assert.deepEqual(space.elements.find((each) => each.index === "3"), { index: "3", role: "password text", label: "password text [password]", operations: ["SET_VALUE", "CLICK"] });
+    assert.deepEqual(space.elements.find((each) => each.index === "3"), { index: "3", role: "textfield", label: "TextField Password [password]", operations: ["SET_VALUE", "CLICK"] });
 
-    const windows = computerSpace(
-        parseOutline(
-            [
-                "App=notepad.exe (pid 4412)",
-                'Window: "Untitled - Notepad", App: notepad.exe.',
-                "\t0 window Untitled - Notepad Frame: {x: 0, y: 0, width: 800, height: 600}",
-                "\t\t1 text Find what: Frame: {x: 10, y: 10, width: 70, height: 20}",
-                "\t\t2 edit Find what: Value: hello Frame: {x: 90, y: 10, width: 200, height: 20}",
-                "\t\t3 button Find Next Frame: {x: 300, y: 10, width: 80, height: 24}",
-                "\t\t4 check box Match case States: checked Frame: {x: 10, y: 40, width: 120, height: 20}",
-                "\t\t5 document Text editor Value: notes Frame: {x: 0, y: 70, width: 800, height: 500}",
-            ].join("\n"),
-        ),
-    );
-
-    // Windows' "text" is a label: clicked, never filled; "edit" is a field.
-    assert.deepEqual(Object.keys(windows.targets.SET_VALUE), ["2"]);
-    assert.deepEqual(Object.keys(windows.targets.CLICK), ["1", "2", "3", "4", "5"]);
-    assert.equal(windows.scroller, 5);
-    assert.match((computerQuestions(windows, "goal", {}, false).click_target!.criteria as Record<string, string>)["4"]!, /check box Match case \(checked\)/);
-
-    // The computer-use driver's reads (PP-692): macOS's roles, one word each.
+    // Another window: a text area, a check box's state, a group and a list that hold others.
     const driver = computerSpace(
         parseOutline(
             [
@@ -88,7 +67,7 @@ test("the window's elements become targets by role, on Linux and on Windows (PP-
     assert.deepEqual(Object.keys(driver.targets.SET_VALUE), ["1", "3"], "the text area and the password field");
     assert.deepEqual(Object.keys(driver.targets.CLICK), ["1", "2", "3", "4", "6"], "no Group, no List, nothing disabled");
     assert.equal(driver.scroller, 7);
-    assert.deepEqual(driver.elements.find((each) => each.index === "3"), { index: "3", role: "textfield", label: "TextField Password [password]", operations: ["SET_VALUE", "CLICK"] });
+    assert.match((computerQuestions(driver, "goal", {}, false).click_target!.criteria as Record<string, string>)["6"]!, /CheckBox Word wrap \(checked\)/);
 });
 
 /** A decider that answers each step from a script, and keeps what it was given. */
@@ -121,7 +100,7 @@ function demoWindow(options: { staleOnce?: boolean } = {}) {
             act: async (action: ComputerRunAction) => {
                 if (stale) {
                     stale = false;
-                    throw new Error("[2] in Pi OCU Demo is no longer what you read (the window changed): read it again with computer_screen.");
+                    throw new Error("That element is no longer in Greeter (the window changed): nothing was done. Read it again with computer_screen and use the new numbers.");
                 }
 
                 acted.push(action);
@@ -159,12 +138,12 @@ test("a run fills a field with a supplied value, clicks, and ends done when the 
         result.steps.map((each) => each.did),
         ['Set [2] to "Ada"', "Did press"],
     );
-    assert.match(result.window, /label Hello Ada/);
+    assert.match(result.window, /StaticText Hello Ada/);
     // The run model was offered the window's operations, keys among them, and the supplied value by name.
     const first = JSON.parse(decider.seen[0]!) as { state: DecisionState; questions: Record<string, Question> };
 
     assert.deepEqual(Object.keys(first.questions.operation!.criteria), ["CLICK", "SET_VALUE", "PRESS_ENTER", "PRESS_TAB", "PRESS_ESCAPE", "SCROLL_DOWN", "SCROLL_UP", "WAIT", "DONE", "BLOCKED"]);
-    assert.equal(first.state.page.title, "Pi OCU Demo");
+    assert.equal(first.state.page.title, "Greeter");
 
     const text = report(result, decider.label, result.window, fencedScreen, "The window now:");
 
@@ -213,7 +192,7 @@ test("a run stops on a missing value, on three steps that change nothing, on an 
     const missing = await run(scripted([() => choose("SET_VALUE", { set_value_target: { choice: "2" }, value_for_field: { choice: "none" } })]), { other: "x" });
 
     assert.equal(missing.reason, "needs_value");
-    assert.match(missing.detail!, /\[2\] text needs a value/);
+    assert.match(missing.detail!, /\[2\] TextField Name needs a value/);
     // As browser_run's (PP-453): ask the person, outside the fence, under the first line.
     assert.equal(report(missing, "a script", missing.window, fencedScreen, "The window now:").split("\n")[1], "Ask the person for the missing value before anything else (or use one of their saved secrets by name); never make one up.");
     assert.doesNotMatch(missing.detail!, /supply it in values and run again/);
@@ -304,7 +283,7 @@ test("computer_run takes Pi's model for one call over the setting; left out, the
 
     assert.deepEqual(jev.jev, ["https://openrouter.ai/api/alpha/decisions typesafe/jev-1.14"], "Jev decided, the default Jev while the setting is session");
     assert.deepEqual(jev.asked, []);
-    assert.deepEqual(jev.cards, ["demo_app.py on box"], "an app's window is never a test site: the owner's card first (PP-456), approved here");
+    assert.deepEqual(jev.cards, ["gedit on box"], "an app's window is never a test site: the owner's card first (PP-456), approved here");
     assert.match(jev.text, /decisions? by Jev \(typesafe\/jev-1\.14\) as Pi asked\./);
 
     const session = await computerRun("typesafe/jev-1.13", false, "session");

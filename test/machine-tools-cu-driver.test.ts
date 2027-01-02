@@ -4,7 +4,8 @@
 // here for real against a stand-in driver (a file:// download): what installs, starts, refuses a changed file, and what
 // a wrong hello says. Checked by hand on tualh-laptop (Windows 11, 2026-12-27): the Windows install script, run into a
 // temporary HOME, downloaded and checked driver-windows-v2-pp.1, and its hello came through the PowerShell in 1.8 s;
-// no task or process stayed.
+// no task or process stayed. The Linux build (driver-linux-v1, PP-693) checked by hand on tuanlh-sandbox-01 (Ubuntu 24.04,
+// ocu's Xvfb desktop, 2026-12-29): started over SSH it found the desktop by itself, and read, typed and pictured windows.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
@@ -16,15 +17,17 @@ import { CU_DRIVER_TOOL, cuDriverStart, installScript, removeScript, type ToolSp
 
 const RELEASES = "https://github.com/picassio/pi-roam-computer-use/releases/download";
 
-test("cu-driver: the fork's driver-windows-v2-pp.1 and driver-v7-pp.1 releases, pinned by their sha256, opt-in, checked at every start", () => {
+test("cu-driver: the fork's driver-windows-v2-pp.1, driver-v7-pp.1 and driver-linux-v1 releases, pinned by their sha256, opt-in, checked at every start", () => {
     assert.ok(TOOLS.includes(CU_DRIVER_TOOL));
     assert.equal(CU_DRIVER_TOOL.id, "cu-driver");
     assert.equal(CU_DRIVER_TOOL.command, "cu-driver");
-    assert.equal(CU_DRIVER_TOOL.version, "pp.1");
+    assert.equal(CU_DRIVER_TOOL.version, "pp.2");
+    // The Linux driver needs a desktop session, as the lists say.
+    assert.equal(CU_DRIVER_TOOL.desktop, true);
     assert.equal(CU_DRIVER_TOOL.pinnedStart, true);
     assert.equal(CU_DRIVER_TOOL.hello, true);
     assert.equal(toolOffer(CU_DRIVER_TOOL).optIn, true);
-    assert.deepEqual(Object.keys(CU_DRIVER_TOOL.assets).sort(), ["darwin-arm64", "darwin-x64", "windows-arm64", "windows-x64"]);
+    assert.deepEqual(Object.keys(CU_DRIVER_TOOL.assets).sort(), ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64", "windows-arm64", "windows-x64"]);
 
     for (const [target, asset] of Object.entries(CU_DRIVER_TOOL.assets)) {
         assert.match(asset!.sha256, /^[0-9a-f]{64}$/, target);
@@ -33,6 +36,9 @@ test("cu-driver: the fork's driver-windows-v2-pp.1 and driver-v7-pp.1 releases, 
         if (target.startsWith("windows")) {
             assert.equal(asset!.url, `${RELEASES}/driver-windows-v2-pp.1/computer-use-driver-windows.exe`);
             assert.equal(asset!.says, "driver-windows-v2-pp.1");
+        } else if (target.startsWith("linux")) {
+            assert.equal(asset!.url, `${RELEASES}/driver-linux-v1/computer-use-driver-${target}`);
+            assert.equal(asset!.says, "driver-linux-v1");
         } else {
             assert.equal(asset!.url, `${RELEASES}/driver-v7-pp.1/computer-use-driver-macos`);
             assert.equal(asset!.says, "driver-v7-pp.1");
@@ -49,7 +55,7 @@ test("on Windows the wrapper is a PowerShell that opens the driver for reading o
 
     assert.match(script, /fetch 'https:\/\/github\.com\/picassio\/pi-roam-computer-use\/releases\/download\/driver-windows-v2-pp\.1\/computer-use-driver-windows\.exe'/);
     assert.ok(script.includes(`if [ "$got" != '${asset.sha256}' ]`));
-    assert.match(script, /cp "\$tmp\/download" "\$T\/cu-driver\/pp\.1"\/cu-driver\.exe/);
+    assert.match(script, /cp "\$tmp\/download" "\$T\/cu-driver\/pp\.2"\/cu-driver\.exe/);
     assert.match(script, /export PI_PHONE_TOOL_ARGS="\$\*"/);
 
     const encoded = /exec powershell\.exe -NoLogo -NoProfile -NonInteractive -InputFormat None -EncodedCommand ([A-Za-z0-9+/=]+)\n/.exec(script)?.[1];
@@ -57,7 +63,7 @@ test("on Windows the wrapper is a PowerShell that opens the driver for reading o
     assert.ok(encoded !== undefined, "an encoded command");
     const ps = Buffer.from(encoded, "base64").toString("utf16le");
 
-    assert.ok(ps.includes("$path = 'C:/Users/me/.pi/mobile/tools/cu-driver/pp.1/cu-driver.exe'"));
+    assert.ok(ps.includes("$path = 'C:/Users/me/.pi/mobile/tools/cu-driver/pp.2/cu-driver.exe'"));
     assert.ok(ps.includes("[IO.File]::Open($path, 'Open', 'Read', 'Read')"));
     assert.ok(ps.includes(`if ($hash -ne '${asset.sha256}')`));
     assert.match(ps, /exit 97 \}/);
@@ -84,23 +90,31 @@ test("a tool that starts checked takes no download it unpacks, and refuses a wra
 });
 
 test("the driver client's command: the checking PowerShell itself on Windows, sh with the wrapper elsewhere; refused where it is not installed at this version", () => {
-    const laptop = { name: "laptop", remote: { platform: "windows" as const, arch: "x64" as const, home: "C:/Users/me" }, tools: { "cu-driver": "pp.1" } };
+    const laptop = { name: "laptop", remote: { platform: "windows" as const, arch: "x64" as const, home: "C:/Users/me" }, tools: { "cu-driver": "pp.2" } };
     const windows = cuDriverStart(laptop);
 
     assert.deepEqual(windows.slice(0, 7), ["powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive", "-InputFormat", "None", "-EncodedCommand"]);
     const ps = Buffer.from(windows[7]!, "base64").toString("utf16le");
 
-    assert.ok(ps.includes("$path = 'C:/Users/me/.pi/mobile/tools/cu-driver/pp.1/cu-driver.exe'"));
+    assert.ok(ps.includes("$path = 'C:/Users/me/.pi/mobile/tools/cu-driver/pp.2/cu-driver.exe'"));
     assert.ok(ps.includes(`if ($hash -ne '${CU_DRIVER_TOOL.assets["windows-x64"]!.sha256}')`));
     // The same command the wrapper runs.
     assert.ok(installScript(CU_DRIVER_TOOL, CU_DRIVER_TOOL.assets["windows-x64"]!, "C:/Users/me", true).includes(`exec ${windows.join(" ")}\n`));
 
-    const mac = { name: "mac", remote: { platform: "darwin" as const, arch: "arm64" as const, home: "/Users/me" }, tools: { "cu-driver": "pp.1" } };
+    const mac = { name: "mac", remote: { platform: "darwin" as const, arch: "arm64" as const, home: "/Users/me" }, tools: { "cu-driver": "pp.2" } };
 
     assert.deepEqual(cuDriverStart(mac), ["/bin/sh", "/Users/me/.pi/mobile/tools/bin/cu-driver"]);
+    const box = { name: "box", remote: { platform: "linux" as const, arch: "arm64" as const, home: "/home/me" }, tools: { "cu-driver": "pp.2" } };
+
+    assert.deepEqual(cuDriverStart(box), ["/bin/sh", "/home/me/.pi/mobile/tools/bin/cu-driver"]);
+    // A Linux desktop's setup line runs first in the same shell (PP-694); the wrapper is its $0, never quoted into it.
+    assert.deepEqual(cuDriverStart(box, " . ~/tmp/ocu/env.sh "), ["/bin/sh", "-c", '. ~/tmp/ocu/env.sh\nexec /bin/sh "$0"', "/home/me/.pi/mobile/tools/bin/cu-driver"]);
+    assert.deepEqual(cuDriverStart(box, "  "), ["/bin/sh", "/home/me/.pi/mobile/tools/bin/cu-driver"]);
+    // Elsewhere it has none.
+    assert.deepEqual(cuDriverStart(mac, "export DISPLAY=:1"), ["/bin/sh", "/Users/me/.pi/mobile/tools/bin/cu-driver"]);
     assert.throws(() => cuDriverStart({ ...laptop, tools: {} }), /^Error: Computer use driver is not installed on laptop: install it in Settings › Machines › laptop › Install tools \(or machine_tools\)\.$/);
-    assert.throws(() => cuDriverStart({ ...laptop, tools: { "cu-driver": "pp.0" } }), /Computer use driver pp\.0 on laptop is not pp\.1: install it in Settings › Machines/);
-    assert.throws(() => cuDriverStart({ name: "box", remote: { platform: "linux", arch: "x64", home: "/home/me" }, tools: {} }), /has no build for box \(linux x64\)/);
+    assert.throws(() => cuDriverStart({ ...laptop, tools: { "cu-driver": "pp.1" } }), /Computer use driver pp\.1 on laptop is not pp\.2: install it in Settings › Machines/);
+    assert.throws(() => cuDriverStart({ name: "phone", remote: { platform: "android", arch: "arm64", home: "/data/me" }, tools: {} }), /has no build for phone \(android arm64\)/);
     assert.throws(() => cuDriverStart({ name: "new" }), /has no build for new \(not connected\)/);
 });
 
@@ -136,7 +150,7 @@ test("the install runs: downloaded and checked, its wrapper starts it, refuses i
         assert.match(started.stdout, /"protocol":2/);
 
         // What the user runs could change it: the wrapper starts nothing then.
-        writeFileSync(join(home, ".pi/mobile/tools/cu-driver/pp.1/cu-driver"), "#!/bin/sh\necho changed\n");
+        writeFileSync(join(home, ".pi/mobile/tools/cu-driver/pp.2/cu-driver"), "#!/bin/sh\necho changed\n");
         const changed = spawnSync(wrapper, [], { env, encoding: "utf8" });
 
         assert.equal(changed.status, 97);

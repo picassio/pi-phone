@@ -2398,7 +2398,6 @@ function ComputerControlCard({ approval }) {
                 <div class="muted small">
                     ${[
                         { linux: "Linux", windows: "Windows", darwin: "macOS" }[form.platform] ?? form.platform,
-                        form.ocu && `ocu ${form.ocu}`,
                         form.driver && t("computer-use driver {version}", { version: form.driver }),
                     ]
                         .filter(Boolean)
@@ -2444,7 +2443,7 @@ const computerFieldName = (name) => (name === "username" ? t("Username") : name 
 
 /**
  * Pi asks the owner to sign in in a window of its computer control session (`computer_sign_in`, PP-183): the username,
- * the password or a code, each straight into the element Pi named through ocu, never into the conversation. A sign-in
+ * the password or a code, each straight into the element Pi named through the driver, never into the conversation. A sign-in
  * can be kept in Secrets (Remember) and used from there next time. The owner's to answer; anyone who can steer may say
  * not now.
  */

@@ -1,6 +1,6 @@
 /**
  * What the owner typed on a computer_sign_in card (PP-183) stays out of everything Pi gets of the window afterwards, as
- * Pi's browser keeps a card's values out of its reads (PP-93, PP-228): in ocu's text each value reads as its mask
+ * Pi's browser keeps a card's values out of its reads (PP-93, PP-228): in the window's text each value reads as its mask
  * (`[username for <app>]`, `[password for <app>]`, `[code for <app>]`), and in a picture a model gets, the field it went
  * into and every element showing it are blacked out. A value too short to find by its text (under `MIN_TYPED_HIDDEN`
  * characters) in a field that shows what it holds withholds the window while it shows there.

@@ -1241,22 +1241,24 @@ You watch it live in the Browser panel (beside the conversation on wide screens,
   request and listed at that place, so Pi reads them, and runs their scripts, there. Removing a machine (or a team
   machine no longer shared with you) keeps its sessions: the list marks them **machine removed**, and removing says
   first how many work there.
-- **Machine tools.** OfficeCLI, ripgrep, fd, Chrome (headless, for Pi's browser where a machine has no Chrome), and
-  Computer use (ocu, for Pi to operate desktop apps there; on Linux it needs a desktop session) installed on a machine
-  from the app (Windows included), checked by their SHA-256. They are listed, ticked, when you add a machine, in
+- **Machine tools.** OfficeCLI, ripgrep, fd and Chrome (headless, for Pi's browser where a machine has no Chrome)
+  installed on a machine from the app (Windows included), checked by their SHA-256. They are listed, ticked, when you add a machine, in
   **Install tools**, and on the `machine_add` card. Two more are listed unticked, as they are big: **ffmpeg** (with
   ffprobe; static GPL builds, about 350 MB) and **HyperFrames** (Linux and macOS), which renders HTML and GSAP
   compositions to MP4 there and installs Chrome (headless) and ffmpeg with it (about 920 MB in all). Pi renders with
   `hyperframes render <folder> -o film.mp4` and checks the file with ffprobe; HyperFrames' telemetry, update checks and
   self-installs are always off. **TLC** (Linux, macOS, Windows x64; unticked, about 165 MB): Temurin's Java 21 and the
   TLA+ model checker, for Formal checks; sessions on that machine get `TLA2TOOLS` and `JAVA`, and the statechart skill
-  goes with it. **Computer use driver** (`cu-driver`; Windows x64 and macOS; unticked, about 1 MB): badlogic's
-  computer-use drivers (MIT), built and released by pi-phone's fork, pinned by tag and SHA-256 for each system. Its
-  wrapper checks the SHA-256 again before every start and starts nothing if the file changed; on Windows, started over
+  goes with it. **Computer use driver** (`cu-driver`; Windows x64, macOS, and Linux x64 and arm64 with an X11 or
+  virtual desktop; unticked, about 2 MB), for Pi to operate desktop apps there: badlogic's computer-use drivers (MIT)
+  and pi-phone's own Linux one, built and released by pi-phone's fork, pinned by tag and SHA-256 for each system. On
+  Linux it finds your desktop by itself when started over SSH (a virtual desktop may need its setup line, Menu ›
+  Computer control). Its wrapper checks the SHA-256 again before every start and starts nothing if the file changed; on Windows, started over
   SSH, the driver brings itself into your signed-in desktop by a task of its own that runs once and is deleted, so no
   task or bridge stays. The install ends by starting it, and shows the hello it says (protocol and version). The
   Windows build still reads apps, elements and window pictures while the screen is locked, and does nothing there.
-  Computer use still runs on ocu until it moves to this driver. Pi does it too with `machine_tools`: it shows each machine's tools (installed version, current version,
+  The old Computer use (ocu) is retired: `machine_tools` remove takes it off a machine that still has it (on Windows
+  with pi-phone's old computer-control task and its folder), on a card. Pi does it too with `machine_tools`: it shows each machine's tools (installed version, current version,
   size), and installs, updates or removes them after you approve one card with the machine and each tool's version from
   and to and its size, the same install as Install tools; it says each tool's version line, or the step that failed,
   and offers an update when a tool is behind (those behind when the session started: a later install does not rewrite
@@ -1384,16 +1386,14 @@ You watch it live in the Browser panel (beside the conversation on wide screens,
 - **Pi uses desktop apps on your machines** (Linux, Windows and macOS). In a control session you approve on one card
   (the machine, the apps it names by their windows, for the minutes Pi asks for, 5 to 60; for more it asks again), Pi
   reads a window as numbered elements and presses, types, presses keys and scrolls, and takes pictures of it
-  (`computer_control`, `computer_screen`, `computer_act`, `computer_screenshot`, `computer_sign_in`), through a machine
-  tool: Computer use (ocu) on Linux, over the app's own ssh; the Computer use driver on Windows and macOS (badlogic's
-  pi-roam-computer-use drivers, from pi-phone's fork), which acts in the background, never in the app in front (someone
-  uses it), and says after each action whether the app in front, the keyboard, the pointer or the windows' order
+  (`computer_control`, `computer_screen`, `computer_act`, `computer_screenshot`, `computer_sign_in`), through the
+  machine's Computer use driver (badlogic's pi-roam-computer-use drivers on Windows and macOS, pi-phone's own on Linux,
+  all from pi-phone's fork), which acts in the background, never in the app in front (someone uses it), and says after each action whether the app in front, the keyboard, the pointer or the windows' order
   changed (the panel says so too). Pi names an element by its number or by its label and role ("Save", Button); when
-  several fit, nothing is done and Pi gets them numbered. On Windows and macOS Pi also presses a menu by its path ("File
-  > Save") and takes an item of a menu it opens. Clicks you may notice (a point of the picture, and any click on Windows
-  and macOS) need the real-mouse mode, which Pi asks for on the card (`real_mouse`) and you allow by approving it. A
-  locked Windows screen is still read, but Pi acts only once you unlock it (Chrome Remote Desktop, below), and apps that
-  run as an administrator are left alone. For one concrete goal in an app ("turn on
+  several fit, nothing is done and Pi gets them numbered. Pi also presses a menu by its path ("File > Save") and takes
+  an item of a menu it opens. Clicks (they may bring a window up in front of yours) need the real-mouse mode, which Pi asks for on the card (`real_mouse`) and you allow by approving it. A
+  locked screen is still read, but Pi acts only once you unlock it (on Windows, Chrome Remote Desktop, below), and apps
+  that run as an administrator (or as root, or another user, on Linux) are left alone. For one concrete goal in an app ("turn on
   Dark mode in Settings") Pi can hand the steps to `computer_run`, which decides each with the same run model as
   `browser_run` (Settings › Pi's browser) and stops with a reason when it cannot go on. A press, a click, or
   Enter or Space on an element (or a menu item) that may pay, send, book or delete (`computer_act`, `computer_run`'s
@@ -1407,24 +1407,26 @@ You watch it live in the Browser panel (beside the conversation on wide screens,
   before each use). Pi never sees what you type: it reads `[username for <app>]`, `[password for <app>]` and so on,
   the field is blacked out of the pictures Pi gets, and a value too short to hide keeps the window from Pi while it
   shows. You can also type it yourself on Take over.
-  Pi reads each element's state too (checked, focused, disabled…), and acts on elements by their number: if the window
-  changed since Pi read it, nothing is done and Pi reads it again. On Linux, parts of the window under another window
-  are black in the pictures, and a minimised or hidden window has none until you bring it back; the driver pictures a
-  window also while others cover it.
+  Pi reads each element's state too (checked, focused, disabled…), and acts on elements by their number, which names
+  the same element for the whole session; an element that went away is refused, and Pi reads the window again. The
+  driver pictures a window also while others cover it.
   pi-phone itself, banking and payment apps, password managers and authenticators, and the apps on your Never list are
   never read or touched.
 - **Pi's computer**, a panel like Pi's browser: the top bar's monitor button opens it beside the conversation (on a
   phone it covers the screen, and a small live preview sits above the message box while Pi acts). The session's windows
-  are its tabs; the picture is the window as ocu sees it, after each of Pi's actions and every few seconds, with a box on
-  what Pi acted on (a line says when another window covers part of it); the foot has the minutes left and Stop. **Take over**: Pi waits; tap the picture to click there, and
+  are its tabs; the picture is the window as the driver pictures it, after each of Pi's actions and every few seconds,
+  with a box on what Pi acted on (a line says when Pi's last action changed what is around it); the foot has the minutes left and Stop. **Take over**: Pi waits; tap the picture to click there, and
   your keys go to the field in focus, a password field too (the keyboard is in password mode there, and what you type
   is never shown to Pi, kept in the panel, or logged), until you **Hand back**.
-- **Computer control on Windows and macOS.** Install the Computer use driver on the machine (Settings › Machines ›
-  Install tools; it is checked against its sha256 before every start). Windows' ssh has no desktop, so the driver starts
-  itself in your signed-in desktop with a scheduled task that runs once and is deleted; nothing stays there. The window
-  that says Pi is using the computer, with **Stop**, starts the same way (a small window on top, never taking the focus).
-  Someone must be signed in at the screen. pi-phone's old ocu task is no longer used there: Pi removes it with
-  `computer_control setup` (`task: remove`) on a card. macOS is not tried yet (no Mac among the owner's machines).
+- **Setting a machine up.** Install the Computer use driver on the machine (Settings › Machines › Install tools; it is
+  checked against its sha256 before every start). **Linux:** a signed-in X11 desktop, or a virtual one (Xvfb with a
+  session bus); Wayland is refused with the driver's reason. If the desktop needs its environment set first (DISPLAY,
+  the session bus), give that one shell line in Menu › Computer control (or Pi asks with `computer_control setup`, on a
+  card): it runs before the driver and the window that says Pi is using the computer (GTK 3, python3-gi) start.
+  **Windows:** its ssh has no desktop, so the driver starts itself in your signed-in desktop with a scheduled task that
+  runs once and is deleted; nothing stays there. The window that says Pi is using the computer, with **Stop**, starts
+  the same way (a small window on top, never taking the focus). Someone must be signed in at the screen. **macOS** is
+  not tried yet (no Mac among the owner's machines).
 - **Chrome Remote Desktop: unlock and see a Windows machine from your phone** (Windows x64 for now; Linux and macOS
   later). Pi's computer use cannot pass the Windows lock screen; Google's Chrome Remote Desktop host, a service, can.
   Tick it under Settings › Machines › Install tools (or on the `machine_add` card; it is not ticked by default): the
@@ -1439,9 +1441,9 @@ You watch it live in the Browser panel (beside the conversation on wide screens,
   Desktop app with your PIN. **Remove** stops and uninstalls it. Pi asks with `computer_control setup` (`crd: install`,
   `connect` or `remove`), each on a card; when Pi finds a Windows screen locked, it asks you to unlock it this way, or
   offers to set it up.
-- **Menu › Computer control**: each machine and where it stands (ocu's or the driver's version, or what to install), a
-  line run before ocu starts for a Linux machine whose desktop needs its environment set, **Check** (what ocu or the
-  driver reads there, the app in front and those Pi never touches marked), the Never list, and how cards work. The
+- **Menu › Computer control**: each machine and where it stands (the driver's version, or what to install), a line run
+  before the driver starts for a Linux machine whose desktop needs its environment set, **Check** (what the driver reads
+  there, the app in front and those Pi never touches marked), the Never list, and how cards work. The
   owner's alone; not on the team server.
 
 ## People, devices and voice

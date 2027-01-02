@@ -119,7 +119,7 @@ pi-phone 把 [Pi](https://github.com/earendil-works/pi) 编程智能体装进一
 ### 机器和操作
 - 通过 SSH 在其他机器上运行会话（Linux、macOS、Termux、Windows），从应用里安装工具，并接着那台机器上的 Pi 或 Claude Code 会话继续。
   [其他机器](docs/features.md#other-machines)
-- 在你卡片批准的控制会话中，Pi 能操作这部手机上的应用，以及 Linux、Windows 和 macOS 机器上的桌面应用（在 Windows 和 macOS 上于后台进行，按元素的编号或标签）。
+- 在你卡片批准的控制会话中，Pi 能操作这部手机上的应用，以及 Linux（X11 或虚拟桌面）、Windows 和 macOS 机器上的桌面应用（在后台进行，按元素的编号或标签）。
   [手机应用](docs/features.md#this-phones-apps)、[桌面应用](docs/features.md#your-machines-apps)
 
 ### 人员和应用
@@ -227,7 +227,6 @@ pi-phone 大部分是别人的成果，只是为手机把它们组合在了一�
 - **[FFmpeg](https://ffmpeg.org)**（这些构建为 GPL）：安装到机器上，由各机器自行从 [BtbN 的 FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds)（Linux、Windows；GPLv3）和 [Martin Riedl 的构建](https://ffmpeg.martin-riedl.de)（macOS；GPL，以 `--enable-nonfree` 构建，因此仅供该机器自用）下载。pi-phone 不携带也不再分发它们。
 - **[HyperFrames](https://github.com/heygen-com/hyperframes)**，作者 HeyGen（Apache-2.0）：把 HTML 渲染成视频，按 `third_party/hyperframes/` 中固定的 lockfile 从 npm 安装到机器上，由来自 nodejs.org 的 **[Node.js](https://nodejs.org)**（MIT）运行。
 - **[libheif-js](https://github.com/catdad-experiments/libheif-js)**，作者 Kiril Vatev（LGPL-3.0；libheif 作者 Dirk Farin 和 struktur AG，LGPL-3.0）：以 WebAssembly 把 HEIC 和 HEIF 照片解码为 JPEG。它不是 MIT：它作为独立的 npm 包随附（`node_modules/libheif-js`，许可证在旁），从那里加载且未经修改，因此可以换成它的其他构建；源代码见链接。一同使用的还有 **[heic-convert](https://github.com/catdad-experiments/heic-convert)** 和 heic-decode（Kiril Vatev，ISC）、**[jpeg-js](https://github.com/jpeg-js/jpeg-js)**（BSD-3-Clause）和 **[pngjs](https://github.com/pngjs/pngjs)**（MIT）。
-- **[open-computer-use](https://github.com/iFurySt/open-computer-use)**，作者 Leo（iFurySt）（MIT，Copyright (c) 2026 Leo）：机器上的电脑操作（ocu），在我们的分叉 [picassio/open-computer-use](https://github.com/picassio/open-computer-use) 中构建（标出并拒绝密码框），作为机器工具安装；其许可证和声明见 `third_party/open-computer-use/`。
 - **agent-board** 和 **ACS（agent-crew）**，作者 Picassio（MIT）：项目功能的任务类型、状态和任务协议，以及看板的设计。
 - **[pi-web-access](https://github.com/nicobailon/pi-web-access)**，作者 Nico Bailon（MIT）：`web_search` 和 `fetch_content`，以及从它移植到 `src/server/web/providers/` 的 37 个搜索提供方。
 - **[markit](https://github.com/shift-labs-ai/markit)**，作者 Shift Labs（MIT）：把文档转为 Markdown，通过我们的分叉 [picassio/markit](https://github.com/picassio/markit)（npm 包 `markit-engine`）使用，该分叉增加了 Android 构建。

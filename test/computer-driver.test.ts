@@ -1,5 +1,5 @@
 // Computer control on the computer-use driver (PP-692), with the stand-in driver (`test/support/fake-driver.ts`) run by
-// pi-env's daemon as a machine's would be, and the stand-in sign (`fake-ocu.ts sign`): a Windows session starts the
+// pi-env's daemon as a machine's would be, and the stand-in sign (`fake-sign.ts`): a Windows session starts the
 // driver first, then its window; Pi reads numbered elements (a number keeps naming its element), names one by its number
 // or its label and role (several that fit come back numbered), and every action says what changed around it, the panel
 // too. pi-phone's own checks hold on top: the session's apps, the Never list and administrators' apps, password fields
@@ -23,7 +23,7 @@ import { answering, NO_ASK } from "./no-card.ts";
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "computer-driver-")));
 const FAKE = join(import.meta.dirname, "support", "fake-driver.ts");
-const SIGN = join(import.meta.dirname, "support", "fake-ocu.ts");
+const SIGN = join(import.meta.dirname, "support", "fake-sign.ts");
 const connection = new Connection({ command: [localDaemon()] });
 const made: { control: ComputerControl; clients: DriverClients }[] = [];
 
@@ -38,7 +38,7 @@ after(async () => {
     rmSync(root, { recursive: true, force: true });
 });
 
-const LAPTOP: ComputerMachine = { id: "w1", name: "laptop-01", platform: "windows", connected: true, tools: { "cu-driver": "pp.1" } };
+const LAPTOP: ComputerMachine = { id: "w1", name: "laptop-01", platform: "windows", connected: true, tools: { "cu-driver": "pp.2" } };
 const NOTEPAD = { label: "Untitled - Notepad", name: "Notepad" };
 const CALCULATOR = { label: "Calculator", name: "Calculator" };
 let count = 0;
@@ -59,14 +59,11 @@ function make(options: { env?: Record<string, string>; sign?: string; machines?:
         dataDir: mkdtempSync(join(root, "data-")),
         gateway: false,
         machines: () => options.machines ?? [LAPTOP],
-        launch: () => {
-            throw new Error("nothing goes through ssh's shell on Windows");
-        },
         driver: (machine) => driverBackend(clients, machine),
         open: async (_machine, argv) => {
             signs.push(argv);
 
-            return spawn(process.execPath, [SIGN, "sign"], { stdio: ["pipe", "pipe", "pipe"], env: { ...process.env, ...(options.sign === undefined ? {} : { FAKE_SIGN: options.sign }) } });
+            return spawn(process.execPath, [SIGN], { stdio: ["pipe", "pipe", "pipe"], env: { ...process.env, ...(options.sign === undefined ? {} : { FAKE_SIGN: options.sign }) } });
         },
         idleEndMs: 60_000,
         refreshMs: 60_000,
@@ -99,7 +96,7 @@ const start = (control: ComputerControl, extra: { apps?: { label: string; name: 
         minutes: 15,
     });
 
-test("a driver's read as Pi reads it: numbered as ocu's, a number kept by its ref, toggles as checked, password fields marked, values on one line", () => {
+test("a driver's read as Pi reads it: numbered, a number kept by its ref, toggles as checked, password fields marked, values on one line", () => {
     const numbers = new RefNumbers();
     const window = { window: 1, title: "Untitled - Notepad", at: [0, 0, 800, 600] as const, onScreen: true };
     const read = driverRead({
@@ -197,7 +194,6 @@ test("a session starts the driver, then its window (nothing starts without it); 
     control.onPanel((panel) => panels.push(panel));
     const session = await start(control);
 
-    assert.equal(session.engine, "driver");
     assert.equal(signs[0]![0], "powershell.exe");
     const { text } = await control.screen(session, "Notepad");
 
@@ -333,7 +329,7 @@ test("clicks need the real-mouse mode (the owner's yes on the card); a point is 
     await assert.rejects(mouse.control.act(real, undefined, { op: "click", x: 400, y: 300 }, NO_ASK), /Look at Untitled - Notepad first \(computer_screenshot\): x and y are in its picture's pixels/);
     const shot = await mouse.control.picture(real, "Notepad");
 
-    assert.deepEqual([shot.width, shot.height, shot.scale, shot.covered], [800, 600, 1, []]);
+    assert.deepEqual([shot.width, shot.height, shot.scale], [800, 600, 1]);
     const clicked = await mouse.control.act(real, undefined, { op: "click", x: 400, y: 300, count: 2 }, NO_ASK);
 
     assert.equal(clicked.did, "Double-clicked (400,300).");
@@ -453,7 +449,7 @@ test("a driver that ended takes its numbers with it: an old number names nothing
 });
 
 test("a Windows or Mac machine needs the computer-use driver; a session ends with the driver let go, its window closed", async () => {
-    const { control, clients } = make({ machines: [LAPTOP, { id: "w2", name: "old", platform: "windows", connected: true, tools: { ocu: "1.1.2-pp.3" } }] });
+    const { control, clients } = make({ machines: [LAPTOP, { id: "w2", name: "old", platform: "windows", connected: true, tools: {} }] });
 
     assert.throws(() => control.machine("old"), /The computer-use driver is not installed on old/);
     await start(control);

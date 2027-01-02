@@ -1,4 +1,4 @@
-// A stand-in computer-use driver (PP-691) for tests, as fake-ocu stands in for ocu: run with node, it speaks the driver's
+// A stand-in computer-use driver (PP-691) for tests: run with node, it speaks the driver's
 // protocol (badlogic/pi-roam-computer-use `docs/protocol.md`, version 2) on stdin and stdout, so no Windows or Mac is needed
 // in CI. Its frame code is its own, not pi-phone's `protocol.ts`, so a mistake there does not hide here.
 //
@@ -19,11 +19,19 @@
 // FAKE_DRIVER_LOCK_FILE names exists: the screen is locked, as pi-phone's fork has it (PP-690): apps, tree and screenshot
 // answer with `locked: true`, every action fails `locked`. FAKE_DRIVER_GARBAGE=1: a frame that breaks the protocol after
 // its hello. FAKE_DRIVER_SILENCE_MS: ends itself after hearing nothing for that long (the real one: ten minutes).
-// FAKE_DRIVER_PING=hang: never answers `ping`.
+// FAKE_DRIVER_PING=hang: never answers `ping`. FAKE_DRIVER_SYSTEM=linux: it is the Linux driver (its hello and status
+// say so; its status has the accessibility permission of apps that ask first, not granted). FAKE_DRIVER_PROBLEM: what its
+// status says stands in the way (the Linux driver's Wayland refusal); FAKE_DRIVER_ENV_LOG: a file it writes DISPLAY and
+// DBUS_SESSION_BUS_ADDRESS to as it starts (what the desktop setup line set).
 import { appendFileSync, existsSync } from "node:fs";
 import { deflateSync } from "node:zlib";
 
 const log = process.env.FAKE_DRIVER_LOG;
+const SYSTEM = process.env.FAKE_DRIVER_SYSTEM ?? "windows";
+
+if (process.env.FAKE_DRIVER_ENV_LOG !== undefined) {
+    appendFileSync(process.env.FAKE_DRIVER_ENV_LOG, `${JSON.stringify({ DISPLAY: process.env.DISPLAY ?? null, DBUS_SESSION_BUS_ADDRESS: process.env.DBUS_SESSION_BUS_ADDRESS ?? null })}\n`);
+}
 const note = (entry: unknown) => {
     if (log !== undefined) {
         appendFileSync(log, `${JSON.stringify(entry)}\n`);
@@ -217,11 +225,19 @@ async function handle(id: number, request: Request): Promise<void> {
 
             return;
         case "status":
-            answer(id, { system: "windows", osVersion: "10.0.26100", locked, permissions: [], signedIn: true, session: 1 });
+            answer(id, {
+                system: SYSTEM,
+                osVersion: SYSTEM === "linux" ? "Ubuntu 24.04 LTS (6.8.0)" : "10.0.26100",
+                locked,
+                permissions: SYSTEM === "linux" ? [{ id: "accessibility", name: "Apps that ask first show their accessibility", granted: false }] : [],
+                signedIn: true,
+                session: SYSTEM === "linux" ? "x11" : 1,
+                ...(process.env.FAKE_DRIVER_PROBLEM === undefined ? {} : { problem: process.env.FAKE_DRIVER_PROBLEM }),
+            });
 
             return;
         case "permissions":
-            answer(id, { system: "windows", osVersion: "10.0.26100", locked, permissions: [] });
+            answer(id, { system: SYSTEM, osVersion: "10.0.26100", locked, permissions: [] });
 
             return;
     }
@@ -533,7 +549,7 @@ if (hello === "exit") {
     process.exit(3);
 }
 
-const sayHello = () => send(1, 0, { protocol: Number(process.env.FAKE_DRIVER_PROTOCOL ?? 2), version: "fake-driver-v1", system: "windows", pid: process.pid });
+const sayHello = () => send(1, 0, { protocol: Number(process.env.FAKE_DRIVER_PROTOCOL ?? 2), version: "fake-driver-v1", system: SYSTEM, pid: process.pid });
 
 if (hello === "never") {
     start();

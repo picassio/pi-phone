@@ -1,6 +1,5 @@
 /**
- * What Pi reads of a computer-use driver (PP-692), in the words it reads ocu's (`computer-outline.ts`), so Pi works as
- * it did: a window's elements numbered `[n]`, their role, label, value, states and frame, password fields marked
+ * What Pi reads of a computer-use driver (PP-692), as text `computer-outline.ts` reads back: a window's elements numbered `[n]`, their role, label, value, states and frame, password fields marked
  * `[password]`, the element in focus. The numbers are pi-phone's: each of an app's refs (`e12`, which names the same
  * element for as long as it lives) gets one the first time a read shows it and keeps it while the session's driver
  * runs, so a number never names another element. Also here: what an action changed around it (the surroundings), and a
@@ -114,7 +113,7 @@ export function elementLine(number: number, element: DriverElement, full = false
     return `\t${number} ${what}${value === undefined ? "" : ` Value: ${value}`}${states.length === 0 ? "" : ` States: ${states.join(", ")}`} ${frameText(element.at)}`;
 }
 
-/** An element as pi-phone checks actions against it (as `parseOutline` gives ocu's). */
+/** An element as pi-phone checks actions against it (as `parseOutline` reads it back from the text). */
 export function elementOf(number: number, element: DriverElement, full = false): ComputerElement {
     const { what, value, states, password } = partsOf(element, full);
 
@@ -291,7 +290,7 @@ export function candidatesText(app: string, candidates: readonly DriverElement[]
         .join(", ");
 }
 
-/** The drivers' names of keys ocu spells otherwise (`Page_Down`, `Prior`, `KP_Enter`); the rest as given (case does not matter there). */
+/** The drivers' names of keys X11 spells otherwise (`Page_Down`, `Prior`, `KP_Enter`); the rest as given (case does not matter there). */
 const KEY_NAMES: Record<string, string> = { page_down: "pagedown", next: "pagedown", page_up: "pageup", prior: "pageup", kp_enter: "return", esc: "escape", del: "delete" };
 
 /** A key or chord as the drivers name it: `ctrl+Page_Down` is `ctrl+pagedown`. */

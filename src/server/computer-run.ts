@@ -1,7 +1,7 @@
 /**
  * `computer_run` (PP-180): carry out one concrete goal in an app's window in a computer control session, a decision a
  * step, as `browser_run` does in Pi's browser (`browser/run.ts`, whose run models, answers and report it shares). Each
- * step reads the window (ocu's outline, through `ComputerControl`, so every check of computer_act holds: the session's
+ * step reads the window (the driver's read as Pi reads it, through `ComputerControl`, so every check of computer_act holds: the session's
  * apps only, the owner's hands, password fields, the element still the one read), asks the run model which operation,
  * which element, which supplied value, whether the last step worked and whether the goal is visibly done, acts, and
  * reads what changed. Values typed are only those Pi supplied; a secret goes in by name and the run model sees its name.
@@ -59,42 +59,26 @@ const text = (value: unknown) => (typeof value === "string" ? value : JSON.strin
 // ─── One step's action space ───────────────────────────────────────────────────────────────────────────────────
 
 /**
- * Element roles, as ocu names them on Linux (AT-SPI: "push button", "entry") and Windows (UI Automation's localized
- * names: "button", "edit"), and as the computer-use drivers do on Windows and macOS (macOS's roles without `AX`, one word:
- * "Button", "TextField", PP-692), longest first so "password text" wins over "text".
+ * Element roles, as the computer-use drivers name them on every system (macOS's roles without `AX`, one word: "Button",
+ * "TextField", PP-692), lower case, longest first so "menubaritem" wins over "menubar".
  */
-const DRIVER_ROLES = [
+const ROLES = [
     "textfield", "textarea", "searchfield", "combobox", "popupbutton", "menubutton", "menubaritem", "menuitem", "checkbox", "radiobutton",
     "incrementor", "statictext", "webarea", "tabgroup", "progressindicator", "scrollbar", "scrollarea", "menubar", "toolbar", "outline",
     "slider", "row", "cell", "button", "link", "image", "heading", "group", "window", "table", "list", "menu", "tab",
-];
-const ROLES = [
-    ...DRIVER_ROLES,
-    "password text", "push button", "toggle button", "split button", "radio button", "check box", "combo box", "spin button", "menu item",
-    "check menu item", "radio menu item", "page tab", "tab item", "list item", "tree item", "table cell", "data item", "header item",
-    "scroll pane", "layered pane", "root pane", "split pane", "title bar", "scroll bar", "menu bar", "tool bar", "status bar", "page tab list",
-    "tree table", "data grid", "hyperlink", "document", "terminal", "spinner", "button", "entry", "edit", "text", "link", "menu", "tab",
-    "list", "tree", "table", "frame", "window", "panel", "pane", "filler", "group", "viewport", "section", "label", "separator", "image",
-    "icon", "heading", "paragraph", "application", "thumb", "static", "custom",
 ].sort((a, b) => b.length - a.length);
 /** Roles that hold others and do nothing when clicked. */
-const CONTAINERS = new Set([
-    "frame", "window", "panel", "pane", "filler", "group", "viewport", "section", "scroll pane", "layered pane", "root pane", "split pane",
-    "application", "title bar", "scroll bar", "menu bar", "tool bar", "status bar", "separator", "thumb", "list", "tree", "table",
-    "tree table", "data grid", "page tab list",
-    // The drivers'.
-    "webarea", "tabgroup", "progressindicator", "scrollbar", "scrollarea", "menubar", "toolbar", "outline",
-]);
-/** Roles that take typed text (Linux's "text" is a field, with a value or an action; Windows' "text" is a label). */
-const EDITABLE = new Set(["entry", "edit", "password text", "combo box", "spin button", "spinner", "terminal", "textfield", "textarea", "searchfield", "combobox", "incrementor"]);
-const SCROLLABLE = new Set(["list", "tree", "table", "tree table", "data grid", "document", "scroll pane", "viewport", "webarea", "scrollarea", "outline"]);
+const CONTAINERS = new Set(["window", "group", "list", "table", "webarea", "tabgroup", "progressindicator", "scrollbar", "scrollarea", "menubar", "toolbar", "outline"]);
+/** Roles that take typed text. */
+const EDITABLE = new Set(["textfield", "textarea", "searchfield", "combobox", "incrementor"]);
+const SCROLLABLE = new Set(["list", "table", "webarea", "scrollarea", "outline"]);
 
-/** An element's role, lower case (`push button`, `textfield`), from the start of its name; empty when none is known. */
+/** An element's role, lower case (`button`, `textfield`), from the start of its name; empty when none is known. */
 export const roleOf = (element: ComputerElement): string => ROLES.find((role) => element.name.toLowerCase() === role || element.name.toLowerCase().startsWith(`${role} `)) ?? "";
 
 type Target = { index: number; label: string };
 
-/** The operations and elements the window offers now: ocu's own numbers, as Pi reads them with computer_screen. */
+/** The operations and elements the window offers now: their numbers as Pi reads them with computer_screen. */
 export function computerSpace(outline: ComputerOutline) {
     const elements: DecisionState["elements"] = [];
     const targets: Record<"CLICK" | "SET_VALUE", Record<string, Target>> = { CLICK: {}, SET_VALUE: {} };
@@ -110,7 +94,7 @@ export function computerSpace(outline: ComputerOutline) {
 
         const label = `${element.name}${states.length > 0 ? ` (${states.join(", ")})` : ""}`;
         const operations: string[] = [];
-        const editable = (EDITABLE.has(role) || (role === "text" && (element.value !== undefined || element.what.includes("Secondary Actions:"))) || element.password) && !states.includes("readonly");
+        const editable = (EDITABLE.has(role) || element.password) && !states.includes("readonly");
 
         if (editable) {
             operations.push("SET_VALUE");
@@ -216,7 +200,7 @@ export type ComputerRunAction =
 
 /** What the loop needs of the window (the session's `ComputerControl` gives these): read it, and act in it. */
 export interface RunWindow {
-    /** ocu's outline of the window as Pi reads it (what the owner typed on a card already hidden). */
+    /** The window as Pi reads it (what the owner typed on a card already hidden). */
     read(): Promise<string>;
     /** Acts, and answers what it did and the window after it. */
     act(action: ComputerRunAction): Promise<{ did: string; text: string }>;
@@ -248,7 +232,7 @@ export type ComputerRunOptions = {
     progress(what: string): void;
 };
 
-/** A window's state for the run model: its title, and its text (ocu's outline, cut at 8,000 characters). */
+/** A window's state for the run model: its title, and its text (as Pi reads it, cut at 8,000 characters). */
 const stateOf = (outline: ComputerOutline, window: string, elements: DecisionState["elements"], history: DecisionState["recent_actions"]): DecisionState => ({
     page: { url: `app:${outline.app}`, title: outline.window, text: window.length > 8000 ? `${window.slice(0, 7999)}…` : window },
     elements,
@@ -259,7 +243,7 @@ const stateOf = (outline: ComputerOutline, window: string, elements: DecisionSta
 const markerOf = (outline: ComputerOutline) => JSON.stringify([outline.window, outline.focused ?? "", outline.elements.map((each) => [each.what, each.value ?? "", each.states ?? []])]);
 
 /** A failure because the window changed under the action (read it again and decide again). */
-export const staleWindow = (error: unknown) => /no longer what you read|stale_ref|window changed|read it again/i.test(error instanceof Error ? error.message : String(error));
+export const staleWindow = (error: unknown) => /no longer what you read|no longer known|window changed|read it again/i.test(error instanceof Error ? error.message : String(error));
 
 /** Carry out a goal in the window, a decision a step, until done or a reason to stop. */
 export async function runOnComputer(window: RunWindow, decider: Decider, options: ComputerRunOptions): Promise<ComputerRunResult> {

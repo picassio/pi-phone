@@ -1014,8 +1014,8 @@ export function createApi(options: HttpOptions, auth: Auth) {
             }
         }
 
-        // Menu › Computer control (PP-178): the machines and their sessions, each machine's desktop setup line and what
-        // ocu reads there, the Never list (the owner's alone to change), and Stop.
+        // Menu › Computer control (PP-178): the machines and their sessions, each Linux machine's desktop setup line and
+        // what its driver reads there, the Never list (the owner's alone to change), and Stop.
         if (first === "computer-control") {
             requireOwner(user);
             const control = app.computerControl;
@@ -1063,7 +1063,7 @@ export function createApi(options: HttpOptions, auth: Auth) {
                 return json(response, 200, { machines: control.machinesView() });
             }
 
-            // What ocu or the computer-use driver reads on a machine's desktop now: its apps, or why it cannot.
+            // What the computer-use driver reads on a machine's desktop now: its apps, or why it cannot.
             if (second === "check" && method === "POST") {
                 const body = await readJson<{ machine?: unknown }>(request);
 
@@ -1072,18 +1072,6 @@ export function createApi(options: HttpOptions, auth: Auth) {
                 } catch (error) {
                     return json(response, 200, { ok: false, problem: error instanceof Error ? error.message : String(error) });
                 }
-            }
-
-            // A Windows machine (PP-179): how pi-phone's task stands there, and the owner's Set up or Remove (their tap is
-            // their yes; Pi's computer_control setup asks on a card).
-            if (second === "windows" && method === "POST") {
-                const body = await readJson<{ machine?: unknown; task?: unknown }>(request);
-                const machine = await failing(() => control.ready(String(body.machine ?? "")));
-                const state = await failing(() =>
-                    body.task === "install" ? control.installTask(machine.id) : body.task === "remove" ? control.removeTask(machine.id) : control.windowsState(machine.id),
-                );
-
-                return json(response, 200, { state, text: control.describeWindows(machine, state) });
             }
 
             if (second === "stop" && method === "POST") {
@@ -1146,7 +1134,7 @@ export function createApi(options: HttpOptions, auth: Auth) {
                 return json(response, 200, await failing(() => control.input(session, given)));
             }
 
-            // What the owner typed on a computer_sign_in card (PP-183): into the window through ocu, not to Pi.
+            // What the owner typed on a computer_sign_in card (PP-183): into the window through the driver, not to Pi.
             if (second === "asks" && parts.length > 2 && method === "POST") {
                 const body = await readJson<{ values?: unknown; remember?: unknown; useSaved?: unknown; step?: unknown }>(request);
 

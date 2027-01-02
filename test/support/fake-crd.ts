@@ -1,5 +1,4 @@
-// A stand-in for a Windows machine's side of Chrome Remote Desktop (PP-263), as `fake-windows.ts` stands in for
-// pi-phone's task: what pi-env's daemon would run there (`run`, `CrdRun`) answers `crd.ts`'s scripts (status, install,
+// A stand-in for a Windows machine's side of Chrome Remote Desktop (PP-263): what pi-env's daemon would run there (`run`, `CrdRun`) answers `crd.ts`'s scripts (status, install,
 // connect, remove) from a state the test sets, and keeps every call with the variables it was given, so a test sees
 // where the owner's values went (and where they did not).
 import type { CrdRun, CrdState } from "../../src/server/crd.ts";

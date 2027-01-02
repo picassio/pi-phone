@@ -10,7 +10,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { Jobs } from "../src/server/jobs.ts";
-import { describeWindowsState, parseWindowsState } from "../src/server/computer-windows.ts";
 import {
     ChromeRemoteDesktop,
     checkPin,
@@ -20,6 +19,8 @@ import {
     crdWord,
     extractHostCommand,
     installScript,
+    lockedNote,
+    unlockAdvice,
     parseCrdState,
     removeScript,
     statusScript,
@@ -294,11 +295,7 @@ test("Chrome Remote Desktop is a machine tool, unticked: offered on a Windows ma
 });
 
 test("a locked Windows screen: Pi is told to unlock it with Chrome Remote Desktop when it is connected, else to offer to set it up", () => {
-    const state = parseWindowsState(`state ${JSON.stringify({ task: true, loggedOn: true, locked: true, running: true, crd: "connected" })}`);
-
-    assert.match(describeWindowsState("laptop-01", state), /its screen is locked.*Ask the owner to unlock it with Chrome Remote Desktop from their phone/);
-    assert.match(describeWindowsState("laptop-01", { ...state, crd: "not installed" }), /Offer to set up Chrome Remote Desktop.*crd: "install", then crd: "connect"/);
-    assert.match(describeWindowsState("laptop-01", { ...state, crd: "installed, not connected" }), /Offer to set up Chrome Remote Desktop.*installed but not connected: computer_control setup with crd: "connect"/);
-    assert.doesNotMatch(describeWindowsState("laptop-01", { ...state, locked: false }), /Chrome Remote Desktop/);
-    assert.throws(() => parseWindowsState(`state ${JSON.stringify({ task: true, loggedOn: true, locked: true, running: true })}`), /did not say how Chrome Remote Desktop stands/);
+    assert.match(lockedNote("laptop-01", "connected"), /^its screen is locked.*Ask the owner to unlock it with Chrome Remote Desktop from their phone \(it is connected on laptop-01/);
+    assert.match(unlockAdvice("laptop-01", "not installed"), /Offer to set up Chrome Remote Desktop.*crd: "install", then crd: "connect"/);
+    assert.match(unlockAdvice("laptop-01", "installed, not connected"), /Offer to set up Chrome Remote Desktop.*installed but not connected: computer_control setup with crd: "connect"/);
 });

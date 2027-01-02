@@ -1,8 +1,8 @@
 // Pi's computer (src/server/computer-control.ts, PP-178): a session's control of a machine's desktop apps, live, built as
 // Pi's browser panel is (browser-panel.js): it docks beside the conversation where Files does (one panel at a time) and
 // covers the screen on phones, where a small live preview sits above the message box while Pi acts. The windows of the
-// session's apps are its tabs; the picture is ocu's screenshot of one, after each action and every few seconds while the
-// panel shows, with a box on the element Pi acted on. Take over: Pi waits, and the person's taps are ocu's clicks there,
+// session's apps are its tabs; the picture is the computer-use driver's screenshot of one, after each action and every few
+// seconds while the panel shows, with a box on the element Pi acted on. Take over: Pi waits, and the person's taps are clicks there,
 // their keys go to the field in focus, a password field too (theirs to type; Pi never types into one). The owner's.
 
 import { useEffect, useRef, useState } from "preact/hooks";
@@ -254,23 +254,6 @@ function Tabs({ panel }) {
 /** Minutes left, from the server's clock. */
 const minutesLeft = (until) => Math.max(0, Math.ceil((fromServer(until) - Date.now()) / 60_000));
 
-/** What the newest read of the window said covers it (ocu, PP-270), in a line under the status; null when nothing does. */
-function coverNote(cover) {
-    if (cover === "partial") {
-        return t("Partly covered by another window: those parts show black.");
-    }
-
-    if (cover === "full") {
-        return t("Covered by other windows: no new picture until it is in front.");
-    }
-
-    if (cover === "minimized") {
-        return t("The window is minimised: no new picture until it is restored.");
-    }
-
-    return null;
-}
-
 export function ComputerPanel({ leaving = false }) {
     const panel = computerState();
     const beside = panelsBeside();
@@ -340,7 +323,6 @@ export function ComputerPanel({ leaving = false }) {
                         : t("Computer control ended.")
             }
         </div>
-        ${open && coverNote(panel.cover) !== null && html`<div class="pb-cover" data-part="computer-cover" role="status">${coverNote(panel.cover)}</div>`}
         ${
             open &&
             panel.moved &&

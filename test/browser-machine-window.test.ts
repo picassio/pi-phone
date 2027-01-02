@@ -179,7 +179,7 @@ test("window mode refuses without a display, and with only the headless shell, s
 });
 
 /**
- * A Windows machine for the launch script (as `support/fake-windows.ts` stands in for computer control's): its
+ * A Windows machine for the launch script: its
  * PowerShell, decoded from `-EncodedCommand`, is checked, and the machine answers as its desktop stands.
  */
 function windowsMachine(cdp: FakeCdp, state: { loggedOn: boolean; locked: boolean }) {

@@ -1,4 +1,4 @@
-// Chrome Remote Desktop in the app (PP-263), with stand-in machines (`support/fake-crd.ts`, `support/fake-windows.ts`):
+// Chrome Remote Desktop in the app (PP-263), with stand-in machines (`support/fake-crd.ts`, `support/fake-driver.ts`):
 // Pi's computer_control setup with crd asks the owner on a card each time. Connect's card takes Google's command and a
 // PIN, which only the owner may send: a bad redirect or an expired code keeps the card open with why; once connected the
 // card is answered and Pi hears it, and the values never reach Pi, the model, the stored transcript or the log. Install
@@ -17,7 +17,6 @@ import { driverBackend } from "../src/server/computer/backend.ts";
 import { DriverClients } from "../src/server/computer/driver-client.ts";
 import { installPlan, removePlan } from "../src/server/crd.ts";
 import { CONNECTED, fakeCrd, NOT_INSTALLED } from "./support/fake-crd.ts";
-import { type FakeWindows, fakeWindows } from "./support/fake-windows.ts";
 
 const CODE = `4/0AVG7fiQ${"y".repeat(60)}Kp2`;
 const REDIRECT = "https://remotedesktop.google.com/_/oauthredirect";
@@ -47,7 +46,6 @@ const route: FauxResponseStep = (request) => {
     return fauxAssistantMessage([fauxText(role === "toolResult" ? `told: ${text}` : "ok")]);
 };
 let app: App;
-let windows: FakeWindows;
 let laptop: string;
 const connection = new Connection({ command: [localDaemon()] });
 const folder = mkdtempSync(join(root, "crd-app-"));
@@ -58,18 +56,13 @@ const drivers = new DriverClients({
 });
 
 before(async () => {
-    windows = await fakeWindows({ ocuLog: join(folder, "calls.jsonl") });
     app = await openApp(scriptedModel(route), dataDir, undefined, {
         log: (line: string) => logs.push(line),
         crdRun: crd.run,
         computer: {
-            machines: () => [{ id: laptop, name: "laptop-01", platform: "windows", connected: true, tools: { "cu-driver": "pp.1" }, user: "Picassio" }],
-            launch: windows.launch,
-            run: windows.run,
-            writeFile: windows.writeFile,
-            forward: windows.forward,
+            machines: () => [{ id: laptop, name: "laptop-01", platform: "windows", connected: true, tools: { "cu-driver": "pp.2" }, user: "Picassio" }],
             driver: (machine) => driverBackend(drivers, machine),
-            open: async () => spawn(process.execPath, [join(import.meta.dirname, "support", "fake-ocu.ts"), "sign"], { stdio: ["pipe", "pipe", "pipe"] }),
+            open: async () => spawn(process.execPath, [join(import.meta.dirname, "support", "fake-sign.ts")], { stdio: ["pipe", "pipe", "pipe"] }),
             idleEndMs: 60_000,
             refreshMs: 60_000,
         },
@@ -88,7 +81,6 @@ after(async () => {
     await app?.close();
     drivers.close();
     connection.close();
-    await windows.close();
     cleanUp();
 });
 
