@@ -4477,5 +4477,14 @@
     "Summary": "Tóm tắt",
     "Output": "Đầu ra",
     "Earlier history · e#{id}": "Lịch sử cũ · e#{id}",
-    "Compacting kept this message: Pi reads it with transcript_read. These are the messages around it.": "Nén vẫn giữ tin nhắn này: Pi đọc nó bằng transcript_read. Đây là các tin nhắn quanh nó."
+    "Compacting kept this message: Pi reads it with transcript_read. These are the messages around it.": "Nén vẫn giữ tin nhắn này: Pi đọc nó bằng transcript_read. Đây là các tin nhắn quanh nó.",
+    "Reports while Pi works": "Báo cáo khi Pi đang làm",
+    "CI watch reports": "Báo cáo CI watch",
+    "Async interview answers": "Câu trả lời interview không chờ",
+    "at Pi's next step": "ở bước kế của Pi",
+    "after the run ends": "sau khi lượt chạy xong",
+    "steer, into the running turn": "điều hướng, vào lượt đang chạy",
+    "queue, after the run": "xếp hàng, sau lượt chạy",
+    "CI: {ci} · interview: {interview}": "CI: {ci} · interview: {interview}",
+    "A CI watch's report and the answers of an interview Pi asked without waiting can come while Pi is still working. Steer puts them into the running turn, so Pi sees them at its next step and does not work on with old facts. Queue keeps them until the run ends. When Pi is idle, they start a turn either way. Steer is the default.": "Báo cáo của CI watch và câu trả lời của một interview Pi hỏi mà không chờ có thể đến khi Pi vẫn đang làm. Điều hướng đưa chúng vào lượt đang chạy, nên Pi thấy ở bước kế và không làm tiếp với thông tin cũ. Xếp hàng giữ chúng đến khi lượt chạy xong. Khi Pi rảnh, cả hai cách đều bắt đầu một lượt. Mặc định là điều hướng."
 }

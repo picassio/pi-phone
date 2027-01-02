@@ -75,8 +75,39 @@ esac
 const call = (name: string, args: Parameters<typeof fauxToolCall>[1]) =>
     fauxAssistantMessage([fauxToolCall(name, args)], { stopReason: "toolUse" });
 
+type Message = { role: string; content: unknown };
+const textOf = (message: Message) => lastText({ messages: [message] }).text;
+
+/**
+ * "work in steps": a long run of four steps (a second of bash each), then an answer that says whether a [ci-watch]
+ * message came into it; a report after the run is noted.
+ */
+function workInSteps(messages: Message[]) {
+    const start = messages.findLastIndex((each) => each.role === "user" && textOf(each) === "work in steps");
+
+    if (start < 0) {
+        return undefined;
+    }
+
+    const since = messages.slice(start + 1);
+    const steps = since.filter((each) => each.role === "toolResult").length;
+    const seen = since.some((each) => each.role === "user" && textOf(each).startsWith("[ci-watch]"));
+
+    if (steps < 4) {
+        return call("bash", { command: "sleep 1" });
+    }
+
+    return fauxAssistantMessage([fauxText(messages.at(-1)!.role === "user" ? "noted" : `done working, ci seen: ${seen ? "yes" : "no"}`)]);
+}
+
 const route: FauxResponseStep = (request) => {
     const { role, text } = lastText(request as never);
+    const steps = workInSteps((request as { messages: Message[] }).messages);
+
+    if (steps !== undefined) {
+        return steps;
+    }
+
     const asked = lastText({ messages: (request as { messages: { role: string; content: unknown }[] }).messages.filter((each) => each.role === "user") });
 
     // One turn: watch a run that has already finished, work a while (its report is queued behind the turn), stop.
@@ -144,6 +175,54 @@ after(async () => {
 const watches = async (id: Awaited<ReturnType<typeof newSession>>) =>
     (await app.harness.snapshot(CiWatchesDoc, id, context))?.items ?? {};
 
+/** `run` with the setting ciWatch.delivery at `mode` (PP-761), steer again after it. */
+async function withDelivery(mode: "steer" | "queue", run: () => Promise<void>): Promise<void> {
+    app.config.setDelivery("ciWatch", mode);
+
+    try {
+        await run();
+    } finally {
+        app.config.setDelivery("ciWatch", "steer");
+    }
+}
+
+test("steer is the default: a report comes to Pi while it works", () => {
+    assert.equal(app.config.delivery("ciWatch"), "steer");
+});
+
+for (const mode of ["steer", "queue"] as const) {
+    test(`a report that comes during a long run, ${mode}: ${mode === "steer" ? "in the run, and Pi's next step sees it" : "after the run"} (PP-761)`, () =>
+        withDelivery(mode, async () => {
+            writeFileSync(status, "in_progress");
+            const id = await newSession(app);
+
+            await say(app, id, "watch the push");
+            const { submissionId } = await app.commands.submit(id, owner(app), { text: "work in steps", requestId: crypto.randomUUID() });
+
+            await until(() => app.isBusy(id), "the long run");
+            writeFileSync(status, "failed");
+            await (await app.harness.submission(submissionId, context))!.wait(context);
+            await app.harness.waitForIdle(context);
+            await until(async () => Object.keys(await watches(id)).length === 0, "the watch, ended");
+
+            const texts = await modelTexts(app, id);
+            const report = texts.findIndex((each) => each.includes("[ci-watch] CI #7 on main: failure"));
+            const done = texts.findIndex((each) => each.includes("done working"));
+
+            assert.ok(report >= 0 && done >= 0, texts.join("\n"));
+            assert.equal(texts.filter((each) => each.includes("[ci-watch] CI #7")).length, 1, "once");
+
+            if (mode === "steer") {
+                assert.ok(report < done, "in the transcript before the run's answer");
+                assert.match(texts[done]!, /ci seen: yes/);
+            } else {
+                assert.match(texts[done]!, /ci seen: no/);
+                assert.ok(report > done, "after the run's answer");
+                assert.match(texts.at(-1)!, /noted/);
+            }
+        }));
+}
+
 test("a watched run that fails comes to Pi once, with its failed steps and the end of their log", async () => {
     writeFileSync(status, "in_progress");
     const id = await newSession(app);
@@ -201,7 +280,8 @@ test("a stopped watch tells nothing", async () => {
     );
 });
 
-test("a run already finished when watched, stopped in the same turn, tells nothing: stop withdraws its queued report", async () => {
+// Queue: the report waits behind the turn (with steer it would join the turn at the bash step, before the stop).
+test("a run already finished when watched, stopped in the same turn, tells nothing: stop withdraws its queued report", () => withDelivery("queue", async () => {
     writeFileSync(status, "failed");
     const id = await newSession(app);
 
@@ -211,9 +291,9 @@ test("a run already finished when watched, stopped in the same turn, tells nothi
 
     await new Promise((resolve) => setTimeout(resolve, 1000));
     assert.equal((await modelTexts(app, id)).some((each) => each.includes("[ci-watch] CI #7")), false);
-});
+}));
 
-test("the bar's Stop withdraws a report queued behind a run", async () => {
+for (const mode of ["steer", "queue"] as const) test(`the bar's Stop withdraws a report waiting on a run, ${mode}`, () => withDelivery(mode, async () => {
     writeFileSync(status, "in_progress");
     const { createServer } = await import("node:http");
     const { createHandler } = await import("../src/server/http.ts");
@@ -230,8 +310,8 @@ test("the bar's Stop withdraws a report queued behind a run", async () => {
         await until(() => app.isBusy(id), "the slow run");
         writeFileSync(status, "failed");
         await until(
-            async () => ((await app.harness.snapshot(InboxDoc, id, context))?.items ?? []).some((each) => each.mode === "followUp"),
-            "the report, queued behind the run",
+            async () => ((await app.harness.snapshot(InboxDoc, id, context))?.items ?? []).some((each) => each.mode === (mode === "steer" ? "steer" : "followUp")),
+            "the report, waiting on the run",
         );
         const port = (server.address() as { port: number }).port;
         const response = await fetch(`http://127.0.0.1:${port}/api/c/${String(id)}/ci-watch/stop`, {
@@ -252,7 +332,7 @@ test("the bar's Stop withdraws a report queued behind a run", async () => {
         server.closeAllConnections();
         server.close();
     }
-});
+}));
 
 test("a watch survives a restart, and reports after it", async () => {
     writeFileSync(status, "in_progress");
@@ -344,7 +424,7 @@ test("path names the repository's folder: HEAD and its remote origin's owner/nam
     await say(app, id, "stop watching");
 });
 
-test("a report withdrawn with an aborted run is sent again, and reaches Pi once", async () => {
+for (const mode of ["steer", "queue"] as const) test(`a report withdrawn with an aborted run is sent again, and reaches Pi once, ${mode}`, () => withDelivery(mode, async () => {
     writeFileSync(status, "in_progress");
     const id = await newSession(app);
 
@@ -366,7 +446,7 @@ test("a report withdrawn with an aborted run is sent again, and reaches Pi once"
     );
     await until(async () => Object.keys(await watches(id)).length === 0, "the watch, ended");
     assert.equal((await modelTexts(app, id)).filter((each) => each.includes("[ci-watch] CI #7")).length, 1);
-});
+}));
 
 /** The task's looks at run 101 (the views that ask for its jobs) since `calls` was emptied. */
 const looks = () => readFileSync(calls, "utf8").split("\n").filter((line) => line.startsWith("run view 101") && line.endsWith(",jobs")).length;

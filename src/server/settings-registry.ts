@@ -43,6 +43,7 @@ import { isAbsolute, join } from "node:path";
 import { MAX_AVATAR } from "./avatars.ts";
 import { HOOKS } from "./hooks.ts";
 import { DEFAULT_QUIET_MINUTES, QUIET_CHOICES } from "./deadline.ts";
+import { DELIVERY_MODES } from "./deliver.ts";
 import { expandHome } from "./paths.ts";
 
 const CONTEXT_TITLES: Record<ContextPart, string> = {
@@ -655,6 +656,27 @@ export function appSettings(app: PocketApp): { settings: Setting[]; actions: App
             read: () => (app.config.crossProviderRecall ? "on" : "off"),
             choices: () => ["on", "off"],
             apply: (user, value) => app.setCrossProviderRecall(user, onOff(value)),
+        },
+        // ─── How background reports reach Pi while it works (PP-761) ───
+        {
+            id: "ciWatch.delivery",
+            area: "sessions",
+            title: "How a CI watch's report reaches Pi while it works",
+            help: "For every session: steer (the default: the [ci-watch] message joins the running turn at Pi's next step) or queue (it waits until the run ends). When Pi is idle it starts a turn either way. Menu › Reports while Pi works.",
+            owner: true,
+            read: () => app.config.delivery("ciWatch"),
+            choices: () => [...DELIVERY_MODES],
+            apply: (user, value) => app.setDelivery(user, "ciWatch", value.trim().toLowerCase()),
+        },
+        {
+            id: "interview.delivery",
+            area: "sessions",
+            title: "How an async interview's answers reach Pi while it works",
+            help: "For every session: steer (the default: the \"Interview <id> finished.\" message joins the running turn at Pi's next step) or queue (it waits until the run ends). When Pi is idle it starts a turn either way. Menu › Reports while Pi works.",
+            owner: true,
+            read: () => app.config.delivery("interview"),
+            choices: () => [...DELIVERY_MODES],
+            apply: (user, value) => app.setDelivery(user, "interview", value.trim().toLowerCase()),
         },
         // ─── The prompt cache's lifetime (PP-475) ───
         {

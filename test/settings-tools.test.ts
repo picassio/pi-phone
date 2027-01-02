@@ -30,6 +30,9 @@ const calls: Record<string, [string, Record<string, unknown>]> = {
     "assistant one session": ["setting_change", { id: "assistant.opens", value: "session", reason: "Always the assistant" }],
     "set instructions": ["setting_change", { id: "sessions.instructions", value: "Answer in Vietnamese.", target: "__SESSION__", reason: "The owner asked" }],
     "back up": ["app_action", { id: "backup.make", args: { folder: "__WORK__" }, reason: "Before the upgrade" }],
+    "list sessions": ["settings", { area: "sessions" }],
+    "queue ci": ["setting_change", { id: "ciWatch.delivery", value: "queue", reason: "After the run" }],
+    "bad delivery": ["setting_change", { id: "interview.delivery", value: "later", reason: "x" }],
 };
 const route: FauxResponseStep = (request) => {
     const { role, text } = lastText(request as never);
@@ -86,6 +89,26 @@ test("settings lists the app's settings with their values, by area, and the acti
     assert.match(all, /approvals\.rule: anyone \[anyone \| others\]/);
     assert.match(all, /spend\.sessionLimit: \(per session: give a target\)/);
     assert.match(all, /Areas: .*models.*spend.*extensions/);
+});
+
+test("how CI reports and async interview answers reach Pi while it works: steer by default, queue on a yes (PP-761)", async () => {
+    const id = await newSession(app);
+    const listed = (await turn(id, "list sessions")).said;
+
+    assert.match(listed, /ciWatch\.delivery: steer \[steer \| queue\]/);
+    assert.match(listed, /interview\.delivery: steer \[steer \| queue\]/);
+
+    const queued = await turn(id, "queue ci", true);
+
+    assert.equal(queued.card?.subject, "Change How a CI watch's report reaches Pi while it works: steer → queue");
+    assert.match(queued.said, /Changed ciWatch\.delivery: steer → queue/);
+    assert.equal(app.config.delivery("ciWatch"), "queue");
+    assert.equal(app.config.delivery("interview"), "steer", "each kind its own");
+    assert.deepEqual(((await app.hello(owner(app))) as unknown as { server: { delivery: unknown } }).server.delivery, { ciWatch: "queue", interview: "steer" }, "the app's screens see it");
+
+    assert.match((await turn(id, "bad delivery", true)).said, /A delivery is steer or queue/);
+    assert.equal(app.config.delivery("interview"), "steer");
+    app.config.setDelivery("ciWatch", "steer");
 });
 
 test("setting_change asks on the app's card, old → new, and changes it only on a yes", async () => {

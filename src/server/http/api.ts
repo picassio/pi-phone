@@ -2205,6 +2205,7 @@ export function createApi(options: HttpOptions, auth: Auth) {
                 compactAt?: unknown;
                 selfCompact?: unknown;
                 crossProviderRecall?: unknown;
+                delivery?: { kind?: unknown; mode?: unknown };
                 cacheRetention?: unknown;
                 cacheKeeper?: unknown;
                 cacheKeeperSubscriptions?: unknown;
@@ -2234,6 +2235,7 @@ export function createApi(options: HttpOptions, auth: Auth) {
                     body.compactAt,
                     body.selfCompact,
                     body.crossProviderRecall,
+                    body.delivery,
                     body.cacheRetention,
                     body.cacheKeeper,
                     body.cacheKeeperSubscriptions,
@@ -2287,6 +2289,11 @@ export function createApi(options: HttpOptions, auth: Auth) {
             // Whether Total Recall reads what a session recorded under another provider (PP-651): true or false.
             if (body.crossProviderRecall !== undefined) {
                 await app.setCrossProviderRecall(user, body.crossProviderRecall);
+            }
+
+            // How a CI watch's report or an async interview's answers go while Pi works (PP-761): { kind, mode }.
+            if (body.delivery !== undefined) {
+                await app.setDelivery(user, body.delivery?.kind, body.delivery?.mode);
             }
 
             // How long every session's prompt cache lasts (PP-475): short or long.

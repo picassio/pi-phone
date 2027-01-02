@@ -2,12 +2,15 @@
  * Watching GitHub Actions runs. Pi registers a run (the ones for the commit it just pushed, by default) with the
  * `watch_ci` tool and ends its turn; a durable background task per run looks at it with the app's `gh` every 30 s, and
  * when the run finishes it sends this conversation one message: the conclusion, each job's, and for a failure the
- * failed steps and the end of their log (fenced: it is data from GitHub). The message starts Pi's next turn.
+ * failed steps and the end of their log (fenced: it is data from GitHub). The message starts Pi's next turn; while Pi
+ * works, it joins the running turn at its next step, or waits behind the run, as the setting `ciWatch.delivery` says
+ * (steer or queue, PP-761; `deliver.ts`).
  *
  * A watch ends when its run finishes, after `MAX_WATCH_MS`, when `gh` fails `MAX_FAILURES` looks in a row (it says so),
  * or when it is stopped (`stopWatches`: `watch_ci` stop and the bar's Stop remove it from `CiWatchesDoc`, and its task
- * sees that at its next look). A report already sent waits in the queue while Pi works (a run that had finished when it
- * was watched reports at once, PP-503), so the stop withdraws it in the same commit. It survives restarts and updates:
+ * sees that at its next look). A report already sent waits in the queue until the run's next step (steer) or its end
+ * (queue) (a run that had finished when it was watched reports at once, PP-503), so the stop withdraws it in the same
+ * commit. It survives restarts and updates:
  * the wait and the report are durable, and the report goes once (its request id).
  *
  * A rerun (PP-720): a watch remembers the run's attempt when it starts and takes a completed status only of that attempt
@@ -33,7 +36,7 @@ import {
 } from "@earendil-works/pi-durable";
 import { type CiWatch, CiWatchesDoc } from "../docs.ts";
 import type { PocketHost } from "../host.ts";
-import { sendFollowUp } from "../deliver.ts";
+import { deliver } from "../deliver.ts";
 import type { Job } from "../jobs.ts";
 
 const run = promisify(execFile);
@@ -368,7 +371,7 @@ function createWatchTask(host: PocketHost) {
                     job.write(`${state.text}\n`);
                 }
 
-                const sent = await sendFollowUp(runtime, state.text, requestOf(Number(runtime.taskId), attempt), context);
+                const sent = await deliver(runtime, state.text, requestOf(Number(runtime.taskId), attempt), host.delivery("ciWatch"), context);
 
                 // Withdrawn ones are sent again.
                 if (sent === "withdrawn") {

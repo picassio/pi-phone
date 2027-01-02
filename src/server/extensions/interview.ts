@@ -7,12 +7,14 @@
  *
  * With `async: true` the call returns at once with the interview's id and Pi keeps working: a durable background task
  * waits for the person instead, and when they submit, skip, or it times out, sends the conversation the same words as
- * a message starting "Interview <id> finished." (`deliver.ts`), which starts Pi's next turn when it is idle.
+ * a message starting "Interview <id> finished." (`deliver.ts`), which starts Pi's next turn when it is idle; while Pi
+ * works, it joins the running turn at its next step, or waits behind the run, as the setting `interview.delivery` says
+ * (steer or queue, PP-761).
  */
 import type { Context } from "@earendil-works/chord/context";
 import { bool, num, obj, opt, str } from "@earendil-works/pi-schema";
 import { type ConversationId, defineExtension, defineTask, defineTool, section, type TaskId } from "@earendil-works/pi-durable";
-import { sendFollowUp } from "../deliver.ts";
+import { deliver } from "../deliver.ts";
 import type { PocketHost } from "../host.ts";
 import { type Interview, InterviewsDoc, outcomeText, parseQuestions, prefillOf, type QuestionsFile, validateQuestions } from "../interviews.ts";
 
@@ -168,10 +170,11 @@ export default function createInterview(host: PocketHost) {
                     return runtime.commit(() => ({ status: "terminal", outcome: { status: "completed", result: null } }), context);
                 }
 
-                const sent = await sendFollowUp(
+                const sent = await deliver(
                     runtime,
                     state.text,
                     `interview:${String(runtime.taskId)}${state.attempt === 0 ? "" : `:${state.attempt}`}`,
+                    host.delivery("interview"),
                     context,
                 );
 

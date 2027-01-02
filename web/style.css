@@ -5824,6 +5824,11 @@ pre.diff .del {
     min-width: 0;
 }
 
+/* Menu › Reports while Pi works (PP-761): both choices one width, whatever their names' lengths. */
+.reports-row .pp-choice {
+    flex: 0 0 56%;
+}
+
 .wiki-came-note {
     margin: 6px 14px;
 }

@@ -1008,5 +1008,7 @@
     "Your access changed meanwhile: nothing was changed.": "你的权限刚刚变更：没有任何更改。",
     "You can no longer open {1}.": "你已不能再打开 {1}。",
     "crossProviderRecall is true or false": "crossProviderRecall 只能是 true 或 false",
-    "That message is not in this session's history.": "这个会话的记录里没有那条消息。"
+    "That message is not in this session's history.": "这个会话的记录里没有那条消息。",
+    "What is delivered is ciWatch or interview.": "要发送的只能是 ciWatch 或 interview。",
+    "A delivery is steer or queue.": "发送方式只能是 steer 或 queue。"
 }

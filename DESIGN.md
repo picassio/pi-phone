@@ -443,6 +443,14 @@ so Pi changes them through the settings tools; "the last session" is the one the
   still let it through. Survives restarts. A rerun (PP-720): the watch keeps the run's attempt from its start and takes
   a completed status only of that attempt or a newer one, confirmed by a second look 10 s later; right after `gh run
   rerun`, GitHub can answer the previous attempt's completed status for a few seconds.
+  While Pi works, the report goes as the setting `ciWatch.delivery` says (PP-761, `src/server/deliver.ts`): steer (the
+  default) joins the running turn at its next step (`whenBusy: "steer"`, placed at the next `postTools` or `final`
+  boundary), queue waits behind the run (`followUp`). Queue piled reports up behind long runs (8 in one, #993), and Pi
+  worked on with old facts; steer is the owner's choice. Both keep the same guarantees: delivered once its entry is in
+  the transcript, withdrawn by an abort (or left by a failed run, taken back once idle twice) and sent again under a
+  new request id, so neither lost nor twice. One setting for every session; no per-session override, and no `delivery`
+  argument on `watch_ci` (the tool's description stays as it was). Menu › Reports while Pi works
+  (`web/sheets/reports.js`).
 - **The dock's folding lists** (PP-760, `web/dock-fold.js`): past two rows, the queue and the CI bar fold to one line
   each (how many, the newest, a chevron; at most 48 px, 44 px to tap on a phone), which opens the rows in a list that
   scrolls inside; the open ones share 40% of the window (`dock.js` `shareFolds`), so eight runs and eight messages no
@@ -2088,7 +2096,9 @@ so Pi changes them through the settings tools; "the last session" is the one the
   the session's upload folder and reach Pi as paths; in a session on a machine, each is copied there as the draft is
   saved (`Workspace.placeUploads`), and Pi gets its path there. `async: true` returns at once with a short id; a
   durable background task (`pocket.interview`) holds the approval instead, and once it ends sends the outcome as a
-  follow-up starting "Interview <id> finished." (`src/server/deliver.ts`, shared with `watch_ci`). Allowed in plan mode.
+  message starting "Interview <id> finished." (`src/server/deliver.ts`, shared with `watch_ci`): while Pi works, as
+  the setting `interview.delivery` says (PP-761), steer (the default: into the running turn at its next step, so Pi
+  does not work on without the answers) or queue (after the run). Allowed in plan mode.
   `interview_withdraw` (deferred; PP-702, Kurowire's withdraw) ends such an open interview as `withdrawn` with Pi's
   reason: its card is answered, the task ends without a follow-up (Pi knows), and the form says "Pi withdrew these
   questions" with the reason. A waiting call's interview cannot be withdrawn: Pi is in the call.

@@ -17,6 +17,7 @@ import type {
 } from "@earendil-works/pi-durable";
 import type { Role, User } from "./config.ts";
 import type { ContextPolicy } from "./context-policy.ts";
+import type { DeliveryKind, DeliveryMode } from "./deliver.ts";
 import type { ResolvedSubagentDefaults } from "./subagent-defaults.ts";
 import type { Goals } from "./goals.ts";
 import type { SelfCompact } from "./self-compact.ts";
@@ -940,6 +941,11 @@ export interface PocketHost {
     contextPolicy(id: ConversationId): ContextPolicy;
     /** Whether Pi calls its tools only from codemode scripts, in every session (PP-379, setting `codemode.mode`). */
     codemodeOnly(): boolean;
+    /**
+     * How a background task's message goes while Pi works (PP-761, `deliver.ts`): steer, into the running turn, or
+     * queue, after it. Settings `ciWatch.delivery` and `interview.delivery`.
+     */
+    delivery(kind: DeliveryKind): DeliveryMode;
     /** The names of the tools the modules that are on install now, built-in and drop-in (PP-379). */
     toolNames(): string[];
     /**
