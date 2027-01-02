@@ -27,6 +27,7 @@ import type { SessionControl } from "./session-control.ts";
 import type { SessionSource } from "./session-feed.ts";
 import type { DropInData } from "./extension-data.ts";
 import type { SessionSearch } from "./session-search.ts";
+import type { TotalRecall } from "./total-recall.ts";
 import type { Para } from "./para.ts";
 import type { ParaCapture } from "./para-capture.ts";
 import type { Secrets } from "./secrets.ts";
@@ -1364,6 +1365,8 @@ export interface PocketHost {
     >;
     /** Old sessions searched and read, as the person a session works for (`session-search.ts`, PP-588). */
     readonly sessionSearch: Pick<SessionSearch, "search" | "entries" | "sketch" | "facts">;
+    /** This session's own history after a compaction (`total-recall.ts`, PP-651): transcript_search and transcript_read. */
+    readonly totalRecall: Pick<TotalRecall, "search" | "read">;
     /** Messages to Pi for later: the schedule tool sets up Pi's own, and pauses and resumes them (PP-574). */
     readonly schedules: Pick<Schedules, "add" | "cancel" | "list" | "pause" | "task">;
     /** Sessions' goals: the goals extension runs their checks and counts them. */

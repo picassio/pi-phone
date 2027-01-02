@@ -821,6 +821,17 @@ export async function conversationRoutes(
         return json(response, 200, { ok: true });
     }
 
+    // The entries around one (PP-651): where a summary's e#id leads when the tab's transcript does not hold it.
+    if (third === "around" && method === "GET") {
+        const found = await app.transcripts.around(id, Number(url.searchParams.get("entry")));
+
+        if (found === undefined) {
+            throw new HttpError(404, "That message is not in this session's history.");
+        }
+
+        return json(response, 200, found);
+    }
+
     if (third === "history" && method === "GET") {
         return json(
             response,

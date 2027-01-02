@@ -45,6 +45,8 @@ Each line links to its part of [docs/features.md](docs/features.md), which has t
   `session_fork`). [Other sessions](docs/features.md#plan-mode-schedules-and-other-sessions)
 - Compaction at a share of the context you set; `compact_self` before a long wait; a 1-hour prompt cache; a keeper that
   holds the 5-minute cache warm during long tool calls. [Compaction and cache](docs/features.md#subagents-compaction-and-the-prompt-cache)
+- Total Recall: after a compaction Pi searches and reads the session's original messages (`transcript_search`,
+  `transcript_read`), and the summary cites them as `e#id`, which opens the message. [Compaction and cache](docs/features.md#subagents-compaction-and-the-prompt-cache)
 - Spend by person and session, with limits. Plan usage for Claude, Codex, Copilot and Google Antigravity accounts,
   and an xAI sign-in's weekly usage. [Spend and usage](docs/features.md#models-providers-and-spend)
 

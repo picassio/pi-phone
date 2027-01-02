@@ -237,7 +237,6 @@
     "{first} and {second} are typing…": "{first} và {second} đang gõ…",
     "{n} people are writing to Pi…": "{n} người đang viết cho Pi…",
     "{n} people are typing…": "{n} người đang gõ…",
-    "That message is in earlier history: use “Show earlier messages” at the top.": "Tin nhắn đó nằm trong lịch sử cũ: dùng “Hiện tin nhắn cũ hơn” ở trên cùng.",
     "You": "Bạn",
     "Send to Pi": "Gửi cho Pi",
     "Unpin": "Bỏ ghim",
@@ -4461,5 +4460,14 @@
     "{n} lines before": "{n} dòng trước đó",
     "{n} job": "{n} việc",
     "{n} jobs": "{n} việc",
-    "{n} cut off": "{n} bị cắt ngang"
+    "{n} cut off": "{n} bị cắt ngang",
+    "Total Recall": "Total Recall",
+    "Recall across providers": "Đọc lại qua provider khác",
+    "After compacting": "Sau khi nén",
+    "Compacting keeps every message: Pi looks up the originals (requirements, decisions, exact values) instead of guessing from the summary, and the summary cites them as e#id, which opens the message. On by default.": "Nén vẫn giữ mọi tin nhắn: Pi tra lại bản gốc (yêu cầu, quyết định, giá trị chính xác) thay vì đoán từ bản tóm tắt, và bản tóm tắt dẫn nguồn bằng e#id, bấm vào là mở tin nhắn đó. Mặc định bật.",
+    "After a switch of provider, Pi may read what the session recorded while it ran on the other one, and so send it to this one. Off: those messages are withheld. On by default.": "Sau khi đổi provider, Pi được đọc những gì phiên ghi lại lúc chạy trên provider kia, tức là gửi nó sang provider này. Tắt: các tin nhắn đó bị giữ lại. Mặc định bật.",
+    "Summary": "Tóm tắt",
+    "Output": "Đầu ra",
+    "Earlier history · e#{id}": "Lịch sử cũ · e#{id}",
+    "Compacting kept this message: Pi reads it with transcript_read. These are the messages around it.": "Nén vẫn giữ tin nhắn này: Pi đọc nó bằng transcript_read. Đây là các tin nhắn quanh nó."
 }

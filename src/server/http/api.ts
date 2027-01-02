@@ -2204,6 +2204,7 @@ export function createApi(options: HttpOptions, auth: Auth) {
                 wikiCaptureMinutes?: unknown;
                 compactAt?: unknown;
                 selfCompact?: unknown;
+                crossProviderRecall?: unknown;
                 cacheRetention?: unknown;
                 cacheKeeper?: unknown;
                 cacheKeeperSubscriptions?: unknown;
@@ -2232,6 +2233,7 @@ export function createApi(options: HttpOptions, auth: Auth) {
                     body.wikiCaptureMinutes,
                     body.compactAt,
                     body.selfCompact,
+                    body.crossProviderRecall,
                     body.cacheRetention,
                     body.cacheKeeper,
                     body.cacheKeeperSubscriptions,
@@ -2280,6 +2282,11 @@ export function createApi(options: HttpOptions, auth: Auth) {
                 const { part, value } = (body.selfCompact ?? {}) as { part?: unknown; value?: unknown };
 
                 await app.setSelfCompact(user, part, value);
+            }
+
+            // Whether Total Recall reads what a session recorded under another provider (PP-651): true or false.
+            if (body.crossProviderRecall !== undefined) {
+                await app.setCrossProviderRecall(user, body.crossProviderRecall);
             }
 
             // How long every session's prompt cache lasts (PP-475): short or long.

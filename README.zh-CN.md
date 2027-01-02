@@ -44,6 +44,8 @@ pi-phone 把 [Pi](https://github.com/earendil-works/pi) 编程智能体装进一
   [其他会话](docs/features.md#plan-mode-schedules-and-other-sessions)
 - 按自定的上下文比例压缩；长时间等待前用 `compact_self` 压缩；1 小时提示缓存；工具长时间运行时让 5 分钟缓存保持有效。
   [压缩与缓存](docs/features.md#subagents-compaction-and-the-prompt-cache)
+- Total Recall：压缩之后，Pi 会搜索并读取会话的原始消息（`transcript_search`、`transcript_read`），摘要以 `e#id`
+  标注来源，点一下就打开那条消息。[压缩与缓存](docs/features.md#subagents-compaction-and-the-prompt-cache)
 - 按人和按会话统计花费，可设上限。显示 Claude、Codex、Copilot、Google Antigravity 账号的套餐用量，以及 xAI 登录的每周用量。
   [花费与用量](docs/features.md#models-providers-and-spend)
 

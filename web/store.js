@@ -1944,6 +1944,8 @@ export const actions = {
     upload: (file) => api(`c/${current()}/upload?name=${encodeURIComponent(file.name)}`, file),
     fullEntry: (entryId) => api(`c/${current()}/entry/${entryId}`),
     history: (before) => api(`c/${current()}/history?before=${before}`),
+    /** The entries around one of the session's history (PP-651): where an e#id leads outside the transcript shown. */
+    around: (entryId) => api(`c/${current()}/around?entry=${entryId}`),
 };
 
 /** The kinds of entries that show as transcript rows. */

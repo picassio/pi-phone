@@ -292,6 +292,14 @@ export type IndexQuery = {
     who?: string;
     /** A folder and what is under it. */
     folder?: string;
+    /** Only entries from this id on, and up to this one (Total Recall, PP-651: one conversation's range). */
+    minEntry?: number;
+    maxEntry?: number;
+    /** Leave out rows of this kind, and of these tools. */
+    notKind?: RowKind;
+    notTools?: readonly string[];
+    /** Newest entry first, instead of best first. */
+    newest?: boolean;
     limit: number;
 };
 
@@ -554,11 +562,31 @@ export class SessionIndex {
             values.push(folder, folder.length + 1, `${folder}/`);
         }
 
+        if (query.minEntry !== undefined) {
+            where.push("r.entry >= ?");
+            values.push(query.minEntry);
+        }
+
+        if (query.maxEntry !== undefined) {
+            where.push("r.entry <= ?");
+            values.push(query.maxEntry);
+        }
+
+        if (query.notKind !== undefined) {
+            where.push("r.kind <> ?");
+            values.push(query.notKind);
+        }
+
+        if (query.notTools !== undefined && query.notTools.length > 0) {
+            where.push("r.tool NOT IN (SELECT value FROM json_each(?))");
+            values.push(JSON.stringify(query.notTools));
+        }
+
         values.push(query.limit);
 
         return this.#open
             .prepare(
-                `SELECT r.conversation, r.entry, r.part, r.at, r.kind, r.role, r.who, r.tool, r.folder FROM words JOIN rows r ON r.id = words.rowid WHERE ${where.join(" AND ")} ORDER BY bm25(words) LIMIT ?`,
+                `SELECT r.conversation, r.entry, r.part, r.at, r.kind, r.role, r.who, r.tool, r.folder FROM words JOIN rows r ON r.id = words.rowid WHERE ${where.join(" AND ")} ORDER BY ${query.newest === true ? "r.entry DESC, r.part" : "bm25(words)"} LIMIT ?`,
             )
             .all(...values) as IndexHit[];
     }

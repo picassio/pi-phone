@@ -645,6 +645,17 @@ export function appSettings(app: PocketApp): { settings: Setting[]; actions: App
             choices: () => ["on", "off"],
             apply: (user, value) => app.setSelfCompact(user, "finishedSubagent", onOff(value)),
         },
+        // ─── Total Recall (PP-651) ───
+        {
+            id: "sessions.crossProviderRecall",
+            area: "sessions",
+            title: "Total Recall reads what a session recorded under another provider",
+            help: "For every session: on (the default) or off. Off: after a switch of provider, transcript_search and transcript_read withhold the entries recorded while the session ran on the other one, so their words do not go to this one. Total Recall itself is the extension extensions.total-recall.ts. Menu › Compact context.",
+            owner: true,
+            read: () => (app.config.crossProviderRecall ? "on" : "off"),
+            choices: () => ["on", "off"],
+            apply: (user, value) => app.setCrossProviderRecall(user, onOff(value)),
+        },
         // ─── The prompt cache's lifetime (PP-475) ───
         {
             id: "sessions.cacheRetention",

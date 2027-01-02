@@ -179,6 +179,7 @@ import { SessionControl } from "./session-control.ts";
 import { SessionFeed, type SessionSource } from "./session-feed.ts";
 import { type DropInData, ExtensionData } from "./extension-data.ts";
 import { SessionSearch } from "./session-search.ts";
+import { TotalRecall } from "./total-recall.ts";
 import { SessionRemoval } from "./session-remove.ts";
 import { SessionRoutes } from "./session-routes.ts";
 import { SessionFreeze } from "./session-freeze.ts";
@@ -815,7 +816,13 @@ export class PocketApp {
     /** compact_self, the compact reminder, and compacting before the cache expires (PP-473, `self-compact.ts`). */
     readonly selfCompact = new SelfCompact(this);
     /** A compaction's summary reads the end of long tool results, where the failure is (PP-650, `compaction-tail.ts`). */
-    readonly compactionTail = new CompactionTail({ harness: () => this.harness, conversation: (id) => this.conversation(id) });
+    readonly compactionTail = new CompactionTail({
+        harness: () => this.harness,
+        conversation: (id) => this.conversation(id),
+        // Summaries cite their sources while Total Recall is on (PP-651).
+        citing: () => this.totalRecall.enabled(),
+        sources: (id, ids) => this.totalRecall.sources(id, ids),
+    });
     /**
      * Keeps a session's 5-minute prompt cache warm while its run waits on a tool call (PP-209, `cache-keeper.ts`): each
      * warm's cost goes to the session and to who pays for the run, captured when the tool call's warms start.
@@ -991,6 +998,8 @@ export class PocketApp {
     readonly sessionFeed = new SessionFeed(this);
     /** Pi searches and reads old sessions (PP-588, `session-search.ts`): the full-text index beside the storage. */
     readonly sessionSearch: SessionSearch;
+    /** A session's own history after a compaction (PP-651, `total-recall.ts`): transcript_search and transcript_read. */
+    readonly totalRecall = new TotalRecall(this);
     /** Archived sessions removed for good, and the database's cleanup at a start (PP-573). */
     readonly sessionRemoval = new SessionRemoval(this);
     /** Lines between sessions that carry messages, with answers back along them (PP-702, `session-routes.ts`). */
@@ -1103,6 +1112,16 @@ export class PocketApp {
      * messages across sessions (`#cancelRevoked`).
      */
     #openingStorage: Awaited<ReturnType<typeof openNodeSqliteStorage>> | undefined;
+
+    /** The open storage, for what reads it directly (Total Recall's head markers and visible entries, PP-651). */
+    storage(): Storage {
+        if (this.#openingStorage === undefined) {
+            throw new Error("The app's storage is not open yet.");
+        }
+
+        return this.#openingStorage;
+    }
+
     readonly #log: (line: string) => void;
     readonly #configureModels: ((models: ModelRuntime) => void) | undefined;
     /** Google Antigravity's provider, and agy's background reads for it (its quota for the usage bars). */
@@ -2438,6 +2457,7 @@ export class PocketApp {
             schedules: this.schedules,
             sessions: this.sessionControl,
             sessionSearch: this.sessionSearch,
+            totalRecall: this.totalRecall,
             para: this.para,
             secrets: this.secrets,
             policy: this.policy,
@@ -2848,6 +2868,13 @@ export class PocketApp {
             } else if (change.type === "entry") {
                 // The session search's index reads it soon (PP-588).
                 this.sessionSearch.entryCommitted(change.value.conversationId);
+
+                // A summary placed: Total Recall's tools are offered from the next request (PP-651).
+                if (change.value.kind === "pi.compaction") {
+                    const compacted = change.value.conversationId;
+
+                    void this.totalRecall.compacted(compacted).catch((error: unknown) => this.log(`total recall: tools not offered in ${String(compacted)}: ${describe(error)}`));
+                }
             } else if (change.type === "submission") {
                 this.attribution.submissionCommitted(change.value);
 
@@ -7545,6 +7572,8 @@ export class PocketApp {
                 compactAt: this.config.compactAt,
                 // compact_self, the compact reminder's share, and compacting before the cache expires (PP-473).
                 selfCompact: this.config.selfCompact,
+                // Total Recall (PP-651): its module on or off, and whether it reads what another provider saw.
+                totalRecall: { on: this.totalRecall.enabled(), crossProvider: this.config.crossProviderRecall },
                 // How long every session's prompt cache lasts: short or long (PP-475, `cache-retention.ts`).
                 cacheRetention: this.config.cacheRetention,
                 // Whether the cache keeper warms a 5-minute cache while a tool runs (PP-209, `cache-keeper.ts`).
@@ -10863,6 +10892,23 @@ export class PocketApp {
         }
 
         this.config.cacheRetention = checkCacheRetention(value, false);
+        await this.#refreshClients();
+    }
+
+    /**
+     * Whether Total Recall reads entries recorded while a session ran on another provider, and sends them to the one it
+     * runs on now (PP-651): on (the default) or off. The owner's: it decides where a session's words go.
+     */
+    async setCrossProviderRecall(user: User, value: unknown): Promise<void> {
+        if (user.role !== "owner") {
+            throw new HttpError(403, "Only the owner can do that");
+        }
+
+        if (typeof value !== "boolean") {
+            throw new HttpError(400, "crossProviderRecall is true or false");
+        }
+
+        this.config.crossProviderRecall = value;
         await this.#refreshClients();
     }
 

@@ -352,6 +352,8 @@ interface PocketConfig {
     codemodeMode?: CodemodeMode;
     /** Whether people may keep artifacts as pages on their rail (PP-370, `kept-pages.ts`). Absent: on. */
     artifactPages?: boolean;
+    /** Total Recall (PP-651, `total-recall.ts`): false, entries recorded under another provider are withheld. Absent: on. */
+    crossProviderRecall?: false;
     /** The design system Pi designs with unless asked otherwise (`design-systems.ts`), by its id. Absent: none. */
     designSystem?: string;
     /** The model that describes images in documents (PP-49), provider/modelId; none when unset. */
@@ -1011,6 +1013,21 @@ export class ConfigStore {
 
     get browserEval(): boolean {
         return this.#config.browserEval ?? true;
+    }
+
+    /** Whether Total Recall reads entries recorded under another provider, and sends them to this one (PP-651). On by default. */
+    get crossProviderRecall(): boolean {
+        return this.#config.crossProviderRecall ?? true;
+    }
+
+    set crossProviderRecall(on: boolean) {
+        if (on) {
+            delete this.#config.crossProviderRecall;
+        } else {
+            this.#config.crossProviderRecall = false;
+        }
+
+        this.save();
     }
 
     /** Self-compaction's settings for every session (PP-473): the owner's choices over the defaults. */

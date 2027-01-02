@@ -175,6 +175,41 @@ function WhileWaiting({ settings }) {
 }
 
 /**
+ * Total Recall (PP-651, src/server/total-recall.ts), for every session: after a compaction, Pi searches and reads the
+ * session's own history (its module, on by default: Menu › Extensions shows the same switch), and whether it reads what
+ * a session recorded under another provider (on by default). The owner's.
+ */
+function TotalRecall({ settings }) {
+    const recallTitle = t("Total Recall");
+    const crossTitle = t("Recall across providers");
+
+    return html`<div class="field" data-part="total-recall">
+        <div class="label">${t("After compacting")}</div>
+        <div class="sheet-list">
+            <div class="provider toggle" data-part="total-recall-on">
+                <div>
+                    <div>${recallTitle}</div>
+                    <div class="muted small">${t("Compacting keeps every message: Pi looks up the originals (requirements, decisions, exact values) instead of guessing from the summary, and the summary cites them as e#id, which opens the message. On by default.")}</div>
+                </div>
+                <${Switch} on=${settings.on} label=${recallTitle} onChange=${() => attempt(() => api("extensions/total-recall.ts", { enabled: !settings.on }))} />
+            </div>
+            <div class="provider toggle" data-part="total-recall-cross-provider">
+                <div>
+                    <div>${crossTitle}</div>
+                    <div class="muted small">${t("After a switch of provider, Pi may read what the session recorded while it ran on the other one, and so send it to this one. Off: those messages are withheld. On by default.")}</div>
+                </div>
+                <${Switch}
+                    on=${settings.crossProvider}
+                    disabled=${!settings.on}
+                    label=${crossTitle}
+                    onChange=${() => attempt(() => api("settings", { crossProviderRecall: !settings.crossProvider }))}
+                />
+            </div>
+        </div>
+    </div>`;
+}
+
+/**
  * How long the prompt cache lasts (PP-475, src/server/cache-retention.ts): this session's own (its subagents follow it),
  * and every session's. Short (5 minutes) by default; long (1 hour) costs more a write. With it, whether the cache keeper
  * (PP-209, src/server/cache-keeper.ts) keeps a 5-minute cache warm while a tool runs, on by default, and whether it
@@ -252,6 +287,7 @@ export function CompactSheet() {
         <${AtChoices} key=${`own-${String(own)}`} label=${t("This session compacts by itself")} value=${own} inherit=${all} onPick=${setOwn} />
         ${me?.role === "owner" && html`<${AtChoices} key=${`all-${String(all)}`} label=${t("Every session, unless it has its own")} value=${all} onPick=${setAll} />`}
         ${me?.role === "owner" && server?.selfCompact && html`<${WhileWaiting} settings=${server.selfCompact} />`}
+        ${me?.role === "owner" && server?.totalRecall && html`<${TotalRecall} settings=${server.totalRecall} />`}
         ${me?.role === "owner" && server?.cacheRetention && html`<${PromptCache} id=${id} own=${view.conversation?.cacheRetention} all=${server.cacheRetention} keeper=${server.cacheKeeper !== false} subscriptions=${server.cacheKeeperSubscriptions !== false} />`}
         ${
             me?.role === "owner" &&

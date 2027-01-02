@@ -69,6 +69,7 @@ export function moduleTitle(title) {
         "Scheduled messages": t("Scheduled messages"),
         "Done when": t("Done when"),
         "Compact while waiting": t("Compact while waiting"),
+        "Total Recall": t("Total Recall"),
         "Plan mode": t("Plan mode"),
         "Lancet Guard": t("Lancet Guard"),
         Codemode: t("Codemode"),

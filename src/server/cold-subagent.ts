@@ -473,7 +473,7 @@ export class ColdSubagents {
                     return { nothing: true };
                 }
 
-                const content = summaryRequest("finish", await app.selfCompact.pending(id), undefined);
+                const content = summaryRequest("finish", await app.selfCompact.pending(id), undefined, app.totalRecall.enabled());
                 // A person's message to it that came first and runs now: it stays as it is.
                 const submission = await conversation.submit({ type: "input", content, whenBusy: "reject", requestId }, at).catch((error: unknown) => {
                     if (error instanceof ConversationBusy) {

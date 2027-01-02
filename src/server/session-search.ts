@@ -85,8 +85,8 @@ export type EntriesArgs = {
 /** A row found, with what to show of it. */
 type Found = IndexHit & { text: string };
 
-/** A moment as `2026-12-05 09:12`, in the server's time zone. */
-function stamp(at: number): string {
+/** A moment as `2026-12-05 09:12`, in the server's time zone. Total Recall's lines too (PP-651). */
+export function stamp(at: number): string {
     if (!Number.isFinite(at) || at <= 0) {
         return "time unknown";
     }

@@ -1901,7 +1901,6 @@
     "{first} and {second} are typing…": "{first} 和 {second} 正在输入…",
     "{n} people are writing to Pi…": "{n} 人正在给 Pi 写消息…",
     "{n} people are typing…": "{n} 人正在输入…",
-    "That message is in earlier history: use “Show earlier messages” at the top.": "那条消息在更早的记录里：请点顶部的“显示更早的消息”。",
     "Send to Pi": "发给 Pi",
     "Side chat · Pi does not see this chat.": "旁聊 · Pi 看不到这里的聊天。",
     "No messages yet.": "还没有消息。",
@@ -4481,5 +4480,14 @@
     "{n} lines before": "前面还有 {n} 行",
     "{n} job": "{n} 个任务",
     "{n} jobs": "{n} 个任务",
-    "{n} cut off": "{n} 个被中断"
+    "{n} cut off": "{n} 个被中断",
+    "Total Recall": "Total Recall",
+    "Recall across providers": "跨提供商回忆",
+    "After compacting": "压缩之后",
+    "Compacting keeps every message: Pi looks up the originals (requirements, decisions, exact values) instead of guessing from the summary, and the summary cites them as e#id, which opens the message. On by default.": "压缩会保留每条消息：Pi 会查看原文（要求、决定、确切的值），而不是从摘要里猜；摘要以 e#id 标注来源，点一下就会打开那条消息。默认开启。",
+    "After a switch of provider, Pi may read what the session recorded while it ran on the other one, and so send it to this one. Off: those messages are withheld. On by default.": "切换提供商后，Pi 可以读取会话在另一个提供商上运行时记录的内容，也就会把它发给当前提供商。关闭：这些消息会被扣下。默认开启。",
+    "Summary": "摘要",
+    "Output": "输出",
+    "Earlier history · e#{id}": "更早的记录 · e#{id}",
+    "Compacting kept this message: Pi reads it with transcript_read. These are the messages around it.": "压缩保留了这条消息：Pi 用 transcript_read 读取它。下面是它前后的消息。"
 }

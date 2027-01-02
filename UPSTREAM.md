@@ -248,6 +248,19 @@ is skipped on purpose.
   lifecycle and serializer stay, only the `<conversation>` block's long tool results change (`compaction-tail.ts`),
   checked against Pi Durable's own serialization first. Not taken: upstream's serializer and prompt (budget passes,
   bounded fences and arguments, tool names and status), citations and Total Recall.
+- Total Recall (PP-651, from pi-pocket 0.34.0's #547 (2b0319b9, 0c02d5ba, dc9df79b, aaebc1cd, dad7f88b, f343d940, 52d5c648),
+  #550 (8cfcad78: 6fa9efb9 on by default, 728381f3), #551 (3dbb9174: 2087ddf6 an empty page that stopped early names
+  the next call, f5cc51d6 a hit far in says where to read and the neighbors give way, e5a6611e, a7d7c1f4, 9af08495),
+  #570 (4bfc70f7: with citations off none are kept, nor read from the earlier summary) and #573 (4f614363, 771d9902: a
+  small read keeps its footer), by Tanner Middleton): `transcript_search`, `transcript_read`, their limits (12 hits,
+  8000 characters, 6 calls and 28 000 characters a run), the citation rules and their check (`compaction-citations.ts`
+  from `compaction-evidence.ts`), on by default with recall across providers allowed (the owner's choice, 2026-12-13).
+  Differs: words come from pi-phone's FTS5 index (PP-588), a substring scans as upstream; the range is Pi Durable's
+  lineage and head markers, not upstream's recall index of controls; citations are checked in compaction-tail's wrapper
+  of Pi Durable's request; the tools wait for tool_search until the first compaction offers them; subagents recall their
+  own history; a far e#id opens a sheet of the messages around it. Not taken: the per-point anchors and History index
+  footer, clipped marks in the summary, PiP, the extension settings sheet (pi-phone's switches are in Menu › Compact
+  context), 8280fe39 and ec23a41d (read-only history controls shared with worktree sessions).
 - Sleeping work wakes after a suspend (PP-647, from pi-pocket 0.34.0's #561 by Tanner Middleton: 55df9a52, 7c2bfabf,
   5fd8fcaf): `onWake`, `#armWake`, `#resumeHarness`, `#watchClock` and `clockCheckMs` as upstream's, and its
   `test/schedules-clock.test.ts`. Differs: the start-up test delays pi-phone's own start work (`upgradeModels`), as

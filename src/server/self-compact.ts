@@ -171,10 +171,21 @@ const thousands = (tokens: number) => `${Math.round(tokens / 1000)}k`;
 const FINISH_FOCUS =
     "what the agent you work for may ask you next: what it asked, the report you gave it (in short: it has the report itself), the files, branches and commits you made or read, with exact paths, names and hashes, and the points left open.";
 
-/** The summary request: Pi's answer to it is the summary (the format is Pi's and Pi Durable's compaction format). */
-export function summaryRequest(reason: SelfCompactReason, pending: Pending, focus: string | undefined): string {
+/**
+ * What the summary request says with Total Recall on (PP-651): compacting loses nothing, the original messages stay
+ * readable; the summary still keeps what the next steps need.
+ */
+export const RECALL_NOTE =
+    "Compacting loses nothing: afterwards, transcript_search and transcript_read find and open the original messages. Still keep in the summary what the next steps need.";
+
+/**
+ * The summary request: Pi's answer to it is the summary (the format is Pi's and Pi Durable's compaction format). With
+ * `recall` (Total Recall on), it says the original messages stay readable.
+ */
+export function summaryRequest(reason: SelfCompactReason, pending: Pending, focus: string | undefined, recall = false): string {
     const waits = waitLines(pending);
     const tasks = taskLines(pending);
+    const note = recall ? ["", RECALL_NOTE] : [];
 
     if (reason === "finish") {
         return [
@@ -190,6 +201,7 @@ export function summaryRequest(reason: SelfCompactReason, pending: Pending, focu
             "",
             `Keep in particular ${FINISH_FOCUS}`,
             ...(waits.length === 0 ? [] : ["", "Still under way:", waits.join("\n")]),
+            ...note,
         ].join("\n");
     }
 
@@ -209,14 +221,18 @@ export function summaryRequest(reason: SelfCompactReason, pending: Pending, focu
         waits.length === 0 ? "- Waiting on nothing." : waits.join("\n"),
         ...(tasks.length === 0 ? [] : ["Board tasks:", tasks.join("\n")]),
         ...(focus === undefined ? [] : ["", `Keep in particular: ${focus}`]),
+        ...note,
     ].join("\n");
 }
 
 /** The reminder's figures: the context, the window, and what each way costs. */
 export type ReminderFigures = { tokens: number; window: number; model: string; prices: Prices; ttlMs: number; promptTokens: number };
 
-/** The compact reminder: what the session waits on, its context, and a cold wake-up's cost against compacting now. */
-export function reminderText(pending: Pending, figures: ReminderFigures): string {
+/**
+ * The compact reminder: what the session waits on, its context, and a cold wake-up's cost against compacting now. With
+ * `recall` (Total Recall on, PP-651), that compacting loses nothing.
+ */
+export function reminderText(pending: Pending, figures: ReminderFigures, recall = false): string {
     const { tokens, window, model, prices, ttlMs, promptTokens } = figures;
     const after = Math.min(tokens, promptTokens + KEEP_RECENT_TOKENS + SUMMARY_TOKENS);
     const write = writePrice(prices, ttlMs);
@@ -232,6 +248,7 @@ export function reminderText(pending: Pending, figures: ReminderFigures): string
         ...waitLines(pending),
         `Its context is ${thousands(tokens)} tokens, ${Math.round((tokens / window) * 100)}% of ${model}'s window. The prompt cache lasts ${minutes} minutes: a wake-up after that writes the whole context again, about ${dollars(cold)}. Compacting now reads it from the warm cache, about ${dollars(now)}, and leaves about ${thousands(after)} tokens to write at the wake-up, about ${dollars(wake)}.`,
         `If you expect the wait to last longer than ${minutes} minutes, call compact_self (load it with tool_search first if it is not offered), then end your turn. If it comes back sooner, just end your turn. This comes once a wait; the owner turns it off in Settings › Hooks.`,
+        ...(recall ? ["Compacting loses nothing: transcript_search and transcript_read find the original messages afterwards."] : []),
     ].join("\n");
 }
 
@@ -476,7 +493,7 @@ export class SelfCompact {
         if (state?.queued !== undefined) {
             const pending = await this.pending(id);
 
-            return { continue: summaryRequest(state.queued.reason, pending, state.queued.focus), patch: { queued: null, asked: state.queued } };
+            return { continue: summaryRequest(state.queued.reason, pending, state.queued.focus, this.#app.totalRecall.enabled()), patch: { queued: null, asked: state.queued } };
         }
 
         return this.#remind(id, answer, answered, turn, state, hookOn);
@@ -526,7 +543,7 @@ export class SelfCompact {
         const promptTokens = promptTokensOf(view.messages);
 
         return {
-            continue: reminderText(pending, { tokens, window, model: answer.model, prices, ttlMs: this.timingOf(id).ttlMs, promptTokens }),
+            continue: reminderText(pending, { tokens, window, model: answer.model, prices, ttlMs: this.timingOf(id).ttlMs, promptTokens }, this.#app.totalRecall.enabled()),
             patch: { reminded: key },
         };
     }
@@ -715,7 +732,7 @@ export class SelfCompact {
         }, context);
         // Only while it is idle: a report or a message that came in the meantime ended the wait, and this with it.
         await conversation
-            .submit({ type: "input", content: summaryRequest("expiry", pending, undefined), whenBusy: "reject", requestId: requester === undefined ? key : requestFor(requester, key) }, context)
+            .submit({ type: "input", content: summaryRequest("expiry", pending, undefined, app.totalRecall.enabled()), whenBusy: "reject", requestId: requester === undefined ? key : requestFor(requester, key) }, context)
             .catch(async (error: unknown) => {
                 await app.harness.commit(async (tx) => {
                     delete (await tx.doc(SelfCompactDoc, id)).asked;

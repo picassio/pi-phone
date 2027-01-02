@@ -85,6 +85,9 @@ export const DEFERRED_TOOLS: readonly string[] = [
     "session_facts",
     // A session compacting itself while it waits (PP-473): the compact reminder names it.
     "compact_self",
+    // Total Recall (PP-651): a session's first compaction offers them (`TotalRecall.compacted`).
+    "transcript_search",
+    "transcript_read",
     // Pi in a machine's terminal.
     "pi_sessions",
     "pi_session_import",
