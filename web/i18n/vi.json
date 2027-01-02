@@ -2282,6 +2282,7 @@
     "Discuss": "Thảo luận",
     "Fork, retry": "Rẽ nhánh, thử lại",
     "More": "Thêm nữa",
+    "More, {n}": "Thêm nữa, {n}",
     "The model request failed.": "Yêu cầu tới mô hình thất bại.",
     "Stopped.": "Đã dừng.",
     "Left out of Pi's context: the provider's filter refused it.": "Đã bỏ khỏi ngữ cảnh của Pi: bộ lọc của nhà cung cấp đã từ chối nó.",

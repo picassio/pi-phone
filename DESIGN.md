@@ -3893,8 +3893,13 @@ so Pi changes them through the settings tools; "the last session" is the one the
     characters): the page closes and the text goes into the message box of the session the person is in
     (`insertIntoComposer`, as `pocket.compose`); with no session open it says so and nothing happens. The artifact viewer
     takes the same message. The artifact tool's prompt section says how.
-  - **Rail:** `KeptPageRailButtons` after the extensions' buttons, the `artifact` line icon and the title; on a phone, the
-    drawer's rail. **Settings › Pages** (Menu › App › Pages): on or off for the owner, then the person's pages with up,
+  - **Rail:** `keptPageRailItems` after the extensions' buttons, the `artifact` line icon and the title; on a phone, the
+    drawer's rail. The rail's tools are one flow (`web/rail.js`, PP-756): the app's, Skills & commands, the extensions'
+    and the kept pages, each icon in the 20 px box, nothing in the rail scrolling. As many as fit the rail's height show
+    (counted from the rail's height and its other parts' layout sizes, never the flow's own, so there is no layout loop;
+    again on each resize), and the rest go behind **More**, whose badge adds theirs up and whose grid of cells (icon over
+    name, as many columns as the screen's height needs) opens each as its button would. Settings and you stay; the
+    folded rail keeps three tiles' room for its sessions. `test/rail-more-ui.test.ts`. **Settings › Pages** (Menu › App › Pages): on or off for the owner, then the person's pages with up,
     down and *Remove from the rail*.
   - **Tests:** `test/kept-pages.test.ts` (per person, order, newest version, visibility, removal, off, Pi's actions) and
     `test/kept-pages-ui.test.ts` (Chrome, 390 and 1280 px: keep from the card, the rail, the page, the bridge, removal).

@@ -11,7 +11,7 @@ import { useBack } from "./back.js";
 import { t, tn } from "./i18n.js";
 import { loadTemplates } from "./commands.js";
 import { api, attempt, closeSheet, notify, store } from "./store.js";
-import { Choice, html, Icon, Loader, MultiChoice, railState, Sheet, StateTag, Switch, timeAgo } from "./ui.js";
+import { Choice, html, Icon, Loader, MultiChoice, Sheet, StateTag, Switch, timeAgo } from "./ui.js";
 
 /** The page slot's module name for the library: not an extension's. */
 export const LIBRARY_PAGE = "library";
@@ -28,8 +28,8 @@ const closePage = () => store.set({ page: null });
 /** Keep Skills & commands on the rail, or take it off (the owner's; every device of theirs hears it). */
 export const keepOnRail = (on) => attempt(() => api("me", { libraryOnRail: on }));
 
-/** The owner's rail button for Skills & commands, once kept there. */
-export function LibraryRailButton() {
+/** The owner's rail tool for Skills & commands, once kept there, as the rail's flow takes it (`web/rail.js`); or none. */
+export function libraryRailItem() {
     const { me, page } = store.state;
 
     if (me?.role !== "owner" || me.libraryOnRail !== true) {
@@ -38,18 +38,16 @@ export function LibraryRailButton() {
 
     const open = page?.module === LIBRARY_PAGE;
 
-    return html`<button
-        class=${`rail-button rail-ext ${open ? "open" : ""}`}
-        data-part="rail-button"
-        data-rail="library"
-        data-state=${railState(open)}
-        title=${t("Skills & commands")}
-        aria-label=${t("Skills & commands")}
-        aria-pressed=${open}
-        onClick=${() => (open ? closePage() : openLibrary())}
-    >
-        <${Icon} name="sparkle" size=${20} />
-    </button>`;
+    return {
+        key: "library",
+        label: t("Skills & commands"),
+        icon: "sparkle",
+        open,
+        cls: "rail-ext",
+        rail: "library",
+        pressed: open,
+        run: () => (open ? closePage() : openLibrary()),
+    };
 }
 
 /** Where an item is pinned, in words: every session, its sessions and its boards. */

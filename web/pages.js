@@ -12,7 +12,7 @@ import { OpenUiFrame } from "./openui.js";
 import { themeFragment, useThemeBridge } from "./page-theme.js";
 import { api, attempt, insertIntoComposer, navigate, notify, store } from "./store.js";
 import { modeOf, paletteOf, themeVars } from "./theme.js";
-import { html, Icon, railState, StateTag } from "./ui.js";
+import { html, Icon, StateTag } from "./ui.js";
 
 /** The page slot's module name for kept pages: not an extension's (theirs come from module files). */
 export const KEPT_PAGE = "kept";
@@ -155,33 +155,32 @@ export function KeepButton({ conversation, artifact }) {
           </span>`;
 }
 
-/** The kept pages on the rail, after the extensions' buttons: each its title, one line icon, open or not. */
-export function KeptPageRailButtons() {
+/**
+ * The kept pages on the rail, after the extensions' buttons, in the same flow (`web/rail.js`, PP-756): each its title,
+ * one line icon, open or not.
+ */
+export function keptPageRailItems() {
     const { keptPages, page: open } = store.state;
 
-    if (!keptPages.on || keptPages.pages.length === 0) {
-        return null;
+    if (!keptPages.on) {
+        return [];
     }
 
-    return html`<div class="rail-exts" data-part="kept-pages">
-        ${keptPages.pages.map((page) => {
-            const shown = open?.module === KEPT_PAGE && open.id === pageId(page.conversation, page.artifact);
+    return keptPages.pages.map((page) => {
+        const id = pageId(page.conversation, page.artifact);
+        const shown = open?.module === KEPT_PAGE && open.id === id;
 
-            return html`<button
-                key=${pageId(page.conversation, page.artifact)}
-                class=${`rail-button rail-ext ${shown ? "open" : ""}`}
-                data-part="rail-button"
-                data-page=${pageId(page.conversation, page.artifact)}
-                data-state=${railState(shown)}
-                title=${page.title}
-                aria-label=${page.title}
-                aria-pressed=${shown}
-                onClick=${() => (shown ? closePage() : openKeptPage(page))}
-            >
-                <${Icon} name="artifact" size=${20} />
-            </button>`;
-        })}
-    </div>`;
+        return {
+            key: `kept:${id}`,
+            label: page.title,
+            icon: "artifact",
+            open: shown,
+            cls: "rail-ext rail-kept",
+            page: id,
+            pressed: shown,
+            run: () => (shown ? closePage() : openKeptPage(page)),
+        };
+    });
 }
 
 /** A kept page, in the conversation's place: its title, where it is from, Reload, Remove from the rail, and Close. */

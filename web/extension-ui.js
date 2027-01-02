@@ -43,7 +43,7 @@ import { pickFolder } from "./sheets/folder.js";
 import { pickModel } from "./sheets/model.js";
 import { browserAvailable, setBrowserOpen } from "./browser-panel.js";
 import { computerAvailable, setComputerOpen } from "./computer-panel.js";
-import { BOTTOM_SHEETS, Choice, html, Icon, iconPath, Loader, Markdown, MultiChoice, railState, Sheet, Spinner, StateTag, Switch } from "./ui.js";
+import { BOTTOM_SHEETS, Choice, html, Icon, iconPath, Loader, Markdown, MultiChoice, Sheet, Spinner, StateTag, Switch } from "./ui.js";
 
 /**
  * The version of `pocket`. It goes up only when something extensions use changes in a way that breaks them; additions
@@ -1960,38 +1960,28 @@ export function browserModuleState(module) {
 // ─── Where they show ─────────────────────────────────────────────────────────
 
 /**
- * The rail's buttons that extensions added, after the app's own tools: a group that scrolls when they are many, so the
- * folded rail's sessions keep their room.
+ * The rail's tools that extensions added, after the app's own, as the rail's flow takes them (`web/rail.js`, PP-756):
+ * each its title, its line icon at the rail's size, its badge, open or not.
  */
-export function ExtensionRailButtons() {
+export function extensionRailItems() {
     const { page } = store.state;
-    const buttons = added("rail");
 
-    if (buttons.length === 0) {
-        return null;
-    }
+    return added("rail").map(({ record, spec }) => {
+        const open = spec.page !== undefined && page?.module === record.module && page.id === spec.page;
+        const badge = badgeFor(spec);
 
-    return html`<div class="rail-exts">
-        ${buttons.map(({ record, spec }) => {
-            const open =
-                spec.page !== undefined && page?.module === record.module && page.id === spec.page;
-            const badge = badgeFor(spec);
-
-            return html`<button
-                key=${`${record.module}:${spec.id}`}
-                class=${`rail-button rail-ext ${open ? "open" : ""}`}
-                data-part="rail-button"
-                data-state=${railState(open)}
-                title=${spec.title}
-                aria-label=${badge === "" ? spec.title : `${spec.title}, ${badge}`}
-                aria-pressed=${spec.page === undefined ? undefined : open}
-                onClick=${() => (open ? closePage() : activate(record, spec))}
-            >
-                <${Icon} path=${pathOf(spec)} size=${16} />
-                ${badge !== "" && html`<span class="rail-count">${badge}</span>`}
-            </button>`;
-        })}
-    </div>`;
+        return {
+            key: `${record.module}:${spec.id}`,
+            label: spec.title,
+            path: pathOf(spec),
+            badge,
+            open,
+            cls: "rail-ext",
+            aria: badge === "" ? spec.title : `${spec.title}, ${badge}`,
+            pressed: spec.page === undefined ? undefined : open,
+            run: () => (open ? closePage() : activate(record, spec)),
+        };
+    });
 }
 
 /** The menu's rows that extensions added: `{ key, label, hint, run }`, run closing the menu first. */
