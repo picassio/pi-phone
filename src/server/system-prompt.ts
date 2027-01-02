@@ -81,8 +81,11 @@ export const KEPT_SECTIONS = {
      * override replaces with the rest of the guidelines.
      */
     safety: ["safety", "secrets", "web", "mcp_servers", "browsing", "phone", "computer", "sessions", "app-settings", "plan_mode", "role-policy"],
-    /** What a tool cannot be used right without: its rules beyond its own description, and the facts it works on. */
-    tools: ["codemode", "tool_search", "artifacts", "environment"],
+    /**
+     * What a tool cannot be used right without: its rules beyond its own description, and the facts it works on
+     * (total_recall: after a compaction, look the originals up with transcript_search/transcript_read, PP-651).
+     */
+    tools: ["codemode", "tool_search", "artifacts", "environment", "total_recall"],
     /** Not Pi's own: the project's AGENTS.md files and the skills there. */
     project: ["project_context", "skills"],
 } as const;
